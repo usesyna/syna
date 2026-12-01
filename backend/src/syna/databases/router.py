@@ -169,8 +169,10 @@ def _property(prop: Property) -> DatabasePropertyOut:
     return DatabasePropertyOut.model_validate(prop.dump())
 
 
-async def _view(view: DatabaseView, schema: Schema, computer: Computer) -> DatabaseViewOut:
-    config = await views.visible_config(computer, schema, view.active_config)
+async def _view(
+    view: DatabaseView, schema: Schema, computer: Computer, project_id: uuid.UUID
+) -> DatabaseViewOut:
+    config = await views.visible_config(computer, schema, view.active_config, project_id=project_id)
     return DatabaseViewOut(
         id=view.id,
         database_id=view.database_id,
@@ -644,7 +646,8 @@ async def _views(
 ) -> list[DatabaseViewOut]:
     computer = Computer(session, Reader(found.principal))
     return [
-        await _view(view, schema, computer) for view in await views.list_views(session, found.id)
+        await _view(view, schema, computer, found.page.project_id)
+        for view in await views.list_views(session, found.id)
     ]
 
 
@@ -687,7 +690,10 @@ async def create_database_view(
     )
     await session.commit()
     return await _view(
-        view, Schema(found.database.properties), Computer(session, Reader(found.principal))
+        view,
+        Schema(found.database.properties),
+        Computer(session, Reader(found.principal)),
+        found.page.project_id,
     )
 
 
@@ -697,7 +703,12 @@ async def duplicate_database_view(
 ) -> DatabaseViewOut:
     _, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
     view = await views.duplicate_view(session, found, view_id, payload.name)
-    out = await _view(view, Schema(found.database.properties), Computer(session, Reader(principal)))
+    out = await _view(
+        view,
+        Schema(found.database.properties),
+        Computer(session, Reader(principal)),
+        found.page.project_id,
+    )
     await session.commit()
     return out
 
@@ -724,7 +735,12 @@ async def update_database_view(
     view, found = await _any_view_and_database(view_id, principal, session, edit=True)
     view = await views.update_view(session, found, view, payload.model_dump(exclude_unset=True))
     await session.refresh(view)
-    out = await _view(view, Schema(found.database.properties), Computer(session, Reader(principal)))
+    out = await _view(
+        view,
+        Schema(found.database.properties),
+        Computer(session, Reader(principal)),
+        found.page.project_id,
+    )
     await session.commit()
     return out
 
@@ -797,7 +813,10 @@ async def restore_database_view(
         await replay.save()
     await session.refresh(view)
     out = await _view(
-        view, Schema(found.database.properties), Computer(session, Reader(found.principal))
+        view,
+        Schema(found.database.properties),
+        Computer(session, Reader(found.principal)),
+        found.page.project_id,
     )
     await session.commit()
     return out

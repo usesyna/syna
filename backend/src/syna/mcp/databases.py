@@ -383,8 +383,10 @@ def _property_line(prop: Property) -> str:
     return f"- {prop.name} ({prop.type}) id={prop.id}{config}"
 
 
-async def _view(view: DatabaseView, schema: Schema, computer: Computer) -> Json:
-    config = await views.visible_config(computer, schema, view.active_config)
+async def _view(
+    view: DatabaseView, schema: Schema, computer: Computer, project_id: uuid.UUID
+) -> Json:
+    config = await views.visible_config(computer, schema, view.active_config, project_id=project_id)
     return {
         "id": view.id,
         "name": view.name,
@@ -582,7 +584,7 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
         },
         "properties": [_property(prop) for prop in schema.active],
         "deleted_properties": [_property(prop) for prop in schema.all if prop.deleted_at],
-        "views": [await _view(view, schema, computer) for view in saved],
+        "views": [await _view(view, schema, computer, page.project_id) for view in saved],
     }
     _depend_on_related(call, computer, page.workspace_id)
     description = (found.database.description or "").strip()
@@ -1965,8 +1967,8 @@ async def _view_outcome(
     saved = await views.list_views(call.session, found.id)
     schema = Schema(found.database.properties)
     computer = Computer(call.session, Reader(call.principal))
-    shown = await _view(view, schema, computer)
-    listed = [await _view(v, schema, computer) for v in saved]
+    shown = await _view(view, schema, computer, found.page.project_id)
+    listed = [await _view(v, schema, computer, found.page.project_id) for v in saved]
     _depend_on_related(call, computer, found.page.workspace_id)
     return Outcome(
         {
@@ -2136,7 +2138,7 @@ async def delete_view(call: Call, args: DeleteView) -> Outcome:
     remaining = await views.list_views(call.session, found.id)
     schema = Schema(found.database.properties)
     computer = Computer(call.session, Reader(call.principal))
-    listed = [await _view(v, schema, computer) for v in remaining]
+    listed = [await _view(v, schema, computer, found.page.project_id) for v in remaining]
     return Outcome(
         {"database_id": found.id, "views": listed},
         "\n".join(["Deleted the view. Views left:", *(_view_line(v, schema) for v in listed)]),

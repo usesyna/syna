@@ -235,11 +235,11 @@ async def _readable_relation_group_keys(
 
 
 async def visible_config(
-    computer: Computer, schema: Schema, config: dict[str, Any]
+    computer: Computer, schema: Schema, config: dict[str, Any], *, project_id: uuid.UUID
 ) -> dict[str, Any]:
     """The configuration of a view as a reader is shown it: the unreadable relation keys
     left out of the saved group order and hidden groups, and the filter as
-    :func:`visible_filter` shows it."""
+    :func:`visible_filter` shows it (``project_id``: that of the database)."""
     prop = schema.get(config.get("group_by") or "")
     if prop is not None and prop.type is T.RELATION:
         readable = await _readable_relation_group_keys(
@@ -255,7 +255,12 @@ async def visible_config(
             },
         }
     if config.get("filter"):
-        config = {**config, "filter": await visible_filter(computer, schema, config["filter"])}
+        config = {
+            **config,
+            "filter": await visible_filter(
+                computer, schema, config["filter"], project_id=project_id
+            ),
+        }
     return config
 
 
@@ -275,10 +280,14 @@ def _filter_leaves(node: Any) -> list[dict[str, Any]]:
     return [node]  # type: ignore[list-item]
 
 
-async def _hidden_conditions(computer: Computer, schema: Schema, node: Any) -> list[dict[str, Any]]:
+async def _hidden_conditions(
+    computer: Computer, schema: Schema, node: Any, project_id: uuid.UUID
+) -> list[dict[str, Any]]:
     """The conditions of a saved filter that name a row or a page the reader cannot read: a
     relation or page condition, and a condition awaiting repair whose operand is the id of
-    such a row or page (its property may no longer be the one it was written for)."""
+    such a row or page (its property may no longer be the one it was written for). A page
+    counts as readable only while it is a standalone page of the project of the database
+    (``project_id``), the only place the rows look for it."""
     operands: dict[str, list[dict[str, Any]]] = {}
     linked: list[dict[str, Any]] = []
     suspended: list[dict[str, Any]] = []
@@ -297,7 +306,7 @@ async def _hidden_conditions(computer: Computer, schema: Schema, node: Any) -> l
             linked.append(leaf)
     hidden: list[dict[str, Any]] = []
     if linked:
-        pages = await computer.readable_pages(_uuids([leaf["value"] for leaf in linked]))
+        pages = await computer.linked_pages([leaf["value"] for leaf in linked], project_id)
         readable = {str(page.id) for page in pages}
         hidden.extend(leaf for leaf in linked if leaf["value"] not in readable)
     for property_id, leaves in operands.items():
@@ -315,7 +324,8 @@ async def _hidden_conditions(computer: Computer, schema: Schema, node: Any) -> l
         for row in readable_rows:
             computer.consume(row)
         shown = {str(row.id) for row in readable_rows}
-        shown.update(str(page.id) for page in await computer.readable_pages(ids))
+        pages = await computer.linked_pages([leaf["value"] for leaf in suspended], project_id)
+        shown.update(str(page.id) for page in pages)
         stored = {
             str(page_id)
             for page_id in await computer.session.scalars(select(Page.id).where(Page.id.in_(ids)))
@@ -335,13 +345,15 @@ def _hidden_marker(schema: Schema, leaf: Mapping[str, Any]) -> str:
     return HIDDEN_PAGE if page else HIDDEN_ROW
 
 
-async def visible_filter(computer: Computer, schema: Schema, node: Any) -> Any:
+async def visible_filter(
+    computer: Computer, schema: Schema, node: Any, *, project_id: uuid.UUID
+) -> Any:
     """``node`` with each operand naming a row or a page the reader cannot read replaced by
     :data:`HIDDEN_ROW` or :data:`HIDDEN_PAGE`, for showing it only: saved back, the
     condition is kept as it was (:func:`keep_hidden_conditions`)."""
     if not node:
         return node
-    hidden = {id(leaf) for leaf in await _hidden_conditions(computer, schema, node)}
+    hidden = {id(leaf) for leaf in await _hidden_conditions(computer, schema, node, project_id)}
 
     def redact(current: dict[str, Any]) -> dict[str, Any]:
         for join in ("and", "or"):
@@ -355,14 +367,14 @@ async def visible_filter(computer: Computer, schema: Schema, node: Any) -> Any:
 
 
 async def keep_hidden_conditions(
-    computer: Computer, schema: Schema, saved: Any, edited: Any
+    computer: Computer, schema: Schema, saved: Any, edited: Any, *, project_id: uuid.UUID
 ) -> Any:
     """``edited``, a filter replacing ``saved``, with each condition the reader was shown as
     :data:`HIDDEN_ROW` or :data:`HIDDEN_PAGE` put back as saved. Every condition naming a
     row or a page the reader cannot read must come back so (they may move it, not drop or
     change it): a filter that leaves one out is refused, so a hidden condition is never
     lost."""
-    hidden = await _hidden_conditions(computer, schema, saved) if saved else []
+    hidden = await _hidden_conditions(computer, schema, saved, project_id) if saved else []
     if not hidden:
         return edited
     waiting: dict[tuple[Any, Any, bool], list[dict[str, Any]]] = {}
@@ -994,6 +1006,7 @@ async def update_view(
                 Schema(database.properties),
                 view.active_config.get("filter"),
                 patch["filter"],
+                project_id=found.page.project_id,
             ),
         }
     if changes.get("name") is not None:

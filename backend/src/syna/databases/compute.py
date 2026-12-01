@@ -473,13 +473,6 @@ class Computer:
         for page_id in missing:
             self.pages.setdefault(page_id, None)
 
-    async def readable_pages(self, ids: Sequence[uuid.UUID]) -> list[Any]:
-        """The readable standalone pages among ``ids``, wherever they are (a filter operand)."""
-        await self.load_pages(ids)
-        pages = [page for page in (self.pages.get(page_id) for page_id in ids) if page]
-        self.consumed_pages.update((page.id, (page.project_id, page.level_rank)) for page in pages)
-        return pages
-
     async def linked_pages(self, value: Any, project_id: uuid.UUID) -> list[Any]:
         """The readable standalone pages a page cell of a row of ``project_id`` names: a page
         of another project (moved since, or the row) is left out silently like a hidden one."""

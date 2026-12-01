@@ -422,3 +422,57 @@ async def test_a_link_stored_by_a_reader_with_more_access_leaves_nothing_for_ano
             assert hidden["id"] not in output
             assert hidden["title"] not in output
     assert detail.json()["values"][titles["id"]]["value"] == ["Handbook"]
+
+
+async def filtered_view(actor: Actor, database: dict, condition: dict) -> dict:
+    created = await actor.client.post(
+        f"/databases/{database['id']}/views",
+        json={"name": "Docs", "layout": "table", "config": {"filter": {"or": [condition]}}},
+    )
+    assert created.status_code == 201, created.text
+    return created.json()
+
+
+async def saved_filter(actor: Actor, database: dict, view: dict) -> tuple[dict, str]:
+    listed = await actor.client.get(f"/databases/{database['id']}/views")
+    assert listed.status_code == 200, listed.text
+    [config] = [item["config"] for item in listed.json() if item["id"] == view["id"]]
+    return config["filter"], listed.text
+
+
+async def test_a_saved_filter_hides_a_page_moved_out_of_the_project(api: Api, world: World) -> None:
+    owner = world.owner
+    database = await create_database(owner, world.general, "Tasks", level_rank=0)
+    key = (await add_property(owner, database, "Docs", "page"))["id"]
+    handbook = await page(owner, world.general, "Handbook", level_rank=0)
+    condition = {"property": key, "operator": "contains", "value": handbook["id"]}
+    view = await filtered_view(owner, database, condition)
+
+    # The owner still reads the page in the other project, but the rows no longer find it.
+    await move(owner, handbook, world.secret)
+    shown, listed = await saved_filter(owner, database, view)
+    _, created = await api.token(owner)
+    async with connect(created["token"]) as client:
+        described = await ok(client, "get_database", id=database["id"])
+    for text in (listed, described.dump()):
+        assert handbook["id"] not in text
+        assert "(hidden page)" in text
+
+    # Edited, the condition comes back as it was saved.
+    schema_version = (await owner.client.get(f"/databases/{database['id']}")).json()[
+        "schema_version"
+    ]
+    edited = {"property": key, "operator": "is_empty"}
+    kept = await owner.client.patch(
+        f"/database-views/{view['id']}",
+        json={
+            "config": {"filter": {"or": [shown["or"][0], edited]}},
+            "filter_revision": view["filter_revision"],
+            "schema_version": schema_version,
+        },
+    )
+    assert kept.status_code == 200, kept.text
+    assert handbook["id"] not in kept.text
+    await move(owner, handbook, world.general)
+    shown, _ = await saved_filter(owner, database, view)
+    assert shown["or"] == [condition, {**edited, "value": None}]
