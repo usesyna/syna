@@ -23339,6 +23339,18 @@
             "description": "Sibling to place the page before. Null places it last.",
             "title": "Before Id"
           },
+          "confirm_site_offline": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the preview showed about the project's published site: false refuses a move that takes it offline (409 page.site_offline_confirmation_required with `move_change`), true lets it go. Omitted, it is not checked.",
+            "title": "Confirm Site Offline"
+          },
           "confirm_widening": {
             "description": "Needed when the move lets more people read the page or its sub-pages (`move_change.widening`); needs a browser session.",
             "title": "Confirm Widening",
