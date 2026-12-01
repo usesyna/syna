@@ -156,6 +156,8 @@ export function webhookError(error: unknown, t: TFunction<'automations'>): strin
     switch (error.code) {
       case 'automation_webhook.url_blocked':
         return t('webhooks.errors.urlBlocked')
+      case 'automation_webhook.url_invalid':
+        return t('webhooks.errors.urlInvalid')
       case 'automation_webhook.name_taken':
         return t('webhooks.errors.nameTaken')
       case 'automation_webhook.level_above_clearance':

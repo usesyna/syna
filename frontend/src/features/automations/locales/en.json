@@ -872,6 +872,7 @@
     },
     "errors": {
       "urlBlocked": "This address can't be used: it must be https on a public host.",
+      "urlInvalid": "This isn't a valid address.",
       "nameTaken": "Another webhook has this name.",
       "levelAboveClearance": "A webhook can't send above your own clearance.",
       "inUse": "Rules still send to this webhook: change or delete them first."

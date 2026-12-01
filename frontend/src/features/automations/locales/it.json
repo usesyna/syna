@@ -872,6 +872,7 @@
     },
     "errors": {
       "urlBlocked": "Questo indirizzo non si può usare: deve essere https su un host pubblico.",
+      "urlInvalid": "Questo non è un indirizzo valido.",
       "nameTaken": "Un altro webhook ha questo nome.",
       "levelAboveClearance": "Un webhook non può inviare sopra la tua autorizzazione.",
       "inUse": "Delle regole inviano ancora a questo webhook: modificale o eliminale prima."
