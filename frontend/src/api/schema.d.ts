@@ -22742,7 +22742,7 @@ export interface components {
       filed_project_id: string | null
       /**
        * Filed Workspace Id
-       * @description Where the route filed it when it arrived; null when that is not known, for an item logged before it was kept or whose workspace or project is gone.
+       * @description Where the route filed it when it arrived; null when that is not known, for an item logged before it was kept or whose workspace or project is gone, or when the caller cannot read that project.
        */
       filed_workspace_id: string | null
       /**

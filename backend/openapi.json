@@ -31265,7 +31265,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where the route filed it when it arrived; null when that is not known, for an item logged before it was kept or whose workspace or project is gone.",
+            "description": "Where the route filed it when it arrived; null when that is not known, for an item logged before it was kept or whose workspace or project is gone, or when the caller cannot read that project.",
             "title": "Filed Workspace Id"
           },
           "item_id": {
