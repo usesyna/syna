@@ -16,6 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto, events
+from syna.auth.models import User, UserSession
 from syna.auth.oidc import new_pkce_verifier
 from syna.auth.sso import app_url
 from syna.config import get_settings
@@ -141,14 +142,43 @@ async def take_attempt(
     return Attempt(scopes=list(row.scopes), verifier=verifier, next_path=row.next_path)
 
 
+async def lock_person(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Lock the account of the person until the transaction ends, whether or not a Google
+    account is connected: connecting, disconnecting and deactivating change the grant one at
+    a time, and a call that uses it holds the account share-locked
+    (``syna.messaging.access.lock_person``) until its meeting exists. Whether the account is
+    active."""
+    active = await session.scalar(
+        select(User.is_active).where(User.id == user_id).with_for_update()
+    )
+    return bool(active)
+
+
 async def complete(
-    session: AsyncSession, user_id: uuid.UUID, attempt: Attempt, code: str
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    attempt: Attempt,
+    code: str,
 ) -> GoogleAccount:
     """Exchange the code and store the grant, which must hold every scope asked for, those
-    naming the account included."""
+    naming the account included, for a person still active in a session still open."""
     grant = await oauth.exchange_code(
         code=code, redirect_uri=redirect_uri(), verifier=attempt.verifier
     )
+    # Google answered while nothing was locked: whatever happened meanwhile is read again.
+    signed_in = await lock_person(session, user_id) and await session.scalar(
+        select(UserSession.id).where(
+            UserSession.id == session_id,
+            UserSession.user_id == user_id,
+            UserSession.expires_at > func.now(),
+        )
+    )
+    if not signed_in:
+        await oauth.revoke(grant.refresh_token)
+        raise GoogleError(
+            "google.invalid_state", "This connection expired or was started elsewhere: try again"
+        )
     requested = oauth.scope_set([*oauth.IDENTITY_SCOPES, *attempt.scopes])
     granted = oauth.scope_set(grant.scopes)
     if not requested <= granted:
@@ -247,6 +277,7 @@ async def _forget(session: AsyncSession, account: GoogleAccount) -> bool:
 
 
 async def disconnect(session: AsyncSession, user_id: uuid.UUID) -> None:
+    await lock_person(session, user_id)
     account = await get_account(session, user_id)
     if account is None:
         return
@@ -264,6 +295,9 @@ async def _on_deactivate(session: AsyncSession, event: events.Event) -> None:
     """Deactivating an account ends its Google connection too."""
     if event.target_id is None:
         return
+    # Deactivating locked the account already; a connection in flight waits for it, then
+    # finds the account inactive.
+    await lock_person(session, uuid.UUID(event.target_id))
     account = await get_account(session, uuid.UUID(event.target_id))
     if account is not None:
         await _forget(session, account)

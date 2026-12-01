@@ -25,7 +25,7 @@ from syna.google.models import GoogleAccount
 from syna.messaging import calls, throttle
 from syna.ratelimit import RateLimiter
 
-from .conftest import PASSWORD, Actor, Api, World
+from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
 from .messaging import create_channel, open_direct
 from .migration_support import run_migration
 from .test_guests import invite_guest
@@ -55,6 +55,7 @@ class FakeGoogle:
         self.requests: list[httpx.Request] = []
         # Claims the next id tokens are issued with, over the usual ones.
         self.id_token_claims: dict[str, Any] = {}
+        self.held: dict[str, tuple[asyncio.Event, asyncio.Event]] = {}
 
     def consent(
         self,
@@ -158,10 +159,25 @@ class FakeGoogle:
         self.spaces.append(space)
         return Response(200, json=space)
 
-    def handler(self, request: httpx.Request) -> Response:
+    def hold(self, endpoint: str) -> tuple[asyncio.Event, asyncio.Event]:
+        """Keep the next requests to ``endpoint`` (``code`` exchanges or Meet ``spaces``)
+        waiting: the first event is set when one arrives, the second lets them go on."""
+        arrived, release = asyncio.Event(), asyncio.Event()
+        self.held[endpoint] = (arrived, release)
+        return arrived, release
+
+    async def _wait(self, endpoint: str) -> None:
+        if endpoint in self.held:
+            arrived, release = self.held[endpoint]
+            arrived.set()
+            await release.wait()
+
+    async def handler(self, request: httpx.Request) -> Response:
         self.requests.append(request)
         url = f"{request.url.scheme}://{request.url.host}{request.url.path}"
         if url == oauth.TOKEN_URL:
+            if "grant_type=authorization_code" in request.content.decode():
+                await self._wait("code")
             return self._token(request)
         if url == oauth.REVOKE_URL:
             token = self._form(request).get("token", "")
@@ -170,6 +186,7 @@ class FakeGoogle:
                 return Response(400, json={"error": "invalid_token"})
             return Response(200)
         if url == meet.SPACES_URL and request.method == "POST":
+            await self._wait("spaces")
             return self._spaces(request)
         return Response(404)
 
@@ -494,6 +511,70 @@ async def test_deactivating_the_account_ends_the_connection(
     assert response.status_code == 200, response.text
     assert google.revoked == [refresh]
     assert await db.scalar(select(GoogleAccount)) is None
+
+
+# --- One change at a time ---------------------------------------------------------------
+
+
+async def test_a_disconnect_waits_for_a_call_using_the_grant(
+    world: World, google: FakeGoogle
+) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    [refresh] = google.refresh_tokens
+    arrived, release = google.hold("spaces")
+    call = asyncio.create_task(start(world.editor, channel))
+    await asyncio.wait_for(arrived.wait(), 5)
+    disconnect = asyncio.create_task(world.editor.client.delete("/google/account"))
+    try:
+        await wait_until_blocked(disconnect)
+        # The grant is still there while the call creates its meeting with it.
+        assert not disconnect.done()
+        assert google.revoked == []
+    finally:
+        release.set()
+    assert (await call).status_code == 201
+    assert (await disconnect).status_code == 204
+    assert google.revoked == [refresh]
+
+
+async def test_a_connection_finishing_after_deactivation_keeps_nothing(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    code, state = google.consent(await begin(world.editor.client))
+    arrived, release = google.hold("code")
+    finishing = asyncio.create_task(callback(world.editor.client, code, state))
+    await asyncio.wait_for(arrived.wait(), 5)
+    try:
+        response = await world.owner.client.patch(
+            f"/instance/users/{world.editor.id}", json={"is_active": False}
+        )
+        assert response.status_code == 200, response.text
+    finally:
+        release.set()
+    _, query = await finishing
+    assert query == {"google_error": "google.invalid_state"}
+    assert await db.scalar(select(GoogleAccount)) is None
+    # What Google issued meanwhile is given back.
+    assert google.refresh_tokens == {}
+
+
+async def test_two_connections_at_once_leave_one_grant(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    first = google.consent(await begin(world.editor.client), subject="google-subject-1")
+    second = google.consent(await begin(world.editor.client), subject="google-subject-2")
+    arrived, release = google.hold("code")
+    finishing = [
+        asyncio.create_task(callback(world.editor.client, *attempt)) for attempt in (first, second)
+    ]
+    await asyncio.wait_for(arrived.wait(), 5)
+    release.set()
+    for task in finishing:
+        assert (await task)[1] == {"google": "connected"}
+    [stored] = (await db.scalars(select(GoogleAccount))).all()
+    # The grant replaced is revoked, never left behind at Google.
+    assert list(google.refresh_tokens) == [crypto.decrypt(stored.refresh_token)]
 
 
 # --- For the Google connectors --------------------------------------------------------

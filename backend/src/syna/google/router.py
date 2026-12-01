@@ -124,7 +124,8 @@ async def complete_google_connection(
     try:
         if error or not code:
             raise accounts.GoogleError("google.denied", "Google did not complete the connection")
-        await accounts.complete(session, signed_in.user_id, attempt, code)
+        assert signed_in.session_id is not None  # take_attempt matched a session
+        await accounts.complete(session, signed_in.user_id, signed_in.session_id, attempt, code)
     except accounts.GoogleError as failure:
         await session.rollback()
         return _redirect(accounts.return_url(attempt.next_path, google_error=failure.code))
