@@ -19,6 +19,16 @@
   "markAll": "Segna tutte come lette",
   "more": "Mostra precedenti",
   "settings": {
+    "briefing": {
+      "title": "Briefing quotidiano",
+      "lead": "Nella tua Home",
+      "switch": "Mostra il briefing in Home",
+      "help": "Righe in scadenza, pagine modificate da altri, ciò che attende la tua verifica e i messaggi per te, da tutti gli spazi di lavoro. Un modello ne scrive il riepilogo una volta al giorno, la prima volta che lo apri.",
+      "projects": "Progetti seguiti",
+      "projectsHelp": "I messaggi per te sono sempre inclusi.",
+      "workspace": "Spazio di lavoro dei progetti",
+      "noProjects": "Nessun progetto che puoi leggere qui."
+    },
     "inApp": {
       "title": "Nell'app",
       "lead": "Sempre attive",

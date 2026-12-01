@@ -19,6 +19,16 @@
   "markAll": "Mark all as read",
   "more": "Show earlier",
   "settings": {
+    "briefing": {
+      "title": "Morning briefing",
+      "lead": "On your Home",
+      "switch": "Show the briefing on Home",
+      "help": "Rows due, pages others changed, what waits for your review and messages for you, from every workspace. A model writes its summary once a day, the first time you open it.",
+      "projects": "Projects it covers",
+      "projectsHelp": "Messages for you are always included.",
+      "workspace": "Workspace of the projects",
+      "noProjects": "No projects you can read here."
+    },
     "inApp": {
       "title": "In the app",
       "lead": "Always on",

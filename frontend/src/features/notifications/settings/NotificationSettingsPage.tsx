@@ -10,13 +10,14 @@ import { ListLoading } from '@/components/ListLoading'
 import { AccountSection } from '@/features/account/Section'
 import { useNotificationSettings } from '../api'
 import { toClock } from '../preferences'
+import { BriefingSection } from './BriefingSection'
 import { ConversationLevels } from './ConversationLevels'
 import { EmailSection } from './EmailSection'
 import { PushSection } from './PushSection'
 import { QuietSection } from './QuietSection'
 import { TextSection } from './TextSection'
 
-/** What reaches the person and when: email, push on this device, quiet hours, and each conversation. */
+/** What reaches the person and when: the briefing on Home, email, push on this device, quiet hours, and each conversation. */
 export function NotificationSettingsPage() {
   const { t } = useTranslation('notifications')
   const settings = useNotificationSettings()
@@ -28,6 +29,9 @@ export function NotificationSettingsPage() {
   const data = settings.data
   return (
     <div>
+      <AccountSection title={t('settings.briefing.title')} lead={t('settings.briefing.lead')}>
+        <BriefingSection settings={data} />
+      </AccountSection>
       <AccountSection title={t('settings.inApp.title')} lead={t('settings.inApp.lead')}>
         <p className="max-w-[60ch] text-sm text-fg-muted">{t('settings.inApp.body')}</p>
       </AccountSection>
