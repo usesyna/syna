@@ -340,6 +340,8 @@
     "ambiguous": "several members",
     "ambiguousHelp": "Several members are called {{name}}. Choose one.",
     "titleLabel": "Title",
-    "trackerGone": "This tracker is no longer available. Choose another."
+    "trackerGone": "This tracker is no longer available. Choose another.",
+    "noTrackerTitle": "No tracker available",
+    "noTracker": "To create an issue you need a tracker you can read and edit, and that can hold the text of this meeting."
   }
 }

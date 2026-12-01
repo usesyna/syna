@@ -225,3 +225,20 @@ it('creates nothing when the chosen tracker leaves while the form is open', asyn
   expect(within(dialog).getByRole('button', { name: 'Create issue' })).toBeDisabled()
   expect(posted).toHaveLength(0)
 })
+
+it('explains that no tracker is left, with a way out, when the list empties while open', async () => {
+  await i18n.changeLanguage('en')
+  const user = userEvent.setup()
+  const posted = show([proposal])
+  await user.click(await screen.findByRole('button', { name: 'Create issue' }))
+  const dialog = await screen.findByRole('dialog')
+
+  listed = []
+  await queries.invalidateQueries()
+  expect(await within(dialog).findByText('No tracker available')).toBeVisible()
+  expect(within(dialog).getByText(/you need a tracker you can read and edit/)).toBeVisible()
+  expect(within(dialog).queryByRole('button', { name: 'Create issue' })).not.toBeInTheDocument()
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(posted).toHaveLength(0)
+})

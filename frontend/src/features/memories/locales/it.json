@@ -340,6 +340,8 @@
     "ambiguous": "più membri",
     "ambiguousHelp": "Più membri si chiamano {{name}}. Scegline uno.",
     "titleLabel": "Titolo",
-    "trackerGone": "Questo tracker non è più disponibile. Scegline un altro."
+    "trackerGone": "Questo tracker non è più disponibile. Scegline un altro.",
+    "noTrackerTitle": "Nessun tracker disponibile",
+    "noTracker": "Per creare un'issue ti serve un tracker che puoi leggere e modificare e che può contenere il testo di questa riunione."
   }
 }

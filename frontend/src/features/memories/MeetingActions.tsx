@@ -1,4 +1,4 @@
-import { Check, Link2, Plus, Shield } from 'lucide-react'
+import { Check, Link2, Lock, Plus, Shield } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -118,18 +118,44 @@ export function MeetingActions({
       </ul>
       <Dialog open={creating !== null} onOpenChange={(open) => !open && setCreating(null)}>
         <DialogContent className="w-150">
-          {creating && canCreate ? (
-            <CreateIssue
-              itemId={itemId}
-              levelRank={levelRank}
-              proposal={creating}
-              proposals={proposals}
-              onDone={() => setCreating(null)}
-            />
+          {creating ? (
+            canCreate ? (
+              <CreateIssue
+                itemId={itemId}
+                levelRank={levelRank}
+                proposal={creating}
+                proposals={proposals}
+                onDone={() => setCreating(null)}
+              />
+            ) : (
+              <NoTracker />
+            )
           ) : null}
         </DialogContent>
       </Dialog>
     </section>
+  )
+}
+
+/** What the dialog shows when the list of trackers became empty while it was open. */
+function NoTracker() {
+  const { t } = useTranslation('memories')
+  const { t: tCommon } = useTranslation()
+  return (
+    <>
+      <DialogHeader title={t('actions.noTrackerTitle')} closable={false} />
+      <DialogBody>
+        <p className="flex items-start gap-2 text-sm">
+          <Lock aria-hidden className={cn(iconSm, 'mt-0.5 shrink-0')} />
+          <span>{t('actions.noTracker')}</span>
+        </p>
+      </DialogBody>
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button>{tCommon('ui.close')}</Button>
+        </DialogClose>
+      </DialogFooter>
+    </>
   )
 }
 
