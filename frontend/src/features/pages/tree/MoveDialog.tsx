@@ -27,7 +27,14 @@ import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { sitePath } from '@/features/sites/api'
 import { previewWhiteboardMove, useMoveWhiteboard } from '@/features/whiteboards/api'
-import { isPageNode, usePageChildren, useMovePage, useMovePreview, wideningOf } from '../api'
+import {
+  isPageNode,
+  siteOfflineOf,
+  usePageChildren,
+  useMovePage,
+  useMovePreview,
+  wideningOf,
+} from '../api'
 import type { PageNode } from '../api'
 import { PageIcon } from '../PageIcon'
 import { canEditIn } from '../roles'
@@ -78,15 +85,15 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
         beforeId: null,
       }
     : null
-  // Across projects the dry run says who gains access before anything moves.
-  const preview = useMovePreview(
-    page.id,
-    crossing ? target : null,
-    isBoard ? previewWhiteboardMove : undefined,
-  )
+  const moving = choice !== null && keyOf(choice.projectId, choice.parentId) !== current
+  // The dry run says, before anything moves, who gains access across projects and, for a
+  // page, whether the published site loses its start page.
+  const previewed = moving && (crossing || !isBoard) ? target : null
+  const preview = useMovePreview(page.id, previewed, isBoard ? previewWhiteboardMove : undefined)
   // A refusal at the last moment carries the fresh change: it replaces what was shown.
   const refused = wideningOf(move.error)
   const change = refused ?? preview.data?.move_change
+  const site = siteOfflineOf(move.error) ?? preview.data?.site_offline
   const raisedTo =
     choice?.levelRank != null && choice.levelRank > page.level_rank && workspace.kind !== 'personal'
       ? levels.data?.find((level) => level.rank === choice.levelRank)
@@ -107,7 +114,7 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
           pageId: page.id,
           target,
           confirmWidening,
-          confirmSiteOffline: Boolean(change?.site_offline),
+          confirmSiteOffline: Boolean(site),
         },
         { onSuccess },
       )
@@ -129,7 +136,11 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
             <RadioGroup.Root
               aria-label={t('move.destination')}
               value={choice ? JSON.stringify(choice) : ''}
-              onValueChange={(value) => setChoice(JSON.parse(value) as Destination)}
+              onValueChange={(value) => {
+                // A refusal was about the destination left: it says nothing of this one.
+                move.reset()
+                setChoice(JSON.parse(value) as Destination)
+              }}
               className="-mx-1 grid min-h-24 shrink content-start gap-3 overflow-y-auto px-1"
             >
               {targets.map((target) => {
@@ -186,7 +197,7 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
               />
             ) : null}
             {crossing ? <FilesStaying workspaceId={workspace.id} change={change} /> : null}
-            {crossing ? <SiteGoingOffline change={change} /> : null}
+            <SiteGoingOffline site={site} />
             {raisedTo ? (
               <Callout tone="warning">
                 {t('move.raised', { level: levelName(raisedTo, tCommon) })}
@@ -205,7 +216,7 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
             disabled={
               !choice ||
               keyOf(choice.projectId, choice.parentId) === current ||
-              (crossing && preview.isPending)
+              (previewed !== null && preview.isPending)
             }
           >
             {change?.widening ? tCommon('widening.confirmMove') : t('move.submit')}
@@ -238,18 +249,10 @@ export function FilesStaying({
 }
 
 /** The published site of the project left behind goes offline when its start page moves. */
-export function SiteGoingOffline({
-  change,
-}: {
-  change: Schemas['ContentMoveChange'] | null | undefined
-}) {
+export function SiteGoingOffline({ site }: { site: string | null | undefined }) {
   const { t } = useTranslation('pages')
-  if (!change?.site_offline) return null
-  return (
-    <Callout tone="warning">
-      {t('move.siteOffline', { path: sitePath(change.site_offline) })}
-    </Callout>
-  )
+  if (!site) return null
+  return <Callout tone="warning">{t('move.siteOffline', { path: sitePath(site) })}</Callout>
 }
 
 function Choices({

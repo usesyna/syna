@@ -33,18 +33,35 @@ vi.mock('@/components/AudienceGain', () => ({ MoveAudience: () => null }))
 
 vi.mock('@/features/whiteboards/api', () => ({
   previewWhiteboardMove: vi.fn(),
-  useMoveWhiteboard: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
+  useMoveWhiteboard: () => ({
+    mutate: vi.fn(),
+    reset: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
 }))
 
 const movePage = vi.hoisted(() => vi.fn())
+const resetMove = vi.hoisted(() => vi.fn())
 vi.mock('../api', () => ({
   isPageNode: () => true,
   usePageChildren: () => ({ data: [], isPending: false, isError: false }),
-  useMovePage: () => ({ mutate: movePage, isPending: false, isError: false, error: null }),
-  useMovePreview: (_pageId: string, target: unknown) =>
-    target
-      ? { data: { move_change: change }, isPending: false, error: null }
-      : { isPending: false },
+  useMovePage: () => ({
+    mutate: movePage,
+    reset: resetMove,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  // Across projects the files stay and the site goes offline; within one, nothing.
+  useMovePreview: (_pageId: string, target: { projectId?: string } | null) =>
+    target?.projectId
+      ? { data: { move_change: change, site_offline: 'engineering' }, isPending: false }
+      : target
+        ? { data: { move_change: null, site_offline: null }, isPending: false }
+        : { isPending: false },
+  siteOfflineOf: () => null,
   wideningOf: () => null,
 }))
 
@@ -89,5 +106,12 @@ describe('MoveDialog', () => {
     await userEvent.click(screen.getByText('Top level of General'))
     expect(screen.queryByText(/stay in General/)).toBeNull()
     expect(screen.queryByText(/published site/)).toBeNull()
+  })
+
+  it('forgets a refusal about one destination when another is chosen', async () => {
+    renderDialog()
+    resetMove.mockClear()
+    await userEvent.click(screen.getByText('Top level of Lab'))
+    expect(resetMove).toHaveBeenCalled()
   })
 })

@@ -245,6 +245,7 @@
     "conversionNeedsFullAccess": "Changing a property type rewrites every row, so it needs someone who can read every row of this database, trash included. Ask someone who can, such as a workspace owner.",
     "ambiguousPerson": "More than one person is named “{{name}}”. Use their email to identify the person.",
     "personChoiceChanged": "The person chosen for “{{name}}” doesn’t have that name any more. Choose again.",
+    "siteOfflineMove": "This move would take a published site offline. Move the page from its menu to see what changes, then confirm.",
     "mappingPersonUnavailable": "Choose people with access to this workspace.",
     "mappingTooManyValues": "The mapping produces too many values for a cell. Choose fewer destinations.",
     "conversionUndoConflict": "This conversion can no longer be undone. The property or its values may have changed.",

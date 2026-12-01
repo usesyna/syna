@@ -13,6 +13,7 @@ import {
   usePage,
   useTrashPage,
   useUpdatePage,
+  siteOfflineOf,
   wideningOf,
 } from './api'
 
@@ -199,4 +200,12 @@ it('shows the fresh preview again when the move is refused for a site going offl
   expect(wideningOf(refusal('page.site_offline_confirmation_required'))).toEqual(change)
   expect(wideningOf(refusal('page.widening_confirmation_required'))).toEqual(change)
   expect(wideningOf(refusal('page.other_conflict'))).toBeNull()
+})
+
+it('reads the site a refused move would have taken offline, and only from that refusal', () => {
+  const refusal = (code: string) =>
+    new ApiError(409, { code, params: { move_change: null, site_offline: 'handbook' } })
+  expect(siteOfflineOf(refusal('page.site_offline_confirmation_required'))).toBe('handbook')
+  expect(siteOfflineOf(refusal('page.widening_confirmation_required'))).toBeNull()
+  expect(siteOfflineOf(new Error('offline'))).toBeNull()
 })

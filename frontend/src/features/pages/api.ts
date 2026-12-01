@@ -401,6 +401,7 @@ export function useMovePreview(
     target: MoveTarget,
   ) => Promise<{
     move_change?: Schemas['ContentMoveChange'] | null
+    site_offline?: string | null
   }> = previewMove,
 ) {
   return useQuery({
@@ -411,6 +412,15 @@ export function useMovePreview(
     gcTime: 0,
     retry: false,
   })
+}
+
+/** The published site a refused move would have taken offline, if that is why it was refused. */
+export function siteOfflineOf(error: unknown): string | null {
+  if (!isApiError(error, 409) || error.code !== 'page.site_offline_confirmation_required') {
+    return null
+  }
+  const site = error.params.site_offline
+  return typeof site === 'string' ? site : null
 }
 
 /** The change a refused move carries (409 `page.widening_confirmation_required`), if any. */
@@ -489,7 +499,8 @@ export function useMovePage() {
                   path: { page_id: pageId },
                   header: undoReplayHeaders(queryClient, scope),
                 },
-                body: { parent_id: null, undo_token: token },
+                // Undo never takes a published site offline unannounced: it is refused instead.
+                body: { parent_id: null, undo_token: token, confirm_site_offline: false },
               }),
             )
             if (!isCurrent()) return false

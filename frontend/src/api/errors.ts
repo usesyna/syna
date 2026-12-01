@@ -90,6 +90,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'database.conversion_needs_full_access': 'conversionNeedsFullAccess',
   'database_property.ambiguous_person': 'ambiguousPerson',
   'database_property.person_choice_changed': 'personChoiceChanged',
+  'page.site_offline_confirmation_required': 'siteOfflineMove',
   'database_property.mapping_person_unavailable': 'mappingPersonUnavailable',
   'database_property.mapping_too_many_values': 'mappingTooManyValues',
   'database_property.conversion_undo_conflict': 'conversionUndoConflict',
@@ -195,6 +196,7 @@ type ErrorKey =
   | 'conversionNeedsFullAccess'
   | 'ambiguousPerson'
   | 'personChoiceChanged'
+  | 'siteOfflineMove'
   | 'mappingPersonUnavailable'
   | 'mappingTooManyValues'
   | 'conversionUndoConflict'

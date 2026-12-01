@@ -104,6 +104,7 @@ it.each([
           ...parent,
           applied: !body.dry_run,
           move_change: change,
+          site_offline: site,
           undo_token: null,
         })
       }

@@ -56,7 +56,9 @@ import {
   usePageChildren,
   useMovePage,
   previewMove,
+  siteOfflineOf,
   useUpdatePage,
+  wideningOf,
 } from '../api'
 import type { MoveTarget, PageNode, WhiteboardNode } from '../api'
 import { DuplicateItems } from '../DuplicateItems'
@@ -134,7 +136,10 @@ const dropClasses: Record<DropPosition, string> = {
 interface WideningMove {
   page: Moving
   target: MoveTarget
-  change: Schemas['ContentMoveChange']
+  /** Who gains access and which files stay, for a move to another project. */
+  change: Schemas['ContentMoveChange'] | null
+  /** The published site whose start page this move takes elsewhere. */
+  site: string | null
 }
 
 interface TreeContext {
@@ -232,10 +237,16 @@ export function ProjectPageTree({
           description: errorMessage(error),
         })
       const isBoard = item.kind === 'whiteboard'
+      // A site the preview did not show going offline is shown now, to confirm.
+      const refused = (error: unknown) => {
+        const site = siteOfflineOf(error)
+        if (site) setWidening({ page: item, target, change: wideningOf(error), site })
+        else failed(error)
+      }
       const apply = () =>
         isBoard
           ? moveBoard.mutate({ whiteboardId: item.id, target }, { onError: failed })
-          : moveMutation.mutate({ pageId: item.id, target }, { onError: failed })
+          : moveMutation.mutate({ pageId: item.id, target }, { onError: refused })
       if (!target.projectId) {
         apply()
         return
@@ -244,9 +255,10 @@ export function ProjectPageTree({
       const preview = isBoard ? previewWhiteboardMove : previewMove
       // Files that stay behind are named first too.
       preview(item.id, target).then((outcome) => {
-        const change = outcome.move_change
-        if (change && (change.widening || change.files_staying.length > 0 || change.site_offline))
-          setWidening({ page: item, target, change })
+        const change = outcome.move_change ?? null
+        const site = ('site_offline' in outcome ? outcome.site_offline : null) ?? null
+        if (change && (change.widening || change.files_staying.length > 0 || site))
+          setWidening({ page: item, target, change, site })
         else apply()
       }, failed)
     },
@@ -403,14 +415,14 @@ export function ProjectPageTree({
         }}
         title={t('move.title', { title: widening?.page.title || t('untitled') })}
         confirmLabel={
-          widening?.change.widening ? tCommon('widening.confirmMove') : t('move.submit')
+          widening?.change?.widening ? tCommon('widening.confirmMove') : t('move.submit')
         }
         pending={moveMutation.isPending || moveBoard.isPending}
         error={moveMutation.error ?? moveBoard.error}
         onConfirm={() => {
           if (!widening) return
           const done = { onSuccess: () => setWidening(null) }
-          const confirmWidening = widening.change.widening
+          const confirmWidening = Boolean(widening.change?.widening)
           if (widening.page.kind === 'whiteboard') {
             moveBoard.mutate(
               { whiteboardId: widening.page.id, target: widening.target, confirmWidening },
@@ -422,14 +434,21 @@ export function ProjectPageTree({
                 pageId: widening.page.id,
                 target: widening.target,
                 confirmWidening,
-                confirmSiteOffline: Boolean(widening.change.site_offline),
+                confirmSiteOffline: Boolean(widening.site),
               },
-              done,
+              {
+                ...done,
+                // The site went offline-bound since the preview: show it, then confirm again.
+                onError: (error) => {
+                  const site = siteOfflineOf(error)
+                  if (site) setWidening({ ...widening, change: wideningOf(error), site })
+                },
+              },
             )
           }
         }}
       >
-        {widening?.change.widening ? (
+        {widening?.change?.widening ? (
           <MoveAudience
             workspaceId={workspace.id}
             change={widening.change}
@@ -445,7 +464,7 @@ export function ProjectPageTree({
           />
         ) : null}
         {widening ? <FilesStaying workspaceId={workspace.id} change={widening.change} /> : null}
-        {widening ? <SiteGoingOffline change={widening.change} /> : null}
+        {widening ? <SiteGoingOffline site={widening.site} /> : null}
       </ConfirmDialog>
       {moving ? (
         <MoveDialog
