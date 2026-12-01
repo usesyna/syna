@@ -171,21 +171,29 @@ def _refusal(status_code: int, code: str, detail: str) -> JSONResponse:
     return JSONResponse({"detail": detail, "code": code, "params": {}}, status_code=status_code)
 
 
-class UploadedThroughLink(BaseModel):
-    """A file sent to an upload link: in a new block of its page, or in a row's Files cell."""
+class UploadedToPage(BaseModel):
+    """A file sent to an upload link, in a new block of its page."""
+
+    page_id: uuid.UUID
+    attachment_id: uuid.UUID
+    memory_item_id: uuid.UUID
+    block_id: str
+    url: str
+
+
+class UploadedToCell(BaseModel):
+    """A file sent to an upload link, added to a row's Files cell."""
 
     attachment_id: uuid.UUID
     memory_item_id: uuid.UUID
     url: str
-    page_id: uuid.UUID | None = None
-    block_id: str | None = None
-    row_id: uuid.UUID | None = None
-    property_id: str | None = None
+    row_id: uuid.UUID
+    property_id: str
 
 
 @router.put(
     "/mcp/uploads/{link}",
-    response_model=UploadedThroughLink,
+    response_model=UploadedToPage | UploadedToCell,
     responses={
         **errors.responses(401, 404, 409, 413, 422),
         400: {"model": errors.ErrorResponse, "description": "The upload was refused: see `code`."},
@@ -193,9 +201,8 @@ class UploadedThroughLink(BaseModel):
     openapi_extra={
         "requestBody": {
             "required": True,
-            "content": {
-                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
-            },
+            # The raw bytes of the file, described as the file downloads of the API are.
+            "content": {"application/octet-stream": {"schema": {}}},
         }
     },
 )

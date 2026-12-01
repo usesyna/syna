@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.mcp import tools
+from syna.mcp.router import UploadedToCell, UploadedToPage
 from syna.storage.backend import BlobNotFound, get_storage
 from syna.storage.models import Attachment
 
@@ -37,6 +38,8 @@ async def test_upload_link_adds_the_file_once(
 
     response = await anonymous.put(path, content=body)
     assert response.status_code == 200, response.text
+    # The answer has the shape the API schema describes.
+    UploadedToPage.model_validate(response.json())
     attachment = response.json()["attachment_id"]
     content = await world.editor.client.get(f"/attachments/{attachment}/content")
     assert content.status_code == 200
@@ -137,6 +140,8 @@ async def test_direct_and_link_uploads_append_to_row_cell(
     for result in [first.data, *(response.json() for response in responses)]:
         assert (result["row_id"], result["property_id"]) == (row["id"], prop)
         assert "block_id" not in result
+    for response in responses:
+        UploadedToCell.model_validate(response.json())
     saved = await get_row(actor, row)
     assert saved["version"] == row["version"] + 3
     saved_ids = [f["id"] for f in saved["values"][prop]]
