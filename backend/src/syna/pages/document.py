@@ -1059,9 +1059,23 @@ class NotText(ValueError):
     """A block holds something other than text: it cannot become part of a synced block."""
 
 
+def _plain_text(block: XmlElement) -> bool:
+    """Whether a block holds text only, which a synced block keeps: never a link or an
+    inline element such as a mention or a citation, which it would lose. Line breaks stay
+    as lines."""
+    return all(
+        node.get("type") == _LINE_BREAK
+        or (
+            node.get("type") == "text"
+            and not any(mark.get("type") == "link" for mark in node.get("marks", []))
+        )
+        for node in node_json(block).get("content", [])
+    )
+
+
 def _block_lines(container: XmlElement) -> list[str]:
     elements = _elements_of(container)
-    if not elements or elements[0].tag not in SYNCABLE_BLOCKS:
+    if not elements or elements[0].tag not in SYNCABLE_BLOCKS or not _plain_text(elements[0]):
         raise NotText("Only text blocks can be synced")
     lines = [node_text(elements[0])]
     for group in elements[1:]:

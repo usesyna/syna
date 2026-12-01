@@ -679,6 +679,24 @@ async def test_blocks_of_text_become_a_synced_block_in_their_place(
     assert (refused.status_code, refused.json()["code"]) == (422, "synced_block.not_text")
     assert await count_blocks(db) == before
 
+    # Nor does text holding what a synced block cannot keep: a mention, a link.
+    mention = text_block("mention", "paragraph", "See ")
+    mention["content"][0]["content"].append(
+        {"type": "pageMention", "attrs": {"pageId": page["id"]}}
+    )
+    link = text_block("link", "paragraph", "")
+    link["content"][0]["content"] = [
+        {"type": "text", "text": "the plan", "marks": [{"type": "link", "attrs": {"href": "x"}}]}
+    ]
+    await store(page["id"], mention, link)
+    for block_id in ("mention", "link"):
+        refused = await world.editor.client.post(url, json={"replace_ids": [block_id]})
+        assert (refused.status_code, refused.json()["code"]) == (422, "synced_block.not_text")
+    assert await count_blocks(db) == before
+    assert [
+        node["attrs"]["id"] for node in document.top_level_nodes(await stored_json(db, page["id"]))
+    ] == ["mention", "link"]
+
 
 async def test_a_change_refuses_when_the_original_moved_while_it_waited(
     world: World, api: Api, enabled: None
