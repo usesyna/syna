@@ -14,7 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import weblinks
 from syna.auth.models import User
 from syna.auth.principal import SessionPrincipalDep, principal_of_user
-from syna.databases.assigned import assigned_query, assignment_date, assignment_status_name
+from syna.databases.assigned import (
+    assigned_query,
+    assignment_date,
+    assignment_status_name,
+    parse_assignment_date,
+)
 from syna.databases.models import CalendarFeed
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
@@ -132,16 +137,23 @@ def _utc(value: datetime) -> str:
     return value.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
-def _dates(start: str, end: str | None) -> list[str]:
-    if len(start) == 10:
-        lines = ["DTSTART;VALUE=DATE:" + start.replace("-", "")]
-        last = date.fromisoformat(end or start)
-        if last < date.max:
-            lines.append("DTEND;VALUE=DATE:" + (last + timedelta(days=1)).strftime("%Y%m%d"))
+def _dates(value: object) -> list[str]:
+    if not isinstance(value, dict):
+        return []
+    start = parse_assignment_date(value.get("start"))
+    if start is None:
+        return []
+    end = parse_assignment_date(value.get("end"))
+    if isinstance(start, datetime):
+        lines = ["DTSTART:" + _utc(start)]
+        if isinstance(end, datetime) and end > start:
+            lines.append("DTEND:" + _utc(end))
         return lines
-    lines = ["DTSTART:" + _utc(datetime.fromisoformat(start))]
-    if end and end != start:
-        lines.append("DTEND:" + _utc(datetime.fromisoformat(end)))
+    lines = ["DTSTART;VALUE=DATE:" + start.isoformat().replace("-", "")]
+    if value.get("end") is None:
+        end = start
+    if end is not None and not isinstance(end, datetime) and start <= end < date.max:
+        lines.append("DTEND;VALUE=DATE:" + (end + timedelta(days=1)).strftime("%Y%m%d"))
     return lines
 
 
@@ -166,7 +178,7 @@ async def read_calendar_feed(secret: str, session: SessionDep) -> Response:
     stmt = (
         assigned_query(principal, access_scope_cte(principal))
         .join(Workspace, Workspace.id == Page.workspace_id)
-        .where(due["start"].astext.is_not(None))
+        .where(due["start"].astext.regexp_match(r"^\d{4}-\d{2}-\d{2}(T|$)"))
         .with_only_columns(
             Page.id,
             Page.title,
@@ -181,12 +193,15 @@ async def read_calendar_feed(secret: str, session: SessionDep) -> Response:
     for row_id, title, updated, workspace, project, value, status_name in await session.execute(
         stmt
     ):
+        dates = _dates(value)
+        if not dates:
+            continue
         lines.extend(
             (
                 "BEGIN:VEVENT",
                 f"UID:{row_id}@syna",
                 "DTSTAMP:" + _utc(updated),
-                *_dates(value["start"], value.get("end")),
+                *dates,
                 "SUMMARY:" + _escape(title),
                 "URL:" + weblinks.absolute(weblinks.page(workspace, project, row_id)),
                 "STATUS:CONFIRMED",

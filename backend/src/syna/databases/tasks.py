@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import jobs
 from syna.auth.models import User, UserKind
 from syna.auth.principal import principal_of_user
-from syna.databases.assigned import assigned_query, assignment_date
+from syna.databases.assigned import assigned_query, assignment_date, parse_assignment_date
 from syna.notifications import registry
 from syna.notifications.models import Notification, NotificationSettings
 from syna.pages.models import Page
@@ -42,6 +42,7 @@ async def remind_due_rows(session: AsyncSession, now: datetime) -> int:
         due = {
             uuid.uuid5(row_id, start): (row_id, workspace_id)
             for row_id, workspace_id, start in await session.execute(stmt)
+            if parse_assignment_date(start) is not None
         }
         if not due:
             continue

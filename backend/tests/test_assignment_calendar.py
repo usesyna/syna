@@ -1,10 +1,11 @@
 from datetime import UTC, datetime
+from uuid import UUID
 
 import pytest
 from sqlalchemy import select, update
 
 from syna.auth.models import User
-from syna.databases.models import CalendarFeed
+from syna.databases.models import CalendarFeed, DatabaseRow
 from syna.databases.tasks import remind_due_rows
 from syna.notifications.models import Notification
 from syna.security import hash_token
@@ -114,6 +115,50 @@ async def test_assignments_use_first_populated_date(world, anonymous, db):
         (both["id"], "2026-12-05"),
         (undated["id"], None),
     ]
+
+
+async def test_malformed_assignment_dates(world, anonymous, db, assignments):
+    row, due = assignments
+    valid = await row("Due today", "2026-12-01")
+    stored = {
+        "Text start": {"start": "garbage"},
+        "Impossible day": {"start": "2026-13-45"},
+        "Numeric start": {"start": 12345},
+        "Impossible time": {"start": "2026-12-01T10:99:00Z"},
+        "End of day": {"start": "2026-11-30T24:00:00Z"},
+        "Scalar date": "2026-12-01",
+        "Bad all-day end": {"start": "2026-12-03", "end": 0},
+        "Bad timed end": {"start": "2026-12-04T10:00:00Z", "end": "garbage"},
+    }
+    for title, value in stored.items():
+        created = await row(title)
+        record = await db.get(DatabaseRow, UUID(created["id"]))
+        record.values = {**record.values, due: value}
+    await db.commit()
+
+    assert await remind_due_rows(db, NOW) == 1
+    await db.commit()
+    notices = (await centre(world.editor))["items"]
+    assert [item["source"]["id"] for item in notices] == [valid["id"]]
+
+    issued = await world.editor.client.post(MANAGE)
+    assert issued.status_code == 201
+    calendar = await anonymous.get(issued.json()["url"])
+    assert calendar.status_code == 200
+    events = calendar.text.split("BEGIN:VEVENT")[1:]
+    assert len(events) == 3
+    assert any(f"UID:{valid['id']}@syna" in event for event in events)
+    for title, start in (
+        ("Bad all-day end", "DTSTART;VALUE=DATE:20261203"),
+        ("Bad timed end", "DTSTART:20261204T100000Z"),
+    ):
+        event = next(event for event in events if f"SUMMARY:{title}\r\n" in event)
+        assert start + "\r\n" in event
+        assert "DTEND" not in event
+
+    feed = await world.editor.client.get("/me/tasks/feed")
+    assert feed.status_code == 200, feed.text
+    assert {task["title"] for task in feed.json()["tasks"]} == {"Due today", *stored}
 
 
 async def test_only_a_browser_can_manage_its_secret(world, api, anonymous, db):

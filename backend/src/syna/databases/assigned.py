@@ -1,7 +1,8 @@
 """Personal assignments shared by My tasks, Home, Inbox and MCP."""
 
+import re
 import uuid
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 from pydantic import BaseModel
 from sqlalchemy import CTE, Date, DateTime, and_, case, cast, func, or_, select, true, tuple_
@@ -115,11 +116,31 @@ def assignment_date():
     )
 
 
+_DATE = r"^\d{4}-\d{2}-\d{2}$"
+_TIMESTAMP = r"^\d{4}-\d{2}-\d{2}T"
+
+
+def parse_assignment_date(value: object) -> date | datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        if re.fullmatch(_DATE, value):
+            return date.fromisoformat(value)
+        if re.match(_TIMESTAMP, value):
+            return datetime.fromisoformat(value).astimezone(UTC)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    return None
+
+
 def _due_day(zone: str):
     due = assignment_date()["start"].astext
     return case(
-        (func.length(due) == 10, due.cast(Date)),
-        else_=func.timezone(zone, due.cast(DateTime(timezone=True))).cast(Date),
+        (and_(due.regexp_match(_DATE), func.pg_input_is_valid(due, "date")), due.cast(Date)),
+        (
+            and_(due.regexp_match(_TIMESTAMP), func.pg_input_is_valid(due, "timestamptz")),
+            func.timezone(zone, due.cast(DateTime(timezone=True))).cast(Date),
+        ),
     )
 
 
