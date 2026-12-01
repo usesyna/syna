@@ -217,6 +217,12 @@ class Connector[ConfigT: BaseModel, SecretsT: BaseModel](ABC):
         """
         raise UnsupportedOperationError(f"{self.manifest.name} cannot be synchronized.")
 
+    async def authenticate_webhook(
+        self, ctx: Context[ConfigT, SecretsT], request: WebhookRequest
+    ) -> str | None:
+        """Verify the signature and return a delivery ID for deduplication before handling."""
+        return None
+
     async def handle_webhook(
         self, ctx: Context[ConfigT, SecretsT], request: WebhookRequest
     ) -> WebhookResult:

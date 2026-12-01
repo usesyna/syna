@@ -39,6 +39,7 @@ from syna_connector_sdk import (
     UnsupportedOperationError,
     WebhookRequest,
     WebhookResponse,
+    WebhookResult,
     open_context,
 )
 
@@ -575,7 +576,11 @@ async def _start(connection_id: uuid.UUID, trigger: RunTrigger, force: bool) -> 
                 message_params={},
             )
         )
-        if not connection.cursor and connection.full_sync_started_at is None:
+        # A Git cursor can retain just the host pin when a full import is requested.
+        pin_only = connection.connector_key == "git" and connection.cursor.keys() == {
+            "ssh_host_key"
+        }
+        if (not connection.cursor or pin_only) and connection.full_sync_started_at is None:
             connection.full_sync_started_at = now
         run = ConnectionRun(
             connection_id=connection.id,
@@ -967,6 +972,37 @@ async def _recent_rejections(session: AsyncSession, connection_id: uuid.UUID) ->
     return await session.scalar(select(func.count()).select_from(recent))
 
 
+async def _duplicate_delivery(
+    session: AsyncSession,
+    connection_id: uuid.UUID,
+    event_count: int,
+    response: WebhookResponse | None = None,
+) -> Received:
+    session.add(
+        WebhookDelivery(
+            connection_id=connection_id,
+            status=DeliveryStatus.DUPLICATE,
+            event_count=event_count,
+            message="Already received: ignored.",
+            message_code="connection.delivery.duplicate",
+        )
+    )
+    await session.flush()
+    return Received(DeliveryStatus.DUPLICATE, response=response)
+
+
+def _delivery_values(result: WebhookResult) -> dict[str, Any]:
+    pending = bool(result.events)
+    return {
+        "status": DeliveryStatus.PENDING if pending else DeliveryStatus.PROCESSED,
+        "events": [_encode(event) for event in result.events] if pending else None,
+        "event_count": len(result.events),
+        "processed_at": None if pending else func.now(),
+        "message": None if pending else "Nothing to import.",
+        "message_code": None if pending else "connection.delivery.nothing_to_import",
+    }
+
+
 async def receive_webhook(
     session: AsyncSession, connection: Connection, request: WebhookRequest
 ) -> Received:
@@ -975,9 +1011,39 @@ async def receive_webhook(
     Raises ``WebhookRejectedError`` (and other connector errors) after recording
     the rejected delivery; the caller commits in every case.
     """
+    delivery = (
+        insert(WebhookDelivery)
+        .values(connection_id=connection.id)
+        .on_conflict_do_nothing(index_elements=["connection_id", "delivery_id"])
+        .returning(WebhookDelivery.id)
+    )
+    stored = None
     try:
-        async with connection_context(connection) as (connector, ctx):
-            result = await connector.handle_webhook(ctx, request)
+        async with connection_context(connection, cursor=connection.cursor) as (connector, ctx):
+            early_id = None
+            if type(connector).authenticate_webhook is not Connector.authenticate_webhook:
+                early_id = await connector.authenticate_webhook(ctx, request)
+            if early_id:
+                async with session.begin_nested():
+                    stored = await session.scalar(
+                        delivery.values(delivery_id=early_id[:255], status=DeliveryStatus.PROCESSED)
+                    )
+                    if stored is None:
+                        count = await session.scalar(
+                            select(WebhookDelivery.event_count).where(
+                                WebhookDelivery.connection_id == connection.id,
+                                WebhookDelivery.delivery_id == early_id[:255],
+                            )
+                        )
+                        return await _duplicate_delivery(session, connection.id, count or 0)
+                    result = await connector.handle_webhook(ctx, request)
+                    await session.execute(
+                        update(WebhookDelivery)
+                        .where(WebhookDelivery.id == stored)
+                        .values(**_delivery_values(result))
+                    )
+            else:
+                result = await connector.handle_webhook(ctx, request)
     except Exception as exc:
         problem = problem_of(exc)
         # Anyone can send requests to the address: a few rejections an hour show the cause.
@@ -993,35 +1059,18 @@ async def receive_webhook(
             )
             await session.flush()
         raise
-    pending = bool(result.events)
-    stored = await session.scalar(
-        insert(WebhookDelivery)
-        .values(
-            connection_id=connection.id,
-            delivery_id=result.delivery_id[:255] if result.delivery_id else None,
-            status=DeliveryStatus.PENDING if pending else DeliveryStatus.PROCESSED,
-            events=[_encode(event) for event in result.events] if pending else None,
-            event_count=len(result.events),
-            processed_at=None if pending else func.now(),
-            message=None if pending else "Nothing to import.",
-            message_code=None if pending else "connection.delivery.nothing_to_import",
-        )
-        .on_conflict_do_nothing(index_elements=["connection_id", "delivery_id"])
-        .returning(WebhookDelivery.id)
-    )
     if stored is None:
-        session.add(
-            WebhookDelivery(
-                connection_id=connection.id,
-                status=DeliveryStatus.DUPLICATE,
-                event_count=len(result.events),
-                message="Already received: ignored.",
-                message_code="connection.delivery.duplicate",
+        stored = await session.scalar(
+            delivery.values(
+                delivery_id=result.delivery_id[:255] if result.delivery_id else None,
+                **_delivery_values(result),
             )
         )
-        await session.flush()
-        return Received(DeliveryStatus.DUPLICATE, response=result.response)
-    if not pending:
+        if stored is None:
+            return await _duplicate_delivery(
+                session, connection.id, len(result.events), result.response
+            )
+    if not result.events:
         return Received(DeliveryStatus.PROCESSED, response=result.response)
     return Received(DeliveryStatus.PENDING, stored, result.response)
 

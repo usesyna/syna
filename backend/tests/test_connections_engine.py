@@ -3,16 +3,20 @@
 import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import (
     AuthenticationError,
+    CheckResult,
     ConnectorError,
     ItemDelete,
+    ItemUpsert,
     RateLimitedError,
     TransientError,
+    WebhookRequest,
 )
 from syna_connector_sdk.testing import MockSource
 
@@ -22,9 +26,11 @@ from syna.connections.errors import ConnectionFailure
 from syna.connections.models import (
     ConnectionRun,
     ConnectionScope,
+    DeliveryStatus,
     RestrictedItem,
     RestrictionState,
     RunStatus,
+    WebhookDelivery,
 )
 from syna.errors import ApiError
 from syna.memory import service as memory_service
@@ -1033,3 +1039,85 @@ async def test_webhook_connector_happy_path(db: AsyncSession, world: World, anon
     [stored] = (await items_of(db, connection_id)).values()
     assert (stored.title, stored.body) == ("Deploy done", "Version 2 is live")
     assert stored.external_id.startswith("sha256:")
+
+
+@pytest.mark.parametrize("fail_first", [False, True])
+async def test_git_webhook_claim_skips_duplicates_and_can_be_retried(
+    db: AsyncSession, world: World, monkeypatch, fail_first: bool
+) -> None:
+    connector = registry.get_connector("git")
+    monkeypatch.setattr(connector, "check", AsyncMock(return_value=CheckResult.success("Ready")))
+    connection_id = await connect(
+        db,
+        world,
+        connector="git",
+        config={"url": "ssh://git@git.example/repo"},
+        secrets={"webhook_secret": WEBHOOK_SECRET},
+    )
+    connection = await load(db, connection_id)
+    connection.cursor = {"ssh_host_key": "saved"}
+    await db.commit()
+    events = [ItemUpsert(item(1))]
+    pushed = AsyncMock(return_value=events)
+    monkeypatch.setattr(connector, "_pushed", pushed)
+    handle = AsyncMock(wraps=connector.handle_webhook)
+    monkeypatch.setattr(connector, "handle_webhook", handle)
+    request = WebhookRequest(b"{}", {"X-Gitlab-Token": WEBHOOK_SECRET, "Webhook-Id": "123"})
+    if fail_first:
+        # A trust error propagates from handle_webhook (transient errors normally defer to sync).
+        handle.side_effect = ConnectorError("Host key changed")
+        with pytest.raises(ConnectorError, match="Host key changed"):
+            await engine.receive_webhook(db, connection, request)
+        await db.commit()
+        rejected = (await db.scalars(select(WebhookDelivery))).one()
+        assert rejected.status is DeliveryStatus.REJECTED
+        assert rejected.delivery_id is None
+        handle.side_effect = None
+    accepted = await engine.receive_webhook(db, connection, request)
+    assert accepted.status is DeliveryStatus.PENDING
+    await db.commit()
+    duplicate = await engine.receive_webhook(db, connection, request)
+    assert duplicate.status is DeliveryStatus.DUPLICATE
+    assert handle.await_count == 1 + fail_first
+    assert pushed.await_args.args[0].cursor == connection.cursor
+    stored = await db.get(WebhookDelivery, accepted.delivery)
+    assert stored.delivery_id == "webhook-id:123"
+    assert stored.event_count == 1
+    assert stored.events == [engine._encode(events[0])]
+    assert stored.message is None
+    assert stored.processed_at is None
+
+
+async def test_git_full_sync_and_settings_changes_preserve_host_trust(
+    db: AsyncSession, world: World, tmp_path, monkeypatch
+) -> None:
+    connector = registry.get_connector("git")
+    config = {"url": "ssh://git@127.0.0.1/repo"}
+    monkeypatch.setenv("SYNA_CONNECTOR_ALLOWED_HOSTS", "127.0.0.1")
+    monkeypatch.setenv("SYNA_CONNECTOR_CACHE_DIR", str(tmp_path / "empty"))
+    with monkeypatch.context() as setup:
+        setup.setattr(connector, "check", AsyncMock(return_value=CheckResult.success("Ready")))
+        connection_id = await connect(
+            db, world, connector="git", config=config, secrets={"ssh_private_key": "deploy"}
+        )
+    connection = await load(db, connection_id)
+    connection.cursor = {"commit": "old", "ssh_host_key": "saved"}
+    await db.commit()
+    await service.request_sync(db, world.admin.principal, connection_id, full=True)
+    assert connection.cursor == {"ssh_host_key": "saved"}
+
+    # An established legacy connection still requires its cache copy after changing settings.
+    connection.cursor = {"commit": "old"}
+    await db.commit()
+    await service.update_connection(
+        db, world.admin.principal, connection_id, {"config": {**config, "branch": "main"}}
+    )
+    await db.commit()
+    for step in (service.check, service.discover, service.estimate):
+        outcome = await step(connection)
+        assert not outcome.ok
+        assert "pin was lost" in outcome.message
+    run = await sync(connection_id)
+    assert run.full
+    assert run.status is RunStatus.FAILED
+    assert "pin was lost" in run.message

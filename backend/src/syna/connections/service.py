@@ -486,8 +486,7 @@ async def update_connection(
         config = _validate_config(connector, changes["config"])
         if config != connection.config:
             connection.config = config
-            connection.cursor = {}
-            connection.full_sync_started_at = None
+            _reset_sync_cursor(connection)
             engine.release_lease(connection)
             changed.append("config")
             if connection.state is ConnectionState.ACTIVE:
@@ -715,7 +714,9 @@ async def check(
 ) -> StepOutcome:
     """Do the credentials and the settings work? Asks the connector, with few requests."""
     try:
-        async with engine.connection_context(connection, transport=transport) as (connector, ctx):
+        async with engine.connection_context(
+            connection, cursor=connection.cursor, transport=transport
+        ) as (connector, ctx):
             result = await connector.check(ctx)
     except Exception as exc:
         return StepOutcome.failed(problem_of(exc))
@@ -735,7 +736,9 @@ async def discover(
 ) -> StepOutcome:
     """What the credentials can import, for the admin to choose from."""
     try:
-        async with engine.connection_context(connection, transport=transport) as (connector, ctx):
+        async with engine.connection_context(
+            connection, cursor=connection.cursor, transport=transport
+        ) as (connector, ctx):
             resources = await connector.discover(ctx)
     except Exception as exc:
         return StepOutcome.failed(problem_of(exc))
@@ -759,7 +762,9 @@ async def estimate(
 ) -> StepOutcome:
     """How much a first import brings in and how long it takes, roughly."""
     try:
-        async with engine.connection_context(connection, transport=transport) as (connector, ctx):
+        async with engine.connection_context(
+            connection, cursor=connection.cursor, transport=transport
+        ) as (connector, ctx):
             result = await connector.estimate(ctx)
     except Exception as exc:
         return StepOutcome.failed(problem_of(exc))
@@ -840,6 +845,15 @@ async def _schedule_now(session: AsyncSession, connection: Connection, trigger: 
     )
 
 
+def _reset_sync_cursor(connection: Connection) -> None:
+    # Keep an established Git connection recognizable even if its pin is only in the cache.
+    if connection.connector_key == "git" and connection.cursor:
+        connection.cursor = {"ssh_host_key": connection.cursor.get("ssh_host_key")}
+    else:
+        connection.cursor = {}
+    connection.full_sync_started_at = None
+
+
 async def request_sync(
     session: AsyncSession, principal: Principal, connection_id: uuid.UUID, *, full: bool = False
 ) -> Connection:
@@ -852,8 +866,7 @@ async def request_sync(
     if _running(connection):
         raise _conflict("An import of this connection is already running")
     if full:
-        connection.cursor = {}
-        connection.full_sync_started_at = None
+        _reset_sync_cursor(connection)
     await _schedule_now(session, connection, RunTrigger.MANUAL)
     await _emit(session, "request_sync", connection, full=full)
     return connection
