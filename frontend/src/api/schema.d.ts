@@ -4304,8 +4304,8 @@ export interface paths {
     put?: never
     /**
      * Connect Google Account
-     * @description Start connecting a Google account, for Google Meet calls: the browser then navigates
-     *     to `url`.
+     * @description Start connecting a Google account, for Google Meet calls or the calendar: the browser
+     *     then navigates to `url`.
      *
      *     Google sends the browser back to `/google/callback`, which lands on `next` with
      *     `google=connected` or `google_error=<code>` added. Each start is its own attempt, used
@@ -5821,6 +5821,32 @@ export interface paths {
      * @description How many people could read the item at another level. Changes nothing.
      */
     get: operations['preview_memory_item_level']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/items/{item_id}/prep': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Meeting Prep
+     * @description What the memory knows before a meeting of a calendar, for the caller.
+     *
+     *     The facts about each attendee and about the topic, related items and pages, the
+     *     previous meetings with the same people and their action items still open. It is
+     *     computed for the caller at every request, through their access: each entry cites an
+     *     item they can read. 404 `meeting_prep.not_a_meeting` for an item that is not an event
+     *     of a calendar.
+     */
+    get: operations['get_meeting_prep']
     put?: never
     post?: never
     delete?: never
@@ -16856,6 +16882,12 @@ export interface components {
     }
     /** GoogleAccountOut */
     GoogleAccountOut: {
+      /**
+       * Calendar
+       * @description A Google Calendar connection can sign in with it: the grant allows reading the calendar and the instance's Google OAuth client can use it now.
+       * @default false
+       */
+      calendar: boolean
       /** Connected */
       connected: boolean
       /** Connected At */
@@ -16878,6 +16910,11 @@ export interface components {
     }
     /** GoogleConnectIn */
     GoogleConnectIn: {
+      /**
+       * Features
+       * @description What the connection is for: `meet` (Google Meet calls) and `calendar` (reading the calendar, for a Google Calendar connection). What the connected account already allows is asked for again, so connecting for one feature keeps the others.
+       */
+      features?: ('meet' | 'calendar')[]
       /**
        * Next
        * @description The path of the app to land on afterwards (never another site).
@@ -18912,6 +18949,55 @@ export interface components {
        * @description The workspace where the link is about to be used: it is also checked against the hosts that workspace allows.
        */
       workspace_id?: string | null
+    }
+    /**
+     * MeetingPrep
+     * @description What the memory knows before a meeting, for the caller.
+     */
+    MeetingPrep: {
+      /** All Day */
+      all_day: boolean
+      /**
+       * Attendees
+       * @description Everyone invited but the caller and rooms, in the order of the invitation.
+       */
+      attendees: components['schemas']['PrepAttendee'][]
+      /**
+       * Conference
+       * @description The link of the video call, if any.
+       */
+      conference: string | null
+      /** End */
+      end: string | null
+      /**
+       * Facts
+       * @description Facts about the topic of the meeting.
+       */
+      facts: components['schemas']['PrepSource'][]
+      /** Links */
+      links: components['schemas']['PrepLink'][]
+      /** Location */
+      location: string | null
+      /**
+       * Open Actions
+       * @description Action items of those meetings still open, given to one of the attendees.
+       */
+      open_actions: components['schemas']['PrepAction'][]
+      /**
+       * Previous Meetings
+       * @description Meetings with some of the same people, the most recent first.
+       */
+      previous_meetings: components['schemas']['PrepSource'][]
+      /**
+       * Related
+       * @description Items and pages about the topic.
+       */
+      related: components['schemas']['PrepSource'][]
+      /**
+       * Start
+       * @description When it starts, in UTC (`2026-12-02T09:00:00Z`), or its day when all-day.
+       */
+      start: string | null
     }
     /** MemberAdd */
     MemberAdd: {
@@ -21403,6 +21489,82 @@ export interface components {
       muted_until?: string | null
       /** @description Defaults: `all` in direct conversations, `mentions` in channels. */
       notify?: components['schemas']['NotifyLevel'] | null
+    }
+    /** PrepAction */
+    PrepAction: {
+      /** @description The meeting it was written in. */
+      meeting: components['schemas']['PrepSource']
+      /**
+       * Owner Name
+       * @description Who the meeting gave it to, as it was written.
+       */
+      owner_name: string | null
+      /** Text */
+      text: string
+    }
+    /** PrepAttendee */
+    PrepAttendee: {
+      /** Email */
+      email: string | null
+      /**
+       * Facts
+       * @description Facts the caller can read about them.
+       */
+      facts: components['schemas']['PrepSource'][]
+      /** Name */
+      name: string | null
+      /** Organizer */
+      organizer: boolean
+      /**
+       * Response
+       * @description What they answered: `accepted`, `tentative`, `declined` or `needsAction`.
+       */
+      response: string | null
+      /**
+       * User Id
+       * @description The member of the workspace with this email, when there is one.
+       */
+      user_id: string | null
+    }
+    /** PrepLink */
+    PrepLink: {
+      /** Label */
+      label: string
+      /** Url */
+      url: string
+    }
+    /**
+     * PrepSource
+     * @description An item the caller can read, cited by an entry of the prep.
+     */
+    PrepSource: {
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string
+      /** Item Type */
+      item_type: string
+      kind: components['schemas']['MemoryKind']
+      /**
+       * Occurred At
+       * Format: date-time
+       */
+      occurred_at: string
+      /**
+       * Page Id
+       * @description Set when the item mirrors a page: open it.
+       */
+      page_id: string | null
+      /**
+       * Snippet
+       * @description The passage that matched, as plain text.
+       */
+      snippet: string | null
+      /** Source Type */
+      source_type: string
+      /** Title */
+      title: string | null
     }
     /** PresenceOut */
     PresenceOut: {
@@ -46582,6 +46744,55 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_meeting_prep: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MeetingPrep']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

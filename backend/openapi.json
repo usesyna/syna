@@ -16654,6 +16654,12 @@
       },
       "GoogleAccountOut": {
         "properties": {
+          "calendar": {
+            "default": false,
+            "description": "A Google Calendar connection can sign in with it: the grant allows reading the calendar and the instance's Google OAuth client can use it now.",
+            "title": "Calendar",
+            "type": "boolean"
+          },
           "connected": {
             "title": "Connected",
             "type": "boolean"
@@ -16701,6 +16707,7 @@
           "email",
           "scopes",
           "meet",
+          "calendar",
           "connected_at"
         ],
         "title": "GoogleAccountOut",
@@ -16708,6 +16715,20 @@
       },
       "GoogleConnectIn": {
         "properties": {
+          "features": {
+            "description": "What the connection is for: `meet` (Google Meet calls) and `calendar` (reading the calendar, for a Google Calendar connection). What the connected account already allows is asked for again, so connecting for one feature keeps the others.",
+            "items": {
+              "enum": [
+                "meet",
+                "calendar"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Features",
+            "type": "array"
+          },
           "next": {
             "anyOf": [
               {
@@ -21534,6 +21555,123 @@
           "url"
         ],
         "title": "MeetingLinkUpdate",
+        "type": "object"
+      },
+      "MeetingPrep": {
+        "description": "What the memory knows before a meeting, for the caller.",
+        "properties": {
+          "all_day": {
+            "title": "All Day",
+            "type": "boolean"
+          },
+          "attendees": {
+            "description": "Everyone invited but the caller and rooms, in the order of the invitation.",
+            "items": {
+              "$ref": "#/components/schemas/PrepAttendee"
+            },
+            "title": "Attendees",
+            "type": "array"
+          },
+          "conference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The link of the video call, if any.",
+            "title": "Conference"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "facts": {
+            "description": "Facts about the topic of the meeting.",
+            "items": {
+              "$ref": "#/components/schemas/PrepSource"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/PrepLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "open_actions": {
+            "description": "Action items of those meetings still open, given to one of the attendees.",
+            "items": {
+              "$ref": "#/components/schemas/PrepAction"
+            },
+            "title": "Open Actions",
+            "type": "array"
+          },
+          "previous_meetings": {
+            "description": "Meetings with some of the same people, the most recent first.",
+            "items": {
+              "$ref": "#/components/schemas/PrepSource"
+            },
+            "title": "Previous Meetings",
+            "type": "array"
+          },
+          "related": {
+            "description": "Items and pages about the topic.",
+            "items": {
+              "$ref": "#/components/schemas/PrepSource"
+            },
+            "title": "Related",
+            "type": "array"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it starts, in UTC (`2026-12-02T09:00:00Z`), or its day when all-day.",
+            "title": "Start"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "all_day",
+          "location",
+          "conference",
+          "links",
+          "attendees",
+          "facts",
+          "related",
+          "previous_meetings",
+          "open_actions"
+        ],
+        "title": "MeetingPrep",
         "type": "object"
       },
       "MemberAdd": {
@@ -27568,6 +27706,202 @@
           }
         },
         "title": "PreferencesUpdate",
+        "type": "object"
+      },
+      "PrepAction": {
+        "properties": {
+          "meeting": {
+            "$ref": "#/components/schemas/PrepSource",
+            "description": "The meeting it was written in."
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the meeting gave it to, as it was written.",
+            "title": "Owner Name"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "owner_name",
+          "meeting"
+        ],
+        "title": "PrepAction",
+        "type": "object"
+      },
+      "PrepAttendee": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "facts": {
+            "description": "Facts the caller can read about them.",
+            "items": {
+              "$ref": "#/components/schemas/PrepSource"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "organizer": {
+            "title": "Organizer",
+            "type": "boolean"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What they answered: `accepted`, `tentative`, `declined` or `needsAction`.",
+            "title": "Response"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The member of the workspace with this email, when there is one.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "user_id",
+          "response",
+          "organizer",
+          "facts"
+        ],
+        "title": "PrepAttendee",
+        "type": "object"
+      },
+      "PrepLink": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "label"
+        ],
+        "title": "PrepLink",
+        "type": "object"
+      },
+      "PrepSource": {
+        "description": "An item the caller can read, cited by an entry of the prep.",
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_type": {
+            "title": "Item Type",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MemoryKind"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the item mirrors a page: open it.",
+            "title": "Page Id"
+          },
+          "snippet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The passage that matched, as plain text.",
+            "title": "Snippet"
+          },
+          "source_type": {
+            "title": "Source Type",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "item_id",
+          "kind",
+          "title",
+          "page_id",
+          "source_type",
+          "item_type",
+          "occurred_at",
+          "snippet"
+        ],
+        "title": "PrepSource",
         "type": "object"
       },
       "PresenceOut": {
@@ -63917,7 +64251,7 @@
     },
     "/api/v1/google/connect": {
       "post": {
-        "description": "Start connecting a Google account, for Google Meet calls: the browser then navigates\nto `url`.\n\nGoogle sends the browser back to `/google/callback`, which lands on `next` with\n`google=connected` or `google_error=<code>` added. Each start is its own attempt, used\nonce and only by the browser session that started it, for ten minutes. 409\n`google.not_configured` when the instance has no Google OAuth client.",
+        "description": "Start connecting a Google account, for Google Meet calls or the calendar: the browser\nthen navigates to `url`.\n\nGoogle sends the browser back to `/google/callback`, which lands on `next` with\n`google=connected` or `google_error=<code>` added. Each start is its own attempt, used\nonce and only by the browser session that started it, for ten minutes. 409\n`google.not_configured` when the instance has no Google OAuth client.",
         "operationId": "connect_google_account",
         "requestBody": {
           "content": {
@@ -71522,6 +71856,78 @@
         "summary": "Preview Memory Item Level",
         "tags": [
           "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/items/{item_id}/prep": {
+      "get": {
+        "description": "What the memory knows before a meeting of a calendar, for the caller.\n\nThe facts about each attendee and about the topic, related items and pages, the\nprevious meetings with the same people and their action items still open. It is\ncomputed for the caller at every request, through their access: each entry cites an\nitem they can read. 404 `meeting_prep.not_a_meeting` for an item that is not an event\nof a calendar.",
+        "operationId": "get_meeting_prep",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingPrep"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Meeting Prep",
+        "tags": [
+          "meeting-prep"
         ]
       }
     },
