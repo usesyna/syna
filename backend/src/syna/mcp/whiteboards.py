@@ -605,8 +605,9 @@ async def _draw[T](
             },
             committed_result=None
             if report is None
+            # From the argument: the call's rows may be expired or detached by then.
             else lambda version: report(
-                {"id": str(found.whiteboard.id), "version": version}, result["value"]
+                {"id": str(whiteboard_id), "version": version}, result["value"]
             ),
         )
     except DocumentTooLarge as too_large:

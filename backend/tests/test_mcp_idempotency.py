@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.auth.principal import principal_of_token
+from syna.auth.principal import Principal, principal_of_token
 from syna.db import SessionLocal, engine
 from syna.mcp import idempotency, tools
 from syna.mcp import tasks as mcp_tasks
@@ -19,6 +19,8 @@ from syna.mcp.models import McpIdempotencyKey
 from syna.messaging.models import Message, ScheduledMessage
 from syna.pages.models import Page
 from syna.storage.models import Attachment
+from syna.whiteboards import service as board_service
+from syna.whiteboards.realtime import rooms as board_rooms
 
 from .conftest import Api, World, wait_for_waiters
 from .mcp_support import call, connect, ok
@@ -651,3 +653,46 @@ async def test_a_drawing_lost_after_its_room_commit_is_replayed(api: Api, world:
     assert read.data["element_count"] == 1
     [element] = read.data["elements"]
     assert again.data["created"] == [{"id": element["id"], "ref": "s"}]
+
+
+async def _principal(token: dict) -> Principal:
+    async with SessionLocal() as session:
+        principal = await principal_of_token(session, uuid.UUID(token["id"]))
+    assert principal is not None
+    return principal
+
+
+async def test_a_drawing_whose_store_failed_is_drawn_once_while_the_board_is_open(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        board = (await ok(client, "create_whiteboard", project_id=world.general, title="W")).data[
+            "whiteboard"
+        ]
+    arguments = {
+        "whiteboard_id": board["id"],
+        "elements": [{"kind": "sticky", "x": 0, "y": 0, "text": "Once"}],
+        "idempotency_key": "f",
+    }
+    principal = await _principal(token)
+    store = board_service.store_content
+    failures = [OSError("the disk is gone")]
+
+    async def fail_once(*args, **kwargs):
+        if failures:
+            raise failures.pop()
+        return await store(*args, **kwargs)
+
+    monkeypatch.setattr(board_service, "store_content", fail_once)
+    # Someone else has the board open: the room outlives the call that failed.
+    async with board_rooms.open(uuid.UUID(board["id"])):
+        failed = await invoke(principal, tools.MCP, "add_whiteboard_elements", arguments)
+        assert failed.error is not None
+        # The request's session is closed: a save of the room must not need it.
+        await board_rooms.flush(uuid.UUID(board["id"]))
+        async with connect(token["token"]) as client:
+            await ok(client, "add_whiteboard_elements", **arguments)
+            read = await ok(client, "get_whiteboard", whiteboard_id=board["id"])
+
+    assert read.data["element_count"] == 1
