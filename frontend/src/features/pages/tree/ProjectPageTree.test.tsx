@@ -69,7 +69,15 @@ it.each([null, 'parent'])('creates an HTML page in the tree under %s', async (pa
   )
 })
 
-it('names the files that stay behind before a dragged page moves to another project', async () => {
+it.each([
+  [
+    'files that stay behind',
+    [{ id: 'a1', name: 'shared.pdf' }],
+    null,
+    /1 file stays in General.*shared\.pdf/,
+  ],
+  ['site that goes offline', [], 'engineering', /published site \/s\/engineering/],
+])('names the %s before a dragged page moves to another project', async (_, files, site, note) => {
   const lab = { id: 'lab', slug: 'lab', name: 'Lab', role: 'editor' } as Project
   const change = {
     from_project_id: project.id,
@@ -78,7 +86,8 @@ it('names the files that stay behind before a dragged page moves to another proj
     gained_total: 0,
     gained_access: [],
     widening: false,
-    files_staying: [{ id: 'a1', name: 'shared.pdf' }],
+    files_staying: files,
+    site_offline: site,
   }
   const moves: unknown[] = []
   vi.stubGlobal(
@@ -124,8 +133,7 @@ it('names the files that stay behind before a dragged page moves to another proj
   fireEvent.drop(row)
 
   const dialog = await screen.findByRole('dialog')
-  await waitFor(() => expect(dialog).toHaveTextContent(/1 file stays in General/))
-  expect(dialog).toHaveTextContent('shared.pdf')
+  await waitFor(() => expect(dialog).toHaveTextContent(note))
   expect(moves).toEqual([])
   fireEvent.click(screen.getByRole('button', { name: 'Move here' }))
   await waitFor(() => expect(moves).toEqual([expect.objectContaining({ confirm_widening: false })]))

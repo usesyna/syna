@@ -21,7 +21,7 @@ const change: Schemas['ContentMoveChange'] = {
     { id: 'a1', name: 'shared.pdf' },
     { id: 'a2', name: null },
   ],
-  site_offline: null,
+  site_offline: 'engineering',
 }
 
 vi.mock('@/api/hooks', () => ({
@@ -74,11 +74,13 @@ describe('MoveDialog', () => {
     expect(list).toHaveClass('overflow-y-auto')
     expect(list.parentElement).not.toHaveClass('overflow-y-auto')
     expect(list).not.toContainElement(note)
+    expect(screen.getByText(/start page of the published site \/s\/engineering/)).toBeVisible()
   })
 
   it('says nothing about files within the same project', async () => {
     renderDialog()
     await userEvent.click(screen.getByText('Top level of General'))
     expect(screen.queryByText(/stay in General/)).toBeNull()
+    expect(screen.queryByText(/published site/)).toBeNull()
   })
 })

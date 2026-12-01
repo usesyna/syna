@@ -25,6 +25,7 @@ import {
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
+import { sitePath } from '@/features/sites/api'
 import { previewWhiteboardMove, useMoveWhiteboard } from '@/features/whiteboards/api'
 import { isPageNode, usePageChildren, useMovePage, useMovePreview, wideningOf } from '../api'
 import type { PageNode } from '../api'
@@ -176,7 +177,8 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
               />
             ) : null}
             {crossing ? <FilesStaying workspaceId={workspace.id} change={change} /> : null}
-              {raisedTo ? (
+            {crossing ? <SiteGoingOffline change={change} /> : null}
+            {raisedTo ? (
               <Callout tone="warning">
                 {t('move.raised', { level: levelName(raisedTo, tCommon) })}
               </Callout>
@@ -222,6 +224,21 @@ export function FilesStaying({
     <Callout tone="warning">
       {t('move.filesStay', { count: files.length, project: project?.name ?? '' })}{' '}
       {files.map((file) => file.name ?? t('move.privateFile')).join(', ')}
+    </Callout>
+  )
+}
+
+/** The published site of the project left behind goes offline when its start page moves. */
+export function SiteGoingOffline({
+  change,
+}: {
+  change: Schemas['ContentMoveChange'] | null | undefined
+}) {
+  const { t } = useTranslation('pages')
+  if (!change?.site_offline) return null
+  return (
+    <Callout tone="warning">
+      {t('move.siteOffline', { path: sitePath(change.site_offline) })}
     </Callout>
   )
 }

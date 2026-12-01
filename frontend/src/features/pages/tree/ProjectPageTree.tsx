@@ -71,7 +71,7 @@ import { isProjectCurrent } from '@/features/sidebar/places'
 import { useArrangeSlot } from '@/features/sidebar/slot'
 import { dropPosition, dropTarget, stepTarget } from './drop'
 import type { DropPosition, DropRow } from './drop'
-import { FilesStaying, MoveDialog } from './MoveDialog'
+import { FilesStaying, MoveDialog, SiteGoingOffline } from './MoveDialog'
 
 // Long lists open a page of rows at a time.
 const BATCH = 50
@@ -245,7 +245,7 @@ export function ProjectPageTree({
       // Files that stay behind are named first too.
       preview(item.id, target).then((outcome) => {
         const change = outcome.move_change
-        if (change && (change.widening || change.files_staying.length > 0))
+        if (change && (change.widening || change.files_staying.length > 0 || change.site_offline))
           setWidening({ page: item, target, change })
         else apply()
       }, failed)
@@ -440,6 +440,7 @@ export function ProjectPageTree({
           />
         ) : null}
         {widening ? <FilesStaying workspaceId={workspace.id} change={widening.change} /> : null}
+        {widening ? <SiteGoingOffline change={widening.change} /> : null}
       </ConfirmDialog>
       {moving ? (
         <MoveDialog
