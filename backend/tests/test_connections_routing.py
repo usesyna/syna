@@ -13,6 +13,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import ItemUpsert
 
+from syna import permissions
 from syna.audiences.models import AudienceMember
 from syna.connections import engine, service, tasks
 from syna.connections.models import (
@@ -1263,6 +1264,27 @@ async def test_an_instance_connection_goes_through_its_lifecycle_with_instance_a
     response = await world.owner.client.delete(url, params={"items": "keep"})
     assert response.status_code == 204
     assert await db.get(Connection, connection_id) is None
+
+
+async def test_an_instance_connection_never_asks_workspace_members_for_attention(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch)
+    connection_id = await create_instance(world, project_id=world.general)
+    await db.execute(
+        update(Connection).where(Connection.id == connection_id).values(state=ConnectionState.ERROR)
+    )
+    await db.commit()
+    principal = world.admin.principal
+    scope = permissions.access_scope_cte(principal)
+
+    found = await db.scalars(
+        select(Connection.id).join_from(
+            Connection, scope, service.needs_attention(principal, scope)
+        )
+    )
+
+    assert connection_id not in set(found)
 
 
 async def test_an_instance_connection_without_a_default_project_is_listed_without_one(

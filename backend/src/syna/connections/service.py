@@ -207,7 +207,8 @@ def needs_attention(principal: Principal, scope: CTE) -> ColumnElement[bool]:
                 Connection.scope == ConnectionScope.PERSONAL,
                 Connection.owner_id == principal.user_id,
             ),
-            and_(Connection.scope != ConnectionScope.PERSONAL, scope.c.role.in_(editors)),
+            # Instance connections are for instance admins, whatever their default project.
+            and_(Connection.scope == ConnectionScope.SHARED, scope.c.role.in_(editors)),
         ),
         or_(
             Connection.state == ConnectionState.ERROR,
