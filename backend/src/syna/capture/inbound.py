@@ -30,11 +30,14 @@ What happens to a message
 For each capture address among its recipients:
 
 * A person's: only mail from the address of their account is kept, and only when the
-  receiving server did not judge the sender forged (``mail.authenticated``). It lands
-  in their captures with its subject, its text and its files, once per Message-ID.
-* A workspace's: the connection must be active. Senders outside its allowed list are
-  refused, or held (the item is restricted: it stays at the top level of the
-  workspace, or waits unrouted for a person when the connection routes). The message
+  receiving server verified that address (``mail.authenticated``: DMARC, or SPF or DKIM
+  for the sender's own domain; ``SYNA_CAPTURE_MAIL_AUTHSERV_ID`` names the server whose
+  results count). It lands in their captures with its subject, its text and its files,
+  once per Message-ID.
+* A workspace's: the connection must be active. Mail claiming an allowed sender that
+  the receiving server did not verify is refused. Other senders are refused, or held
+  (the item is restricted: it stays at the top level of the workspace, or waits
+  unrouted for a person when the connection routes). The message
   becomes one ``email`` item, queued as a delivery of the connection and written
   through its routing rules (``syna.connections.routing``), with the fields
   ``sender``, ``sender_domain``, ``sender_known``, ``subject``, ``recipients``,
@@ -270,18 +273,19 @@ async def _to_connection(
     except ValidationError:
         outcome.refused += 1
         return
-    if not mail.authenticated(message.authentication):
+    known = config.allows(message.sender)
+    if known and not mail.authenticated(message.authentication):
+        # The From of an allowed sender is only believed when the receiving server says so.
         await engine.record_refusal(
             session,
             connection,
             Sentence(
                 "connection.delivery.sender_unverified",
-                "Refused: the receiving server judged the sender's address forged.",
+                "Refused: the receiving server did not verify the sender's address.",
             ),
         )
         outcome.refused += 1
         return
-    known = config.allows(message.sender)
     if not known and config.unknown_senders == "refuse":
         sender = message.sender or "?"
         await engine.record_refusal(
@@ -413,7 +417,11 @@ async def _get(
 
 
 def _results(value: Any) -> dict[str, str] | None:
-    """The authentication results Resend reports, as ``mail.authentication`` reads them."""
+    """The authentication results Resend reports, as ``mail.authentication`` reads them.
+
+    Resend does not say which domain SPF and DKIM checked, so only its DMARC verdict can
+    vouch for the From address; their passes count as unaligned.
+    """
     if not isinstance(value, dict):
         return None
     results = {}
@@ -422,7 +430,8 @@ def _results(value: Any) -> dict[str, str] | None:
         if isinstance(result, dict):
             result = result.get("result") or result.get("status")
         if isinstance(result, str):
-            results[method] = result.lower()
+            result = result.lower()
+            results[method] = mail.UNALIGNED if result == "pass" and method != "dmarc" else result
     return results or None
 
 

@@ -756,7 +756,7 @@
         "dropped": "Non importata: nel frattempo la connessione è stata messa in pausa o rimossa.",
         "retry_later": "{{cause}} La consegna verrà ritentata più tardi.",
         "sender_refused": "Rifiutata la posta da {{sender}}: il mittente non è autorizzato.",
-        "sender_unverified": "Rifiutata: il server ricevente ha giudicato falso l'indirizzo del mittente."
+        "sender_unverified": "Rifiutata: il server ricevente non ha verificato l'indirizzo del mittente."
       },
       "item": {
         "invalid": "Questo elemento non ha potuto essere salvato: campi non validi ({{fields}}).",

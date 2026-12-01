@@ -756,7 +756,7 @@
         "dropped": "Not imported: the connection was paused or removed meanwhile.",
         "retry_later": "{{cause}} The delivery is tried again later.",
         "sender_refused": "Refused mail from {{sender}}: the sender is not allowed.",
-        "sender_unverified": "Refused: the receiving server judged the sender's address forged."
+        "sender_unverified": "Refused: the receiving server did not verify the sender's address."
       },
       "item": {
         "invalid": "This item could not be stored: invalid {{fields}}.",

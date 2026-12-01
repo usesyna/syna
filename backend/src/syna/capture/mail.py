@@ -17,6 +17,7 @@ from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 
 from syna_connector_imap.text import html_to_text
 
+from syna.config import get_settings
 from syna.storage.service import safe_content_type, safe_file_name
 
 MAX_MAIL_BYTES = 40 * 2**20
@@ -37,7 +38,17 @@ _RECIPIENT_HEADERS = (
     "To",
     "Cc",
 )
-_AUTH_RESULT = re.compile(r"\b(spf|dkim|dmarc)\s*=\s*([a-z]+)", re.IGNORECASE)
+_AUTH_METHOD = re.compile(r"\s*([a-z0-9-]+)\s*=\s*([a-z]+)", re.IGNORECASE)
+_AUTH_PROPERTY = re.compile(r'\b([a-z]+\.[a-z-]+)\s*=\s*("[^"]*"|[^\s;]+)', re.IGNORECASE)
+_AUTH_COMMENT = re.compile(r"\([^()]*\)")
+# The property naming the domain each method checked, as the receiving server reports it.
+_CHECKED_DOMAIN = {
+    "spf": ("smtp.mailfrom",),
+    "dkim": ("header.d", "header.i"),
+    "dmarc": ("header.from",),
+}
+# A pass for a domain other than the sender's: it says nothing of the From address.
+UNALIGNED = "unaligned"
 
 
 def new_token() -> str:
@@ -78,7 +89,8 @@ class Mail:
     files: list[MailFile]
     message_id: str | None
     date: datetime | None
-    # spf, dkim and dmarc as the receiving server judged them: pass, fail, none...
+    # spf, dkim and dmarc as the receiving server judged them: pass (for the sender's own
+    # domain), unaligned, fail, none...
     authentication: dict[str, str] = field(default_factory=dict)
     # Files left out: beyond MAX_FILES.
     files_dropped: int = 0
@@ -101,32 +113,83 @@ def _addresses(message: EmailMessage, names: tuple[str, ...]) -> list[str]:
     )
 
 
-def authentication(message: EmailMessage) -> dict[str, str]:
-    """The results the server that received the message wrote, from its topmost
-    ``Authentication-Results``. A forged one further down is never read; a forged one on
-    top can only claim what a missing one would let through anyway."""
-    header = message.get("Authentication-Results")
+def _trusted_results(message: EmailMessage, authserv_id: str | None) -> str | None:
+    """The ``Authentication-Results`` to believe, comments removed: the topmost one, or with
+    ``authserv_id`` the topmost one that server wrote (RFC 8601). A sender can write such a
+    header too; only the receiving server's own is worth anything."""
+    for value in message.get_all("Authentication-Results", []):
+        header = str(value)
+        while (stripped := _AUTH_COMMENT.sub(" ", header)) != header:
+            header = stripped
+        server = header.partition(";")[0].split()
+        if authserv_id is None or (server and server[0].lower() == authserv_id.lower()):
+            return header
+    return None
+
+
+def _aligned(checked: str | None, sender_domain: str | None) -> bool:
+    """Whether a domain a method checked is the sender's, or a parent or child of it."""
+    if not checked or not sender_domain or "." not in checked:
+        return False
+    return (
+        checked == sender_domain
+        or sender_domain.endswith("." + checked)
+        or checked.endswith("." + sender_domain)
+    )
+
+
+def authentication(
+    message: EmailMessage, sender_domain: str | None, authserv_id: str | None = None
+) -> dict[str, str]:
+    """spf, dkim and dmarc as the receiving server judged them, from the header
+    :func:`_trusted_results` picks.
+
+    A pass counts only for the sender's own domain: an SPF pass for the envelope domain of
+    someone else, or a DKIM signature of another domain, is recorded as :data:`UNALIGNED`.
+    """
+    header = _trusted_results(message, authserv_id)
     if header is None:
         return {}
     results: dict[str, str] = {}
-    for method, result in _AUTH_RESULT.findall(str(header)):
-        method, result = method.lower(), result.lower()
+    for statement in header.split(";")[1:]:
+        found = _AUTH_METHOD.match(statement)
+        if found is None or found[1].lower() not in _CHECKED_DOMAIN:
+            continue
+        method, result = found[1].lower(), found[2].lower()
+        properties = {name.lower(): value for name, value in _AUTH_PROPERTY.findall(statement)}
+        checked = next(
+            (
+                properties[name].strip('"').rpartition("@")[2].strip().rstrip(".").lower()
+                for name in _CHECKED_DOMAIN[method]
+                if properties.get(name)
+            ),
+            None,
+        )
+        # DMARC judges the From domain by definition; it may not repeat it.
+        if result == "pass" and not (
+            _aligned(checked, sender_domain) or (method == "dmarc" and checked is None)
+        ):
+            result = UNALIGNED
         # Several DKIM signatures: one that passes is enough.
         if results.get(method) != "pass":
             results[method] = result
     return results
 
 
-def authenticated(results: dict[str, str]) -> bool:
+def authenticated(results: dict[str, str], *, required: bool | None = None) -> bool:
     """Whether the receiving server's judgement leaves the sender's address believable.
 
-    A DMARC failure refuses; so do SPF and DKIM both judged and neither passing, unless
-    DMARC passed. Without any result (a server that does not say) the mail is read.
+    DMARC passing, or SPF or DKIM passing for the sender's own domain, is needed; a DMARC
+    failure refuses whatever else passed. Without any result (a server that does not say)
+    the mail is refused unless ``SYNA_CAPTURE_MAIL_REQUIRE_AUTHENTICATION`` is off.
     """
+    if not results:
+        if required is None:
+            required = get_settings().capture_mail_require_authentication
+        return not required
     if results.get("dmarc") == "fail":
         return False
-    judged = [results[method] for method in ("spf", "dkim") if method in results]
-    return not judged or "pass" in judged or results.get("dmarc") == "pass"
+    return "pass" in results.values()
 
 
 def _text(message: EmailMessage) -> str:
@@ -195,11 +258,12 @@ def parse(raw: bytes) -> Mail:
         raise Unreadable("The message has no headers")
     try:
         name, sender = parseaddr(str(message.get("From", "")))
+        sender = sender.strip().lower() if "@" in sender else ""
         subject = " ".join(str(message.get("Subject", "")).split())
         message_id = str(message.get("Message-ID", "")).strip() or None
         files, dropped = _files(message)
         return Mail(
-            sender=sender.strip().lower() if "@" in sender else None,
+            sender=sender or None,
             sender_name=name.strip() or None,
             subject=subject[:500],
             recipients=_addresses(message, _RECIPIENT_HEADERS),
@@ -209,7 +273,11 @@ def parse(raw: bytes) -> Mail:
             files_dropped=dropped,
             message_id=message_id[:255] if message_id else None,
             date=_date(message),
-            authentication=authentication(message),
+            authentication=authentication(
+                message,
+                sender.rpartition("@")[2] or None,
+                get_settings().capture_mail_authserv_id,
+            ),
         )
     except Unreadable:
         raise

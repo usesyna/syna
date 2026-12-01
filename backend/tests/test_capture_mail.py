@@ -56,11 +56,16 @@ def message(
     html: str | None = None,
     files: list[tuple[str, str, bytes]] = (),
     message_id: str | None = None,
-    headers: dict[str, str] | None = None,
+    headers: dict[str, str | None] | None = None,
 ) -> bytes:
     mail_message = EmailMessage()
-    for name, value in (headers or {}).items():
-        mail_message[name] = value
+    headers = dict(headers or {})
+    # As the receiving server writes it for mail that passes DMARC.
+    domain = sender.rpartition("@")[2].lower()
+    headers.setdefault("Authentication-Results", f"mx.{DOMAIN}; dmarc=pass header.from={domain}")
+    for name, value in headers.items():
+        if value is not None:
+            mail_message[name] = value
     mail_message["From"] = f"Sender <{sender}>"
     mail_message["To"] = to
     mail_message["Subject"] = subject
@@ -144,12 +149,69 @@ def test_the_receiving_servers_judgement_is_read_from_the_topmost_header() -> No
     )
     results = mail.parse(raw).authentication
 
-    assert results == {"spf": "fail", "dkim": "pass", "dmarc": "fail"}
+    assert results == {"spf": "fail", "dkim": mail.UNALIGNED, "dmarc": "fail"}
     assert not mail.authenticated(results)
     assert mail.authenticated({"spf": "fail", "dkim": "pass", "dmarc": "pass"})
     assert not mail.authenticated({"spf": "softfail", "dkim": "none"})
     assert mail.authenticated({"spf": "softfail", "dkim": "none", "dmarc": "pass"})
-    assert mail.authenticated({})
+    assert not mail.authenticated({"dkim": "pass", "dmarc": "fail"})
+
+
+def judged(results: str | None, sender: str = "ada@example.com") -> dict[str, str]:
+    return mail.parse(
+        message(sender, "x@example.com", headers={"Authentication-Results": results})
+    ).authentication
+
+
+def test_a_pass_counts_only_for_the_senders_own_domain() -> None:
+    # Someone else's envelope domain, someone else's signature: the From is not vouched for.
+    other = judged(
+        "mx.in.example.com; spf=pass smtp.mailfrom=bounce@attacker.example; "
+        "dkim=pass header.d=attacker.example; dmarc=none"
+    )
+    assert other == {"spf": mail.UNALIGNED, "dkim": mail.UNALIGNED, "dmarc": "none"}
+    assert not mail.authenticated(other)
+    # A pass without the domain it checked says nothing either.
+    assert not mail.authenticated(judged("mx.in.example.com; spf=pass; dkim=pass"))
+
+    own = judged(
+        "mx.in.example.com; spf=fail smtp.mailfrom=x@attacker.example; "
+        "dkim=pass (good signature) header.d=mail.example.com header.s=one; dmarc=none"
+    )
+    assert own["dkim"] == "pass"
+    assert mail.authenticated(own)
+    assert mail.authenticated(judged("mx.in.example.com; spf=pass smtp.mailfrom=example.com"))
+    assert mail.authenticated(judged("mx.in.example.com; dmarc=pass"))
+    assert not mail.authenticated(judged("mx.in.example.com; dmarc=pass header.from=evil.example"))
+
+
+def test_mail_without_results_is_refused_unless_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    results = judged(None)
+
+    assert results == {}
+    assert not mail.authenticated(results)
+    monkeypatch.setattr(get_settings(), "capture_mail_require_authentication", False)
+    assert mail.authenticated(results)
+
+
+def test_only_the_trusted_servers_results_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = message(
+        "ada@example.com",
+        "x@example.com",
+        headers={
+            # Written by the sender, above what the receiving server wrote.
+            "Authentication-Results": "mx.in.example.com; dmarc=pass header.from=example.com",
+        },
+    )
+    raw = b"Authentication-Results: Relay.Example; dmarc=fail header.from=example.com\r\n" + raw
+    assert mail.authenticated(mail.parse(raw).authentication) is False
+
+    monkeypatch.setattr(get_settings(), "capture_mail_authserv_id", "mx.in.example.com")
+    assert mail.parse(raw).authentication == {"dmarc": "pass"}
+    monkeypatch.setattr(get_settings(), "capture_mail_authserv_id", "relay.example")
+    assert mail.parse(raw).authentication == {"dmarc": "fail"}
+    monkeypatch.setattr(get_settings(), "capture_mail_authserv_id", "mx.other.example")
+    assert mail.parse(raw).authentication == {}
 
 
 def test_garbage_is_unreadable() -> None:
@@ -240,6 +302,22 @@ async def test_mail_from_anyone_else_or_judged_forged_is_refused(
         headers={"Authentication-Results": "mx.in.example.com; spf=fail; dkim=none; dmarc=fail"},
     )
     await post_mail(anonymous, forged)
+    # Signed by the sender's own domain, not by the domain of the account's address.
+    domain = editor.email.rpartition("@")[2]
+    unaligned = message(
+        editor.email,
+        address,
+        headers={
+            "Authentication-Results": (
+                "mx.in.example.com; spf=pass smtp.mailfrom=x@attacker.example; "
+                f"dkim=pass header.d=attacker.example; dmarc=none header.from={domain}"
+            )
+        },
+    )
+    await post_mail(anonymous, unaligned)
+    await post_mail(
+        anonymous, message(editor.email, address, headers={"Authentication-Results": None})
+    )
 
     assert await inbox(editor) == []
 
@@ -471,6 +549,37 @@ async def test_a_workspace_address_with_no_allowed_senders_knows_nobody(
     assert item.level_rank == await engine.top_level_rank(db, uuid.UUID(world.acme))
 
 
+async def test_an_allowed_sender_the_server_did_not_verify_is_refused(
+    world: World, db: AsyncSession, anonymous: httpx.AsyncClient
+) -> None:
+    connection = await email_connection(
+        world.admin, world.acme, allowed_senders=["*@supplier.example"], unknown_senders="hold"
+    )
+    address = await connection_address(world.admin, connection)
+    spoofed = {
+        "Authentication-Results": (
+            "mx.in.example.com; spf=pass smtp.mailfrom=x@attacker.example; dmarc=none"
+        )
+    }
+    await post_mail(anonymous, message("billing@supplier.example", address, headers=spoofed))
+    await post_mail(
+        anonymous,
+        message("someone@elsewhere.example", address, subject="Held", headers=spoofed),
+    )
+
+    deliveries = await apply_deliveries(db)
+    assert [
+        delivery.message_code
+        for delivery in deliveries
+        if delivery.status is DeliveryStatus.REJECTED
+    ] == ["connection.delivery.sender_unverified"]
+    [held] = await db.scalars(
+        select(MemoryItem).where(MemoryItem.connection_id == uuid.UUID(connection["id"]))
+    )
+    assert held.title == "Held"
+    assert held.meta["sender_known"] is False
+
+
 async def test_another_connector_has_no_capture_address(world: World) -> None:
     response = await world.admin.client.post(
         f"/workspaces/{world.acme}/connections",
@@ -506,6 +615,13 @@ def test_resend_signatures_are_checked_with_their_age() -> None:
     assert not inbound.svix_signed(SIGNING_SECRET, old, body)
     assert inbound.resend_email_id(body) == "abc-1"
     assert inbound.resend_email_id(b'{"type":"email.sent","data":{"email_id":"x"}}') is None
+    # Resend does not say which domain SPF and DKIM checked: only DMARC vouches for From.
+    assert inbound._results({"spf": "pass", "dkim": "pass", "dmarc": "none"}) == {
+        "spf": mail.UNALIGNED,
+        "dkim": mail.UNALIGNED,
+        "dmarc": "none",
+    }
+    assert inbound._results({"dmarc": {"result": "PASS"}}) == {"dmarc": "pass"}
 
 
 async def test_a_resend_event_queues_reading_the_message(

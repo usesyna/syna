@@ -111,6 +111,12 @@ class Settings(BaseSettings):
     # A provider that posts each message as raw MIME authenticates with this secret, as a
     # Bearer token or the password of basic authentication.
     capture_mail_webhook_secret: SecretStr | None = None
+    # Whose Authentication-Results are believed (RFC 8601 authserv-id, such as
+    # mx.example.com); without it the topmost header is read. A relay posting to the webhook
+    # must add its own results, or remove those the sender wrote.
+    capture_mail_authserv_id: str | None = None
+    # Mail that carries no authentication results at all is refused unless this is off.
+    capture_mail_require_authentication: bool = True
     # Resend inbound: the signing secret of the webhook (whsec_...) and an API key that may
     # read received mail.
     capture_mail_resend_signing_secret: SecretStr | None = None
