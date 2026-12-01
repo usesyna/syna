@@ -533,6 +533,28 @@ async def test_a_site_keeps_the_icon_and_colour_of_a_callout_and_drops_unknown_o
     ]
 
 
+async def test_a_site_keeps_the_name_of_a_published_file(world: World, api: Api):
+    await allow(world)
+    home = await page(world.editor, world.general, "Home", level_rank=0)
+    attachment = await upload(world.editor, world.general)
+    url = attachment_url(attachment)
+    await store(
+        home["id"],
+        {
+            "type": "blockContainer",
+            "attrs": {"id": str(uuid.uuid4())},
+            "content": [{"type": "file", "attrs": {"url": url, "name": "brief.txt"}}],
+        },
+    )
+    await publish(world)
+    index = await api.client().get(PUBLIC, params={"item": home["id"]})
+    assert index.status_code == 200, index.text
+    files = [n["attrs"] for n in _nodes(index.json()["item"]["content"]) if n["type"] == "file"]
+    assert [(f["url"], f["name"]) for f in files] == [
+        (f"/api/v1/public/sites/handbook/attachments/{attachment}", "brief.txt")
+    ]
+
+
 async def test_search_stops_rendering_database_rows_after_a_complete_excerpt(
     world: World,
     api: Api,

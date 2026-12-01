@@ -451,10 +451,11 @@ def _site_reference(node: Json, attrs: Json, context: _Context) -> Json | None:
             "type": kind,
             "attrs": {
                 "url": url,
+                # The name of a published file is what its download already carries.
                 **{
                     key: value
                     for key, value in attrs.items()
-                    if key in _SITE_ATTRS and _plain(value)
+                    if (key in _SITE_ATTRS or key == "name") and _plain(value)
                 },
             },
         }
