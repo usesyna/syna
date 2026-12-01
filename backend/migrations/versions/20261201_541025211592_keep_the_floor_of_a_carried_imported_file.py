@@ -39,6 +39,8 @@ def downgrade() -> None:
     # A floor the upgrade would not rebuild as it is would be lost: a later lowering of
     # its page could then take the file below it.
     op.execute("LOCK TABLE import_assets IN ACCESS EXCLUSIVE MODE")
+    # The levels the check reads stay as they are until the column is gone.
+    op.execute("LOCK TABLE pages, attachments IN SHARE MODE")
     op.execute("""
         DO $$
         BEGIN
