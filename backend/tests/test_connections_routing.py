@@ -1167,11 +1167,47 @@ async def test_previews_label_the_default_and_show_each_rule_to_who_may_open_its
     preview = await world.admin.client.post(
         f"{url}/routing-rules/preview", json={"conditions": {"labels": ["ops"]}}
     )
-    assert preview.json() == {"checked": 3, "matched": 1, "examples": ["Item 1"]}
+    assert preview.json() == {
+        "checked": 3,
+        "matched": 0,
+        "taken_first": 1,
+        "examples": [],
+    }
+    # As the rule itself, nothing above it takes its items first.
+    preview = await world.admin.client.post(
+        f"{url}/routing-rules/preview",
+        json={"conditions": {"labels": ["ops"]}, "rule_id": rule["id"]},
+    )
+    assert preview.json() == {
+        "checked": 3,
+        "matched": 1,
+        "taken_first": 0,
+        "examples": ["Item 1"],
+    }
     never = await world.admin.client.post(
         f"{url}/routing-rules/preview", json={"conditions": {"labels": ["nothing"]}}
     )
     assert never.json()["matched"] == 0
+
+
+async def test_a_preview_looks_at_what_waits_too(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",)), item(2)]]))
+    connection_id = await instance_connection(db, world)
+    await sync(connection_id)
+
+    preview = await world.owner.client.post(
+        f"/connections/{connection_id}/routing-rules/preview",
+        json={"conditions": {"labels": ["ops"]}},
+    )
+
+    assert preview.json() == {
+        "checked": 2,
+        "matched": 1,
+        "taken_first": 0,
+        "examples": ["Item 1"],
+    }
 
 
 async def test_an_instance_connection_without_a_default_has_no_default_audience(

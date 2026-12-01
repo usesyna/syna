@@ -561,13 +561,26 @@ class RoutingRuleUpdate(BaseModel):
 
 class RoutingPreviewRequest(BaseModel):
     conditions: RouteConditions = Field(default_factory=RouteConditions)
+    rule_id: uuid.UUID | None = Field(
+        default=None,
+        description=(
+            "The rule being changed: only the rules above it take items first. Without it, "
+            "the conditions are those of a new rule, tried after every other."
+        ),
+    )
 
 
 class RoutingPreviewOut(BaseModel):
-    """How the conditions fare on the latest items of the connection the caller reads."""
+    """How the conditions fare on the latest items of the connection the caller reads and
+    on the items waiting for a destination the caller may see."""
 
-    checked: int = Field(description="Items looked at: the latest the caller can read.")
+    checked: int = Field(
+        description="Items looked at: the latest the caller can read, and those that wait."
+    )
     matched: int = Field(description="Those the conditions take.")
+    taken_first: int = Field(
+        description="Those the conditions match but a rule tried before them takes first."
+    )
     examples: list[str] = Field(description="Titles of a few items they take.")
 
 

@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException, status
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -396,27 +397,71 @@ async def rule_audience(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class Preview:
+    checked: int
+    # What the conditions take, once the rules tried before them took theirs.
+    matched: int
+    # What they would match but a rule tried before takes first.
+    taken_first: int
+    examples: list[str]
+
+
 async def preview_conditions(
     session: AsyncSession,
     principal: Principal,
     connection_id: uuid.UUID,
     conditions: RouteConditions,
-) -> tuple[int, int, list[str]]:
-    """How many of the latest items of the connection the caller reads the conditions
-    take, with a few of their titles: only what the caller reads is looked at."""
+    *,
+    rule_id: uuid.UUID | None = None,
+) -> Preview:
+    """How the conditions fare on the latest items of the connection the caller reads,
+    and on the items that wait which the caller may see, with a few titles of what they
+    take. The rules tried before them take their items first: every rule for new
+    conditions, those above it for the rule ``rule_id``."""
     connection = await _managed(session, principal, connection_id)
     matcher = Matcher.of(conditions)
-    items = list(
-        await session.scalars(
-            memory_access.readable_items(principal)
-            .where(MemoryItem.connection_id == connection.id)
-            .order_by(MemoryItem.created_at.desc(), MemoryItem.id.desc())
+    earlier: list[Matcher | None] = []
+    for rule in await session.scalars(
+        select(RoutingRule)
+        .where(RoutingRule.connection_id == connection.id)
+        .order_by(RoutingRule.position, RoutingRule.created_at, RoutingRule.id)
+    ):
+        if rule.id == rule_id:
+            break
+        try:
+            earlier.append(Matcher.of(rule.conditions))
+        except ValidationError:
+            earlier.append(None)  # Unreadable: it takes everything.
+    items = await session.scalars(
+        memory_access.readable_items(principal)
+        .where(MemoryItem.connection_id == connection.id)
+        .order_by(MemoryItem.created_at.desc(), MemoryItem.id.desc())
+        .limit(PREVIEW_ITEMS)
+    )
+    sources = [(_as_source(item), item.title or item.item_type) for item in items]
+    rows = (
+        await session.execute(
+            select(UnroutedItem, Connection)
+            .join(Connection, Connection.id == UnroutedItem.connection_id)
+            .where(UnroutedItem.connection_id == connection.id)
+            .order_by(UnroutedItem.created_at.desc(), UnroutedItem.id.desc())
             .limit(PREVIEW_ITEMS)
         )
-    )
-    matched = [item for item in items if matcher.matches(_as_source(item))]
-    examples = [item.title or item.item_type for item in matched[:PREVIEW_EXAMPLES]]
-    return len(items), len(matched), examples
+    ).all()
+    for waiting in await _floors(session, principal, rows):
+        source = SourceItem.model_validate(waiting.item.item)
+        sources.append((source, source.title or source.type))
+    matched: list[str] = []
+    taken_first = 0
+    for source, title in sources:
+        if not matcher.matches(source):
+            continue
+        if any(rule is None or rule.matches(source) for rule in earlier):
+            taken_first += 1
+        else:
+            matched.append(title)
+    return Preview(len(sources), len(matched), taken_first, matched[:PREVIEW_EXAMPLES])
 
 
 def _as_source(item: MemoryItem) -> SourceItem:

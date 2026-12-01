@@ -568,10 +568,15 @@ async def preview_routing_conditions(
 ) -> RoutingPreviewOut:
     """How conditions fare on the latest items of the connection you can read, before
     saving a rule: a rule that would take none of them is worth a second look."""
-    checked, matched, examples = await rules.preview_conditions(
-        session, principal, connection_id, payload.conditions
+    preview = await rules.preview_conditions(
+        session, principal, connection_id, payload.conditions, rule_id=payload.rule_id
     )
-    return RoutingPreviewOut(checked=checked, matched=matched, examples=examples)
+    return RoutingPreviewOut(
+        checked=preview.checked,
+        matched=preview.matched,
+        taken_first=preview.taken_first,
+        examples=preview.examples,
+    )
 
 
 @router.get("/connections/{connection_id}/routing-rules/{rule_id}/audience")
