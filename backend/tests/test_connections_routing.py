@@ -1421,6 +1421,101 @@ async def test_an_admin_who_may_see_what_waits_files_it_in_its_workspace(
     assert set(await held(db)) == {"3"}
 
 
+async def test_a_private_rule_keeps_what_it_holds_for_the_owner_of_the_connection(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    response = await world.editor.client.post(
+        f"/workspaces/{world.acme}/connections",
+        json={
+            "connector": "fake",
+            "name": "Mine",
+            "scope": "personal",
+            "private": False,
+            "secrets": {"token": TOKEN},
+        },
+    )
+    assert response.status_code == 201, response.text
+    connection_id = uuid.UUID(response.json()["id"])
+    await service.activate(db, world.editor.principal, connection_id)
+    await db.commit()
+    response = await world.owner.client.post(
+        f"/projects/{world.general}/members",
+        json={"user_id": str(world.editor.id), "role": "admin"},
+    )
+    assert response.status_code == 201, response.text
+    rule = await add_rule(
+        world.editor,
+        connection_id,
+        conditions={"labels": ["ops"]},
+        project_id=world.general,
+        private=True,
+    )
+    assert (rule["state"], rule["private"]) == ("pending", True)
+    await sync(connection_id)
+    waiting = (await held(db))["1"]
+    assert waiting.private is True
+
+    # The admins of the workspace neither see it nor file it for everyone.
+    listed = await world.admin.client.get(f"/workspaces/{world.acme}/unrouted-items")
+    assert listed.json() == []
+    response = await world.admin.client.post(
+        f"/unrouted-items/{waiting.id}/file", json={"project_id": world.general}
+    )
+    assert response.status_code == 404
+
+    # Once the private rule is gone, a rule that shares does not take it either.
+    response = await world.editor.client.delete(
+        f"/connections/{connection_id}/routing-rules/{rule['id']}"
+    )
+    assert response.status_code == 204
+    db.add(
+        RoutingRule(
+            connection_id=connection_id,
+            position=0,
+            conditions={},
+            workspace_id=uuid.UUID(world.acme),
+            project_id=uuid.UUID(world.general),
+            level_rank=10,
+            state=RouteState.ACTIVE,
+            created_by_id=world.editor.id,
+        )
+    )
+    await db.commit()
+    await engine.file_waiting(connection_id)
+    assert await items_of(db, connection_id) == {}
+    assert set(await held(db)) == {"1"}
+
+
+async def test_what_waits_keeps_the_level_it_was_held_at_once_its_rule_is_gone(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world, level_rank=20)
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    assert rule["level_rank"] == 20
+    await set_state(db, rule, RouteState.PENDING)
+    await sync(connection_id)
+    assert str((await held(db))["1"].workspace_id) == world.other
+    response = await world.owner.client.delete(
+        f"/connections/{connection_id}/routing-rules/{rule['id']}"
+    )
+    assert response.status_code == 204
+
+    listed = (await world.owner.client.get(f"/workspaces/{world.other}/unrouted-items")).json()
+    assert [found["min_level_rank"] for found in listed] == [20]
+    file = f"/unrouted-items/{listed[0]['id']}/file"
+    response = await world.owner.client.post(
+        file, json={"project_id": world.other_general, "level_rank": 10}
+    )
+    assert response.status_code == 422
+    response = await world.owner.client.post(file, json={"project_id": world.other_general})
+    assert response.status_code == 200, response.text
+    assert response.json()["level_rank"] == 20
+
+
 # --- Downgrade --------------------------------------------------------------
 
 

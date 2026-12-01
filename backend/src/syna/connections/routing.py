@@ -209,21 +209,26 @@ class Hold:
 
     ``awaiting_parent``: the item names a parent the connection has not imported yet; it
     waits for it, and goes where its own rules send it once it is clear none is coming.
+    ``level_rank`` and ``private``: the lowest level it may be filed at and whether only
+    the owner of the connection may file it, as what held it says; the item keeps them.
     """
 
     workspace_id: uuid.UUID
     rule_id: uuid.UUID | None = None
     awaiting_parent: bool = False
+    level_rank: int | None = None
+    private: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class _Loaded:
     id: uuid.UUID
-    workspace_id: uuid.UUID
     # None when its conditions cannot be read: it takes every item, and holds them.
     matcher: Matcher | None
     # None while it cannot file: pending, paused, or its project is in the trash.
     destination: Destination | None
+    # Where what it takes waits meanwhile, at its level and privacy.
+    hold: Hold
 
 
 def privacy_problem(rule: RoutingRule, connection: Connection) -> Sentence | None:
@@ -406,14 +411,20 @@ class Routes:
                         RouteVia.RULE,
                         rule.id,
                     )
-            loaded.append(_Loaded(rule.id, rule.workspace_id, matcher, destination))
+            hold = Hold(
+                rule.workspace_id,
+                rule.id,
+                level_rank=rule.level_rank,
+                private=rule.audience_id is not None,
+            )
+            loaded.append(_Loaded(rule.id, matcher, destination, hold))
         return cls(connection, loaded)
 
     def match(self, item: SourceItem) -> Destination | Hold:
         """Where the rules send the item, its parent aside: the first that takes it."""
         for rule in self.rules:
             if rule.matcher is None or rule.matcher.matches(item):
-                return rule.destination or Hold(rule.workspace_id, rule.id)
+                return rule.destination or rule.hold
         return self.default or Hold(self.workspace_id)
 
     async def decide(self, session: AsyncSession, item: SourceItem) -> Destination | Hold:
@@ -443,14 +454,26 @@ class Routes:
             return self._follow(parent, own)
         held = (
             await session.execute(
-                select(UnroutedItem.workspace_id, UnroutedItem.rule_id).where(
+                select(
+                    UnroutedItem.workspace_id,
+                    UnroutedItem.rule_id,
+                    UnroutedItem.min_level_rank,
+                    UnroutedItem.private,
+                ).where(
                     UnroutedItem.connection_id == self.connection_id,
                     UnroutedItem.external_id == item.parent_external_id,
                 )
             )
         ).one_or_none()
         if held is not None:
-            return Hold(held.workspace_id, held.rule_id)
+            # It waits with its parent, at the floor of both.
+            levels = [held.min_level_rank, _level_of(own, held.workspace_id)]
+            return Hold(
+                held.workspace_id,
+                held.rule_id,
+                level_rank=max((level for level in levels if level is not None), default=None),
+                private=held.private or _private(own),
+            )
         return Hold(self.workspace_id, awaiting_parent=True)
 
     def _follow(self, parent: Any, own: Destination | Hold) -> Destination | Hold:
@@ -464,7 +487,13 @@ class Routes:
         ]
         if not allowed:
             # Nothing the connection may still file with goes there any more.
-            return Hold(parent.workspace_id, own.rule_id)
+            levels = [parent.level_rank, _level_of(own, parent.workspace_id)]
+            return Hold(
+                parent.workspace_id,
+                own.rule_id,
+                level_rank=max(level for level in levels if level is not None),
+                private=parent.audience_id is not None or own.audience_id is not None,
+            )
         same = [*allowed, own] if own.workspace_id == parent.workspace_id else allowed
         audiences = [parent.audience_id, *(destination.audience_id for destination in same)]
         return Destination(
@@ -475,6 +504,17 @@ class Routes:
             RouteVia.PARENT,
             own.rule_id,
         )
+
+
+def _level_of(place: Destination | Hold, workspace_id: uuid.UUID) -> int | None:
+    """The level a destination or a hold asks for, when it is in that workspace."""
+    return place.level_rank if place.workspace_id == workspace_id else None
+
+
+def _private(place: Destination | Hold) -> bool:
+    if isinstance(place, Hold):
+        return place.private
+    return place.audience_id is not None
 
 
 async def _project_active(session: AsyncSession, project_id: uuid.UUID | None) -> bool:

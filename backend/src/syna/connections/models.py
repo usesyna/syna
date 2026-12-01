@@ -380,6 +380,11 @@ class UnroutedItem(UpdatedAtMixin, Base):
     source_restricted: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # It names a parent not imported yet, and waits for it in the connection's workspace.
     awaiting_parent: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # The lowest level it may be filed at, from the connection and the rule that held it,
+    # and whether only the owner of the connection may see and file it: kept with the item,
+    # so neither goes away with the rule, and neither ever goes down.
+    min_level_rank: Mapped[int | None] = mapped_column(Integer)
+    private: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

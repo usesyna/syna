@@ -39,7 +39,7 @@ from syna.memory import access as memory_access
 from syna.memory.content import Author, SourceItem
 from syna.memory.models import MemoryItem
 from syna.permissions import Role
-from syna.workspaces.models import Project
+from syna.workspaces.models import ConfidentialityLevel, Project
 from syna.workspaces.service import ensure_level_exists
 
 #: Rules one connection may have.
@@ -447,6 +447,8 @@ class Waiting:
     floor: int
     # The lowest level a person may file it at.
     minimum: int
+    # Only the owner of the connection sees it and files it, for themselves alone.
+    private: bool
 
 
 async def _floors(
@@ -455,7 +457,9 @@ async def _floors(
     """What the caller may see of these: the content of an item that waits has no level
     yet, so it is shown to the admins of its workspace cleared for the lowest level it may
     be filed at there (the top one when the source restricts it, or when nothing says),
-    and, for a private connection, to its owner alone."""
+    and, when the connection or the rule that held it keeps it private, to the owner of
+    the connection alone. That level is the highest of what the item was held with, the
+    connection's level now and the level of its rule now, when it files there."""
     accesses: dict[uuid.UUID, Any] = {}
     tops: dict[uuid.UUID, int] = {}
     rules = {
@@ -477,18 +481,19 @@ async def _floors(
         access = accesses[workspace_id]
         if access is None or not access.role.at_least(Role.ADMIN):
             continue
-        if connection.audience_id is not None and connection.owner_id != principal.user_id:
+        private = row.private or connection.audience_id is not None
+        if private and connection.owner_id != principal.user_id:
             continue
-        levels = []
-        if connection.workspace_id == workspace_id and connection.level_rank is not None:
-            levels.append(connection.level_rank)
+        levels = [
+            level for level in (row.min_level_rank, connection.level_rank) if level is not None
+        ]
         rule = rules.get(row.rule_id) if row.rule_id else None
         if rule is not None and rule.workspace_id == workspace_id:
             levels.append(rule.level_rank)
         minimum = tops[workspace_id] if row.restricted else max(levels, default=0)
         floor = tops[workspace_id] if row.restricted or not levels else minimum
         if access.clearance_rank >= floor:
-            seen.append(Waiting(row, connection, floor, minimum))
+            seen.append(Waiting(row, connection, floor, minimum, private))
     return seen
 
 
@@ -559,22 +564,23 @@ async def file_waiting_item(
     if access.workspace_id != workspace_id:
         raise _invalid("An item that waits in a workspace is filed in that workspace")
     if level_rank is None:
-        level_rank = await session.scalar(
+        default = await session.scalar(
             select(Project.default_level_rank).where(Project.id == project_id)
         )
-        assert level_rank is not None
-        level_rank = max(level_rank, waiting.minimum)
+        assert default is not None
+        # The project's level, or the first one of the workspace at or above the minimum.
+        level_rank = (
+            default
+            if default >= waiting.minimum
+            else await _level_from(session, workspace_id, waiting.minimum)
+        )
     if level_rank < waiting.minimum:
         raise _invalid("This item cannot be filed below the level of its connection")
     await ensure_level_exists(session, workspace_id, level_rank)
     permissions.ensure_can_assign_level(access, level_rank)
     audience_id = None
-    if connection.audience_id is not None:
-        audience_id = (
-            connection.audience_id
-            if connection.workspace_id == workspace_id
-            else (await create_audience(session, workspace_id, [principal.user_id])).id
-        )
+    if waiting.private:
+        audience_id = await _owner_audience(session, connection, waiting.item, workspace_id)
     writer = await engine.Writer.of(session, connection, datetime.now(UTC))
     item = await writer.file_to(
         session,
@@ -597,3 +603,29 @@ async def file_waiting_item(
         },
     )
     return item
+
+
+async def _level_from(session: AsyncSession, workspace_id: uuid.UUID, rank: int) -> int:
+    found = await session.scalar(
+        select(func.min(ConfidentialityLevel.rank)).where(
+            ConfidentialityLevel.workspace_id == workspace_id, ConfidentialityLevel.rank >= rank
+        )
+    )
+    if found is None:
+        raise _invalid("This workspace has no level this item may be filed at")
+    return found
+
+
+async def _owner_audience(
+    session: AsyncSession, connection: Connection, item: UnroutedItem, workspace_id: uuid.UUID
+) -> uuid.UUID:
+    """The audience of the connection's owner alone in that workspace: the connection's, or
+    its rule's, or a new one."""
+    if connection.audience_id is not None and connection.workspace_id == workspace_id:
+        return connection.audience_id
+    if item.rule_id is not None:
+        rule = await session.get(RoutingRule, item.rule_id)
+        if rule is not None and rule.audience_id is not None and rule.workspace_id == workspace_id:
+            return rule.audience_id
+    assert connection.owner_id is not None  # Only a personal connection keeps items private.
+    return (await create_audience(session, workspace_id, [connection.owner_id])).id

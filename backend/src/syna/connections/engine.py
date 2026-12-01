@@ -464,11 +464,14 @@ class Writer:
         """What the rules decided, within the limits of where the item already waits.
 
         An item that waits in a workspace is filed there or nowhere: a later rule never
-        moves it to another one. What the source restricts never leaves the workspace of
-        the connection through a rule: it waits there for a person.
+        moves it to another one, nor below the level or outside the privacy it waits with.
+        What the source restricts never leaves the workspace of the connection through a
+        rule: it waits there for a person.
         """
         pinned = held is not None and not held.awaiting_parent
         if isinstance(decision, Destination):
+            if held is not None and not restricted and _below(decision, held):
+                return Hold(held.workspace_id, held.rule_id)
             if pinned and decision.workspace_id != held.workspace_id:
                 return Hold(held.workspace_id, held.rule_id)
             if restricted and decision.workspace_id != self.workspace_id:
@@ -540,10 +543,11 @@ class Writer:
         held.restricted = restricted
         held.source_restricted = latest
         held.last_seen_at = self.seen_at
+        self._keep_floor(held, hold)
         await session.flush()
         self.counts.skipped += 1
         if not hold.awaiting_parent:
-            # The children waiting for it wait with it.
+            # The children waiting for it wait with it, at its floor and privacy too.
             await session.execute(
                 update(UnroutedItem)
                 .where(
@@ -551,8 +555,21 @@ class Writer:
                     UnroutedItem.parent_external_id == source.external_id,
                     UnroutedItem.awaiting_parent,
                 )
-                .values(workspace_id=hold.workspace_id, rule_id=hold.rule_id, awaiting_parent=False)
+                .values(
+                    workspace_id=hold.workspace_id,
+                    rule_id=hold.rule_id,
+                    awaiting_parent=False,
+                    min_level_rank=func.greatest(UnroutedItem.min_level_rank, held.min_level_rank),
+                    private=UnroutedItem.private | held.private,
+                )
             )
+
+    def _keep_floor(self, held: UnroutedItem, hold: Hold) -> None:
+        """Raise the floor and the privacy the item waits with to what held it and to the
+        connection's own; they never go down."""
+        levels = [held.min_level_rank, hold.level_rank, self.level_rank]
+        held.min_level_rank = max((level for level in levels if level is not None), default=None)
+        held.private = bool(held.private) or hold.private or self.audience_id is not None
 
     async def _adopt(self, session: AsyncSession, external_id: str) -> None:
         """The parent some items waited for is imported: they follow it now."""
@@ -600,6 +617,7 @@ class Writer:
                 held.workspace_id = decision.workspace_id
                 held.rule_id = decision.rule_id
                 held.awaiting_parent = decision.awaiting_parent
+            self._keep_floor(held, decision)
             await session.flush()
             return False
         result = await self._create(session, source, decision, restricted)
@@ -667,6 +685,13 @@ class Writer:
             )
             .values(state=RestrictionState.LIFTED, lifted_at=func.now())
         )
+
+
+def _below(destination: Destination, held: UnroutedItem) -> bool:
+    """Whether a destination is below the level, or outside the privacy, an item waits with."""
+    if held.private and destination.audience_id is None:
+        return True
+    return held.min_level_rank is not None and destination.level_rank < held.min_level_rank
 
 
 def _older(source: SourceItem, held: UnroutedItem) -> bool:

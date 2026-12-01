@@ -205,6 +205,8 @@ def upgrade() -> None:
         ),
         sa.Column("awaiting_parent", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.Column("last_seen_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("min_level_rank", sa.Integer(), nullable=True),
+        sa.Column("private", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
