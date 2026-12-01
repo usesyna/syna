@@ -23854,28 +23854,52 @@ export interface components {
       url: string | null
     }
     /**
-     * UploadedThroughLink
-     * @description A file sent to an upload link: in a new block of its page, or in a row's Files cell.
+     * UploadedToCell
+     * @description A file sent to an upload link, added to a row's Files cell.
      */
-    UploadedThroughLink: {
+    UploadedToCell: {
+      /**
+       * Attachment Id
+       * Format: uuid
+       */
+      attachment_id: string
+      /**
+       * Memory Item Id
+       * Format: uuid
+       */
+      memory_item_id: string
+      /** Property Id */
+      property_id: string
+      /**
+       * Row Id
+       * Format: uuid
+       */
+      row_id: string
+      /** Url */
+      url: string
+    }
+    /**
+     * UploadedToPage
+     * @description A file sent to an upload link, in a new block of its page.
+     */
+    UploadedToPage: {
       /**
        * Attachment Id
        * Format: uuid
        */
       attachment_id: string
       /** Block Id */
-      block_id: string | null
+      block_id: string
       /**
        * Memory Item Id
        * Format: uuid
        */
       memory_item_id: string
-      /** Page Id */
-      page_id: string | null
-      /** Property Id */
-      property_id: string | null
-      /** Row Id */
-      row_id: string | null
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
       /** Url */
       url: string
     }
@@ -40692,7 +40716,7 @@ export interface operations {
     }
     requestBody: {
       content: {
-        'application/octet-stream': string
+        'application/octet-stream': unknown
       }
     }
     responses: {
@@ -40702,7 +40726,8 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['UploadedThroughLink']
+          'application/json':
+            components['schemas']['UploadedToPage'] | components['schemas']['UploadedToCell']
         }
       }
       /** @description The upload was refused: see `code`. */
