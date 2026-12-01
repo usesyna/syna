@@ -1,7 +1,7 @@
 """Remember which row each action item of a meeting became.
 
 Revision ID: e3a71c9d5b28
-Revises: b4d81f2a6c07
+Revises: 979d4db19ff1
 """
 
 from collections.abc import Sequence
