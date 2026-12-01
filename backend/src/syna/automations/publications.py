@@ -57,16 +57,18 @@ class PublicationStatement(BaseModel):
 
 class InboxPublication(BaseModel):
     """A draft waiting for the caller's approval. ``withheld``: the caller no longer reads
-    everything it was prepared from, so its statements are not shown."""
+    everything it was prepared from, so its statements are not shown. When the caller no
+    longer sees its rule or its destination, nothing names them either (``rule_id``,
+    ``rule_name``, ``title``, ``destination_id`` and ``destination`` are null): it can
+    still be rejected."""
 
     id: uuid.UUID
     workspace_id: uuid.UUID
-    rule_id: uuid.UUID
-    rule_name: str
-    title: str
+    rule_id: uuid.UUID | None
+    rule_name: str | None
+    title: str | None
     target: Literal["page", "channel"]
-    destination_id: uuid.UUID
-    # None when the caller cannot open the destination.
+    destination_id: uuid.UUID | None
     destination: str | None
     project_slug: str | None
     approver_id: uuid.UUID
@@ -354,9 +356,11 @@ async def inbox_items(
     session: AsyncSession, principal: Principal, ids: list[uuid.UUID]
 ) -> list[InboxPublication]:
     """The caller's drafts among ``ids``, with only what they can read of them."""
+    from syna.automations.service import rule_visible
+
     rows = (
         await session.execute(
-            select(AutomationPublication, AutomationRule.name, User.name)
+            select(AutomationPublication, AutomationRule, User.name)
             .join(AutomationRule, AutomationRule.id == AutomationPublication.rule_id)
             .join(User, User.id == AutomationPublication.approver_id)
             .where(
@@ -366,39 +370,39 @@ async def inbox_items(
         )
     ).all()
     result = []
-    for draft, rule_name, approver_name in rows:
+    for draft, rule, approver_name in rows:
         destination = project_slug = None
         if draft.target == "page":
             assert draft.page_id is not None
-            destination_id = draft.page_id
             found = await pages.find_page(session, principal, draft.page_id)
             if found is not None and found.page.trashed_at is None:
-                destination = found.page.title
+                destination = found.page.title or ""
                 project_slug = await session.scalar(
                     select(Project.slug).where(Project.id == found.page.project_id)
                 )
         else:
             assert draft.conversation_id is not None
-            destination_id = draft.conversation_id
             access = await conversation_access.get_access(session, principal, draft.conversation_id)
             if access is not None:
                 destination = access.conversation.name
+        # Out of reach now: the card says nothing of the rule, the page or the channel.
+        named = destination is not None and await rule_visible(session, principal, rule)
         statements = [
             PublicationStatement(text=text, source_ids=[uuid.UUID(i) for i in cited])
             for text, cited in draft.statements
         ]
-        withheld = not await readable_by(session, principal, draft)
+        withheld = not named or not await readable_by(session, principal, draft)
         result.append(
             InboxPublication(
                 id=draft.id,
                 workspace_id=draft.workspace_id,
-                rule_id=draft.rule_id,
-                rule_name=rule_name,
-                title=draft.title,
+                rule_id=draft.rule_id if named else None,
+                rule_name=rule.name if named else None,
+                title=draft.title if named else None,
                 target=draft.target,
-                destination_id=destination_id,
-                destination=destination,
-                project_slug=project_slug,
+                destination_id=(draft.page_id or draft.conversation_id) if named else None,
+                destination=destination if named else None,
+                project_slug=project_slug if named else None,
                 approver_id=principal.user_id,
                 approver=approver_name,
                 statements=[] if withheld else statements,

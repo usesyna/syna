@@ -18,6 +18,7 @@ from syna.memory.models import (
     MemoryKind,
     ReviewStatus,
 )
+from syna.pages.models import Page
 
 from .automation_support import create_rule, only_defaults, run_due, runs_of
 from .conftest import Actor, World
@@ -393,6 +394,30 @@ async def test_a_page_draft_keeps_what_its_digest_was_derived_from(
     [card] = (await inbox(world.editor))["publications"]
     assert card["withheld"]
     assert card["statements"] == []
+
+
+async def test_a_draft_whose_destination_is_out_of_reach_names_nothing_but_can_be_rejected(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.admin, world.general, "Acquisition plan")
+    rule = await page_rule(world, page, world.editor)
+    await note(db, world.admin, world.general, "Roadmap", "Q3 roadmap.")
+    await run(world.admin, rule)
+    async with SessionLocal() as session:
+        await session.execute(
+            update(Page).where(Page.id == uuid.UUID(page["id"])).values(level_rank=20)
+        )
+        await session.commit()
+
+    [card] = (await inbox(world.editor))["publications"]
+    for field in ("rule_id", "rule_name", "title", "destination_id", "destination"):
+        assert card[field] is None, field
+    assert card["withheld"]
+    assert card["statements"] == []
+    assert "Acquisition" not in str(card)
+    rejected = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/reject")
+    assert rejected.status_code == 204, rejected.text
 
 
 async def test_an_approver_is_a_member_who_reaches_the_destination(world: World) -> None:

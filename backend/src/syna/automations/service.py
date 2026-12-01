@@ -186,6 +186,14 @@ async def get_rule(
     return RuleAccess(rule, can_edit)
 
 
+async def rule_visible(session: AsyncSession, principal: Principal, rule: AutomationRule) -> bool:
+    """Whether the person sees the rule now, as :func:`get_rule` lets them."""
+    if await permissions.get_workspace_access(session, principal, rule.workspace_id) is None:
+        return False
+    reach = await _Reach.of(session, principal, rule.workspace_id)
+    return await reach.sees(session, principal, rule)
+
+
 async def _audited_rule(session, principal, workspace_id, _include_deleted=False):
     scope = permissions.access_scope(principal, workspace_id=workspace_id).cte()
     page_ids = (
