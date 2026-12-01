@@ -1,8 +1,10 @@
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Query, Request, Response, status
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,7 +17,22 @@ from syna.permissions import Principal
 from syna.synced_blocks import service
 from syna.synced_blocks.models import MAX_LINE, MAX_LINES, MAX_TITLE
 
-router = APIRouter(tags=["synced-blocks"])
+
+class SyncedBlockRoute(APIRoute):
+    """While the instance keeps synced blocks off, every route answers 404 before anything
+    else: who is signed in, the path and the body are not even read."""
+
+    def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
+        handler = super().get_route_handler()
+
+        async def gated(request: Request) -> Response:
+            service.require_enabled()
+            return await handler(request)
+
+        return gated
+
+
+router = APIRouter(tags=["synced-blocks"], route_class=SyncedBlockRoute)
 
 
 class SyncedBlockSource(BaseModel):

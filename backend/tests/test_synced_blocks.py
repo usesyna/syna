@@ -58,7 +58,7 @@ async def make(actor: Actor, page_id: str, title: str = "Status", lines=None) ->
     return response.json()
 
 
-async def test_synced_blocks_are_off_by_default(world: World) -> None:
+async def test_synced_blocks_are_off_by_default(world: World, api: Api) -> None:
     page = await create(world.editor, world.general, "Origin")
     client = world.editor.client
     response = await client.post(f"/pages/{page['id']}/synced-blocks", json={"title": "Status"})
@@ -68,6 +68,18 @@ async def test_synced_blocks_are_off_by_default(world: World) -> None:
     assert listed.status_code == 404
     instance = await client.get("/instance")
     assert "synced_blocks" not in instance.json()["capabilities"]
+    # The same answer before anything else is looked at: credentials, ids, the body.
+    anonymous = api.client()
+    for method, path in (
+        ("get", f"/synced-blocks/{uuid.uuid4()}"),
+        ("get", "/synced-blocks/not-an-id"),
+        ("put", "/synced-blocks/not-an-id"),
+        ("post", f"/pages/{page['id']}/synced-blocks"),
+    ):
+        for caller in (anonymous, client):
+            answer = await getattr(caller, method)(path)
+            assert answer.status_code == 404, (method, path, answer.text)
+            assert answer.json()["code"] == "synced_block.not_found"
 
 
 async def test_readers_of_the_original_read_it_and_its_editors_change_it(
