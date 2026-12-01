@@ -335,16 +335,36 @@ async def _workspaces(
     stmt = select(Workspace).where(Workspace.id.in_(select(reachable.c.workspace_id)))
     if workspace_ids is not None:
         stmt = stmt.where(Workspace.id.in_(list(workspace_ids)))
-    if project_ids is not None or database_id is not None:
+    if project_ids is not None:
         readable = permissions.access_scope(principal).subquery()
-        projects = select(readable.c.workspace_id)
-        if project_ids is not None:
-            projects = projects.where(readable.c.project_id.in_(list(project_ids)))
-        if database_id is not None:
-            projects = projects.where(
-                readable.c.project_id.in_(select(Page.project_id).where(Page.id == database_id))
+        stmt = stmt.where(
+            Workspace.id.in_(
+                select(readable.c.workspace_id).where(readable.c.project_id.in_(list(project_ids)))
             )
-        stmt = stmt.where(Workspace.id.in_(projects))
+        )
+    if database_id is not None:
+        # Only a database the caller sees: one it cannot is searched like one that does not exist.
+        scope = permissions.access_scope_cte(principal)
+        stmt = stmt.where(
+            Workspace.id.in_(
+                select(Page.workspace_id)
+                .join(
+                    scope,
+                    permissions.content_visible(
+                        principal,
+                        scope,
+                        Page.project_id,
+                        Page.level_rank,
+                        audience_id=Page.audience_id,
+                    ),
+                )
+                .where(
+                    Page.id == database_id,
+                    Page.kind == PageKind.DATABASE,
+                    Page.trashed_at.is_(None),
+                )
+            )
+        )
     return list(await session.scalars(stmt.order_by(Workspace.id)))
 
 

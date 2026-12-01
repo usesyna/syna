@@ -975,10 +975,17 @@ async def test_a_database_search_sends_the_query_only_to_its_workspace_provider(
     await search_service.search(db, world.owner.principal, "payment", filters=filters)
     assert embedder.models[sent:] == ["text-embedding-3-small"]
 
+    # A database the caller does not see is searched like one that does not exist.
+    hidden = await create_database(world.owner, world.general, "Payroll", level_rank=30)
     sent = len(embedder.models)
-    missing = search_service.SearchFilters(database_id=uuid.uuid4())
-    found = await search_service.search(db, world.owner.principal, "payment", filters=missing)
-    assert (found.hits, embedder.models[sent:]) == ([], [])
+    results = []
+    for database_id in (uuid.UUID(hidden["id"]), uuid.uuid4(), uuid.UUID(pumps["id"])):
+        filters = search_service.SearchFilters(database_id=database_id)
+        found = await search_service.search(db, world.editor.principal, "payment", filters=filters)
+        results.append((found.hits, found.mode))
+    assert results[0] == results[1] == ([], "text")
+    assert results[2][1] == "hybrid"
+    assert embedder.models[sent:] == ["text-embedding-3-small"]
 
 
 async def test_an_unreadable_project_is_searched_like_one_that_does_not_exist(
