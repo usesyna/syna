@@ -2,9 +2,12 @@
 
 The instance operator creates one OAuth client in the Google Cloud console and sets
 ``SYNA_GOOGLE_CLIENT_ID`` and ``SYNA_GOOGLE_CLIENT_SECRET``; its redirect URI is
-``<SYNA_PUBLIC_BASE_URL>/api/v1/google/callback``. Without both values nothing of this
-domain is offered: the capability ``google_sign_in`` is not reported, connecting is
-refused and calls never reach Google.
+``<SYNA_PUBLIC_BASE_URL>/api/v1/google/callback``, and the Google Meet REST API is enabled
+in its project (otherwise Google refuses every meeting). Without both values nothing of
+this domain is offered: the capability ``google_sign_in`` is not reported, connecting is
+refused and calls never reach Google. Grants belong to the Cloud project of the client
+(``oauth.project``): with a client of another project, those of the previous one are no
+longer used.
 
 Connecting (``syna.google.accounts``)
 -------------------------------------
@@ -23,14 +26,16 @@ Connecting (``syna.google.accounts``)
    ``syna.crypto``, one Google account per person, with the granted scopes.
 3. ``DELETE /google/account`` stops using the grant at once and revokes it at Google;
    deactivating the account does the same. Google ends every token of a person for the
-   client when one is revoked, so a grant is revoked only while nobody in Syna keeps one
-   of the same Google account (``subject``), and a person reconnecting with fewer
-   permissions keeps the grant they had. A revocation Google does not confirm (a timeout,
+   project when one is revoked, so a grant is revoked only while nobody in Syna keeps one
+   of the same Google account (``subject``) and project, and a person reconnecting with
+   fewer permissions keeps the grant they had. A grant refused while connecting is given
+   back the same way; one whose id token names no Google account is kept until the
+   periodic task has asked Google whose it is. A revocation Google does not confirm (a timeout,
    an outage, any answer but success or ``invalid_token``) is kept encrypted in
    ``google_revocations`` and tried again (``google.retry_revocations``) after 15
    minutes, then twice as long after each failure, up to once a day, until Google confirms
    or answers ``invalid_token``; after 30 days the audit log says so once, and the retries
-   go on. Connecting the same Google account again cancels it.
+   go on. Connecting the same Google account again, in the same project, cancels it.
    Connecting, disconnecting and deactivating lock the person's account, which a call
    share-locks while it creates its meeting.
 
