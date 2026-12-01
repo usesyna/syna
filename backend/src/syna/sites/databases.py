@@ -26,8 +26,8 @@ from syna.databases.formula import FormulaError, Value, format_value
 from syna.databases.models import Database, DatabaseView
 from syna.databases.properties import OPTION_TYPES, TITLE_ID, Property, Schema, default_schema
 from syna.databases.properties import PropertyType as T
-from syna.pages import document
 from syna.pages.models import Page
+from syna.sharing import content
 from syna.sites import render
 from syna.sites.schemas import (
     SiteCell,
@@ -436,7 +436,9 @@ async def _definitions(
             if owners
             else ()
         )
-        for database_id, view_id in document.database_views(snapshot)
+        for database_id, view_id in content.public_database_blocks(
+            snapshot, site=scope.slug is not None
+        )
     }
     for view in found:
         if view.page_id is not None and (view.page_id, view.database_id, view.id) not in shown:

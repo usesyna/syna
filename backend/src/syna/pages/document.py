@@ -546,22 +546,6 @@ def block_targets(snapshot: Json | None, block_type: str, attribute: str) -> lis
     return list(found)
 
 
-def database_views(snapshot: Json | None) -> set[tuple[uuid.UUID, uuid.UUID]]:
-    """The database and view of each database block in a JSON snapshot that names a view."""
-    found = set()
-    for node in nodes(snapshot):
-        if node.get("type") != DATABASE_VIEW_BLOCK:
-            continue
-        attrs = node.get("attrs") or {}
-        try:
-            database_id = uuid.UUID(str(attrs.get(DATABASE_ATTRIBUTE)))
-            view_id = uuid.UUID(str(attrs.get(VIEW_ATTRIBUTE)))
-        except ValueError:
-            continue
-        found.add((database_id, view_id))
-    return found
-
-
 def embedded_whiteboards(snapshot: Json | None) -> list[uuid.UUID]:
     """The whiteboards a page shows, in document order (see "Embedded whiteboards")."""
     return block_targets(snapshot, WHITEBOARD_BLOCK, WHITEBOARD_ATTRIBUTE)

@@ -569,6 +569,30 @@ def _holds_left_out_block(
     )
 
 
+def public_database_blocks(snapshot: Any, *, site: bool) -> set[tuple[uuid.UUID, uuid.UUID | None]]:
+    """The database and view of each database block of a page a public reader may receive, by
+    the rules of :func:`_node`: not those within a block left out with everything it holds,
+    such as a living block (its nested blocks are its derived content) or a node the public
+    does not receive, nor, on a link, an embedded whiteboard or HTML page."""
+    left_out = {LIVING_BLOCK} if site else _LEFT_OUT_BLOCKS - {document.DATABASE_VIEW_BLOCK}
+    found = set()
+    pending = [snapshot]
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, dict):
+            continue
+        if (ref := _chart_ref(node)) is not None:
+            found.add(ref)
+            continue
+        children = node.get("content")
+        if node.get("type") not in NODE_TYPES or not isinstance(children, list):
+            continue
+        if any(isinstance(child, dict) and child.get("type") in left_out for child in children):
+            continue
+        pending.extend(children)
+    return found
+
+
 def _chart_ref(node: Json) -> tuple[uuid.UUID, uuid.UUID | None] | None:
     attrs = node.get("attrs")
     if node.get("type") != document.DATABASE_VIEW_BLOCK or not isinstance(attrs, dict):
@@ -620,7 +644,7 @@ async def _public_charts(
             defaults.setdefault(view.database_id, view)
     # The view of a block counts only in the page served whose block shows it.
     owners = {view.page_id for view in views if view.page_id is not None}
-    blocks = {owner: document.database_views(stored.get(owner)) for owner in owners}
+    blocks = {owner: public_database_blocks(stored.get(owner), site=False) for owner in owners}
     by_id = {
         view.id: view
         for view in views

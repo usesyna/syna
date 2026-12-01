@@ -482,6 +482,52 @@ async def test_a_link_shows_the_view_of_a_block_only_while_its_block_shows_it(
     assert "Never shown" not in listed.text
 
 
+def living(*blocks: dict) -> dict:
+    """A living block whose nested blocks hold ``blocks``: public readers never receive them."""
+    return {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [
+            {"type": "livingBlock", "attrs": {"ruleId": str(uuid.uuid4()), "status": "ready"}},
+            {"type": "blockGroup", "content": list(blocks)},
+        ],
+    }
+
+
+async def test_a_view_of_a_block_within_a_living_block_is_not_public(
+    world: World, api: Api, anonymous: AsyncClient
+) -> None:
+    from .test_sharing import allow, assert_gone, publish, read
+    from .test_sites import PUBLIC
+    from .test_sites import publish as publish_site
+
+    await allow(world)
+    owner = world.owner
+    home = await page(owner, world.general, "Home", level_rank=0)
+    tasks = await create_database(owner, world.general, "Tasks", level_rank=0, parent_id=home["id"])
+    await create_row(owner, tasks, "Published row")
+    shown = await block_view(owner, tasks, home["id"], name="Shown board")
+    nested = await block_view(owner, tasks, home["id"], name="Generated board")
+    await store(
+        home["id"],
+        view_block(tasks["id"], shown["id"]),
+        living(view_block(tasks["id"], nested["id"])),
+    )
+
+    await publish_site(world, root_id=home["id"])
+    item = await api.client().get(f"{PUBLIC}/items/{tasks['id']}")
+    assert item.status_code == 200, item.text
+    assert "Shown board" in item.text
+    assert "Generated board" not in item.text
+
+    token = (await publish(owner, home["id"], include_subpages=True, database_values=True))["link"][
+        "token"
+    ]
+    served = await read(anonymous, token, f"/pages/{tasks['id']}/views/{shown['id']}")
+    assert served.status_code == 200, served.text
+    await assert_gone(anonymous, token, f"/pages/{tasks['id']}/views/{nested['id']}")
+
+
 async def test_undoing_a_move_is_refused_once_the_view_of_a_moved_block_changed(
     api: Api, world: World
 ) -> None:
