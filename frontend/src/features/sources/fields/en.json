@@ -228,6 +228,53 @@
       }
     }
   },
+  "google_calendar": {
+    "config": {
+      "auth": {
+        "title": "Sign-in method",
+        "help": "\"Your Google account in Syna\" uses the Google account you connected in your profile, with access to your calendar: the simplest choice for a personal connection. \"Google account (OAuth)\" signs in through your own OAuth client and a refresh token. \"Service account\" reads the calendars shared with a Google Cloud service account."
+      },
+      "impersonate": {
+        "title": "Act as user",
+        "help": "Service account only: email of a user of your Google Workspace domain the service account acts as, through domain-wide delegation. Leave empty to read only what is shared with the service account itself."
+      },
+      "client_id": {
+        "title": "OAuth client ID",
+        "help": "OAuth only: the client ID of the OAuth client created in the Google Cloud console, ending in .apps.googleusercontent.com."
+      },
+      "calendars": {
+        "title": "Calendars",
+        "help": "The calendars to import, by ID. 'primary' is the main calendar of the account. The ID of another calendar is in Google Calendar, under the settings of that calendar, Integrate calendar."
+      },
+      "past_days": {
+        "title": "Days in the past",
+        "help": "Import the events that started up to this many days ago."
+      },
+      "future_days": {
+        "title": "Days ahead",
+        "help": "Import the events that start up to this many days from now."
+      },
+      "prep_minutes": {
+        "title": "Meeting prep",
+        "help": "How many minutes before each meeting with other people Syna tells you its prep page is ready. 0 sends nothing; the prep page is always there."
+      }
+    },
+    "secrets": {
+      "service_account_json": {
+        "title": "Service account key",
+        "help": "Service account only: the whole content of the JSON key file downloaded from Google Cloud (IAM & Admin, Service accounts, Keys)."
+      },
+      "client_secret": {
+        "title": "OAuth client secret",
+        "help": "OAuth only: the client secret of the OAuth client."
+      },
+      "refresh_token": {
+        "title": "Refresh token",
+        "help": "OAuth only: the refresh token granted by the Google user when authorizing Syna."
+      }
+    },
+    "actions": {}
+  },
   "google_drive": {
     "config": {
       "auth": {

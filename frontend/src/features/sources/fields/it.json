@@ -228,6 +228,53 @@
       }
     }
   },
+  "google_calendar": {
+    "config": {
+      "auth": {
+        "title": "Metodo di accesso",
+        "help": "\"Il tuo account Google in Syna\" usa l'account Google che hai collegato nel profilo, con accesso al calendario: la scelta più semplice per una connessione personale. \"Account Google (OAuth)\" accede con un tuo client OAuth e un refresh token. \"Account di servizio\" legge i calendari condivisi con un account di servizio di Google Cloud."
+      },
+      "impersonate": {
+        "title": "Agisci come utente",
+        "help": "Solo account di servizio: l'email di un utente del tuo dominio Google Workspace per cui l'account di servizio agisce, tramite la delega a livello di dominio. Lascia vuoto per leggere solo ciò che è condiviso con l'account di servizio."
+      },
+      "client_id": {
+        "title": "ID client OAuth",
+        "help": "Solo OAuth: l'ID del client OAuth creato nella console di Google Cloud, che termina con .apps.googleusercontent.com."
+      },
+      "calendars": {
+        "title": "Calendari",
+        "help": "I calendari da importare, per ID. 'primary' è il calendario principale dell'account. L'ID di un altro calendario è in Google Calendar, nelle impostazioni di quel calendario, Integra calendario."
+      },
+      "past_days": {
+        "title": "Giorni nel passato",
+        "help": "Importa gli eventi iniziati fino a questo numero di giorni fa."
+      },
+      "future_days": {
+        "title": "Giorni in avanti",
+        "help": "Importa gli eventi che iniziano entro questo numero di giorni da oggi."
+      },
+      "prep_minutes": {
+        "title": "Preparazione delle riunioni",
+        "help": "Quanti minuti prima di ogni riunione con altre persone Syna ti avvisa che la pagina di preparazione è pronta. Con 0 non avvisa; la pagina di preparazione c'è sempre."
+      }
+    },
+    "secrets": {
+      "service_account_json": {
+        "title": "Chiave dell'account di servizio",
+        "help": "Solo account di servizio: tutto il contenuto del file della chiave JSON scaricato da Google Cloud (IAM e amministrazione, Account di servizio, Chiavi)."
+      },
+      "client_secret": {
+        "title": "Secret del client OAuth",
+        "help": "Solo OAuth: il secret del client OAuth."
+      },
+      "refresh_token": {
+        "title": "Refresh token",
+        "help": "Solo OAuth: il refresh token concesso dall'utente Google quando ha autorizzato Syna."
+      }
+    },
+    "actions": {}
+  },
   "google_drive": {
     "config": {
       "auth": {

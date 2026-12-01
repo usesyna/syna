@@ -1,4 +1,4 @@
-import { HardDrive, Mail } from 'lucide-react'
+import { CalendarDays, HardDrive, Mail } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { SourceKind } from '@/components/ui/sources'
 import { SOURCE_STYLES } from '@/components/ui/sources'
@@ -13,6 +13,7 @@ export interface ConnectorLook {
 
 const OWN: Record<string, { icon: LucideIcon; hue: SourceKind }> = {
   gmail: { icon: Mail, hue: 'mail' },
+  google_calendar: { icon: CalendarDays, hue: 'generic' },
   google_drive: { icon: HardDrive, hue: 'drive' },
   imap: { icon: Mail, hue: 'mail' },
 }
@@ -78,6 +79,15 @@ export const GUIDES: Record<string, ConnectorGuide> = {
     variantField: 'auth',
     variants: ['oauth', 'service_account'],
     links: { oauth: 'https://developers.google.com/oauthplayground', '*': GOOGLE_CONSOLE },
+  },
+  google_calendar: {
+    only: GOOGLE_ONLY,
+    variantField: 'auth',
+    variants: ['account', 'oauth', 'service_account'],
+    links: {
+      oauth: 'https://developers.google.com/oauthplayground',
+      service_account: GOOGLE_CONSOLE,
+    },
   },
   google_drive: {
     only: GOOGLE_ONLY,

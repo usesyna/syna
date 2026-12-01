@@ -150,6 +150,11 @@
       "description": "Le conversazioni che etichetti per Syna, un elemento per ogni thread.",
       "imports": "conversazioni email con etichetta"
     },
+    "google_calendar": {
+      "name": "Google Calendar",
+      "description": "Gli eventi del tuo calendario, con partecipanti e link, e una pagina di preparazione prima di ogni riunione.",
+      "imports": "eventi del calendario con i loro partecipanti"
+    },
     "google_drive": {
       "name": "Google Drive",
       "description": "Documenti, Fogli, Presentazioni e file di testo di cartelle e drive condivisi.",
@@ -261,6 +266,7 @@
     "import": "Importali",
     "service_account": "Account di servizio",
     "oauth": "Account Google (OAuth)",
+    "account": "Il tuo account Google in Syna",
     "signature": "Firma",
     "bearer": "Segreto nell'intestazione",
     "fathom": "Fathom",
@@ -441,6 +447,27 @@
         "Un super admin di Google Workspace aggiunge l'ID client dell'account di servizio in Admin console, Security, API controls, Manage domain wide delegation, con i due scope di Gmail.",
         "Qui scegli Account di servizio, incolla tutto il file della chiave e compila Agisci come utente con l'indirizzo della casella.",
         "Per impostazione predefinita vengono importate solo le conversazioni con l'etichetta `syna`: crea quell'etichetta in Gmail e applicala."
+      ]
+    },
+    "google_calendar": {
+      "account": [
+        "Apri Impostazioni, Tu, Profilo e, accanto al tuo account Google, scegli Consenti l'accesso al calendario. Accetta tutti i permessi che Google chiede.",
+        "Qui lascia il metodo di accesso Il tuo account Google in Syna: non c'è altro da compilare.",
+        "Lascia `primary` per importare il calendario principale, oppure scegline altri al passo successivo.",
+        "Se nel profilo manca la sezione dell'account Google, l'accesso con Google non è configurato su questo server: chiedi all'amministratore, oppure scegli un altro metodo di accesso."
+      ],
+      "oauth": [
+        "Nella console di Google Cloud scegli o crea un progetto, apri API e servizi, Libreria, e abilita la Google Calendar API.",
+        "Configura la schermata di consenso OAuth (Internal per un dominio Google Workspace) con lo scope `https://www.googleapis.com/auth/calendar.readonly`.",
+        "Crea un client OAuth di tipo Applicazione web, con `https://developers.google.com/oauthplayground` come indirizzo di reindirizzamento. Copia ID e secret.",
+        "Nell'OAuth 2.0 Playground usa le tue credenziali, autorizza lo scope con il tuo account Google e scambia il codice con un refresh token.",
+        "Qui scegli Account Google (OAuth) e compila ID client, secret del client e refresh token."
+      ],
+      "service_account": [
+        "Nella console di Google Cloud scegli o crea un progetto e abilita la Google Calendar API.",
+        "Apri IAM e amministrazione, Account di servizio, creane uno e aggiungi una chiave JSON in Chiavi.",
+        "In Google Calendar condividi ogni calendario da importare con l'email dell'account di servizio, con Visualizzare tutti i dettagli degli eventi.",
+        "Qui scegli Account di servizio, incolla tutto il file della chiave e compila Calendari con l'ID di ogni calendario (nelle sue impostazioni, Integra calendario)."
       ]
     },
     "google_drive": {
