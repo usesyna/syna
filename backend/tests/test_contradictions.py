@@ -215,6 +215,34 @@ async def test_keep_rejects_the_other_fact(world: World, fake: FakeChat) -> None
     await resolve(world.editor, found["id"], 409, resolution="both")
 
 
+@pytest.mark.parametrize("resolution", ["keep", "merge"])
+async def test_a_rejected_fact_is_not_shown_through_its_pair(
+    world: World, fake: FakeChat, resolution: str
+) -> None:
+    first, second = await pair(world, level_rank=0)
+    [found] = await listed(world.viewer)
+    revisions = [entry["item"]["review_revision"] for entry in found["facts"]]
+    await resolve(
+        world.editor,
+        found["id"],
+        resolution=resolution,
+        revisions=revisions,
+        winner_id=second["id"],
+        merged_text="Farmacie Riunite pays at 45 days.",
+    )
+    assert (await world.viewer.client.get(f"/memory/items/{first['id']}")).status_code == 404
+    # The viewer reads neither the history nor the pair itself: its text is that of a
+    # rejected fact.
+    assert await listed(world.viewer, status="resolved") == []
+    assert await listed(world.viewer, item_id=second["id"], status="resolved") == []
+    response = await world.viewer.client.get(f"/memory/contradictions/{found['id']}")
+    assert response.status_code == 404
+    await resolve(world.viewer, found["id"], 404, resolution="keep", revisions=revisions)
+    # Editors of the project still read the decision.
+    [history] = await listed(world.editor, status="resolved")
+    assert history["id"] == found["id"]
+
+
 async def test_a_changed_fact_must_be_read_again(world: World, fake: FakeChat) -> None:
     first, _ = await pair(world)
     [found] = await listed(world.owner)

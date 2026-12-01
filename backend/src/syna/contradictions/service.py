@@ -299,14 +299,24 @@ def _visible(
     workspace_id: uuid.UUID | None = None,
     project_id: uuid.UUID | None = None,
 ) -> tuple[Select, type[MemoryItem], type[MemoryItem], ColumnElement[bool]]:
-    """The pairs whose two facts the principal can read, and whether they edit the project."""
+    """The pairs whose two facts the principal can read, and whether they edit the project.
+
+    A fact is read as :func:`access.get_readable` with ``review`` reads it: approved,
+    or pending or rejected for the editors of its project only.
+    """
     scope = permissions.access_scope_cte(
         principal, workspace_id=workspace_id, project_id=project_id
     )
     readable_facts = (
         select(MemoryItem.id)
-        .join(scope, access.reachable(principal, scope))
-        .where(MemoryItem.kind == MemoryKind.FACT, MemoryItem.trashed_at.is_(None))
+        .join(
+            scope,
+            or_(
+                access.readable(principal, scope),
+                and_(access.manageable(principal, scope), MemoryItem.trashed_at.is_(None)),
+            ),
+        )
+        .where(MemoryItem.kind == MemoryKind.FACT)
     )
     edited = select(scope.c.project_id).where(scope.c.role.in_(access.EDITOR_ROLES))
     first = aliased(MemoryItem, name="first_fact")
