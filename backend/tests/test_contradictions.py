@@ -507,6 +507,10 @@ async def test_an_edited_fact_is_compared_and_decided_on_again(
         effective_on="2026-12-01",
         revisions=revisions(found),
     )
+    [decided] = await listed(
+        world.owner, status="resolved", item_id=second["id"], current_only=True
+    )
+    assert decided["current"] is True
     assert len(comparisons(fake)) == 1
     # Checking again the same texts sends nothing.
     await service.check(uuid.UUID(first["id"]))
@@ -524,6 +528,13 @@ async def test_an_edited_fact_is_compared_and_decided_on_again(
     assert reopened["facts"][0]["body"] == THIRTY.replace("30", "45")
     [history] = await listed(world.owner, status="resolved")
     assert history["id"] == found["id"]
+    # The decision was taken on earlier wording: the history says so, and a fact's notice
+    # asks only for decisions on the texts as they read now.
+    assert history["current"] is False
+    assert reopened["current"] is True
+    assert (
+        await listed(world.owner, status="resolved", item_id=second["id"], current_only=True) == []
+    )
 
     # Ask no longer applies the decision taken on the old wording.
     await ask(world.viewer.client, "At how many days does Farmacie Riunite pay?")

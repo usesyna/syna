@@ -31,6 +31,9 @@ class ContradictionFilters(BaseModel):
     project_id: uuid.UUID | None = None
     item_id: uuid.UUID | None = Field(default=None, description="Only the pairs of this fact.")
     resolvable: bool = Field(default=False, description="Only what the caller can resolve.")
+    current_only: bool = Field(
+        default=False, description="Only pairs whose facts still read as they were compared."
+    )
     cursor: str | None = None
     limit: int = Field(default=50, ge=1, le=100)
 
@@ -67,6 +70,7 @@ async def list_contradictions(
         project_id=filters.project_id,
         item_id=filters.item_id,
         resolvable=filters.resolvable,
+        current_only=filters.current_only,
         before=_decode(filters.cursor) if filters.cursor else None,
         limit=filters.limit + 1,
     )

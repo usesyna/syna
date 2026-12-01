@@ -41,6 +41,10 @@ class ContradictionOut(BaseModel):
     decided_by_id: uuid.UUID | None
     decided_at: datetime | None
     can_resolve: bool = Field(description="The caller edits the project of the facts.")
+    current: bool = Field(
+        description="Both facts still read as they were compared. When false, a decision "
+        "was taken on earlier wording: ``facts`` shows the text as it reads now."
+    )
 
     @classmethod
     def of(cls, pair: Pair, evidence: dict[uuid.UUID, list[EvidenceReference]]) -> Self:
@@ -73,6 +77,7 @@ class ContradictionOut(BaseModel):
             decided_by_id=row.decided_by_id,
             decided_at=row.decided_at,
             can_resolve=pair.can_resolve,
+            current=pair.current,
         )
 
 

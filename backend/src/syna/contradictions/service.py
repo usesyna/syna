@@ -605,6 +605,8 @@ class Pair:
     first: MemoryItem
     second: MemoryItem
     can_resolve: bool
+    # Both facts read as they were compared: a decision on texts edited since is history.
+    current: bool
 
 
 def _visible(
@@ -688,14 +690,20 @@ async def list_pairs(
     project_id: uuid.UUID | None = None,
     item_id: uuid.UUID | None = None,
     resolvable: bool = False,
+    current_only: bool = False,
     before: tuple[datetime, uuid.UUID] | None = None,
     limit: int = 50,
 ) -> list[Pair]:
-    """Open pairs newest first, resolved ones by decision, newest first."""
+    """Open pairs newest first, resolved ones by decision, newest first. With
+    ``current_only``, only the decisions taken on the texts as they read now."""
     stmt, first, second, editor = _visible(
         principal, workspace_id=workspace_id, project_id=project_id
     )
-    stmt = _filtered(stmt, first, second, status).add_columns(editor.label("can_resolve"))
+    stmt = _filtered(stmt, first, second, status).add_columns(
+        editor.label("can_resolve"), current(first, second).label("current")
+    )
+    if current_only:
+        stmt = stmt.where(current(first, second))
     if item_id is not None:
         stmt = stmt.where(
             or_(FactContradiction.first_id == item_id, FactContradiction.second_id == item_id)
@@ -710,7 +718,7 @@ async def list_pairs(
     rows = await session.execute(
         stmt.order_by(sort.desc(), FactContradiction.id.desc()).limit(limit)
     )
-    return [Pair(row[0], row[1], row[2], bool(row.can_resolve)) for row in rows]
+    return [Pair(row[0], row[1], row[2], bool(row.can_resolve), bool(row.current)) for row in rows]
 
 
 def sort_key(pair: Pair) -> tuple[datetime, uuid.UUID]:
@@ -750,12 +758,14 @@ async def get_pair(
         stmt = stmt.where(_standing(first, second))
     row = (
         await session.execute(
-            stmt.add_columns(editor.label("can_resolve")).where(FactContradiction.id == pair_id)
+            stmt.add_columns(
+                editor.label("can_resolve"), current(first, second).label("current")
+            ).where(FactContradiction.id == pair_id)
         )
     ).one_or_none()
     if row is None:
         raise ApiError(404, "contradiction.not_found", "Contradiction not found")
-    return Pair(row[0], row[1], row[2], bool(row.can_resolve))
+    return Pair(row[0], row[1], row[2], bool(row.can_resolve), bool(row.current))
 
 
 async def _audited_pair(
@@ -903,7 +913,8 @@ async def resolve(
     )
     await session.refresh(first)
     await session.refresh(second)
-    return Pair(row, first, second, pair.can_resolve)
+    # The decision was taken on the texts as they read now.
+    return Pair(row, first, second, pair.can_resolve, current=True)
 
 
 # --- Answers ------------------------------------------------------------------
