@@ -792,6 +792,7 @@
     "project": "Progetto",
     "level": "Livello",
     "previewIdle": "Scrivi cosa prende la regola per vedere come va sugli ultimi elementi.",
+    "previewPending": "Controllo gli ultimi elementi…",
     "preview_one": "Prenderebbe {{matched}} dell'ultimo elemento.",
     "preview_other": "Prenderebbe {{matched}} degli ultimi {{count}} elementi.",
     "previewNone_one": "Non prende l'ultimo elemento: controlla le condizioni.",

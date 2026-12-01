@@ -524,25 +524,7 @@ function RuleComposer({
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        <p aria-live="polite" className="min-w-0 flex-1 basis-60 text-sm text-fg-muted">
-          {!conditions
-            ? t('routing.previewIdle')
-            : preview.data
-              ? [
-                  preview.data.checked && !preview.data.matched
-                    ? t('routing.previewNone', { count: preview.data.checked })
-                    : t('routing.preview', {
-                        matched: preview.data.matched,
-                        count: preview.data.checked,
-                      }),
-                  preview.data.taken_first
-                    ? t('routing.takenFirst', { count: preview.data.taken_first })
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(' ')
-              : null}
-        </p>
+        <PreviewSummary active={conditions !== null} preview={preview} />
         {onDone ? (
           <Button type="button" size="sm" variant="ghost" onClick={onDone}>
             {t('routing.cancel')}
@@ -557,22 +539,65 @@ function RuleComposer({
           {rule ? t('routing.save') : t('routing.add')}
         </Button>
       </div>
-      {conditions && preview.data?.examples.length ? (
-        <div className="grid gap-1">
-          <p className="text-xs font-semibold text-fg-subtle">{t('routing.examples')}</p>
-          <ul className="grid gap-0.5 text-sm">
-            {preview.data.examples.map((title, index) => (
-              <li key={index} className="truncate">
-                {title}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      {conditions ? <PreviewExamples preview={preview} /> : null}
       {workspaceId !== connection.workspace_id ? (
         <p className="text-xs text-fg-subtle">{t('routing.otherWorkspace')}</p>
       ) : null}
     </form>
+  )
+}
+
+type Preview = Pick<ReturnType<typeof useRoutingPreview>, 'data' | 'isPlaceholderData'>
+
+/** How the conditions typed fare; while they are checked, the last answer is not theirs. */
+export function PreviewSummary({ active, preview }: { active: boolean; preview: Preview }) {
+  const { t } = useTranslation('sources')
+  return (
+    <p aria-live="polite" className="min-w-0 flex-1 basis-60 text-sm text-fg-muted">
+      {!active
+        ? t('routing.previewIdle')
+        : preview.isPlaceholderData
+          ? t('routing.previewPending')
+          : preview.data
+            ? [
+                preview.data.checked && !preview.data.matched
+                  ? t('routing.previewNone', { count: preview.data.checked })
+                  : t('routing.preview', {
+                      matched: preview.data.matched,
+                      count: preview.data.checked,
+                    }),
+                preview.data.taken_first
+                  ? t('routing.takenFirst', { count: preview.data.taken_first })
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' ')
+            : null}
+    </p>
+  )
+}
+
+/**
+ * What the conditions would take: what the last ones took stays, faded, until the current
+ * ones are checked.
+ */
+export function PreviewExamples({ preview }: { preview: Preview }) {
+  const { t } = useTranslation('sources')
+  if (!preview.data?.examples.length) return null
+  return (
+    <div
+      aria-busy={preview.isPlaceholderData}
+      className={cn('grid gap-1', preview.isPlaceholderData && 'opacity-50')}
+    >
+      <p className="text-xs font-semibold text-fg-subtle">{t('routing.examples')}</p>
+      <ul className="grid gap-0.5 text-sm">
+        {preview.data.examples.map((title, index) => (
+          <li key={index} className="truncate">
+            {title}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

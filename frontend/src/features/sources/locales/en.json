@@ -792,6 +792,7 @@
     "project": "Project",
     "level": "Level",
     "previewIdle": "Type what the rule takes to see how it fares on the latest items.",
+    "previewPending": "Checking the latest items…",
     "preview_one": "Would take {{matched}} of the latest item.",
     "preview_other": "Would take {{matched}} of the latest {{count}} items.",
     "previewNone_one": "Takes none of the latest item: check the conditions.",
