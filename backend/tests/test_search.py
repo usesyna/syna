@@ -27,6 +27,7 @@ from syna.search.router import search_index_section
 from syna.search.text import CHUNK_OVERLAP, CHUNK_SIZE, chunk_text, snippet
 
 from .conftest import Api, World, wait_until_blocked
+from .database_support import create_database, create_row
 from .search_support import (
     FakeEmbeddings,
     imported,
@@ -37,6 +38,7 @@ from .search_support import (
     snippet_text,
     titles,
 )
+from .test_database_memory import sync_marked
 
 
 @pytest.fixture
@@ -953,6 +955,30 @@ async def test_a_project_search_sends_the_query_only_to_its_workspace_provider(
     sent = len(embedder.models)
     page = await search(world.editor.client, "payment")
     assert sorted(embedder.models[sent:]) == ["text-embedding-3-large", "text-embedding-3-small"]
+
+
+async def test_a_database_search_sends_the_query_only_to_its_workspace_provider(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings
+) -> None:
+    response = await world.owner.client.put(
+        f"/workspaces/{world.other}/models/embedding",
+        json={"provider": "openai_compatible", "model": "text-embedding-3-large"},
+    )
+    assert response.status_code == 200, response.text
+    pumps = await create_database(world.owner, world.general, "Pump catalog", level_rank=0)
+    await create_row(world.owner, pumps, "Payment pump", level_rank=0)
+    await sync_marked(db)
+    await run_jobs()
+
+    sent = len(embedder.models)
+    filters = search_service.SearchFilters(database_id=uuid.UUID(pumps["id"]))
+    await search_service.search(db, world.owner.principal, "payment", filters=filters)
+    assert embedder.models[sent:] == ["text-embedding-3-small"]
+
+    sent = len(embedder.models)
+    missing = search_service.SearchFilters(database_id=uuid.uuid4())
+    found = await search_service.search(db, world.owner.principal, "payment", filters=missing)
+    assert (found.hits, embedder.models[sent:]) == ([], [])
 
 
 async def test_an_unreadable_project_is_searched_like_one_that_does_not_exist(

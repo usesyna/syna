@@ -323,24 +323,28 @@ async def _workspaces(
     principal: Principal,
     workspace_ids: Sequence[uuid.UUID] | None,
     project_ids: Sequence[uuid.UUID] | None = None,
+    database_id: uuid.UUID | None = None,
 ) -> list[Workspace]:
     """The workspaces searched: reachable, named, and owning a named project the caller reads.
 
     Only they choose the embedding models the query is sent to: a search of one
-    project never reaches the provider of another workspace, and a project the
-    caller cannot read is searched like one that does not exist.
+    project or database never reaches the provider of another workspace, and a
+    project the caller cannot read is searched like one that does not exist.
     """
     reachable = permissions.workspace_scope(principal).subquery()
     stmt = select(Workspace).where(Workspace.id.in_(select(reachable.c.workspace_id)))
     if workspace_ids is not None:
         stmt = stmt.where(Workspace.id.in_(list(workspace_ids)))
-    if project_ids is not None:
+    if project_ids is not None or database_id is not None:
         readable = permissions.access_scope(principal).subquery()
-        stmt = stmt.where(
-            Workspace.id.in_(
-                select(readable.c.workspace_id).where(readable.c.project_id.in_(list(project_ids)))
+        projects = select(readable.c.workspace_id)
+        if project_ids is not None:
+            projects = projects.where(readable.c.project_id.in_(list(project_ids)))
+        if database_id is not None:
+            projects = projects.where(
+                readable.c.project_id.in_(select(Page.project_id).where(Page.id == database_id))
             )
-        )
+        stmt = stmt.where(Workspace.id.in_(projects))
     return list(await session.scalars(stmt.order_by(Workspace.id)))
 
 
@@ -911,7 +915,9 @@ async def search(
         match,
     )
     offset = _decode_cursor(cursor, fingerprint) if cursor else 0
-    workspaces = await _workspaces(session, principal, workspace_ids, project_ids)
+    workspaces = await _workspaces(
+        session, principal, workspace_ids, project_ids, filters.database_id
+    )
     if not query or not workspaces:
         mode, notice = "text", None
         return SearchResults([], mode, notice, None, Facets())
@@ -1134,7 +1140,9 @@ async def retrieve(
     :class:`Rewritten`). With ``lexical_only`` the search skips query embedding.
     """
     query = _clean(query)
-    workspaces = await _workspaces(session, principal, workspace_ids, project_ids)
+    workspaces = await _workspaces(
+        session, principal, workspace_ids, project_ids, filters.database_id
+    )
     if not query or not workspaces:
         return []
     return await _passages(
