@@ -653,7 +653,7 @@ async def list_workspace_routing_rules(
 # --- The routing log ----------------------------------------------------------
 
 
-@router.get("/connections/{connection_id}/routed-items")
+@router.get("/connections/{connection_id}/routed-items", responses=errors.responses(403, 404))
 async def list_routed_items(
     connection_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> list[RoutedItemOut]:
