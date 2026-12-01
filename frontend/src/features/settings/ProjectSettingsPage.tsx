@@ -32,6 +32,7 @@ import {
 import { EmptyState } from '@/components/ui/EmptyState'
 import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
+import { AgentGuideSection } from './AgentGuideSection'
 import { IconField } from './IconField'
 import { ProjectPageDisplay } from './PageDisplaySettings'
 import { useMembers } from '@/features/people/api'
@@ -106,6 +107,11 @@ export function ProjectSettingsBody({ project }: { project: Project }) {
         <DefaultProjectSection key={`default-${project.id}`} project={project} />
       )}
       <ProjectPageDisplay workspace={workspace} project={project} editable />
+      <AgentGuideSection
+        key={`guide-${project.id}`}
+        scope={{ kind: 'project', projectId: project.id }}
+        editable
+      />
       {personal ? (
         <div className="mt-6 flex flex-wrap gap-2">
           <Button asChild>

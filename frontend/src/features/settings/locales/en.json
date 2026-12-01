@@ -523,6 +523,7 @@
       "sign-in": "Single sign-on",
       "appearance": "Colours and fonts",
       "ask": "Ask Syna",
+      "agents": "Agent guide",
       "status": "Status",
       "usage": "Usage per workspace",
       "activity": "Activity",
@@ -577,7 +578,8 @@
       },
       "project": "Who can open {{name}} and how its content starts out. Owners and admins of {{workspace}} can always open it.",
       "server": {
-        "ask": "How the assistant answers, for everyone on this server."
+        "ask": "How the assistant answers, for everyone on this server.",
+        "agents": "What every agent connected to this server reads first."
       }
     },
     "eyebrow": {
@@ -796,5 +798,14 @@
       }
     },
     "projectOf": "Project in {{workspace}}"
+  },
+  "agentGuide": {
+    "title": "Agent guide",
+    "instanceHelp": "What every agent connected to this server reads before it starts: where things live, which conventions you follow. It is a setting, not a page: search and the memory never see it.",
+    "projectHelp": "What agents read the first time they work in this project: which databases hold what, the conventions of the team. Everyone who can open the project can read it; search and the memory never see it.",
+    "empty": "No guide yet.",
+    "save": "Save guide",
+    "saved": "Guide saved",
+    "limit": "Up to {{count}} characters."
   }
 }

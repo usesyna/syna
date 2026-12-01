@@ -187,6 +187,12 @@ export default {
           lazy: async () => ({ Component: (await import('@/features/admin/AskPage')).AskPage }),
         },
         {
+          path: 'server/agents',
+          lazy: async () => ({
+            Component: (await import('@/features/admin/AgentGuidePage')).AgentGuidePage,
+          }),
+        },
+        {
           path: 'server/status',
           lazy: async () => ({
             Component: (await import('@/features/admin/StatusPage')).StatusPage,

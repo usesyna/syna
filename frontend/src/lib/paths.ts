@@ -93,6 +93,7 @@ export type AdminSection =
   | 'sign-in'
   | 'appearance'
   | 'ask'
+  | 'agents'
   | 'status'
   | 'usage'
   | 'activity'

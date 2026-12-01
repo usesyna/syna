@@ -20,6 +20,7 @@ import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { settingsPaths } from '@/lib/paths'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { AgentGuideSection } from '../AgentGuideSection'
 import { ProjectPageDisplay } from '../PageDisplaySettings'
 import { ProjectSettingsBody } from '../ProjectSettingsPage'
 import { ReadOnlyBadge, useSettingsFrame, WorkspaceEyebrow } from './frame'
@@ -280,6 +281,11 @@ export function ProjectSettingsFrame() {
           <>
             <ProjectView workspace={workspace} project={project} />
             <ProjectPageDisplay workspace={workspace} project={project} editable={false} />
+            <AgentGuideSection
+              key={`guide-${project.id}`}
+              scope={{ kind: 'project', projectId: project.id }}
+              editable={false}
+            />
           </>
         )}
       </Page>

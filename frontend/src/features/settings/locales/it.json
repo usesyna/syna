@@ -523,6 +523,7 @@
       "sign-in": "Accesso unico",
       "appearance": "Colori e caratteri",
       "ask": "Chiedi a Syna",
+      "agents": "Guida per gli agenti",
       "status": "Stato",
       "usage": "Consumi per spazio",
       "activity": "Attività",
@@ -577,7 +578,8 @@
       },
       "project": "Chi può aprire {{name}} e da che livello parte il suo contenuto. Proprietari e amministratori di {{workspace}} possono sempre aprirlo.",
       "server": {
-        "ask": "Come risponde l'assistente, per tutti su questo server."
+        "ask": "Come risponde l'assistente, per tutti su questo server.",
+        "agents": "Quello che ogni agente collegato a questo server legge per primo."
       }
     },
     "eyebrow": {
@@ -796,5 +798,14 @@
       }
     },
     "projectOf": "Progetto di {{workspace}}"
+  },
+  "agentGuide": {
+    "title": "Guida per gli agenti",
+    "instanceHelp": "Quello che ogni agente collegato a questo server legge prima di iniziare: dove stanno le cose, quali convenzioni seguite. È un'impostazione, non una pagina: la ricerca e la memoria non la vedono mai.",
+    "projectHelp": "Quello che gli agenti leggono la prima volta che lavorano in questo progetto: quali database contengono cosa, le convenzioni del gruppo. Chi può aprire il progetto può leggerla; la ricerca e la memoria non la vedono mai.",
+    "empty": "Ancora nessuna guida.",
+    "save": "Salva la guida",
+    "saved": "Guida salvata",
+    "limit": "Fino a {{count}} caratteri."
   }
 }

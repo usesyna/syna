@@ -52,6 +52,7 @@ export const SERVER_SECTIONS: AdminSection[] = [
   'sign-in',
   'appearance',
   'ask',
+  'agents',
   'workspaces',
   'status',
   'usage',
@@ -266,7 +267,7 @@ const WORKSPACE_PAGES: Record<WorkspaceSection, PageDef> = {
 }
 
 const PROJECT_KEYWORDS =
-  'project name icon starting level review facts page display width subpages backlinks progetto nome icona livello revisione fatti pagine larghezza sottopagine collegamenti'
+  'project name icon starting level review facts page display width subpages backlinks agent guide progetto nome icona livello revisione fatti pagine larghezza sottopagine collegamenti guida agenti'
 const PROJECT_PEOPLE_KEYWORDS = 'visibility private members visibilità privato membri'
 
 const SERVER_PAGES: Record<AdminSection, PageDef> = {
@@ -282,6 +283,9 @@ const SERVER_PAGES: Record<AdminSection, PageDef> = {
   ask: {
     keywords: 'ask syna agent mode tools assistant chiedi modalità agente strumenti',
     rows: [{ id: 'agentMode', keywords: 'agent mode tools modalità agente strumenti' }],
+  },
+  agents: {
+    keywords: 'agent guide mcp instructions conventions guida agenti istruzioni convenzioni',
   },
   status: { keywords: 'status health worker queue backup storage stato salute coda' },
   usage: { keywords: 'usage cost tokens workspaces consumi costi' },

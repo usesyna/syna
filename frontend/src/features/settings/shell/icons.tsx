@@ -1,6 +1,7 @@
 import {
   Activity,
   BarChart3,
+  BookOpen,
   Bell,
   Bot,
   Eye,
@@ -57,6 +58,7 @@ const SERVER: Record<string, LucideIcon> = {
   'sign-in': LogIn,
   appearance: Palette,
   ask: MessageCircle,
+  agents: BookOpen,
   status: Activity,
   usage: BarChart3,
   workspaces: Grid2X2,
