@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import secrets
+import time
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -29,6 +30,8 @@ CLIENT_SECRET = "google-client-secret"
 REDIRECT_URI = "http://localhost:5180/api/v1/google/callback"
 MEET_LINK = "https://meet.google.com/abc-mnop-xyz"
 EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email"
+# A claim left out of the id token.
+DROPPED = object()
 
 
 class FakeGoogle:
@@ -44,6 +47,8 @@ class FakeGoogle:
         self.meet_status = 200
         self.meeting_uri = MEET_LINK
         self.requests: list[httpx.Request] = []
+        # Claims the next id tokens are issued with, over the usual ones.
+        self.id_token_claims: dict[str, Any] = {}
 
     def consent(
         self,
@@ -105,7 +110,11 @@ class FakeGoogle:
             "sub": grant["subject"],
             "email": grant["email"],
             "email_verified": True,
+            "iat": int(time.time()),
+            "exp": int(time.time()) + 3600,
+            **self.id_token_claims,
         }
+        claims = {key: value for key, value in claims.items() if value is not DROPPED}
         return Response(
             200,
             json={
@@ -314,6 +323,30 @@ async def test_every_scope_asked_for_must_be_granted(
     }
     assert (await account_of(world.editor))["connected"] is False
     # What was granted is given back at once.
+    assert len(google.revoked) == 1
+    assert google.refresh_tokens == {}
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        {"exp": int(time.time()) - 3600},
+        {"iat": int(time.time()) + 3600},
+        {"exp": DROPPED},
+        {"aud": "another-client"},
+        {"iss": "https://evil.example"},
+        {"email": DROPPED},
+    ],
+    ids=["expired", "future", "no-expiry", "audience", "issuer", "no-email"],
+)
+async def test_an_id_token_that_cannot_be_accepted_gives_the_grant_back(
+    world: World, google: FakeGoogle, claims: dict[str, Any]
+) -> None:
+    google.id_token_claims = claims
+    query = await connect(world.editor, google)
+    assert query["google_error"] in ("google.unreachable", "google.email_missing")
+    assert (await account_of(world.editor))["connected"] is False
+    # The refresh token Google issued is revoked at once.
     assert len(google.revoked) == 1
     assert google.refresh_tokens == {}
 

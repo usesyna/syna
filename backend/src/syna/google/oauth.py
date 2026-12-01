@@ -14,7 +14,7 @@ import httpx
 import jwt
 
 from syna import net
-from syna.auth.oidc import pkce_challenge
+from syna.auth.oidc import LEEWAY, pkce_challenge
 from syna.config import get_settings
 
 AUTHORIZATION_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -115,17 +115,30 @@ async def _post_token(form: dict[str, str]) -> tuple[int, dict[str, Any]]:
 
 def _claims(id_token: object, client_id: str) -> dict[str, Any]:
     """The claims of an id token that came straight from Google's token endpoint over TLS,
-    which OpenID Connect accepts in place of checking its signature."""
+    which OpenID Connect accepts in place of checking its signature. Its issuer, audience
+    and times are checked as for any id token."""
     try:
-        claims = jwt.decode(str(id_token), options={"verify_signature": False})
+        return jwt.decode(
+            str(id_token),
+            options={
+                "verify_signature": False,
+                "verify_exp": True,
+                "verify_iat": True,
+                "verify_aud": True,
+                "verify_iss": True,
+                "require": ["iss", "sub", "aud", "exp", "iat"],
+            },
+            audience=client_id,
+            issuer=ISSUERS,
+            leeway=LEEWAY,
+        )
     except jwt.PyJWTError:
         raise _unreachable() from None
-    if claims.get("aud") != client_id or claims.get("iss") not in ISSUERS:
-        raise _unreachable()
-    return claims
 
 
 async def exchange_code(*, code: str, redirect_uri: str, verifier: str) -> Grant:
+    """The grant of a completed consent. When Google issued a refresh token but the account
+    it names cannot be accepted, the token is revoked before failing."""
     status, body = await _post_token(
         {
             "grant_type": "authorization_code",
@@ -138,12 +151,17 @@ async def exchange_code(*, code: str, redirect_uri: str, verifier: str) -> Grant
         raise GoogleError("google.refused", "Google refused to complete the connection: try again")
     if not isinstance(body.get("refresh_token"), str) or not body["refresh_token"]:
         raise GoogleError("google.refused", "Google gave no lasting access: try again")
-    claims = _claims(body.get("id_token"), client_credentials()[0])
-    subject, email = claims.get("sub"), claims.get("email")
-    if not isinstance(subject, str) or not isinstance(email, str) or "@" not in email:
-        raise GoogleError("google.email_missing", "Google did not share the account's address")
+    refresh_token = body["refresh_token"]
+    try:
+        claims = _claims(body.get("id_token"), client_credentials()[0])
+        subject, email = claims.get("sub"), claims.get("email")
+        if not isinstance(subject, str) or not isinstance(email, str) or "@" not in email:
+            raise GoogleError("google.email_missing", "Google did not share the account's address")
+    except GoogleError:
+        await revoke(refresh_token)
+        raise
     return Grant(
-        refresh_token=body["refresh_token"],
+        refresh_token=refresh_token,
         scopes=str(body.get("scope") or "").split(),
         subject=subject,
         email=email.lower(),
