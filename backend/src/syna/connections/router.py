@@ -217,6 +217,23 @@ async def update_connection(
     return await _one(session, principal, connection)
 
 
+@router.post(
+    "/connections/{connection_id}/make-instance",
+    openapi_extra=openapi.SESSION_ONLY,
+    responses=errors.responses(403, 404, 409, 422),
+)
+async def make_instance_connection(
+    connection_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> ConnectionOut:
+    """For an instance admin who administers its workspace: make a shared connection an
+    instance one. Its rules and what it imported stay; what no rule takes keeps going to
+    its project. From then on only instance admins manage it. Existing connections change
+    only when asked."""
+    connection = await service.make_instance(session, principal, connection_id)
+    await session.commit()
+    return await _one(session, principal, connection)
+
+
 @router.delete("/connections/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_connection(
     connection_id: uuid.UUID,

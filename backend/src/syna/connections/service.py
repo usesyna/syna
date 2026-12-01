@@ -571,6 +571,42 @@ async def update_connection(
     return connection
 
 
+async def make_instance(
+    session: AsyncSession, principal: Principal, connection_id: uuid.UUID
+) -> Connection:
+    """Make a shared connection an instance one, for an instance admin in a browser session
+    who manages it, that is administers its workspace.
+
+    Nothing it imported moves and nothing is synced again: its workspace becomes its
+    fallback and its project and level where what no rule takes goes, as before. Its
+    credentials then reach every workspace its rules file into, so from now on only
+    instance admins manage it; a rule whose author is not one pauses on the next run.
+    A personal connection stays its owner's.
+    """
+    permissions.ensure_browser_session(principal)
+    connection = await get_connection(session, principal, connection_id, manage=True, lock=True)
+    if connection.scope is ConnectionScope.INSTANCE:
+        raise _conflict("This connection is already an instance connection")
+    if connection.scope is ConnectionScope.PERSONAL:
+        raise _invalid("A personal connection stays with its owner")
+    if connection.state is ConnectionState.DISABLED:
+        raise _conflict("This connection is being removed")
+    if not await instance_admin(session, principal):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Only instance admins make an instance connection"
+        )
+    connection.scope = ConnectionScope.INSTANCE
+    await session.flush()
+    await _emit(
+        session,
+        "make_instance",
+        connection,
+        project_id=connection.project_id,
+        level_rank=connection.level_rank,
+    )
+    return connection
+
+
 async def _move_fallback(
     session: AsyncSession, principal: Principal, connection: Connection, workspace_id: uuid.UUID
 ) -> None:
