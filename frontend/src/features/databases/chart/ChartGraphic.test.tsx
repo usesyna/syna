@@ -24,6 +24,7 @@ function chart(type: ChartConfig['type'], buckets: ChartBucket[]): ChartResult {
     buckets,
     axis_name: 'Plan',
     split_name: null,
+    split_overlaps: false,
     value_name: null,
     number_format: null,
     precision: null,
@@ -98,6 +99,22 @@ describe('database charts', () => {
     expect([...swatches].map((swatch) => swatch.style.background)).toEqual(fills)
     // Only raw identity tokens and role tokens exist at runtime, never the theme aliases.
     expect(fills.join(' ')).not.toContain('--color-identity')
+  })
+
+  it('shows segment values instead of a stack total when a row sits in several series', () => {
+    const config = { ...DEFAULT_CHART, type: 'stacked' as const, show_values: true }
+    const buckets = [
+      bucket('To do', 30, { series: 'web', series_label: 'Web' }),
+      bucket('To do', 50, { series: 'mobile', series_label: 'Mobile' }),
+    ]
+    const base = { ...chart('stacked', buckets), config, split_name: 'Tags' }
+    const { container, rerender } = render(<ChartGraphic title="Tasks" chart={base} />)
+    const labels = () => [...container.querySelectorAll('svg text')].map((text) => text.textContent)
+    expect(labels()).toContain('80')
+
+    rerender(<ChartGraphic title="Tasks" chart={{ ...base, split_overlaps: true }} />)
+    expect(labels()).not.toContain('80')
+    expect(labels()).toEqual(expect.arrayContaining(['30', '50']))
   })
 
   it('formats the single number with the measure’s currency and precision', () => {

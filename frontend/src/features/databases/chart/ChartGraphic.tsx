@@ -161,11 +161,13 @@ function Cartesian({
   labelOf,
   format,
   locale,
+  overlaps,
 }: PlotProps & {
   kind: 'bar' | 'stacked' | 'line' | 'area'
   labelOf: (bucket: ChartBucket) => string
   format: (value: number) => string
   locale: string
+  overlaps: boolean
 }) {
   const viewport = useRef<HTMLDivElement>(null)
   const [available, setAvailable] = useState(0)
@@ -287,7 +289,9 @@ function Cartesian({
         {points.map(({ x, bars, label, positive, negative }) => {
           const maxLabel = Math.floor(stepX / 7)
           const end = positive || negative
-          const showTotal = kind === 'stacked' && bars.some((bar) => bar.value !== null)
+          // Segments that count a row more than once do not add up to the rows of the stack.
+          const showTotal =
+            kind === 'stacked' && !overlaps && bars.some((bar) => bar.value !== null)
           const edgeLabel = format(
             Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, end * scale)),
           )
@@ -324,7 +328,19 @@ function Cartesian({
                         fill={datum.color}
                       />
                     )}
-                    {showValues && !showTotal ? (
+                    {showValues && kind === 'stacked' && overlaps ? (
+                      Math.abs(endY - y(base)) >= 16 ? (
+                        <text
+                          x={x}
+                          y={(endY + y(base)) / 2}
+                          dominantBaseline="central"
+                          textAnchor="middle"
+                          className="pointer-events-none fill-fg text-xs font-semibold tabular-nums [paint-order:stroke] [stroke:var(--color-surface)] [stroke-width:3px]"
+                        >
+                          {datum.amount}
+                        </text>
+                      ) : null
+                    ) : showValues && !showTotal ? (
                       <text
                         x={x}
                         y={endY + (value < 0 ? 13 : -8)}
@@ -511,6 +527,7 @@ export function ChartGraphic({
           labelOf={axisOf}
           format={format}
           locale={locale}
+          overlaps={chart.split_overlaps}
         />
       )}
       {!error &&
