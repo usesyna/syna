@@ -440,6 +440,74 @@ async def test_a_child_follows_its_parent_at_the_stricter_level_while_that_proje
     assert paused.state is RouteState.PAUSED
 
 
+async def test_a_child_follows_its_parent_at_the_level_of_its_own_rule_in_another_workspace(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(
+        monkeypatch,
+        Scenario(
+            pages=[[item(1, labels=("ops",)), item(2, type="comment", parent_external_id="1")]]
+        ),
+    )
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
+    )
+    await add_rule(
+        world.owner,
+        connection_id,
+        conditions={"item_types": ["comment"]},
+        project_id=world.other_general,
+        level_rank=30,
+    )
+
+    await sync(connection_id)
+
+    stored = await items_of(db, connection_id)
+    assert (str(stored["1"].project_id), stored["1"].level_rank) == (world.general, 10)
+    assert (str(stored["2"].project_id), stored["2"].level_rank) == (world.general, 30)
+
+
+async def test_a_child_whose_own_rule_is_private_waits_rather_than_follow_a_shared_parent(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(
+        monkeypatch,
+        Scenario(
+            pages=[[item(1, labels=("ops",)), item(2, type="comment", parent_external_id="1")]]
+        ),
+    )
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/connections",
+        json={
+            "connector": "fake",
+            "name": "Mine",
+            "scope": "personal",
+            "private": False,
+            "secrets": {"token": TOKEN},
+        },
+    )
+    connection_id = uuid.UUID(response.json()["id"])
+    await service.activate(db, world.owner.principal, connection_id)
+    await db.commit()
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
+    )
+    await add_rule(
+        world.owner,
+        connection_id,
+        conditions={"item_types": ["comment"]},
+        project_id=world.other_general,
+        private=True,
+    )
+
+    await sync(connection_id)
+
+    assert set(await items_of(db, connection_id)) == {"1"}
+    waiting = (await held(db))["2"]
+    assert (str(waiting.workspace_id), waiting.private) == (world.acme, True)
+
+
 async def test_a_child_waits_when_its_parent_went_where_nothing_files_any_more(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:

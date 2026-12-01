@@ -49,7 +49,7 @@ from syna.connections.models import (
 from syna.memory.content import SourceItem
 from syna.memory.models import MemoryItem
 from syna.permissions import Role
-from syna.workspaces.models import Project
+from syna.workspaces.models import ConfidentialityLevel, Project
 
 #: Values one condition may list, and fields one rule may test.
 MAX_VALUES = 50
@@ -372,6 +372,7 @@ class Routes:
         self.connection_id = connection.id
         self.workspace_id = connection.workspace_id
         self.default = default_destination(connection)
+        self._levels: dict[uuid.UUID, list[int]] = {}
         self.rules = rules
         # Where the connection may file right now: a child follows its parent only there.
         self.destinations = [
@@ -473,7 +474,7 @@ class Routes:
             )
         ).one_or_none()
         if parent is not None:
-            return self._follow(parent, own)
+            return await self._follow(session, parent, own)
         held = (
             await session.execute(
                 select(
@@ -498,7 +499,12 @@ class Routes:
             )
         return Hold(self.workspace_id, awaiting_parent=True)
 
-    def _follow(self, parent: Any, own: Destination | Hold) -> Destination | Hold:
+    async def _follow(
+        self, session: AsyncSession, parent: Any, own: Destination | Hold
+    ) -> Destination | Hold:
+        """The child goes with its parent, never below the level or outside the privacy its
+        own rule asks for, wherever that rule files; it waits with its parent's workspace
+        when that place cannot give it either."""
         if isinstance(own, Hold):
             # The rule that takes the child cannot file: it waits, whatever its parent did.
             return own
@@ -507,25 +513,37 @@ class Routes:
             for destination in self.destinations
             if destination.project_id == parent.project_id
         ]
-        if not allowed:
-            # Nothing the connection may still file with goes there any more.
-            levels = [parent.level_rank, _level_of(own, parent.workspace_id)]
+        same = [*allowed, own] if own.workspace_id == parent.workspace_id else allowed
+        level = max(parent.level_rank, own.level_rank, *(place.level_rank for place in same))
+        audiences = [parent.audience_id, *(place.audience_id for place in same)]
+        audience = next((audience for audience in audiences if audience is not None), None)
+        rank = await self._level_from(session, parent.workspace_id, level)
+        if not allowed or rank is None or (own.audience_id is not None and audience is None):
+            # Nothing the connection may still file with goes there any more, or the
+            # parent's workspace has no such level or no audience for the owner alone.
             return Hold(
                 parent.workspace_id,
                 own.rule_id,
-                level_rank=max(level for level in levels if level is not None),
+                level_rank=level,
                 private=parent.audience_id is not None or own.audience_id is not None,
             )
-        same = [*allowed, own] if own.workspace_id == parent.workspace_id else allowed
-        audiences = [parent.audience_id, *(destination.audience_id for destination in same)]
         return Destination(
-            parent.workspace_id,
-            parent.project_id,
-            max(parent.level_rank, *(destination.level_rank for destination in same)),
-            next((audience for audience in audiences if audience is not None), None),
-            RouteVia.PARENT,
-            own.rule_id,
+            parent.workspace_id, parent.project_id, rank, audience, RouteVia.PARENT, own.rule_id
         )
+
+    async def _level_from(
+        self, session: AsyncSession, workspace_id: uuid.UUID, rank: int
+    ) -> int | None:
+        """The first level of a workspace at or above a rank."""
+        if workspace_id not in self._levels:
+            self._levels[workspace_id] = sorted(
+                await session.scalars(
+                    select(ConfidentialityLevel.rank).where(
+                        ConfidentialityLevel.workspace_id == workspace_id
+                    )
+                )
+            )
+        return next((level for level in self._levels[workspace_id] if level >= rank), None)
 
 
 def _level_of(place: Destination | Hold, workspace_id: uuid.UUID) -> int | None:
