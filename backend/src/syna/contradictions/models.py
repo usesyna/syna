@@ -1,0 +1,87 @@
+"""Pairs of approved facts that disagree, and how a reviewer resolved them."""
+
+import enum
+import uuid
+from datetime import date, datetime
+
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from syna.db import Base, UpdatedAtMixin, string_enum
+
+
+class Relation(enum.StrEnum):
+    # Both cannot be true at the same time.
+    CONTRADICT = "contradict"
+    # One is a newer version of the other.
+    UPDATE = "update"
+    # The same text, found without a model.
+    DUPLICATE = "duplicate"
+
+
+class Status(enum.StrEnum):
+    OPEN = "open"
+    RESOLVED = "resolved"
+
+
+class Resolution(enum.StrEnum):
+    # One fact stays; the other is rejected.
+    KEEP = "keep"
+    # Both stay; the winner applies from a date and the other is its history.
+    SUPERSEDE = "supersede"
+    # Both stay, each with the context in which it holds.
+    BOTH = "both"
+    # A new fact replaces both, which are rejected.
+    MERGE = "merge"
+
+
+class FactContradiction(UpdatedAtMixin, Base):
+    """Two facts of one project that disagree.
+
+    ``first_id`` is the smaller id, so a pair is stored once. Nothing here says
+    where the pair lives or who may read it: the project and the access check
+    are read from ``memory_items`` at query time, and a pair is shown only to
+    someone who can read both facts. ``reason`` is written by the model
+    from the text of both facts and has their highest level.
+    """
+
+    __tablename__ = "memory_fact_contradictions"
+    __table_args__ = (
+        UniqueConstraint("first_id", "second_id"),
+        CheckConstraint("first_id < second_id", name="ordered"),
+        CheckConstraint("(status = 'resolved') = (resolution IS NOT NULL)", name="resolved"),
+        Index(None, "second_id"),
+    )
+
+    first_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memory_items.id", ondelete="CASCADE"))
+    second_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memory_items.id", ondelete="CASCADE"))
+    relation: Mapped[Relation] = mapped_column(string_enum(Relation, "relation"))
+    reason: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[Status] = mapped_column(
+        string_enum(Status, "status"), server_default=Status.OPEN.value
+    )
+    resolution: Mapped[Resolution | None] = mapped_column(string_enum(Resolution, "resolution"))
+    winner_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("memory_items.id", ondelete="SET NULL")
+    )
+    # Supersede: the day from which the winner applies.
+    effective_on: Mapped[date | None] = mapped_column(Date)
+    # Both: when each fact holds.
+    first_context: Mapped[str | None] = mapped_column(Text)
+    second_context: Mapped[str | None] = mapped_column(Text)
+    # Merge: the fact written to replace both.
+    merged_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("memory_items.id", ondelete="SET NULL")
+    )
+    decided_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
