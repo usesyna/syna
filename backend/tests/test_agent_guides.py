@@ -1,14 +1,17 @@
 """Agent guides: the instance's and a project's, kept as settings and sent to MCP agents."""
 
 import pytest
+from sqlalchemy.exc import SQLAlchemyError
 
 from syna import agent_guides
 from syna.agent_guides import MAX_LENGTH
+from syna.mcp import guides
 from syna.mcp.guides import deliveries
 from syna.mcp.server import INSTRUCTIONS, rate_limit
 
 from .conftest import Api, World
 from .mcp_support import call, connect, ok
+from .test_mcp_conversations import revoke
 
 INSTANCE_GUIDE = "Recipes live in the **Kitchen** project."
 PROJECT_GUIDE = "The *Pantry* database holds the shopping list; zanzibar marks staples."
@@ -240,13 +243,48 @@ async def test_the_first_result_in_a_project_brings_its_guide(api: Api, world: W
 
         # The tool reads both guides at any time.
         await set_instance_guide(world, markdown=INSTANCE_GUIDE)
-        guides = await ok(client, "get_agent_guide", project_id=world.general)
-        assert [part.text.split("\n\n", 1)[1] for part in guides.raw.content[1:]] == [
+        both = await ok(client, "get_agent_guide", project_id=world.general)
+        assert [part.text.split("\n\n", 1)[1] for part in both.raw.content[1:]] == [
             INSTANCE_GUIDE,
             "Ask before you trash a page.",
         ]
-        assert guides.data["instance_guide"] == INSTANCE_GUIDE
-        assert guides.data["project_guide"] == "Ask before you trash a page."
+        assert both.data["instance_guide"] == INSTANCE_GUIDE
+        assert both.data["project_guide"] == "Ask before you trash a page."
+
+
+async def test_a_guide_leaves_only_while_the_token_holds(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+    _, created = await api.token(world.editor)
+    read = guides.project_guides
+
+    async def revoked_meanwhile(*args, **kwargs):
+        found = await read(*args, **kwargs)
+        await revoke(created["id"])
+        return found
+
+    monkeypatch.setattr(guides, "project_guides", revoked_meanwhile)
+    async with connect(created["token"]) as client:
+        listed = await call(client, "list_pages", project_id=world.general)
+    assert listed.error["code"] == "auth.token_revoked"
+    assert PROJECT_GUIDE not in listed.dump()
+
+
+async def test_a_guide_that_cannot_be_read_leaves_a_write_as_it_is(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+
+    async def failing(*args, **kwargs):
+        raise SQLAlchemyError("lost the connection")
+
+    monkeypatch.setattr(guides, "project_guides", failing)
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(client, "create_page", project_id=world.general, title="Plan")
+        assert len(created.raw.content) == 1
+        read = await ok(client, "get_page", id=created.data["page"]["id"])
+    assert read.data["page"]["title"] == "Plan"
 
 
 async def test_a_guide_reaches_only_who_reaches_the_project(api: Api, world: World) -> None:

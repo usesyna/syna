@@ -3,8 +3,9 @@
 The guide of the instance follows the server instructions (:func:`instructions`), which
 every client reads when it connects. The guide of a project comes with the first result of
 a call that works in that project: one that names it (``project_id``) or loads content of
-it. It comes again after :data:`SESSION_IDLE` without a call in the project, or once it has
-changed: the server keeps no sessions, so a pause stands for a new one. What was sent is
+it, read inside the call before its final check (:func:`collect`). It comes again after
+:data:`SESSION_IDLE` without a call in the project, or once it has changed: the server keeps
+no sessions, so a pause stands for a new one. What was sent is
 remembered per token in the memory of each process (:data:`deliveries`); another process
 may send a guide once more. ``get_agent_guide`` reads both guides at any time.
 
@@ -14,21 +15,24 @@ a token that reaches the project.
 """
 
 import contextlib
+import logging
 import time
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from pydantic import Field
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import agent_guides, permissions
 from syna.auth.principal import Principal
-from syna.db import SessionLocal
 from syna.mcp.content import Guide
 from syna.mcp.tools import Arguments, Call, Id, Outcome, tool
 from syna.workspaces.models import Project
+
+logger = logging.getLogger(__name__)
 
 # Without a call in a project for this long, the next one brings its guide again.
 SESSION_IDLE = 3600.0
@@ -96,11 +100,10 @@ async def project_guides(
     return [Guide(markdown, project_id, name) for project_id, name, markdown in rows]
 
 
-def worked_in(
-    loaded: Mapping[Any, Mapping[str, Any]], arguments: Mapping[str, Any] | None
-) -> set[uuid.UUID]:
+def worked_in(call: Call, arguments: Mapping[str, Any] | None) -> set[uuid.UUID]:
     """The projects a call worked in: the one it names and those of the content it loaded."""
-    projects = {row["project_id"] for row in loaded.values() if row.get("project_id") is not None}
+    rows = call.authorization.loaded.values()
+    projects = {row["project_id"] for row in rows if row.get("project_id") is not None}
     named = (arguments or {}).get("project_id")
     if isinstance(named, str):
         with contextlib.suppress(ValueError):
@@ -108,12 +111,27 @@ def worked_in(
     return projects
 
 
-async def first_guides(principal: Principal, project_ids: set[uuid.UUID]) -> list[Guide]:
-    """The guides of the projects a call worked in that this token is still to read."""
+async def collect(
+    call: Call, arguments: Mapping[str, Any] | None, outcome: Outcome | None = None
+) -> list[Guide]:
+    """The guides of the projects ``call`` worked in, read in the call before its final
+    check. Those ``outcome`` brings already are left out. A failure to read them costs only
+    the guides: the call, a write it made included, goes on."""
+    project_ids = worked_in(call, arguments)
+    if outcome is not None:
+        project_ids -= {guide.project_id for guide in outcome.guides}
     if not project_ids:
         return []
-    async with SessionLocal() as session:
-        found = await project_guides(session, principal, project_ids)
+    try:
+        async with call.session.begin_nested():
+            return await project_guides(call.session, call.principal, project_ids)
+    except SQLAlchemyError:
+        logger.exception("Reading the agent guides of a call failed")
+        return []
+
+
+def deliver(principal: Principal, found: Sequence[Guide]) -> list[Guide]:
+    """The guides of ``found`` that this token is still to read."""
     holder = _holder(principal)
     due: list[Guide] = []
     for guide in found:

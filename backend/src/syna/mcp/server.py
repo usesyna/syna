@@ -155,17 +155,24 @@ def _error(code: str, message: str, params: dict[str, Any] | None = None) -> Cal
 
 async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
     principal = _principal(ctx)
+    found: list[content.Guide] = []
+
+    async def collect(call: tools.Call, outcome: tools.Outcome) -> None:
+        # The guides of the projects the call worked in, read before its final check.
+        found.extend(await guides.collect(call, params.arguments, outcome))
+
     invoked = await invoke.invoke(
-        principal, tools.MCP, params.name, params.arguments, client_name=_client_name(ctx)
+        principal,
+        tools.MCP,
+        params.name,
+        params.arguments,
+        client_name=_client_name(ctx),
+        after=collect,
     )
     if invoked.error is not None:
         return _error(invoked.error.code, invoked.error.message, invoked.error.params)
     assert invoked.outcome is not None
-    # The first result in a project brings its guide (``syna.mcp.guides``).
-    worked_in = guides.worked_in(invoked.loaded, params.arguments)
-    worked_in -= {guide.project_id for guide in invoked.outcome.guides}
-    first = await guides.first_guides(principal, worked_in)
-    return _result(invoked.outcome, tuple(first))
+    return _result(invoked.outcome, tuple(guides.deliver(principal, found)))
 
 
 # --- Resources: pages and memory items an agent can attach ------------------
