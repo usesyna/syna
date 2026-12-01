@@ -107,7 +107,10 @@ class _Item:
     kind: CiteKind
     id: uuid.UUID
     workspace_id: uuid.UUID
-    data: dict[str, Any]
+    #: What the item is to the reader today: overdue, due today, changed, to review.
+    type: str
+    #: Its own title, read when the plan is made; never an excerpt of its body.
+    title: str = ""
     level_rank: int = 0
 
 
@@ -139,46 +142,15 @@ def candidates(feed: "HomeFeed", day: date, hidden: list[uuid.UUID]) -> list[_It
     for row in feed.assigned:
         due = (row.due or "")[:10]
         if due and due <= today and row.project_id not in skip:
-            items.append(
-                _Item(
-                    "task",
-                    row.id,
-                    row.workspace_id,
-                    {
-                        "type": "overdue" if due < today else "due today",
-                        "title": row.title,
-                        "list": row.database_title,
-                        "project": row.project_name,
-                        "due": due,
-                    },
-                )
-            )
+            kind = "overdue" if due < today else "due today"
+            items.append(_Item("task", row.id, row.workspace_id, kind))
     tasks = {item.id for item in items}
     for page in feed.changes:
         if page.id not in tasks and page.project_id not in skip:
-            items.append(
-                _Item(
-                    "page",
-                    page.id,
-                    page.workspace_id,
-                    {
-                        "type": "changed by someone else",
-                        "title": page.title,
-                        "project": page.project_name,
-                        "changed": page.updated_at.date().isoformat(),
-                    },
-                )
-            )
+            items.append(_Item("page", page.id, page.workspace_id, "changed by someone else"))
     for review in feed.reviews:
         if review.project_id not in skip:
-            items.append(
-                _Item(
-                    "review",
-                    review.id,
-                    review.workspace_id,
-                    {"type": "fact to review", "title": review.title},
-                )
-            )
+            items.append(_Item("review", review.id, review.workspace_id, "fact to review"))
     return items
 
 
@@ -195,15 +167,14 @@ def _shown(sentences: list[dict[str, Any]], items: list[_Item]) -> list[Briefing
 async def _plans(session: AsyncSession, items: list[_Item]) -> list[_Plan]:
     pages = [item.id for item in items if item.kind != "review"]
     facts = [item.id for item in items if item.kind == "review"]
-    levels: dict[uuid.UUID, int] = {}
-    if pages:
-        found = await session.execute(select(Page.id, Page.level_rank).where(Page.id.in_(pages)))
-        levels.update((row.id, row.level_rank) for row in found)
-    if facts:
-        found = await session.execute(
-            select(MemoryItem.id, MemoryItem.level_rank).where(MemoryItem.id.in_(facts))
-        )
-        levels.update((row.id, row.level_rank) for row in found)
+    # The level and the item's own title: an untitled one is never described by its body.
+    found: dict[uuid.UUID, tuple[int, str]] = {}
+    for table, ids in ((Page, pages), (MemoryItem, facts)):
+        if ids:
+            rows = await session.execute(
+                select(table.id, table.level_rank, table.title).where(table.id.in_(ids))
+            )
+            found.update((row.id, (row.level_rank, (row.title or "").strip())) for row in rows)
     plans: dict[uuid.UUID, _Plan] = {}
     for item in items:
         plans.setdefault(item.workspace_id, _Plan(item.workspace_id))
@@ -213,10 +184,12 @@ async def _plans(session: AsyncSession, items: list[_Item]) -> list[_Plan]:
             continue
         ceiling = get_settings(workspace).external_processing_max_rank
         own = [
-            item for item in items if item.workspace_id == plan.workspace_id and item.id in levels
+            item
+            for item in items
+            if item.workspace_id == plan.workspace_id and found.get(item.id, (0, ""))[1]
         ]
         for item in own:
-            item.level_rank = levels[item.id]
+            item.level_rank, item.title = found[item.id]
         plan.items = [i for i in own if ceiling is None or i.level_rank <= ceiling][:ITEMS]
         plan.limited = bool(own) and not plan.items
         for slot in ("fast", "chat"):
@@ -265,11 +238,13 @@ async def read(
     return BriefingSummaryOut(state=_state(await _plans(session, items)))
 
 
-async def _write(plan: _Plan, principal: Principal, day: date, language: Language) -> list[dict]:
+async def _write(plan: _Plan, principal: Principal, language: Language) -> list[dict]:
     numbered = dict(enumerate(plan.items, start=1))
+    # Numbers, what each item is today and its title: no project, list, date or body.
     record = {
-        "today": day.isoformat(),
-        "items": [{"number": n, **item.data} for n, item in numbered.items()],
+        "items": [
+            {"number": n, "type": item.type, "title": item.title} for n, item in numbered.items()
+        ]
     }
     instruction = _INSTRUCTION.format(count=SENTENCES, language=_LANGUAGES[language])
     completion = await llm.complete(
@@ -325,7 +300,7 @@ async def write(
         if not plan.items or plan.slot is None:
             continue
         try:
-            sentences.extend(await _write(plan, principal, day, language))
+            sentences.extend(await _write(plan, principal, language))
         except llm.LlmError:
             failed = True
     if failed and not sentences:

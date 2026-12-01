@@ -16,6 +16,7 @@ from .conftest import Actor, World
 from .database_support import add_property, create_database, create_row
 from .test_favourites import page
 from .test_llm import set_ceiling
+from .test_memory_api import extracted, imported, queue_reviews
 
 TODAY = datetime.now(UTC).date().isoformat()
 
@@ -84,6 +85,27 @@ async def test_summary_is_written_once_a_day_within_the_ceiling(
     )
     await db.commit()
     assert await summary(world.owner, language="it") == {"state": "ready", "sentences": []}
+
+
+async def test_the_model_gets_only_numbers_kinds_and_own_titles(
+    world: World, model: FakeChat, db: AsyncSession
+) -> None:
+    await queue_reviews(world, world.general)
+    source = await imported(db, world.general, "Readable", level_rank=0)
+    await extracted(db, "Untitled fact body", source)
+    await extracted(db, "Titled fact body", source, title="Budget check")
+    await page(world.admin, world.general, "Launch plan", level_rank=0)
+
+    await summary(world.owner, "POST")
+
+    [request] = model.requests
+    assert json.loads(request["messages"][-1]["content"]) == {
+        "items": [
+            {"number": 1, "type": "changed by someone else", "title": "Launch plan"},
+            {"number": 2, "type": "fact to review", "title": "Budget check"},
+        ]
+    }
+    assert not model.sent("fact body")
 
 
 async def test_due_rows_are_cited_as_tasks(world: World, model: FakeChat) -> None:
