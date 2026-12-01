@@ -10,7 +10,7 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
 import { ChannelPicker } from '@/features/automations/pickers'
-import { WEBHOOK_FIELDS, useWebhookReach, useWebhooks } from '@/features/automations/webhooks'
+import { ROW_WEBHOOK_FIELDS, useWebhookReach, useWebhooks } from '@/features/automations/webhooks'
 import { useMembers } from '@/features/people/api'
 import { memberLabel } from '@/features/people/rules'
 import { hasCapability, sourceKeys, useConnections } from '@/features/sources/api'
@@ -694,7 +694,7 @@ function WebhookFields({
       </fieldset>
       <fieldset className="grid gap-1.5">
         <legend className="mb-1 text-sm font-semibold">{t('automation.webhookFields')}</legend>
-        {WEBHOOK_FIELDS.map((field) => (
+        {ROW_WEBHOOK_FIELDS.map((field) => (
           <Checkbox
             key={field}
             label={<span className="text-sm">{t(`automation.webhookFieldNames.${field}`)}</span>}
@@ -702,7 +702,7 @@ function WebhookFields({
             onCheckedChange={(checked) =>
               onChange({
                 ...step,
-                fields: toggle(WEBHOOK_FIELDS, fields, field, checked === true),
+                fields: toggle(ROW_WEBHOOK_FIELDS, fields, field, checked === true),
               })
             }
           />

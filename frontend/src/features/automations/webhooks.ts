@@ -33,6 +33,10 @@ export const WEBHOOK_FIELDS: readonly WebhookField[] = [
   'summary',
   'body',
 ]
+/** What a row step may send besides its properties: a summary is written from every value. */
+export const ROW_WEBHOOK_FIELDS: readonly WebhookField[] = WEBHOOK_FIELDS.filter(
+  (field) => field !== 'summary',
+)
 /** Fields that carry what the item says, not what it is. */
 export const CONTENT_FIELDS: readonly WebhookField[] = ['summary', 'body']
 
