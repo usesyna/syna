@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Role } from '@/api/hooks'
 import type { Connection } from './api'
 import { sourcePaths } from './paths'
-import { connectionPath, isFailing, sourcesTab } from './scope'
+import { connectionGroups, connectionPath, isFailing, sourcesTab } from './scope'
 
 function connection(
   overrides: Partial<Connection> = {},
@@ -118,5 +118,18 @@ describe('the Sources tab', () => {
     })
     expect(sourcesTab(company('editor'), [], [support, sales]).canAdd).toBe(true)
     expect(sourcesTab(company('editor'), [], [sales]).canAdd).toBe(false)
+  })
+})
+
+describe('connectionGroups', () => {
+  it('keeps the sources of the whole instance in a group of their own', () => {
+    const groups = connectionGroups([
+      { id: 'a', scope: 'shared' as const },
+      { id: 'b', scope: 'instance' as const },
+      { id: 'c', scope: 'personal' as const },
+    ])
+    expect(groups.instance.map((item) => item.id)).toEqual(['b'])
+    expect(groups.shared.map((item) => item.id)).toEqual(['a'])
+    expect(groups.personal.map((item) => item.id)).toEqual(['c'])
   })
 })

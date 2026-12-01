@@ -19,6 +19,16 @@ export function isFailing(connection: Connection): boolean {
 }
 
 /**
+ * The groups of the sources list: those of the whole instance (given to instance
+ * admins alone), the shared ones and the person's own.
+ */
+export function connectionGroups<T extends Pick<Connection, 'scope'>>(connections: T[]) {
+  const of = (scope: Connection['scope']) =>
+    connections.filter((connection) => connection.scope === scope)
+  return { instance: of('instance'), shared: of('shared'), personal: of('personal') }
+}
+
+/**
  * Where a connection opens: under the project it imports into, or, when that
  * project is not one the person can name, at the workspace address that shows it
  * as it is. A draft the person may finish opens its setup instead.

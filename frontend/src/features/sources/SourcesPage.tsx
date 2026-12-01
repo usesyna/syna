@@ -33,7 +33,7 @@ import {
   useNow,
 } from './parts'
 import { sourcePaths } from './paths'
-import { connectionPath, sourcesTab } from './scope'
+import { connectionGroups, connectionPath, sourcesTab } from './scope'
 
 /**
  * The Sources tab: on a project's page the sources that import into it, on "All
@@ -256,12 +256,21 @@ function ConnectionGroups({ connections, scoped }: { connections: Connection[]; 
       </div>
     )
   }
-  const shared = connections.filter((connection) => connection.scope === 'shared')
-  const personal = connections.filter((connection) => connection.scope === 'personal')
-  // Both groups share one grid, so their columns line up.
+  const { instance, shared, personal } = connectionGroups(connections)
+  // The groups share one grid, so their columns line up.
   return (
     <div className="@container">
       <div className={cn(columns, 'gap-y-10')}>
+        {instance.length > 0 ? (
+          <section aria-labelledby="sources-instance" className={cn(row, 'content-start')}>
+            <GroupHead
+              id="sources-instance"
+              title={t('groups.instance')}
+              help={t('groups.instanceHelp')}
+            />
+            {rows(instance, t('list.count', { count: instance.length }))}
+          </section>
+        ) : null}
         {shared.length > 0 ? (
           <section aria-labelledby="sources-shared" className={cn(row, 'content-start')}>
             <GroupHead

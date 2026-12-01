@@ -23,7 +23,9 @@
     "shared": "Condivise",
     "sharedHelp": "Configurate dagli admin per tutto il workspace.",
     "personal": "Tue",
-    "personalHelp": "Collegate da te, gestite da te."
+    "personalHelp": "Collegate da te, gestite da te.",
+    "instance": "Tutta l'istanza",
+    "instanceHelp": "Configurate dagli admin dell'istanza: le loro regole mettono in qualsiasi spazio."
   },
   "meta": {
     "lastSuccess": "Ultima importazione",

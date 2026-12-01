@@ -23,7 +23,9 @@
     "shared": "Shared",
     "sharedHelp": "Set up by admins for the whole workspace.",
     "personal": "Yours",
-    "personalHelp": "Connected by you, managed by you."
+    "personalHelp": "Connected by you, managed by you.",
+    "instance": "Whole instance",
+    "instanceHelp": "Set up by instance admins: their rules file into any workspace."
   },
   "meta": {
     "lastSuccess": "Last import",
