@@ -507,6 +507,46 @@ async def test_subpages_are_scoped_to_the_mcp_token(api: Api, world: World) -> N
         assert page["title"] not in output
 
 
+async def test_page_values_are_set_by_id_and_scoped_to_the_mcp_token(
+    api: Api, world: World
+) -> None:
+    owner = world.owner
+    database = await create_database(owner, world.general, level_rank=0)
+    prop = await add_property(owner, database, "Docs", "page")
+    row = await create_row(owner, database, "Launch")
+    pages = []
+    for title, level in (("Handbook", 0), ("Board minutes", 20)):
+        response = await owner.client.post(
+            f"/projects/{world.general}/pages", json={"title": title, "level_rank": level}
+        )
+        assert response.status_code == 201, response.text
+        pages.append(response.json())
+    handbook, minutes = pages
+
+    async with connect(await token(api, owner)) as client:
+        await ok(
+            client,
+            "update_row",
+            row_id=row["id"],
+            base_version=0,
+            values={"Docs": [handbook["id"], minutes["id"]]},
+        )
+    async with connect(await token(api, owner, max_level_rank=0, read_only=True)) as client:
+        detail = await ok(client, "get_row", row_id=row["id"])
+        listed = await ok(
+            client,
+            "query_database",
+            database_id=database["id"],
+            filter={"property": "Docs", "operator": "contains", "value": handbook["id"]},
+        )
+    expected = [{"id": handbook["id"], "title": "Handbook"}]
+    assert detail.data["row"]["values"][prop["id"]]["value"] == expected
+    assert listed.data["total"] == 1
+    output = detail.dump() + listed.dump()
+    assert minutes["id"] not in output
+    assert "Board minutes" not in output
+
+
 async def test_calculate_database_counts_only_readable_rows(
     api: Api, world: World, tasks: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:

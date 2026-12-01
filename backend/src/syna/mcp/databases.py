@@ -123,7 +123,8 @@ FILTER_HELP = (
     "does_not_equal, contains, does_not_contain, starts_with, ends_with; number: equals, "
     "greater_than, less_than, greater_than_or_equal_to, less_than_or_equal_to; select and "
     "status: equals, does_not_equal, is_any_of, is_none_of (option names or ids); "
-    "multi_select, person (user id or 'me'), relation (row id): contains, does_not_contain; "
+    "multi_select, person (user id or 'me'), relation (row id), page (page id): contains, "
+    "does_not_contain; "
     "date: equals, before, after, on_or_before, on_or_after, between and overlaps (two "
     "dates), with YYYY-MM-DD or today, tomorrow, yesterday, one_week_ago, one_week_from_now, "
     "one_month_ago, one_month_from_now; checkbox: equals true or false; every type: "
@@ -305,7 +306,7 @@ def _cell(prop: Property, cell: Any, users: Mapping[str, str]) -> Any:
         return [{"id": user, "name": users.get(user)} for user in cell or []]
     if kind in (T.CREATED_BY, T.LAST_EDITED_BY):
         return {"id": cell, "name": users.get(cell)} if cell else None
-    if kind is T.RELATION:
+    if kind in (T.RELATION, T.PAGE):
         return [{"id": item["id"], "title": item["title"]} for item in cell or []]
     if kind is T.SUB_PAGES:
         return [{key: child[key] for key in ("id", "title", "icon")} for child in cell or []]
@@ -1082,7 +1083,9 @@ VALUES_HELP = (
     "(from list_members) or unambiguous display names in the workspace; "
     "files: a list of attachment ids (attachment_id from upload_file or the PUT to a link "
     'from create_upload_link), for example {"Files": ["<attachment_id>"]}; '
-    "relation: a list of row ids of the related database. null empties a value (a status "
+    "relation: a list of row ids of the related database; page: a list of ids of pages (not "
+    "rows, databases or whiteboards) of the same project, from list_pages or search. null "
+    "empties a value (a status "
     "given as null on create_rows stays empty instead of taking its default when an "
     "agent calls it; a row Ask Syna proposes takes the default once confirmed). The title "
     "is the property named in get_database (type title)."
