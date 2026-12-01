@@ -287,6 +287,45 @@
     },
     "actions": {}
   },
+  "imap": {
+    "config": {
+      "host": {
+        "title": "IMAP server",
+        "help": "Hostname of the IMAP server, for example imap.example.org. Without a scheme or port."
+      },
+      "security": {
+        "title": "Connection security",
+        "help": "\"TLS on connect\" encrypts from the first byte (usually port 993). \"STARTTLS\" upgrades a plain connection before sign-in (usually port 143). \"No encryption\" sends the password and the mail in clear text: use it only on a trusted network."
+      },
+      "port": {
+        "title": "Port",
+        "help": "Usually 993 with TLS on connect, 143 with STARTTLS."
+      },
+      "username": {
+        "title": "Username",
+        "help": "The login name given by the mail provider, often the full email address."
+      },
+      "mailbox_label": {
+        "title": "Mailbox name",
+        "help": "Optional name shown in the connection check. Routing always uses the login and server."
+      },
+      "folders": {
+        "title": "Folders",
+        "help": "Folders to import. Discovery lists the ones that can be read; trash, spam and drafts are never offered."
+      },
+      "max_age_days": {
+        "title": "Age limit in days",
+        "help": "Only for the first import: skip mail received before this many days ago. Leave empty to import everything in the folders."
+      }
+    },
+    "secrets": {
+      "password": {
+        "title": "Password",
+        "help": "The mailbox password, or an app password if your provider requires one. IMAP password sign-in must be enabled for the account."
+      }
+    },
+    "actions": {}
+  },
   "jira": {
     "config": {
       "site_url": {

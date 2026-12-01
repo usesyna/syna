@@ -155,6 +155,11 @@
       "description": "Docs, Sheets, Slides and text files from folders and shared drives.",
       "imports": "documents, spreadsheets, presentations and text files"
     },
+    "imap": {
+      "name": "IMAP mail",
+      "description": "Conversations from the mail folders you choose, on any IMAP server.",
+      "imports": "email conversations from the chosen folders"
+    },
     "transcripts": {
       "name": "Meeting transcripts",
       "description": "Transcripts, summaries and action items from Fathom, Fireflies or any other tool.",
@@ -260,7 +265,10 @@
     "bearer": "Secret in the header",
     "fathom": "Fathom",
     "fireflies": "Fireflies",
-    "generic": "Any other tool"
+    "generic": "Any other tool",
+    "ssl": "TLS on connect",
+    "starttls": "STARTTLS",
+    "none": "No encryption"
   },
   "choose": {
     "title": "Choose what to import",
@@ -448,6 +456,14 @@
         "Create an OAuth client of type Web application, with `https://developers.google.com/oauthplayground` as redirect address. Copy its ID and secret.",
         "In the OAuth 2.0 Playground, use your own credentials, authorize the scope with your Google account, and exchange the code for a refresh token.",
         "Here, choose Google account (OAuth) and fill the client ID, the client secret and the refresh token."
+      ]
+    },
+    "imap": {
+      "default": [
+        "Enable IMAP for the mail account and note the provider's IMAP server name and port.",
+        "If your provider requires an app password, create one for this connection and use it as Password.",
+        "Here, fill the server, the port, the security mode and the username, then choose the folders to import (the default is INBOX).",
+        "To import less than a whole folder, create a folder such as `Projects` in the mailbox, move or copy the mail Syna should know there, and choose that folder."
       ]
     },
     "transcripts": {

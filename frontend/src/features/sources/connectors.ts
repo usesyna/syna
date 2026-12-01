@@ -14,6 +14,7 @@ export interface ConnectorLook {
 const OWN: Record<string, { icon: LucideIcon; hue: SourceKind }> = {
   gmail: { icon: Mail, hue: 'mail' },
   google_drive: { icon: HardDrive, hue: 'drive' },
+  imap: { icon: Mail, hue: 'mail' },
 }
 
 /** The glyph and hue of a connector, the same as on the items it imports. */
@@ -84,6 +85,7 @@ export const GUIDES: Record<string, ConnectorGuide> = {
     variants: ['service_account', 'oauth'],
     links: { oauth: 'https://developers.google.com/oauthplayground', '*': GOOGLE_CONSOLE },
   },
+  imap: { variants: ['default'], links: {} },
   transcripts: {
     variantField: 'provider',
     variants: ['fathom', 'fireflies', 'generic'],

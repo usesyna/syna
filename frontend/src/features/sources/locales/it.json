@@ -155,6 +155,11 @@
       "description": "Documenti, Fogli, Presentazioni e file di testo di cartelle e drive condivisi.",
       "imports": "documenti, fogli di calcolo, presentazioni e file di testo"
     },
+    "imap": {
+      "name": "Posta IMAP",
+      "description": "Le conversazioni delle cartelle di posta che scegli, su qualsiasi server IMAP.",
+      "imports": "conversazioni email delle cartelle scelte"
+    },
     "transcripts": {
       "name": "Trascrizioni delle riunioni",
       "description": "Trascrizioni, riassunti e azioni da fare di Fathom, Fireflies o di un altro strumento.",
@@ -260,7 +265,10 @@
     "bearer": "Segreto nell'intestazione",
     "fathom": "Fathom",
     "fireflies": "Fireflies",
-    "generic": "Un altro strumento"
+    "generic": "Un altro strumento",
+    "ssl": "TLS alla connessione",
+    "starttls": "STARTTLS",
+    "none": "Nessuna cifratura"
   },
   "choose": {
     "title": "Scegli cosa importare",
@@ -448,6 +456,14 @@
         "Crea un client OAuth di tipo Web application, con `https://developers.google.com/oauthplayground` come indirizzo di reindirizzamento. Copia il suo ID e il suo segreto.",
         "Nell'OAuth 2.0 Playground usa le tue credenziali, autorizza lo scope con il tuo account Google e scambia il codice con un refresh token.",
         "Qui scegli Account Google (OAuth) e compila l'ID client, il segreto del client e il refresh token."
+      ]
+    },
+    "imap": {
+      "default": [
+        "Abilita IMAP per l'account di posta e annota nome e porta del server IMAP del fornitore.",
+        "Se il fornitore richiede una password per app, creane una per questa connessione e usala come Password.",
+        "Qui compila server, porta, modalità di sicurezza e nome utente, poi scegli le cartelle da importare (di default INBOX).",
+        "Per importare meno di una cartella intera, crea nella casella una cartella come `Progetti`, spostaci o copiaci la posta che Syna deve conoscere e scegli quella cartella."
       ]
     },
     "transcripts": {

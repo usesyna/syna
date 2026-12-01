@@ -287,6 +287,45 @@
     },
     "actions": {}
   },
+  "imap": {
+    "config": {
+      "host": {
+        "title": "Server IMAP",
+        "help": "Nome host del server IMAP, per esempio imap.example.org. Senza schema né porta."
+      },
+      "security": {
+        "title": "Sicurezza della connessione",
+        "help": "\"TLS alla connessione\" cifra fin dal primo byte (di solito porta 993). \"STARTTLS\" passa da una connessione in chiaro a una cifrata prima dell'accesso (di solito porta 143). \"Nessuna cifratura\" invia la password e la posta in chiaro: usalo solo su una rete fidata."
+      },
+      "port": {
+        "title": "Porta",
+        "help": "Di solito 993 con TLS alla connessione, 143 con STARTTLS."
+      },
+      "username": {
+        "title": "Nome utente",
+        "help": "Il nome di accesso dato dal fornitore della posta, spesso l'indirizzo email completo."
+      },
+      "mailbox_label": {
+        "title": "Nome della casella",
+        "help": "Nome facoltativo mostrato nella verifica della connessione. L'instradamento usa sempre l'accesso e il server."
+      },
+      "folders": {
+        "title": "Cartelle",
+        "help": "Cartelle da importare. La scoperta elenca quelle leggibili; cestino, spam e bozze non vengono mai proposti."
+      },
+      "max_age_days": {
+        "title": "Limite di età in giorni",
+        "help": "Solo per la prima importazione: salta la posta ricevuta prima di questo numero di giorni fa. Lascia vuoto per importare tutto il contenuto delle cartelle."
+      }
+    },
+    "secrets": {
+      "password": {
+        "title": "Password",
+        "help": "La password della casella, oppure una password per app se il fornitore la richiede. L'accesso IMAP con password deve essere abilitato per l'account."
+      }
+    },
+    "actions": {}
+  },
   "jira": {
     "config": {
       "site_url": {
