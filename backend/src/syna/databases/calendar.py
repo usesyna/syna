@@ -154,6 +154,8 @@ def _dates(value: object) -> list[str]:
         end = start
     if end is not None and not isinstance(end, datetime) and start <= end < date.max:
         lines.append("DTEND;VALUE=DATE:" + (end + timedelta(days=1)).strftime("%Y%m%d"))
+    elif end == date.max and start < end:
+        lines.append(f"DURATION:P{(end - start).days + 1}D")
     return lines
 
 
@@ -210,6 +212,20 @@ async def read_calendar_feed(secret: str, session: SessionDep) -> Response:
         if status_name:
             lines.append("X-SYNA-STATUS:" + _escape(status_name))
         lines.append("END:VEVENT")
+    if "BEGIN:VEVENT" not in lines:
+        lines.extend(
+            (
+                "BEGIN:VTIMEZONE",
+                "TZID:UTC",
+                "BEGIN:STANDARD",
+                "DTSTART:19700101T000000",
+                "TZOFFSETFROM:+0000",
+                "TZOFFSETTO:+0000",
+                "TZNAME:UTC",
+                "END:STANDARD",
+                "END:VTIMEZONE",
+            )
+        )
     lines.append("END:VCALENDAR")
     return Response(
         "\r\n".join(map(_fold, lines)) + "\r\n", media_type="text/calendar", headers=PUBLIC_HEADERS

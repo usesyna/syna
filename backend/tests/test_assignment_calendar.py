@@ -47,6 +47,13 @@ async def assignments(world, assignment_schema):
     return row, due["id"]
 
 
+def unfolded_calendar(response):
+    physical = response.content.split(b"\r\n")
+    assert physical[-1] == b""
+    assert all(len(line) <= 75 and b"\r" not in line and b"\n" not in line for line in physical)
+    return response.text.replace("\r\n ", "")
+
+
 async def test_calendar_uses_current_access_and_valid_ical(world, anonymous, assignments):
     row, _ = assignments
     title = "À" * 50 + r", A; B\C" + "\nSecond line"
@@ -63,12 +70,11 @@ async def test_calendar_uses_current_access_and_valid_ical(world, anonymous, ass
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/calendar")
     assert response.headers["cache-control"] == "no-store"
-    physical = response.content.split(b"\r\n")
-    assert all(len(line) <= 75 and b"\n" not in line for line in physical)
-    body = response.text.replace("\r\n ", "")
+    body = unfolded_calendar(response)
     assert body.count("BEGIN:VEVENT") == 2
     assert body.count("X-SYNA-STATUS:") == 2
     assert "DTSTART;VALUE=DATE:20261201\r\nDTEND;VALUE=DATE:20261204" in body
+    assert "DURATION:" not in body
     assert "DTSTART:20261201T093000Z\r\nDTEND:20261201T113000Z" in body
     assert "SUMMARY:" + "À" * 50 + r"\, A\; B\\C\nSecond line" in body
     for event in [all_day, timed]:
@@ -82,6 +88,34 @@ async def test_calendar_uses_current_access_and_valid_ical(world, anonymous, ass
     assert all_day["id"] not in refreshed.text
     assert "À" not in refreshed.text
     assert timed["id"] in refreshed.text
+
+    raised = await world.owner.client.put(f"/pages/{timed['id']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+    empty = await anonymous.get(url)
+    assert empty.status_code == 200
+    body = unfolded_calendar(empty)
+    assert body.startswith("BEGIN:VCALENDAR\r\n")
+    assert "VEVENT" not in body
+    assert body.endswith(
+        "BEGIN:VTIMEZONE\r\nTZID:UTC\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\n"
+        "TZOFFSETFROM:+0000\r\nTZOFFSETTO:+0000\r\nTZNAME:UTC\r\nEND:STANDARD\r\n"
+        "END:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    )
+
+
+async def test_calendar_all_day_ranges_at_max_date(world, anonymous, assignments):
+    row, _ = assignments
+    await row("Last two days", "9999-12-30", end="9999-12-31")
+    await row("Last day", "9999-12-31")
+    issued = await world.editor.client.post(MANAGE)
+    assert issued.status_code == 201
+    response = await anonymous.get(issued.json()["url"])
+    assert response.status_code == 200
+    body = unfolded_calendar(response)
+    assert "DTSTART;VALUE=DATE:99991230\r\nDURATION:P2D\r\n" in body
+    assert "DTSTART;VALUE=DATE:99991231\r\n" in body
+    assert body.count("DURATION:") == 1
+    assert "DTEND" not in body
 
 
 async def test_calendar_and_reminders_follow_oidc_session_expiry(world, anonymous, db, assignments):
