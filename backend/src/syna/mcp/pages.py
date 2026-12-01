@@ -196,7 +196,7 @@ async def move_page(call: Call, args: MovePage) -> Outcome:
         call.session, call.principal, args.id, Role.EDITOR, in_trash=False
     )
     origin = (found.page.project_id, found.page.parent_id)
-    affected, change = await service.move_page(
+    affected, change, site_offline = await service.move_page(
         call.session,
         call.principal,
         found,
@@ -224,9 +224,9 @@ async def move_page(call: Call, args: MovePage) -> Outcome:
             f"\n{len(staying)} file(s) stay in {names.projects.get(origin[0], 'the project')} "
             f"because other pages or content there use them: {listed}"
         )
-    if change is not None and change.site_offline:
+    if site_offline:
         text += (
-            f"\nThe published site {change.site_offline!r} lost its start page: it is offline "
+            f"\nThe published site {site_offline!r} lost its start page: it is offline "
             "until a person gives it another one in Syna."
         )
     return Outcome(

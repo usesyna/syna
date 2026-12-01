@@ -274,10 +274,19 @@ async def test_moving_the_start_page_away_says_the_site_goes_offline(world: Worl
     assert await preview(child["id"]) is None
     assert (await api.client().get(PUBLIC)).status_code == 200
 
-    # The start page also goes with a page above it.
+    # Another place in its project also needs the publication confirmed again: said first.
     above = await page(editor, world.general, level_rank=0)
-    moved = await editor.client.post(f"/pages/{root['id']}/move", json={"parent_id": above["id"]})
+    url = f"/pages/{root['id']}/move"
+    reparent = {"parent_id": above["id"]}
+    shown = await editor.client.post(url, json={**reparent, "dry_run": True})
+    assert (shown.json()["site_offline"], shown.json()["move_change"]) == ("handbook", None)
+    refused = await editor.client.post(url, json={**reparent, "confirm_site_offline": False})
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["params"]["site_offline"] == "handbook"
+    assert (await api.client().get(PUBLIC)).status_code == 200
+    moved = await editor.client.post(url, json={**reparent, "confirm_site_offline": True})
     assert moved.status_code == 200, moved.text
+    # The start page also goes with a page above it.
     # A page moved in the site needs a new confirmation: publish again.
     await publish(world, root_id=root["id"])
     assert (await api.client().get(PUBLIC)).status_code == 200

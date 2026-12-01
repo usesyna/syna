@@ -318,7 +318,7 @@ async def move_page(
         if not payload.dry_run and (payload.remember or payload.undo_token is not None)
         else None
     )
-    affected, change = await service.move_page(
+    affected, change, site_offline = await service.move_page(
         session,
         principal,
         found,
@@ -340,6 +340,7 @@ async def move_page(
         **out.model_dump(),
         applied=not payload.dry_run,
         move_change=change,
+        site_offline=site_offline,
         undo_token=history.token if history else None,
         undo_replay=history.replay_id if history else None,
     )

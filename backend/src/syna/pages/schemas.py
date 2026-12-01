@@ -222,6 +222,11 @@ class PageMoved(PageOut):
     move_change: ContentMoveChange | None = Field(
         description="Who gains access, for a move to another project; null otherwise."
     )
+    site_offline: str | None = Field(
+        default=None,
+        description="The address of the project's published site whose start page this move "
+        "takes elsewhere: the site goes offline until it gets another start page.",
+    )
 
 
 class PageDuplicate(BaseModel):

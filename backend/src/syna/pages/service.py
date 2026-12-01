@@ -1427,7 +1427,7 @@ async def move_page(
     confirm_site_offline: bool | None = None,
     history: MoveHistory | None = None,
     whole_tree: bool = False,
-) -> tuple[list[uuid.UUID], ContentMoveChange | None]:
+) -> tuple[list[uuid.UUID], ContentMoveChange | None, str | None]:
     """Move a page with its subtree, or reorder it among its siblings.
 
     Under a more confidential parent the page and the descendants below that
@@ -1571,27 +1571,38 @@ async def move_page(
             len(levels),
         )
         change.files_staying = carried.staying
-        # A published site of the project left behind loses its start page.
-        change.site_offline = await session.scalar(
+    # The published site of the project loses its start page when that page leaves the project,
+    # alone or with a page above it, or takes another place in it (its publication then needs
+    # confirming again).
+    site_offline = None
+    if changing_location:
+        site_offline = await session.scalar(
             select(PublicSite.slug).where(
                 PublicSite.project_id == page.project_id,
                 PublicSite.published_at.is_not(None),
-                PublicSite.root_id.in_(moving),
+                PublicSite.root_id.in_(moving)
+                if change is not None
+                else PublicSite.root_id == page.id,
             )
         )
+        if change is not None:
+            change.site_offline = site_offline
     if dry_run:
-        return [], change
+        return [], change, site_offline
     ensure_widening_confirmed(
         principal, change, confirm_widening, "page.widening_confirmation_required"
     )
     # Whoever saw a preview without it learns before the site goes offline.
-    if confirm_site_offline is False and change is not None and change.site_offline:
+    if confirm_site_offline is False and site_offline:
         raise ApiError(
             status.HTTP_409_CONFLICT,
             "page.site_offline_confirmation_required",
             "Moving it takes the published site of the project offline: preview the move, "
             "then confirm it",
-            params={"move_change": change.model_dump(mode="json")},
+            params={
+                "move_change": change.model_dump(mode="json") if change else None,
+                "site_offline": site_offline,
+            },
         )
 
     if history is not None:
@@ -1703,7 +1714,7 @@ async def move_page(
         )
     if history is not None:
         await history.finish(session, page)
-    return affected or raised, change
+    return affected or raised, change, site_offline
 
 
 # --- Confidentiality level --------------------------------------------------
