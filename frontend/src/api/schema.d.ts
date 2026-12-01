@@ -4771,6 +4771,34 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/home/briefing/summary': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Briefing Summary
+     * @description Today's summary of the briefing if a model wrote it, otherwise whether one can.
+     *
+     *     `day` is the reader's today. Never calls a model. Each sentence is shown only while
+     *     the caller can read every item it cites.
+     */
+    get: operations['get_briefing_summary']
+    put?: never
+    /**
+     * Write Briefing Summary
+     * @description Write today's summary of the briefing, once a day per language: a later call reads
+     *     the one already written. `failed` when no model answered; nothing is kept then.
+     */
+    post: operations['write_briefing_summary']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/inbox': {
     parameters: {
       query?: never
@@ -11387,6 +11415,47 @@ export interface components {
       /** Name */
       name: string
     }
+    /** BriefingCite */
+    BriefingCite: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Kind
+       * @description `task` (a row due), `page` (a page changed) or `review` (a fact).
+       * @enum {string}
+       */
+      kind: 'task' | 'page' | 'review'
+    }
+    /** BriefingSentence */
+    BriefingSentence: {
+      /**
+       * Cites
+       * @description The items it comes from, at least one.
+       */
+      cites: components['schemas']['BriefingCite'][]
+      /**
+       * Text
+       * @description Plain text written by a model; never markup.
+       */
+      text: string
+    }
+    /** BriefingSummaryOut */
+    BriefingSummaryOut: {
+      /**
+       * Sentences
+       * @default []
+       */
+      sentences: components['schemas']['BriefingSentence'][]
+      /**
+       * State
+       * @description `ready`: the sentences of today; `available`: a model can write them (POST); `empty`: nothing to summarise; `no_model`: no workspace with something to summarise has a model; `limited`: its external processing ceiling leaves nothing; `failed`: the model did not answer, try again.
+       * @enum {string}
+       */
+      state: 'ready' | 'available' | 'empty' | 'no_model' | 'limited' | 'failed'
+    }
     /** CallCreate */
     CallCreate: {
       /**
@@ -15584,6 +15653,11 @@ export interface components {
       id: string
       /** Previous Status */
       previous_status: string | boolean | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
       /** Project Name */
       project_name: string
       /** Project Slug */
@@ -15640,6 +15714,11 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
       /** Project Name */
       project_name: string
       /** Project Slug */
@@ -15667,6 +15746,11 @@ export interface components {
       /** Pending */
       pending: boolean
       /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
        * Raised At
        * Format: date-time
        */
@@ -15690,6 +15774,11 @@ export interface components {
       last_success_at: string | null
       /** Name */
       name: string
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
       /** Project Name */
       project_name: string
       /** Project Slug */
@@ -18180,6 +18269,17 @@ export interface components {
     /** NotificationSettingsOut */
     NotificationSettingsOut: {
       /**
+       * Briefing Enabled
+       * @description Show the briefing on Home.
+       * @default true
+       */
+      briefing_enabled: boolean
+      /**
+       * Briefing Hidden Projects
+       * @description Projects the briefing leaves out; any other project it covers.
+       */
+      briefing_hidden_projects: string[]
+      /**
        * Email Available
        * @description Whether this instance sends e-mails.
        */
@@ -18235,6 +18335,10 @@ export interface components {
      * @description The fields present change; ``null`` clears the do-not-disturb hours or the pause.
      */
     NotificationSettingsUpdate: {
+      /** Briefing Enabled */
+      briefing_enabled?: boolean | null
+      /** Briefing Hidden Projects */
+      briefing_hidden_projects?: string[] | null
       /** Email Delay Minutes */
       email_delay_minutes?: number | null
       /** Email Enabled */
@@ -40855,6 +40959,97 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_briefing_summary: {
+    parameters: {
+      query: {
+        day: string
+        language?: 'en' | 'it'
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BriefingSummaryOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  write_briefing_summary: {
+    parameters: {
+      query: {
+        day: string
+        language?: 'en' | 'it'
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BriefingSummaryOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }

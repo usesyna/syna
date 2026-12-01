@@ -2220,6 +2220,7 @@
         "required": [
           "id",
           "workspace_id",
+          "project_id",
           "project_slug",
           "project_name",
           "title",
@@ -2232,7 +2233,6 @@
           "complete_status",
           "schema_version",
           "database_id",
-          "project_id",
           "status_name",
           "status"
         ],
@@ -5271,6 +5271,85 @@
           "name"
         ],
         "title": "BotUserName",
+        "type": "object"
+      },
+      "BriefingCite": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`task` (a row due), `page` (a page changed) or `review` (a fact).",
+            "enum": [
+              "task",
+              "page",
+              "review"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "BriefingCite",
+        "type": "object"
+      },
+      "BriefingSentence": {
+        "properties": {
+          "cites": {
+            "description": "The items it comes from, at least one.",
+            "items": {
+              "$ref": "#/components/schemas/BriefingCite"
+            },
+            "title": "Cites",
+            "type": "array"
+          },
+          "text": {
+            "description": "Plain text written by a model; never markup.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "cites"
+        ],
+        "title": "BriefingSentence",
+        "type": "object"
+      },
+      "BriefingSummaryOut": {
+        "properties": {
+          "sentences": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BriefingSentence"
+            },
+            "title": "Sentences",
+            "type": "array"
+          },
+          "state": {
+            "description": "`ready`: the sentences of today; `available`: a model can write them (POST); `empty`: nothing to summarise; `no_model`: no workspace with something to summarise has a model; `limited`: its external processing ceiling leaves nothing; `failed`: the model did not answer, try again.",
+            "enum": [
+              "ready",
+              "available",
+              "empty",
+              "no_model",
+              "limited",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "sentences"
+        ],
+        "title": "BriefingSummaryOut",
         "type": "object"
       },
       "CallCreate": {
@@ -15672,6 +15751,11 @@
             ],
             "title": "Previous Status"
           },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
           "project_name": {
             "title": "Project Name",
             "type": "string"
@@ -15717,6 +15801,7 @@
         "required": [
           "id",
           "workspace_id",
+          "project_id",
           "project_slug",
           "project_name",
           "title",
@@ -15806,6 +15891,11 @@
             "title": "Id",
             "type": "string"
           },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
           "project_name": {
             "title": "Project Name",
             "type": "string"
@@ -15832,6 +15922,7 @@
         "required": [
           "id",
           "workspace_id",
+          "project_id",
           "project_slug",
           "project_name",
           "title",
@@ -15851,6 +15942,11 @@
             "title": "Pending",
             "type": "boolean"
           },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
           "raised_at": {
             "format": "date-time",
             "title": "Raised At",
@@ -15869,6 +15965,7 @@
         "required": [
           "id",
           "workspace_id",
+          "project_id",
           "title",
           "pending",
           "raised_at"
@@ -15899,6 +15996,11 @@
             "title": "Name",
             "type": "string"
           },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
           "project_name": {
             "title": "Project Name",
             "type": "string"
@@ -15924,6 +16026,7 @@
         "required": [
           "id",
           "workspace_id",
+          "project_id",
           "project_slug",
           "project_name",
           "name",
@@ -21927,6 +22030,21 @@
       },
       "NotificationSettingsOut": {
         "properties": {
+          "briefing_enabled": {
+            "default": true,
+            "description": "Show the briefing on Home.",
+            "title": "Briefing Enabled",
+            "type": "boolean"
+          },
+          "briefing_hidden_projects": {
+            "description": "Projects the briefing leaves out; any other project it covers.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Briefing Hidden Projects",
+            "type": "array"
+          },
           "email_available": {
             "description": "Whether this instance sends e-mails.",
             "title": "Email Available",
@@ -22024,6 +22142,8 @@
           "quiet_until",
           "time_zone",
           "paused_until",
+          "briefing_enabled",
+          "briefing_hidden_projects",
           "email_available",
           "push_available"
         ],
@@ -22033,6 +22153,33 @@
       "NotificationSettingsUpdate": {
         "description": "The fields present change; ``null`` clears the do-not-disturb hours or the pause.",
         "properties": {
+          "briefing_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Briefing Enabled"
+          },
+          "briefing_hidden_projects": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Briefing Hidden Projects"
+          },
           "email_delay_minutes": {
             "anyOf": [
               {
@@ -62269,6 +62416,166 @@
           }
         ],
         "summary": "Get Home",
+        "tags": [
+          "home"
+        ]
+      }
+    },
+    "/api/v1/me/home/briefing/summary": {
+      "get": {
+        "description": "Today's summary of the briefing if a model wrote it, otherwise whether one can.\n\n`day` is the reader's today. Never calls a model. Each sentence is shown only while\nthe caller can read every item it cites.",
+        "operationId": "get_briefing_summary",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "enum": [
+                "en",
+                "it"
+              ],
+              "title": "Language",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Briefing Summary",
+        "tags": [
+          "home"
+        ]
+      },
+      "post": {
+        "description": "Write today's summary of the briefing, once a day per language: a later call reads\nthe one already written. `failed` when no model answered; nothing is kept then.",
+        "operationId": "write_briefing_summary",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "enum": [
+                "en",
+                "it"
+              ],
+              "title": "Language",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Write Briefing Summary",
         "tags": [
           "home"
         ]

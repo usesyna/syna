@@ -38,6 +38,7 @@ const feed: Parameters<typeof entries>[0] = {
       id: 'task',
       workspace_id: 'studio',
       title: 'Confirm date',
+      project_id: 'launch-id',
       project_name: 'Launch',
       project_slug: 'launch',
       database_title: 'Deadlines',
