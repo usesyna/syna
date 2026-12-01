@@ -15,7 +15,7 @@ from syna.databases import access as database_access
 from syna.databases import calculations, compute, rows
 from syna.databases.models import DatabaseView
 from syna.databases.properties import PropertyType
-from syna.db import SessionLocal
+from syna.db import SessionLocal, engine
 from syna.mcp import content, tools
 from syna.mcp import databases as mcp_databases
 from syna.mcp.invoke import invoke
@@ -1840,6 +1840,7 @@ async def test_a_row_rename_by_update_page_takes_the_row_before_its_page(
             await cells.execute(
                 sql("SELECT 1 FROM database_rows WHERE id = :id FOR NO KEY UPDATE"), {"id": spec}
             )
+            held_by = await cells.scalar(sql("SELECT pg_backend_pid()"))
             renaming = asyncio.create_task(
                 call(
                     client,
@@ -1850,7 +1851,18 @@ async def test_a_row_rename_by_update_page_takes_the_row_before_its_page(
                     title="Spec",
                 )
             )
-            await wait_until_blocked(renaming)
+            # Until the rename waits for the row this session holds.
+            async with asyncio.timeout(5):
+                async with engine.connect() as probe:
+                    while not await probe.scalar(
+                        sql(
+                            "SELECT count(*) FROM pg_stat_activity "
+                            "WHERE :pid = ANY(pg_blocking_pids(pid))"
+                        ),
+                        {"pid": held_by},
+                    ):
+                        await probe.rollback()
+                        await asyncio.sleep(0.01)
             assert not renaming.done()
             # The rename waits for the row without holding its page.
             await cells.execute(select(Page.id).where(Page.id == spec).with_for_update(nowait=True))
