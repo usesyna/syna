@@ -366,8 +366,13 @@ class _Converter:
             styles = first.get("marks", []) if first else marks
             styles = [mark for mark in styles if mark["type"] != "link"]
             atom = {**resolved, "marks": styles} if styles else resolved
-            # Images in the label stay as blocks next to the reference.
-            return [atom, *(run for run in runs if run["type"] == "image")]
+            out = [] if first else [atom]
+            for run in runs:
+                if run is first:
+                    out.append(atom)
+                elif run["type"] == "image":
+                    out.append(run)
+            return out
         return runs
 
     def _image(self, src: str, alt: str, wiki: bool, marks: list[Json]) -> Json:
@@ -783,9 +788,20 @@ def _inline_markdown(nodes: list[Json], *, in_table: bool = False) -> str:
             # Brackets and parentheses are punctuation. Against a word an emphasis
             # delimiter outside the link cannot open or close respectively.
             before = nodes[index - 1].get("text", "")[-1:] if index else ""
-            after = nodes[index + 1].get("text", "")[:1] if index + 1 < len(nodes) else ""
-            if (before and not before.isspace()) or (after and not after.isspace()):
-                wanted = [marks["link"], *wanted[:-1]]
+            following = nodes[index + 1] if index + 1 < len(nodes) else {}
+            after = following.get("text", "")[:1]
+            touches_next = bool(after) and not after.isspace()
+            if (before and not before.isspace()) or touches_next:
+                # Already-open marks can span the link if they can continue or close after it.
+                outer = []
+                for mark in stack:
+                    if mark not in wanted[:-1] or (
+                        touches_next and mark not in following.get("marks", [])
+                    ):
+                        break
+                    outer.append(mark)
+                inner = [mark for mark in wanted[:-1] if mark not in outer]
+                wanted = [*outer, marks["link"], *inner]
         keep = 0
         while keep < min(len(stack), len(wanted)) and stack[keep] == wanted[keep]:
             keep += 1
@@ -802,9 +818,9 @@ def _inline_markdown(nodes: list[Json], *, in_table: bool = False) -> str:
             out += _code_span(text.replace("|", r"\|") if in_table else text)
         else:
             out += _escape(text[len(leading) :])
-        if node.get("atom"):
+        if node.get("atom") and "link" in marks:
             # End only the link, so outer marks continue into the following text.
-            close_to(len(stack) - 1 if stack[-1]["type"] == "link" else 0)
+            close_to(stack.index(marks["link"]))
     close_to(0)
     return out
 

@@ -2,6 +2,8 @@
 
 import uuid
 
+import pytest
+
 from syna.mcp import content
 from syna.pages import document
 
@@ -15,15 +17,6 @@ def _texts(node: object) -> list[str]:
     if isinstance(node, list):
         return [text for item in node for text in _texts(item)]
     return []
-
-
-def _page_with(*inline: dict) -> dict:
-    markdown = "x"
-    page = content.from_markdown(markdown)
-    # Reuse the container shape of a real page: replace the paragraph's inline content.
-    paragraph = page["content"][0]["content"][0]["content"][0]
-    paragraph["content"] = list(inline)
-    return page
 
 
 def test_a_view_name_with_a_line_break_stays_one_link() -> None:
@@ -46,26 +39,40 @@ def test_a_view_name_with_a_line_break_stays_one_link() -> None:
     assert "Salary" not in "".join(_texts(content.from_markdown(markdown)))
 
 
-def test_a_struck_reference_keeps_the_strike_across_the_next_word() -> None:
+@pytest.mark.parametrize(("prefix", "label"), [("", "Plan"), ("a", "Plan"), ("a", "**Plan**")])
+def test_a_struck_reference_keeps_the_strike_across_the_next_word(prefix: str, label: str) -> None:
     target = uuid.uuid4()
     uri = f"syna://page/{target}"
-    strike = [{"type": "strike"}]
-    page = _page_with(
-        {
-            "type": document.PAGE_MENTION,
-            "attrs": {document.MENTION_ATTRIBUTE: str(target)},
-            "marks": strike,
-        },
-        {"type": "text", "text": " cancelled", "marks": strike},
-    )
+    source = f"~~{prefix}[{label}]({uri}) cancelled~~"
+    page = content.from_markdown(source)
     markdown = content.to_markdown(page, {}, {target: "Plan"})
-    assert markdown == f"~~[Plan]({uri}) cancelled~~\n"
+    assert markdown == source + "\n"
+    restored = content.from_markdown(markdown)
+    runs = restored["content"][0]["content"][0]["content"][0]["content"]
+    assert runs[-2]["type"] == document.PAGE_MENTION
+    assert runs[-1]["text"] == " cancelled"
+    assert all({"type": "strike"} in run["marks"] for run in runs)
 
 
 def test_an_image_in_a_reference_label_is_kept() -> None:
     target = uuid.uuid4()
     uri = f"syna://page/{target}"
-    page = content.from_markdown(f"[![chart](https://example.com/c.png) Plan]({uri})")
-    kinds = [block["content"][0]["type"] for group in page["content"] for block in group["content"]]
-    assert document.PAGE_MENTION in str(page)
-    assert "image" in kinds
+    page = content.from_markdown(
+        f"[![chart](https://example.com/c.png) Plan ![map](https://example.com/m.png)]({uri})"
+    )
+    first, paragraph, last = [block["content"][0] for block in page["content"][0]["content"]]
+    assert first["type"] == last["type"] == "image"
+    assert [first["attrs"]["name"], last["attrs"]["name"]] == ["chart", "map"]
+    assert paragraph["content"] == [
+        {"type": document.PAGE_MENTION, "attrs": {document.MENTION_ATTRIBUTE: str(target)}}
+    ]
+
+
+@pytest.mark.parametrize("separator", ["", "\r\n", "\n", "\r", "\x85", "\u2028", "\u2029"])
+def test_reference_labels_preserve_horizontal_spacing(separator: str) -> None:
+    target = uuid.uuid4()
+    uri = f"syna://page/{target}"
+    page = content.from_markdown(f"[Plan]({uri})")
+    title = f"A  B{separator}C\tD"
+    expected = "A  B C\tD" if separator else "A  BC\tD"
+    assert content.to_markdown(page, {}, {target: title}) == f"[{expected}]({uri})\n"
