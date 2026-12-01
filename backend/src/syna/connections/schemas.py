@@ -311,8 +311,16 @@ class AudienceClearanceCount(BaseModel):
 
 
 class ConnectionAudienceOut(BaseModel):
-    """Who will be able to read what the connection imports."""
+    """Who will be able to read what the connection imports, where one target sends it."""
 
+    applies_to: Literal["default", "rule"] = Field(
+        description=(
+            "default: what no routing rule takes, sent to the connection's own project. "
+            "rule: what the rule `rule_id` takes."
+        )
+    )
+    rule_id: uuid.UUID | None
+    workspace_id: uuid.UUID
     project_id: uuid.UUID
     level_rank: int
     private: bool
@@ -327,6 +335,9 @@ class ConnectionAudienceOut(BaseModel):
     @classmethod
     def of(cls, preview: AudiencePreview) -> Self:
         return cls(
+            applies_to="default" if preview.rule_id is None else "rule",
+            rule_id=preview.rule_id,
+            workspace_id=preview.workspace_id,
             project_id=preview.project_id,
             level_rank=preview.level_rank,
             private=preview.private,
@@ -535,6 +546,18 @@ class RoutingRuleUpdate(BaseModel):
     project_id: uuid.UUID | None = None
     level_rank: int | None = Field(default=None, ge=0)
     private: bool | None = None
+
+
+class RoutingPreviewRequest(BaseModel):
+    conditions: RouteConditions = Field(default_factory=RouteConditions)
+
+
+class RoutingPreviewOut(BaseModel):
+    """How the conditions fare on the latest items of the connection the caller reads."""
+
+    checked: int = Field(description="Items looked at: the latest the caller can read.")
+    matched: int = Field(description="Those the conditions take.")
+    examples: list[str] = Field(description="Titles of a few items they take.")
 
 
 class RoutingRuleOrder(BaseModel):

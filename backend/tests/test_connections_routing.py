@@ -782,6 +782,51 @@ async def test_an_item_routed_elsewhere_and_no_longer_restricted_is_offered_for_
     assert (await items_of(db, connection_id))["1"].level_rank == 10
 
 
+async def test_previews_label_the_default_and_show_each_rule_to_who_may_open_its_project(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",)), item(2), item(3)]]))
+    connection_id = await connect(db, world)
+    await sync(connection_id)
+    url = f"/connections/{connection_id}"
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+
+    default = (await world.admin.client.get(f"{url}/audience")).json()
+    assert (default["applies_to"], default["rule_id"], default["project_id"]) == (
+        "default",
+        None,
+        world.general,
+    )
+    routed = await world.owner.client.get(f"{url}/routing-rules/{rule['id']}/audience")
+    assert routed.status_code == 200, routed.text
+    assert (routed.json()["applies_to"], routed.json()["workspace_id"]) == ("rule", world.other)
+    # The admin manages the connection but cannot open Other: who reads there is not theirs.
+    hidden = await world.admin.client.get(f"{url}/routing-rules/{rule['id']}/audience")
+    assert hidden.status_code == 404
+
+    preview = await world.admin.client.post(
+        f"{url}/routing-rules/preview", json={"conditions": {"labels": ["ops"]}}
+    )
+    assert preview.json() == {"checked": 3, "matched": 1, "examples": ["Item 1"]}
+    never = await world.admin.client.post(
+        f"{url}/routing-rules/preview", json={"conditions": {"labels": ["nothing"]}}
+    )
+    assert never.json()["matched"] == 0
+
+
+async def test_an_instance_connection_without_a_default_has_no_default_audience(
+    world: World, monkeypatch
+) -> None:
+    install(monkeypatch)
+    connection_id = await create_instance(world)
+
+    response = await world.owner.client.get(f"/connections/{connection_id}/audience")
+
+    assert response.status_code == 409
+
+
 # --- Who decides ------------------------------------------------------------
 
 

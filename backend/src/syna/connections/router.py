@@ -44,6 +44,8 @@ from syna.connections.schemas import (
     EstimateOut,
     FiledItemOut,
     InstanceConnectionCreate,
+    RoutingPreviewOut,
+    RoutingPreviewRequest,
     RoutingRuleCreate,
     RoutingRuleOrder,
     RoutingRuleOut,
@@ -548,6 +550,30 @@ async def create_routing_rule(
     )
     await session.commit()
     return RoutingRuleOut.of(rule)
+
+
+@router.post("/connections/{connection_id}/routing-rules/preview")
+async def preview_routing_conditions(
+    connection_id: uuid.UUID,
+    payload: RoutingPreviewRequest,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> RoutingPreviewOut:
+    """How conditions fare on the latest items of the connection you can read, before
+    saving a rule: a rule that would take none of them is worth a second look."""
+    checked, matched, examples = await rules.preview_conditions(
+        session, principal, connection_id, payload.conditions
+    )
+    return RoutingPreviewOut(checked=checked, matched=matched, examples=examples)
+
+
+@router.get("/connections/{connection_id}/routing-rules/{rule_id}/audience")
+async def preview_routing_rule_audience(
+    connection_id: uuid.UUID, rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> ConnectionAudienceOut:
+    """Who reads what the rule files, for those who can open its project."""
+    preview = await rules.rule_audience(session, principal, connection_id, rule_id)
+    return ConnectionAudienceOut.of(preview)
 
 
 @router.put("/connections/{connection_id}/routing-rules/order")

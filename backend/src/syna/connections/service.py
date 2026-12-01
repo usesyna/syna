@@ -76,6 +76,7 @@ __all__ = [
     "StepOutcome",
     "accept_unrestricted",
     "activate",
+    "audience_of",
     "check",
     "check_target",
     "create_connection",
@@ -669,8 +670,11 @@ async def move_project_connections(
 
 @dataclass(frozen=True, slots=True)
 class AudiencePreview:
-    """Who reads what a connection imports, computed like every read is."""
+    """Who reads what a connection imports, computed like every read is: where its own
+    target sends it (``rule_id`` None: what no routing rule takes), or where a rule does."""
 
+    workspace_id: uuid.UUID
+    rule_id: uuid.UUID | None
     project_id: uuid.UUID
     level_rank: int
     private: bool
@@ -693,18 +697,39 @@ async def preview_audience(
     level_rank: int | None = None,
     private: bool | None = None,
 ) -> AudiencePreview:
-    """The audience of the connection, or of the target given instead (for a retarget)."""
+    """The audience of the connection's own target, or of the target given instead (for a
+    retarget): what no routing rule takes. Raises 409 when there is none."""
     project_id = project_id or connection.project_id
     level_rank = connection.level_rank if level_rank is None else level_rank
+    if project_id is None or level_rank is None:
+        raise _conflict("This connection has no default project: what no rule takes waits")
     private = (connection.audience_id is not None) if private is None else private
-    readers = await project_readers(
+    return await audience_of(
         session,
         connection.workspace_id,
         project_id,
         level_rank,
-        among={connection.owner_id} if private else None,
+        owner_id=connection.owner_id if private else None,
+    )
+
+
+async def audience_of(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID,
+    level_rank: int,
+    *,
+    owner_id: uuid.UUID | None = None,
+    rule_id: uuid.UUID | None = None,
+) -> AudiencePreview:
+    """Who reads a project at a level, or only ``owner_id`` among them (private)."""
+    private = owner_id is not None
+    readers = await project_readers(
+        session, workspace_id, project_id, level_rank, among={owner_id} if private else None
     )
     return AudiencePreview(
+        workspace_id=workspace_id,
+        rule_id=rule_id,
         project_id=project_id,
         level_rank=level_rank,
         private=private,

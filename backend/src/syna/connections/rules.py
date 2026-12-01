@@ -34,7 +34,9 @@ from syna.connections.models import (
     RoutingRule,
     UnroutedItem,
 )
-from syna.connections.routing import Destination, RouteConditions, audit
+from syna.connections.routing import Destination, Matcher, RouteConditions, audit
+from syna.memory import access as memory_access
+from syna.memory.content import Author, SourceItem
 from syna.memory.models import MemoryItem
 from syna.permissions import Role
 from syna.workspaces.models import Project
@@ -364,6 +366,70 @@ async def accept_rule(
     await audit(session, connection, rule, "accept")
     await _changed(session, connection)
     return rule
+
+
+# --- Previews ---------------------------------------------------------------
+
+#: Latest items a preview of conditions looks at.
+PREVIEW_ITEMS = 100
+PREVIEW_EXAMPLES = 5
+
+
+async def rule_audience(
+    session: AsyncSession, principal: Principal, connection_id: uuid.UUID, rule_id: uuid.UUID
+) -> service.AudiencePreview:
+    """Who reads what a rule files, for who manages the connection and can open the
+    project it files into; 404 for anyone else, who must not learn who reads there."""
+    connection = await _managed(session, principal, connection_id)
+    rule = await session.get(RoutingRule, rule_id)
+    if rule is None or rule.connection_id != connection.id or rule.project_id is None:
+        raise _not_found()
+    if await permissions.get_project_access(session, principal, rule.project_id) is None:
+        raise _not_found()
+    return await service.audience_of(
+        session,
+        rule.workspace_id,
+        rule.project_id,
+        rule.level_rank,
+        owner_id=connection.owner_id if rule.audience_id is not None else None,
+        rule_id=rule.id,
+    )
+
+
+async def preview_conditions(
+    session: AsyncSession,
+    principal: Principal,
+    connection_id: uuid.UUID,
+    conditions: RouteConditions,
+) -> tuple[int, int, list[str]]:
+    """How many of the latest items of the connection the caller reads the conditions
+    take, with a few of their titles: only what the caller reads is looked at."""
+    connection = await _managed(session, principal, connection_id)
+    matcher = Matcher.of(conditions)
+    items = list(
+        await session.scalars(
+            memory_access.readable_items(principal)
+            .where(MemoryItem.connection_id == connection.id)
+            .order_by(MemoryItem.created_at.desc(), MemoryItem.id.desc())
+            .limit(PREVIEW_ITEMS)
+        )
+    )
+    matched = [item for item in items if matcher.matches(_as_source(item))]
+    examples = [item.title or item.item_type for item in matched[:PREVIEW_EXAMPLES]]
+    return len(items), len(matched), examples
+
+
+def _as_source(item: MemoryItem) -> SourceItem:
+    return SourceItem(
+        type=item.item_type,
+        title=item.title,
+        body=item.body,
+        labels=tuple(item.labels or ()),
+        author=Author(name=item.author_name, external_id=item.author_external_id)
+        if item.author_name or item.author_external_id
+        else None,
+        metadata=dict(item.meta or {}),
+    )
 
 
 # --- Items waiting for a destination ----------------------------------------
