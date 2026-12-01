@@ -1,8 +1,9 @@
 """The Google account a person connected."""
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import ForeignKey, String, Text
+from sqlalchemy import DateTime, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -25,3 +26,28 @@ class GoogleAccount(UpdatedAtMixin, Base):
     email: Mapped[str] = mapped_column(String(320))
     scopes: Mapped[list[str]] = mapped_column(ARRAY(Text))
     refresh_token: Mapped[str] = mapped_column(Text)
+
+
+class GoogleConnectAttempt(Base):
+    """A connection started in a browser session and not yet back from Google.
+
+    Each one is used once: the callback deletes it before exchanging the code, so two tabs
+    connecting at once each keep their own, and a code arriving twice is refused the second
+    time. Signing out, or deactivating the account, ends its attempts with its sessions.
+    """
+
+    __tablename__ = "google_connect_attempts"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sessions.id", ondelete="CASCADE"), index=True
+    )
+    # The SHA-256 of ``state``, which only the browser and Google see.
+    state_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # The PKCE verifier, encrypted with ``syna.crypto``.
+    verifier: Mapped[str] = mapped_column(Text)
+    scopes: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    next_path: Mapped[str | None] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

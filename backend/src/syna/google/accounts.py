@@ -3,10 +3,11 @@
 Functions add and flush; the caller commits. See ``syna.google`` for the flow.
 """
 
-import json
+import hashlib
 import secrets
-import time
 import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
@@ -19,12 +20,12 @@ from syna.auth.oidc import new_pkce_verifier
 from syna.auth.sso import app_url
 from syna.config import get_settings
 from syna.google import configured, oauth
-from syna.google.models import GoogleAccount
+from syna.google.models import GoogleAccount, GoogleConnectAttempt
 
 CALLBACK_PATH = "/api/v1/google/callback"
-FLOW_COOKIE = "syna_google"
-FLOW_COOKIE_PATH = "/api/v1/google"
-FLOW_LIFETIME = 600
+ATTEMPT_LIFETIME = timedelta(minutes=10)
+# Connections a person may have started at once (tabs, retries); older ones are let go.
+ATTEMPTS_PER_PERSON = 5
 # Where the person connects and disconnects their account.
 DEFAULT_NEXT = "/settings/you/profile"
 
@@ -46,64 +47,109 @@ def return_url(next_path: str | None, **params: str) -> str:
 # --- Connecting ---------------------------------------------------------------
 
 
-def begin(user_id: uuid.UUID, scopes: list[str], next_path: str | None) -> tuple[str, str]:
-    """The authorization URL at Google and the flow cookie to set."""
+def _state_hash(state: str) -> str:
+    return hashlib.sha256(state.encode()).hexdigest()
+
+
+async def begin(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    scopes: list[str],
+    next_path: str | None,
+) -> str:
+    """Start connecting in this browser session: the authorization URL at Google."""
     if not configured():
         raise GoogleError("google.not_configured", "Google sign-in is not set up on this server")
-    flow = {
-        "user_id": str(user_id),
-        "state": secrets.token_urlsafe(32),
-        "verifier": new_pkce_verifier(),
-        "scopes": list(dict.fromkeys(scopes)),
-        "next": next_path,
-        "expires_at": time.time() + FLOW_LIFETIME,
-    }
-    url = oauth.authorization_url(
-        redirect_uri=redirect_uri(),
-        scopes=[*oauth.IDENTITY_SCOPES, *flow["scopes"]],
-        state=flow["state"],
-        verifier=flow["verifier"],
+    await session.execute(
+        delete(GoogleConnectAttempt).where(GoogleConnectAttempt.expires_at < func.now())
     )
-    return url, crypto.encrypt(json.dumps(flow))
-
-
-def read_flow(cookie: str | None) -> dict[str, Any] | None:
-    """The flow of this browser, or None when there is none or it cannot be read."""
-    try:
-        flow = json.loads(crypto.decrypt(cookie)) if cookie else None
-    except (crypto.DecryptionError, ValueError):
-        return None
-    return flow if isinstance(flow, dict) else None
-
-
-def check_flow(
-    flow: dict[str, Any] | None, state: str | None, user_id: uuid.UUID | None
-) -> tuple[dict[str, Any], uuid.UUID]:
-    """The flow and its person: it must not have expired, ``state`` must be its own and the
-    person signed in the one who started it."""
-    if (
-        flow is None
-        or flow.get("expires_at", 0) < time.time()
-        or not state
-        or not secrets.compare_digest(str(flow.get("state")).encode(), state.encode())
-        or user_id is None
-        or flow.get("user_id") != str(user_id)
-    ):
-        raise GoogleError(
-            "google.invalid_state", "This connection expired or was started elsewhere: try again"
+    recent = (
+        select(GoogleConnectAttempt.id)
+        .where(GoogleConnectAttempt.user_id == user_id)
+        .order_by(GoogleConnectAttempt.created_at.desc())
+        .limit(ATTEMPTS_PER_PERSON - 1)
+    )
+    await session.execute(
+        delete(GoogleConnectAttempt).where(
+            GoogleConnectAttempt.user_id == user_id, GoogleConnectAttempt.id.not_in(recent)
         )
-    return flow, user_id
+    )
+    state, verifier = secrets.token_urlsafe(32), new_pkce_verifier()
+    scopes = list(dict.fromkeys(scopes))
+    session.add(
+        GoogleConnectAttempt(
+            user_id=user_id,
+            session_id=session_id,
+            state_hash=_state_hash(state),
+            verifier=crypto.encrypt(verifier),
+            scopes=scopes,
+            next_path=next_path,
+            expires_at=datetime.now(UTC) + ATTEMPT_LIFETIME,
+        )
+    )
+    await session.flush()
+    return oauth.authorization_url(
+        redirect_uri=redirect_uri(),
+        scopes=[*oauth.IDENTITY_SCOPES, *scopes],
+        state=state,
+        verifier=verifier,
+    )
+
+
+@dataclass(frozen=True)
+class Attempt:
+    """A connection back from Google, taken out of the attempts."""
+
+    scopes: list[str]
+    verifier: str
+    next_path: str | None
+
+
+async def take_attempt(
+    session: AsyncSession,
+    state: str | None,
+    user_id: uuid.UUID | None,
+    session_id: uuid.UUID | None,
+) -> Attempt | None:
+    """The attempt ``state`` names, deleted so that no other callback uses it: one started
+    in this very session, not expired. Any other leaves the attempts as they are."""
+    if not state or user_id is None or session_id is None:
+        return None
+    row = (
+        await session.execute(
+            delete(GoogleConnectAttempt)
+            .where(
+                GoogleConnectAttempt.state_hash == _state_hash(state),
+                GoogleConnectAttempt.user_id == user_id,
+                GoogleConnectAttempt.session_id == session_id,
+                GoogleConnectAttempt.expires_at > func.now(),
+            )
+            .returning(
+                GoogleConnectAttempt.scopes,
+                GoogleConnectAttempt.verifier,
+                GoogleConnectAttempt.next_path,
+            )
+        )
+    ).first()
+    if row is None:
+        return None
+    try:
+        verifier = crypto.decrypt(row.verifier)
+    except crypto.DecryptionError:
+        return None
+    return Attempt(scopes=list(row.scopes), verifier=verifier, next_path=row.next_path)
 
 
 async def complete(
-    session: AsyncSession, user_id: uuid.UUID, flow: dict[str, Any], code: str
+    session: AsyncSession, user_id: uuid.UUID, attempt: Attempt, code: str
 ) -> GoogleAccount:
     """Exchange the code and store the grant, which must hold every scope asked for, those
     naming the account included."""
     grant = await oauth.exchange_code(
-        code=code, redirect_uri=redirect_uri(), verifier=str(flow["verifier"])
+        code=code, redirect_uri=redirect_uri(), verifier=attempt.verifier
     )
-    requested = oauth.scope_set([*oauth.IDENTITY_SCOPES, *(flow.get("scopes") or ())])
+    requested = oauth.scope_set([*oauth.IDENTITY_SCOPES, *attempt.scopes])
     granted = oauth.scope_set(grant.scopes)
     if not requested <= granted:
         await oauth.revoke(grant.refresh_token)

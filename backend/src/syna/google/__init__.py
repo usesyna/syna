@@ -8,14 +8,16 @@ refused and calls never reach Google.
 
 Connecting (``syna.google.accounts``)
 -------------------------------------
-1. ``GET /google/connect`` (a browser session) redirects to Google with ``state`` and a
-   PKCE challenge (S256), ``access_type=offline`` and the scopes asked for: ``openid`` and
-   ``email`` to name the account, plus what the feature needs
-   (``meetings.space.created`` for Google Meet calls), nothing else. ``state``, the
-   verifier and the person it was started by travel in a short-lived, encrypted,
-   http-only cookie.
-2. Google sends the browser back to ``/google/callback``: the state must be the cookie's
-   own and the session the same person's; the code is exchanged for tokens, the scopes
+1. ``POST /google/connect`` (a browser session, so a cross-site page cannot start it)
+   answers with the URL at Google, with ``state``, a PKCE challenge (S256),
+   ``access_type=offline`` and the scopes asked for: ``openid`` and ``email`` to name the
+   account, plus what the feature needs (``meetings.space.created`` for Google Meet
+   calls), nothing else. The attempt is kept on the server (``google_connect_attempts``:
+   the hash of ``state``, the encrypted verifier, the person and their session) for ten
+   minutes; several tabs each have their own.
+2. Google sends the browser back to ``/google/callback``: the attempt ``state`` names
+   must be one of this very session, and is deleted before anything else, so a code
+   arriving twice is used once; the code is exchanged for tokens, the scopes
    granted must be exactly those asked for (``include_granted_scopes=false``: never
    folded with earlier grants of the client), and the refresh token is stored encrypted with
    ``syna.crypto``, one Google account per person, with the granted scopes.

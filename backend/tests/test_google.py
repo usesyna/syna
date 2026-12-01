@@ -1,5 +1,6 @@
 """Google accounts of people and Google Meet calls, against Google faked inside the tests."""
 
+import asyncio
 import base64
 import hashlib
 import logging
@@ -24,7 +25,7 @@ from syna.google.models import GoogleAccount
 from syna.messaging import calls, throttle
 from syna.ratelimit import RateLimiter
 
-from .conftest import Actor, Api, World
+from .conftest import PASSWORD, Actor, Api, World
 from .messaging import create_channel, open_direct
 from .migration_support import run_migration
 from .test_guests import invite_guest
@@ -201,15 +202,19 @@ def landing(response: Response) -> tuple[str, dict[str, str]]:
     return parts.path, {key: values[0] for key, values in parse_qs(parts.query).items()}
 
 
-async def begin(client: AsyncClient, **params: str) -> Response:
-    response = await client.get("/google/connect", params=params)
-    assert response.status_code == 302, response.text
-    return response
+async def begin(client: AsyncClient, next: str | None = None) -> str:
+    """Start connecting: the URL at Google the browser goes to."""
+    response = await client.post("/google/connect", json={"next": next})
+    assert response.status_code == 200, response.text
+    return response.json()["url"]
+
+
+async def callback(client: AsyncClient, code: str, state: str) -> tuple[str, dict[str, str]]:
+    return landing(await client.get("/google/callback", params={"code": code, "state": state}))
 
 
 async def connect(actor: Actor, google: FakeGoogle, **consent: Any) -> dict[str, str]:
-    response = await begin(actor.client)
-    code, state = google.consent(response.headers["location"], **consent)
+    code, state = google.consent(await begin(actor.client), **consent)
     path, query = landing(
         await actor.client.get("/google/callback", params={"code": code, "state": state})
     )
@@ -230,8 +235,9 @@ async def account_of(actor: Actor) -> dict:
 async def test_without_a_client_google_is_not_offered(world: World) -> None:
     instance = (await world.editor.client.get("/instance")).json()
     assert "google_sign_in" not in instance["capabilities"]
-    path, query = landing(await world.editor.client.get("/google/connect"))
-    assert (path, query) == ("/settings/you/profile", {"google_error": "google.not_configured"})
+    response = await world.editor.client.post("/google/connect", json={})
+    assert response.status_code == 409
+    assert response.json()["code"] == "google.not_configured"
     assert (await account_of(world.editor))["connected"] is False
     response = await world.owner.client.patch(
         f"/workspaces/{world.acme}/settings", json={"calls": "google_meet"}
@@ -271,55 +277,78 @@ async def test_a_person_connects_their_google_account(
 async def test_connecting_lands_on_the_path_it_started_from(
     world: World, google: FakeGoogle
 ) -> None:
-    response = await begin(world.editor.client, next="/w/acme/c/1?x=1")
-    code, state = google.consent(response.headers["location"])
-    path, query = landing(
-        await world.editor.client.get("/google/callback", params={"code": code, "state": state})
-    )
+    code, state = google.consent(await begin(world.editor.client, next="/w/acme/c/1?x=1"))
+    path, query = await callback(world.editor.client, code, state)
     assert (path, query) == ("/w/acme/c/1", {"x": "1", "google": "connected"})
     # Never another site.
-    response = await begin(world.editor.client, next="//evil.example/x")
-    code, state = google.consent(response.headers["location"])
-    path, _ = landing(
-        await world.editor.client.get("/google/callback", params={"code": code, "state": state})
-    )
+    code, state = google.consent(await begin(world.editor.client, next="//evil.example/x"))
+    path, _ = await callback(world.editor.client, code, state)
     assert path == "/"
 
 
-async def test_the_state_binds_the_connection_to_its_browser_and_person(
+async def test_the_state_binds_the_connection_to_its_session(
     api: Api, world: World, google: FakeGoogle
 ) -> None:
-    response = await begin(world.editor.client)
-    code, state = google.consent(response.headers["location"])
-    flow = world.editor.client.cookies.get(accounts.FLOW_COOKIE)
-    assert flow
-    # Another state; the flow ends with it.
-    _, query = landing(
-        await world.editor.client.get("/google/callback", params={"code": code, "state": "x"})
+    code, state = google.consent(await begin(world.editor.client))
+    refused = {"google_error": "google.invalid_state"}
+    # Another state.
+    assert await callback(world.editor.client, code, "x") == ("/settings/you/profile", refused)
+    # Someone else's session.
+    assert (await callback(world.viewer.client, code, state))[1] == refused
+    # Another session of the same person.
+    elsewhere = api.client()
+    signed_in = await elsewhere.post(
+        "/auth/login", json={"email": world.editor.email, "password": PASSWORD}
     )
-    assert query == {"google_error": "google.invalid_state"}
-    # Another browser, signed in as someone else, without the flow cookie.
-    _, query = landing(
-        await world.viewer.client.get("/google/callback", params={"code": code, "state": state})
-    )
-    assert query == {"google_error": "google.invalid_state"}
-    # The cookie of the editor's flow, presented by the viewer's session.
-    thief = api.client(cookies={**dict(world.viewer.client.cookies), accounts.FLOW_COOKIE: flow})
-    _, query = landing(await thief.get("/google/callback", params={"code": code, "state": state}))
-    assert query == {"google_error": "google.invalid_state"}
+    assert signed_in.status_code == 200, signed_in.text
+    assert (await callback(elsewhere, code, state))[1] == refused
     # Signed out.
-    anonymous = api.client(cookies={accounts.FLOW_COOKIE: flow})
-    _, query = landing(
-        await anonymous.get("/google/callback", params={"code": code, "state": state})
-    )
-    assert query == {"google_error": "google.invalid_state"}
-    assert (await account_of(world.viewer))["connected"] is False
+    assert (await callback(api.client(), code, state))[1] == refused
     assert google.refresh_tokens == {}
+    # None of these used up the attempt: its own session still completes it.
+    assert (await callback(world.editor.client, code, state))[1] == {"google": "connected"}
+    assert (await account_of(world.viewer))["connected"] is False
+
+
+async def test_each_tab_connects_with_its_own_attempt(world: World, google: FakeGoogle) -> None:
+    first = google.consent(await begin(world.editor.client, next="/w/acme/c/1"))
+    second = google.consent(await begin(world.editor.client, next="/w/acme/c/2"))
+    # The tab started last comes back first; the other one is not affected by it.
+    assert await callback(world.editor.client, *second) == ("/w/acme/c/2", {"google": "connected"})
+    assert await callback(world.editor.client, *first) == ("/w/acme/c/1", {"google": "connected"})
+
+
+async def test_a_code_coming_back_twice_is_used_once(world: World, google: FakeGoogle) -> None:
+    code, state = google.consent(await begin(world.editor.client))
+    assert (await callback(world.editor.client, code, state))[1] == {"google": "connected"}
+    exchanges = len(google.requests)
+    _, query = await callback(world.editor.client, code, state)
+    assert query == {"google_error": "google.invalid_state"}
+    assert len(google.requests) == exchanges
+
+
+async def test_callbacks_at_the_same_time_use_the_attempt_once(
+    world: World, google: FakeGoogle
+) -> None:
+    code, state = google.consent(await begin(world.editor.client))
+    results = await asyncio.gather(*(callback(world.editor.client, code, state) for _ in "ab"))
+    assert sorted(query.get("google", "") for _, query in results) == ["", "connected"]
+    tokens = [r for r in google.requests if r.url.path == "/token"]
+    assert len(tokens) == 1
+
+
+async def test_another_site_cannot_start_connecting(world: World, google: FakeGoogle) -> None:
+    response = await world.editor.client.post(
+        "/google/connect", json={}, headers={"Origin": "https://evil.example"}
+    )
+    assert response.status_code == 403
+    assert response.json()["code"] == "auth.cross_site_request"
+    # A link or a page navigating there does nothing.
+    assert (await world.editor.client.get("/google/connect")).status_code == 405
 
 
 async def test_refusing_at_google_connects_nothing(world: World, google: FakeGoogle) -> None:
-    response = await begin(world.editor.client)
-    _, state = google.consent(response.headers["location"])
+    _, state = google.consent(await begin(world.editor.client))
     _, query = landing(
         await world.editor.client.get(
             "/google/callback", params={"error": "access_denied", "state": state}
@@ -420,7 +449,7 @@ def test_the_access_log_never_shows_what_google_sends_back() -> None:
 async def test_the_account_is_for_a_browser_session(api: Api, world: World) -> None:
     client, _ = await api.token(world.editor)
     assert (await client.get("/google/account")).status_code == 403
-    assert (await client.get("/google/connect")).status_code == 403
+    assert (await client.post("/google/connect", json={})).status_code == 403
 
 
 # --- Disconnecting ------------------------------------------------------------------

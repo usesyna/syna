@@ -3,16 +3,14 @@
 import logging
 import re
 from datetime import datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Query, Request, status
+from fastapi import APIRouter, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from syna.auth.principal import OptionalPrincipalDep, SessionPrincipalDep, allow_guests
-from syna.config import get_settings
 from syna.db import SessionDep
-from syna.errors import responses
+from syna.errors import ApiError, responses
 from syna.google import accounts, meet
 
 router = APIRouter(prefix="/google", tags=["google"])
@@ -26,10 +24,20 @@ class GoogleAccountOut(BaseModel):
     connected_at: datetime | None
 
 
+class GoogleConnectIn(BaseModel):
+    next: str | None = Field(
+        default=None,
+        max_length=2000,
+        description="The path of the app to land on afterwards (never another site).",
+    )
+
+
+class GoogleConnectOut(BaseModel):
+    url: str = Field(description="Google's consent page, for the browser to navigate to.")
+
+
 def _redirect(url: str) -> RedirectResponse:
-    response = RedirectResponse(url, status_code=status.HTTP_302_FOUND)
-    response.delete_cookie(accounts.FLOW_COOKIE, path=accounts.FLOW_COOKIE_PATH)
-    return response
+    return RedirectResponse(url, status_code=status.HTTP_302_FOUND)
 
 
 @router.get("/account", responses=responses(403))
@@ -58,43 +66,36 @@ async def disconnect_google_account(principal: SessionPrincipalDep, session: Ses
     await session.commit()
 
 
-@router.get(
-    "/connect",
-    response_class=RedirectResponse,
-    status_code=status.HTTP_302_FOUND,
-    responses=responses(403),
-)
+@router.post("/connect", responses=responses(403, 409, 422))
 async def connect_google_account(
-    principal: SessionPrincipalDep,
-    next_path: Annotated[str | None, Query(alias="next", max_length=2000)] = None,
-) -> RedirectResponse:
-    """Navigate the browser here to connect a Google account, for Google Meet calls.
+    payload: GoogleConnectIn, principal: SessionPrincipalDep, session: SessionDep
+) -> GoogleConnectOut:
+    """Start connecting a Google account, for Google Meet calls: the browser then navigates
+    to `url`.
 
-    Redirects to Google, which sends the browser back to `/google/callback`; `next` is the
-    path of the app to land on afterwards, with `google=connected` or
-    `google_error=<code>` added (`google.not_configured` when the instance has no Google
-    OAuth client).
+    Google sends the browser back to `/google/callback`, which lands on `next` with
+    `google=connected` or `google_error=<code>` added. Each start is its own attempt, used
+    once and only by the browser session that started it, for ten minutes. 409
+    `google.not_configured` when the instance has no Google OAuth client.
     """
+    if principal.session_id is None:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "auth.session_required",
+            "This endpoint requires a browser session",
+        )
     try:
-        url, flow = accounts.begin(principal.user_id, [meet.SCOPE], next_path)
+        url = await accounts.begin(
+            session, principal.user_id, principal.session_id, [meet.SCOPE], payload.next
+        )
     except accounts.GoogleError as failure:
-        return _redirect(accounts.return_url(next_path, google_error=failure.code))
-    response = RedirectResponse(url, status_code=status.HTTP_302_FOUND)
-    response.set_cookie(
-        accounts.FLOW_COOKIE,
-        flow,
-        max_age=accounts.FLOW_LIFETIME,
-        path=accounts.FLOW_COOKIE_PATH,
-        httponly=True,
-        samesite="lax",
-        secure=get_settings().secure_cookies,
-    )
-    return response
+        raise ApiError(status.HTTP_409_CONFLICT, failure.code, failure.detail) from None
+    await session.commit()
+    return GoogleConnectOut(url=url)
 
 
 @router.get("/callback", response_class=RedirectResponse, status_code=status.HTTP_302_FOUND)
 async def complete_google_connection(
-    request: Request,
     principal: OptionalPrincipalDep,
     session: SessionDep,
     code: str | None = None,
@@ -104,23 +105,31 @@ async def complete_google_connection(
     """The redirect URI registered in the Google OAuth client of the instance.
 
     Lands on the path the connection started from, with `google=connected` or
-    `google_error=<code>`: `google.invalid_state`, `google.denied`, `google.scope_denied`,
-    `google.scope_unexpected`, `google.refused`, `google.email_missing`, `google.unreachable` or
-    `google.not_configured`.
+    `google_error=<code>`: `google.invalid_state` (on the profile, when no attempt of this
+    browser session has this `state`), `google.denied`, `google.scope_denied`,
+    `google.scope_unexpected`, `google.refused`, `google.email_missing`,
+    `google.unreachable` or `google.not_configured`.
     """
-    flow = accounts.read_flow(request.cookies.get(accounts.FLOW_COOKIE))
-    next_path = flow.get("next") if flow else None
-    signed_in = principal.user_id if principal and principal.token_id is None else None
+    signed_in = principal if principal is not None and principal.token_id is None else None
+    attempt = await accounts.take_attempt(
+        session,
+        state,
+        signed_in.user_id if signed_in else None,
+        signed_in.session_id if signed_in else None,
+    )
+    # Used once, however it ends: the same code coming back again finds nothing.
+    await session.commit()
+    if attempt is None or signed_in is None:
+        return _redirect(accounts.return_url(None, google_error="google.invalid_state"))
     try:
-        flow, user_id = accounts.check_flow(flow, state, signed_in)
         if error or not code:
             raise accounts.GoogleError("google.denied", "Google did not complete the connection")
-        await accounts.complete(session, user_id, flow, code)
+        await accounts.complete(session, signed_in.user_id, attempt, code)
     except accounts.GoogleError as failure:
         await session.rollback()
-        return _redirect(accounts.return_url(next_path, google_error=failure.code))
+        return _redirect(accounts.return_url(attempt.next_path, google_error=failure.code))
     await session.commit()
-    return _redirect(accounts.return_url(next_path, google="connected"))
+    return _redirect(accounts.return_url(attempt.next_path, google="connected"))
 
 
 # --- Logs -------------------------------------------------------------------

@@ -1,4 +1,5 @@
-"""Keep the Google account each person connected, with its encrypted refresh token.
+"""Keep the Google account each person connected, with its encrypted refresh token, and
+the connections started and not yet back from Google.
 
 Revision ID: 2bb2130ce8c2
 Revises: af30db59cb64
@@ -39,6 +40,46 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_google_accounts")),
         sa.UniqueConstraint("user_id", name=op.f("uq_google_accounts_user_id")),
     )
+    op.create_table(
+        "google_connect_attempts",
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("session_id", sa.Uuid(), nullable=False),
+        sa.Column("state_hash", sa.String(length=64), nullable=False),
+        sa.Column("verifier", sa.Text(), nullable=False),
+        sa.Column("scopes", sa.ARRAY(sa.Text()), nullable=False),
+        sa.Column("next_path", sa.Text(), nullable=True),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
+        sa.ForeignKeyConstraint(
+            ["session_id"],
+            ["sessions.id"],
+            name=op.f("fk_google_connect_attempts_session_id_sessions"),
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["user_id"],
+            ["users.id"],
+            name=op.f("fk_google_connect_attempts_user_id_users"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_google_connect_attempts")),
+        sa.UniqueConstraint("state_hash", name=op.f("uq_google_connect_attempts_state_hash")),
+    )
+    op.create_index(
+        op.f("ix_google_connect_attempts_session_id"),
+        "google_connect_attempts",
+        ["session_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_google_connect_attempts_user_id"),
+        "google_connect_attempts",
+        ["user_id"],
+        unique=False,
+    )
 
 
 def downgrade() -> None:
@@ -50,4 +91,5 @@ def downgrade() -> None:
         WHERE settings->>'calls' = 'google_meet'
         """
     )
+    op.drop_table("google_connect_attempts")
     op.drop_table("google_accounts")
