@@ -94,6 +94,7 @@ __all__ = [
     "preview_audience",
     "reads_everything",
     "request_sync",
+    "restart_sync",
     "resume_connection",
     "retry_connection",
     "run_action",
@@ -949,6 +950,13 @@ async def activate(
 # --- Operation --------------------------------------------------------------
 
 
+async def restart_sync(session: AsyncSession, connection: Connection) -> None:
+    """Stop the sync running with what just changed; another goes on with the change."""
+    if engine.release_lease(connection) and connection.state is ConnectionState.ACTIVE:
+        await _schedule_now(session, connection, RunTrigger.MANUAL)
+    await session.flush()
+
+
 async def _schedule_now(session: AsyncSession, connection: Connection, trigger: RunTrigger) -> None:
     if not engine.has_capability(connection, Capability.PULL):
         connection.next_sync_at = None
@@ -1560,6 +1568,26 @@ async def _check_owners(session: AsyncSession, event: events.Event) -> None:
         running.values(lease_token=None, lease_until=None).execution_options(
             synchronize_session=False
         )
+    )
+    # The syncs filing through rules whose authors the change concerns stop too: the next
+    # one checks each author again, on both sides, before it writes anything.
+    concerned = select(RoutingRule.connection_id).where(
+        or_(
+            RoutingRule.workspace_id == event.workspace_id,
+            RoutingRule.connection_id.in_(
+                select(Connection.id).where(Connection.workspace_id == event.workspace_id)
+            ),
+        )
+    )
+    if user_id is not None:
+        concerned = concerned.where(RoutingRule.created_by_id == uuid.UUID(str(user_id)))
+    if project_id is not None:
+        concerned = concerned.where(RoutingRule.project_id == uuid.UUID(str(project_id)))
+    await session.execute(
+        update(Connection)
+        .where(Connection.id.in_(concerned), Connection.lease_token.is_not(None))
+        .values(lease_token=None, lease_until=None)
+        .execution_options(synchronize_session=False)
     )
     await jobs.enqueue(
         session,

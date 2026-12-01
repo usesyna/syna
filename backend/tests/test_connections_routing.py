@@ -35,6 +35,7 @@ from syna.workspaces.models import Role, Workspace, WorkspaceMember
 from .conftest import Actor, World, wait_for_waiters
 from .connection_fakes import TOKEN, Scenario, install, item, items_of, load
 from .migration_support import run_migration
+from .search_support import run_jobs
 from .test_connections_engine import connect, sync
 
 # --- Conditions -------------------------------------------------------------
@@ -532,6 +533,65 @@ async def test_without_rules_left_a_connection_that_routed_keeps_routing(
     assert await held(db) == {}
 
 
+async def test_a_change_of_the_rules_stops_a_sync_that_runs_with_the_old_ones(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    hold = asyncio.Event()
+    scenario = install(
+        monkeypatch,
+        Scenario(pages=[[item(1, labels=("ops",))], [item(2, labels=("ops",))]], hold_at={1: hold}),
+    )
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    task = asyncio.create_task(sync(connection_id))
+    await scenario.holding.wait()
+    response = await world.owner.client.delete(
+        f"/connections/{connection_id}/routing-rules/{rule['id']}"
+    )
+    assert response.status_code == 204
+    hold.set()
+
+    run = await task
+
+    assert run.status.value == "interrupted"
+    assert set(await items_of(db, connection_id)) == {"1"}
+    await sync(connection_id)
+    stored = await items_of(db, connection_id)
+    assert str(stored["2"].workspace_id) == world.acme
+
+
+async def test_losing_a_grant_stops_a_sync_filing_through_the_rules_of_that_author(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    hold = asyncio.Event()
+    scenario = install(
+        monkeypatch,
+        Scenario(pages=[[item(1, labels=("ops",))], [item(2, labels=("ops",))]], hold_at={1: hold}),
+    )
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.admin,
+        connection_id,
+        conditions={"labels": ["ops"]},
+        project_id=world.general,
+        level_rank=20,
+    )
+    task = asyncio.create_task(sync(connection_id))
+    await scenario.holding.wait()
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.admin.id}", json={"role": "editor"}
+    )
+    assert response.status_code == 200, response.text
+    hold.set()
+
+    run = await task
+
+    assert run.status.value == "interrupted"
+    assert set(await items_of(db, connection_id)) == {"1"}
+
+
 async def test_a_restriction_seen_while_an_item_waited_follows_it_into_the_memory(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
@@ -578,6 +638,36 @@ async def test_a_restriction_seen_while_an_item_waited_follows_it_into_the_memor
     )
     state = await db.scalar(select(RestrictedItem.state).where(RestrictedItem.item_id == stored.id))
     assert state is RestrictionState.LIFTED
+
+
+async def test_accepting_a_rule_files_what_waits_for_it_without_a_new_event(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",)), item(2)]]))
+    connection_id = await instance_connection(db, world)
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
+    )
+    await db.execute(
+        update(RoutingRule)
+        .where(RoutingRule.id == uuid.UUID(rule["id"]))
+        .values(state=RouteState.PENDING)
+    )
+    await db.commit()
+    await sync(connection_id)
+    assert set(await held(db)) == {"1", "2"}
+
+    response = await world.owner.client.post(
+        f"/connections/{connection_id}/routing-rules/{rule['id']}/accept"
+    )
+    assert response.status_code == 200, response.text
+    # A rule into another workspace takes item 2: it waits in Acme, so it stays there.
+    await add_rule(world.owner, connection_id, project_id=world.other_general)
+    await run_jobs()
+
+    assert set(await items_of(db, connection_id)) == {"1"}
+    assert str((await items_of(db, connection_id))["1"].project_id) == world.general
+    assert set(await held(db)) == {"2"}
 
 
 async def test_what_waits_is_forgotten_when_the_source_stops_sending_it(

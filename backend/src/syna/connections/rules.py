@@ -20,10 +20,10 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions
+from syna import events, jobs, permissions
 from syna.audiences.service import create_audience
 from syna.auth.principal import Principal
-from syna.connections import service
+from syna.connections import service, tasks
 from syna.connections.models import (
     Connection,
     ConnectionScope,
@@ -57,6 +57,18 @@ async def _managed(
     workspaces (an instance connection's, only to instance admins in a browser session).
     """
     return await service.get_connection(session, principal, connection_id, manage=True, lock=True)
+
+
+async def _changed(session: AsyncSession, connection: Connection) -> None:
+    """The rules changed: a sync running with the old ones stops before it commits more,
+    and what waits is filed again with the new ones."""
+    await service.restart_sync(session, connection)
+    await jobs.enqueue(
+        session,
+        tasks.file_waiting,
+        connection_id=connection.id,
+        idempotency_key=f"connection-file:{connection.id}:False",
+    )
 
 
 def _ensure_open(connection: Connection) -> None:
@@ -188,6 +200,7 @@ async def create_rule(
     session.add(rule)
     await session.flush()
     await audit(session, connection, rule, "create", state=rule.state)
+    await _changed(session, connection)
     return rule
 
 
@@ -272,6 +285,7 @@ async def update_rule(
     await _target(session, principal, connection, rule, project_id, level_rank, private)
     await session.flush()
     await audit(session, connection, rule, "update", previous=before, state=rule.state)
+    await _changed(session, connection)
     return rule
 
 
@@ -307,6 +321,7 @@ async def reorder_rules(
         target_id=connection.id,
         metadata={"rule_ids": [str(rule_id) for rule_id in rule_ids]},
     )
+    await _changed(session, connection)
     return [rules[rule_id] for rule_id in rule_ids]
 
 
@@ -321,6 +336,7 @@ async def delete_rule(
     await audit(session, connection, rule, "delete")
     await session.delete(rule)
     await session.flush()
+    await _changed(session, connection)
 
 
 async def accept_rule(
@@ -342,4 +358,5 @@ async def accept_rule(
     rule.accepted_at = datetime.now(UTC)
     await session.flush()
     await audit(session, connection, rule, "accept")
+    await _changed(session, connection)
     return rule
