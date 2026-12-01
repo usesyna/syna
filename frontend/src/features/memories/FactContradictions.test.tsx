@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Workspace } from '@/api/hooks'
@@ -38,14 +38,23 @@ const pair = {
   effective_on: null,
   first_context: null,
   second_context: null,
+  current: true,
 }
 
+const requests: string[] = []
+
 function show(open: unknown[], resolved: unknown[]) {
+  requests.length = 0
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
     expect(url.pathname).toBe('/api/v1/memory/contradictions')
     expect(url.searchParams.get('item_id')).toBe('thirty')
-    const items = url.searchParams.get('status') === 'open' ? open : resolved
+    const status = url.searchParams.get('status')!
+    const currentOnly = url.searchParams.get('current_only') === 'true'
+    const items = (status === 'open' ? open : resolved).filter(
+      (pair) => !currentOnly || (pair as { current: boolean }).current,
+    )
+    requests.push(status)
     return Response.json({ items, next_cursor: null })
   })
   const workspace = { id: 'workspace', slug: 'acme', kind: 'company' } as Workspace
@@ -95,4 +104,15 @@ it('says what the last decision means for this fact', async () => {
     'href',
     '/w/acme/review/contradictions?view=decisions&case=pair',
   )
+})
+
+it('says nothing of a decision taken on wording edited since', async () => {
+  await i18n.changeLanguage('en')
+  show(
+    [],
+    [{ ...pair, status: 'resolved', resolution: 'keep', winner_id: 'sixty', current: false }],
+  )
+  await waitFor(() => expect(requests.sort()).toEqual(['open', 'resolved']))
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(screen.queryByRole('link')).not.toBeInTheDocument()
 })

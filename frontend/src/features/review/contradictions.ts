@@ -67,7 +67,8 @@ export function useContradiction(id: string | undefined) {
 
 /**
  * The pairs of one fact the person can read: the open ones, or the decisions taken on
- * them, newest first.
+ * them as they read now (one on wording edited since no longer says how they relate),
+ * newest first.
  */
 export function useFactContradictions(itemId: string | undefined, status: ContradictionStatus) {
   return useQuery({
@@ -76,7 +77,9 @@ export function useFactContradictions(itemId: string | undefined, status: Contra
       (
         await unwrap(
           api.GET('/api/v1/memory/contradictions', {
-            params: { query: { item_id: itemId, status, limit: 5 } },
+            params: {
+              query: { item_id: itemId, status, current_only: status === 'resolved', limit: 5 },
+            },
           }),
         )
       ).items,
