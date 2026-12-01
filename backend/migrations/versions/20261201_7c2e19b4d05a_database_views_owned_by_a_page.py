@@ -36,7 +36,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # Without the column, the views of pages would read as the databases' own views: they
-    # go with it, and their blocks show the first view of their database.
+    # go with it, and their blocks show the first view of their database. The table stays
+    # locked until the column is gone: no view of a page is added after the delete.
+    op.execute("LOCK TABLE database_views IN ACCESS EXCLUSIVE MODE")
     op.execute("DELETE FROM database_views WHERE page_id IS NOT NULL")
     op.drop_index("ix_database_views_page_id", table_name="database_views")
     op.drop_column("database_views", "page_id")

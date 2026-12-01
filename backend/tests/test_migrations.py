@@ -720,6 +720,41 @@ async def test_page_view_downgrade_leaves_only_the_views_of_databases(world: Wor
         await asyncio.to_thread(command.upgrade, config, "head")
 
 
+async def test_page_view_downgrade_waits_for_a_view_of_a_page_being_added(world: World) -> None:
+    from .test_database_block_views import block_view
+    from .test_whiteboards_embedding import page as new_host
+
+    host = await new_host(world.editor, world.general, "Host", level_rank=0)
+    database = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    own = await block_view(world.editor, database, host["id"])
+    config = Config(BACKEND_DIR / "alembic.ini")
+    previous = ScriptDirectory.from_config(config).get_revision("7c2e19b4d05a").down_revision
+    try:
+        async with engine.connect() as writer:
+            # Another view of the page, added while the downgrade starts.
+            await writer.execute(
+                text(
+                    "INSERT INTO database_views "
+                    "(id, database_id, name, layout, page_id, created_at, updated_at) "
+                    "SELECT gen_random_uuid(), database_id, 'Late', layout, page_id, "
+                    "created_at, updated_at FROM database_views WHERE id = :id"
+                ),
+                {"id": own["id"]},
+            )
+            downgrade = asyncio.create_task(asyncio.to_thread(command.downgrade, config, previous))
+            await wait_for_waiters(1)
+            await writer.commit()
+        await downgrade
+        async with engine.connect() as connection:
+            left = await connection.scalars(
+                text("SELECT name FROM database_views WHERE database_id = :id"),
+                {"id": database["id"]},
+            )
+            assert left.all() == [database["views"][0]["name"]]
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
 async def test_whiteboard_icon_downgrade_drops_the_column(world: World) -> None:
     board = await create_whiteboard(world.owner, world.general, "Roadmap", icon="🚀")
     config = Config(BACKEND_DIR / "alembic.ini")
