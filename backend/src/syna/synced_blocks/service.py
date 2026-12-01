@@ -12,7 +12,7 @@ from syna.audiences.models import AudienceMember
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.pages import service as pages
-from syna.pages.models import Page, PageKind, PageReference, ReferenceTarget
+from syna.pages.models import DOCUMENT_KINDS, Page, PageReference, ReferenceTarget
 from syna.permissions import Principal
 from syna.sharing.service import has_public_link
 from syna.sites.models import PublicSite
@@ -135,9 +135,11 @@ async def create(
     if fresh.page.project_id != source.page.project_id:
         raise _moved()
     source = fresh
-    if source.page.kind is not PageKind.DOC:
+    if source.page.kind not in DOCUMENT_KINDS:
         raise ApiError(
-            409, "synced_block.not_a_document", "Synced blocks are made on document pages"
+            409,
+            "synced_block.not_a_document",
+            "Synced blocks are made on document pages and database rows",
         )
     block = SyncedBlock(
         workspace_id=source.page.workspace_id,

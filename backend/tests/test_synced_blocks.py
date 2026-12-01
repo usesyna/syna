@@ -18,6 +18,7 @@ from syna.sharing.limits import public_limiter
 from syna.workspaces.models import Project
 
 from .conftest import Actor, Api, World
+from .database_support import create_database, create_row
 from .test_exports import build, download, request
 from .test_page_memory import mirror_of, run_job
 from .test_pages import create
@@ -355,3 +356,17 @@ async def test_a_change_waits_for_a_move_or_trash_of_the_original_and_sees_it(
         await session.execute(update(Page).where(Page.id == origin["id"]).values(trashed_at=None))
         await session.commit()
     assert (await world.editor.client.get(url)).json()["lines"] == [SECRET]
+
+
+async def test_a_database_row_holds_synced_blocks_like_a_document(
+    world: World, enabled: None
+) -> None:
+    database = await create_database(world.editor, world.general)
+    row = await create_row(world.editor, database)
+    block = await make(world.editor, row["id"])
+    assert block["source"]["page_id"] == row["id"]
+    refused = await world.editor.client.post(
+        f"/pages/{database['id']}/synced-blocks", json={"title": "Status"}
+    )
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "synced_block.not_a_document"
