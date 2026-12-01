@@ -232,6 +232,35 @@ def aggregate(function: str, values: list[Any]) -> formula.Value:
     return min(numbers) if function == "min" else max(numbers)
 
 
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _is_date(value: Any) -> bool:
+    return isinstance(value, date)
+
+
+def rollup(function: str, values: list[Any]) -> tuple[formula.Value, int]:
+    """A rollup over the values of the readable related rows, with how many related values
+    were left out because their type does not suit the function (empty ones are not)."""
+    if function in ("count", "count_values", "count_unique", "show_original"):
+        return aggregate(function, values), 0
+    if function == "percent_checked":
+        usable = [value for value in values if isinstance(value, bool)]
+        return aggregate(function, usable), sum(
+            1 for value in values if value is not None and not isinstance(value, bool)
+        )
+    present = [item for value in values for item in _flat([value]) if _present(item)]
+    dates = function in ("earliest", "latest") or (
+        function in ("min", "max") and bool(present) and isinstance(present[0], date)
+    )
+    accepts = _is_date if dates else _is_number
+    usable = [
+        value for value in values if all(accepts(item) for item in _flat([value]) if _present(item))
+    ]
+    return aggregate(function, usable), len(values) - len(usable)
+
+
 def output_size(value: Any) -> int:
     """What a value weighs once written out: its characters, or one per other value,
     and a list the weight of its items plus one per item."""
@@ -298,6 +327,8 @@ class Computer:
         self.consumed_subpages: dict[uuid.UUID, tuple[uuid.UUID, int]] = {}
         self.consumed_files: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = {}
         self.results: dict[tuple[uuid.UUID, str], tuple[bool, Any]] = {}
+        # How many related values each rollup cell left out for being of the wrong type.
+        self.ignored: dict[tuple[uuid.UUID, str], int] = {}
         self.parsed: dict[str, formula.Node | FormulaError] = {}
         self.budget = EVALUATION_BUDGET
         self.output = 0
@@ -535,11 +566,14 @@ class Computer:
             return row.number
         if kind in COMPUTED:
             try:
-                return formula.to_json(await self.value(row, schema, prop))
+                computed = formula.to_json(await self.value(row, schema, prop))
             except FormulaError as error:
                 if error.code is not None:
                     return {"error": error.message, "code": error.code}
                 return {"error": error.message}
+            if ignored := self.ignored.get((row.id, prop.id)):
+                computed["ignored"] = ignored
+            return computed
         return stored
 
     async def text(self, row: RowData, schema: Schema, prop: Property) -> str:
@@ -699,7 +733,10 @@ class Computer:
             self._spend(count)
             self._produce(value)
             values.append(value)
-        return aggregate(prop.config.get("function", "count"), values)
+        result, ignored = rollup(prop.config.get("function", "count"), values)
+        if ignored:
+            self.ignored[chain[-1]] = ignored
+        return result
 
     async def _stored_value(self, row: RowData, prop: Property) -> formula.Value:
         stored = fitting_value(row, prop)

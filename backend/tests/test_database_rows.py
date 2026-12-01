@@ -788,6 +788,62 @@ async def test_a_rollup_can_sum_a_formula(world: World, rollup_setup: dict) -> N
     assert cell == {"type": "number", "value": 10}
 
 
+async def _roll(world: World, setup: dict, expression: str, function: str) -> dict:
+    mixed = await add_property(
+        world.editor, setup["tasks"], "Mixed", "formula", expression=expression
+    )
+    prop = await add_property(
+        world.editor,
+        setup["projects"],
+        "Roll",
+        "rollup",
+        relation_property_id=setup["partner"]["id"],
+        target_property_id=mixed["id"],
+        function=function,
+    )
+    return (await get_row(world.editor, setup["alpha"]))["values"][prop["id"]]
+
+
+@pytest.mark.parametrize(
+    ("function", "expression", "expected"),
+    [
+        ("sum", 'if(prop("Done"), prop("Hours"), "n/a")', {"type": "number", "value": 2}),
+        ("average", 'if(prop("Done"), prop("Hours"), "n/a")', {"type": "number", "value": 2}),
+        ("max", 'if(prop("Done"), prop("Hours"), "n/a")', {"type": "number", "value": 2}),
+        ("min", 'if(prop("Done"), prop("Due"), "n/a")', {"type": "date", "value": "2026-11-01"}),
+        ("latest", 'if(prop("Done"), prop("Due"), 1)', {"type": "date", "value": "2026-11-01"}),
+        (
+            "earliest",
+            'if(prop("Done"), prop("Due"), "n/a")',
+            {"type": "date", "value": "2026-11-01"},
+        ),
+        ("percent_checked", 'if(prop("Done"), true, "n/a")', {"type": "number", "value": 100}),
+    ],
+)
+async def test_a_rollup_skips_values_of_the_wrong_type_and_says_so(
+    world: World, rollup_setup: dict, function: str, expression: str, expected: dict
+) -> None:
+    cell = await _roll(world, rollup_setup, expression, function)
+
+    assert cell == {**expected, "ignored": 1}
+
+
+async def test_a_rollup_with_nothing_ignored_has_no_marker(
+    world: World, rollup_setup: dict
+) -> None:
+    cell = await _roll(world, rollup_setup, 'prop("Hours")', "sum")
+
+    assert cell == {"type": "number", "value": 5}
+
+
+async def test_a_rollup_of_only_wrong_values_is_empty_not_an_error(
+    world: World, rollup_setup: dict
+) -> None:
+    cell = await _roll(world, rollup_setup, '"text"', "sum")
+
+    assert cell == {"type": "number", "value": 0, "ignored": 3}
+
+
 async def test_rollup_functions_must_fit_the_target(world: World, rollup_setup: dict) -> None:
     response = await world.editor.client.post(
         f"/databases/{rollup_setup['projects']['id']}/properties",
