@@ -1,19 +1,13 @@
-import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
-import { ApiError } from '@/api/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { StatusPage } from './StatusPage'
 import type { InstanceStatus } from './status'
 
 vi.mock('./AdminPage', () => ({
   AdminPage: ({ children }: { children: ReactNode }) => <>{children}</>,
-}))
-
-const query = vi.hoisted(() => ({ current: {} as Record<string, unknown> }))
-vi.mock('./api', () => ({
-  adminKeys: { status: ['status'] },
-  useInstanceStatus: () => query.current,
 }))
 
 const STATUS: InstanceStatus = {
@@ -40,60 +34,118 @@ const STATUS: InstanceStatus = {
   sections: {},
 }
 
-function show(overrides: Record<string, unknown>) {
-  query.current = {
-    isPending: false,
-    isError: false,
-    isFetching: false,
-    error: null,
-    data: STATUS,
-    dataUpdatedAt: Date.parse('2026-11-30T10:00:00Z'),
-    refetch: vi.fn(),
-    ...overrides,
-  }
-  return render(<StatusPage />)
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function mount(client: QueryClient) {
+  return render(
+    <QueryClientProvider client={client}>
+      <StatusPage />
+    </QueryClientProvider>,
+  )
+}
+
+function newClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } })
+}
+
+async function refresh(client: QueryClient) {
+  await client.refetchQueries({ queryKey: ['instance', 'status'] })
 }
 
 describe('StatusPage', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
   it('keeps the last status on screen, with a warning, when a refresh fails', async () => {
     await i18n.changeLanguage('en')
-    show({ isError: true, error: new ApiError(503) })
-    expect(screen.getByText(/Could not refresh the status/)).toBeInTheDocument()
+    const send = vi.fn<typeof fetch>()
+    send.mockResolvedValueOnce(json(STATUS))
+    send.mockResolvedValue(json({ detail: 'down' }, 503))
+    vi.stubGlobal('fetch', send)
+    const client = newClient()
+    mount(client)
+    expect(await screen.findByText('Acme')).toBeInTheDocument()
+    await refresh(client)
+    expect(await screen.findByText(/Could not refresh the status/)).toBeInTheDocument()
     expect(screen.getByText('Acme')).toBeInTheDocument()
     expect(screen.getByText(/Checked/)).toBeInTheDocument()
   })
 
   it('hides the last status when the refresh is refused', async () => {
     await i18n.changeLanguage('en')
-    show({ isError: true, error: new ApiError(403) })
-    expect(screen.queryByText('Acme')).toBeNull()
+    const send = vi.fn<typeof fetch>()
+    send.mockResolvedValueOnce(json(STATUS))
+    send.mockResolvedValue(json({ detail: 'no' }, 403))
+    vi.stubGlobal('fetch', send)
+    const client = newClient()
+    mount(client)
+    expect(await screen.findByText('Acme')).toBeInTheDocument()
+    await refresh(client)
+    await waitFor(() => expect(screen.queryByText('Acme')).toBeNull())
     expect(screen.getByRole('alert')).toBeInTheDocument()
   })
 
-  it('keeps the status hidden after a refusal followed by a transient failure', async () => {
+  it('keeps the status hidden after a refusal followed by a transient failure, until one succeeds', async () => {
     await i18n.changeLanguage('en')
-    const view = show({ isError: true, error: new ApiError(403) })
-    query.current = { ...query.current, error: new ApiError(503) }
-    view.rerender(<StatusPage />)
+    const send = vi.fn<typeof fetch>()
+    send.mockResolvedValueOnce(json(STATUS))
+    send.mockResolvedValueOnce(json({ detail: 'no' }, 403))
+    send.mockResolvedValueOnce(json({ detail: 'down' }, 503))
+    send.mockResolvedValue(json(STATUS))
+    vi.stubGlobal('fetch', send)
+    const client = newClient()
+    mount(client)
+    expect(await screen.findByText('Acme')).toBeInTheDocument()
+    await refresh(client)
+    await waitFor(() => expect(screen.queryByText('Acme')).toBeNull())
+    await refresh(client)
     expect(screen.queryByText('Acme')).toBeNull()
-    query.current = { ...query.current, isError: false, error: null }
-    view.rerender(<StatusPage />)
-    expect(screen.getByText('Acme')).toBeInTheDocument()
+    await refresh(client)
+    expect(await screen.findByText('Acme')).toBeInTheDocument()
+  })
+
+  it('keeps the status hidden when the page is left and opened again after the refusal', async () => {
+    await i18n.changeLanguage('en')
+    const send = vi.fn<typeof fetch>()
+    send.mockResolvedValueOnce(json(STATUS))
+    send.mockResolvedValueOnce(json({ detail: 'no' }, 403))
+    send.mockResolvedValue(json({ detail: 'down' }, 503))
+    vi.stubGlobal('fetch', send)
+    const client = newClient()
+    const view = mount(client)
+    expect(await screen.findByText('Acme')).toBeInTheDocument()
+    await refresh(client)
+    await waitFor(() => expect(screen.queryByText('Acme')).toBeNull())
+    await refresh(client)
+    view.unmount()
+    mount(client)
+    await waitFor(() => expect(send.mock.calls.length).toBeGreaterThanOrEqual(4))
+    expect(screen.queryByText('Acme')).toBeNull()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
   })
 
   it('shows the error alone when there is no status yet', async () => {
     await i18n.changeLanguage('en')
-    show({ isError: true, error: new ApiError(503), data: undefined })
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json({ detail: 'down' }, 503)))
+    mount(newClient())
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByText(/Could not refresh the status/)).toBeNull()
-    expect(screen.getByRole('alert')).toBeInTheDocument()
   })
 
   it('renders the totals of a server that sends no workspace breakdown', async () => {
     await i18n.changeLanguage('en')
     const storage: Record<string, unknown> = { ...STATUS.storage }
     delete storage.workspaces
-    show({ data: { ...STATUS, storage } })
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json({ ...STATUS, storage })))
+    mount(newClient())
+    expect(await screen.findByText(/2 files/)).toBeInTheDocument()
     expect(screen.queryByText('Acme')).toBeNull()
-    expect(screen.getByText(/2 files/)).toBeInTheDocument()
   })
 })

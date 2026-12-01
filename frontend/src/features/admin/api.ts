@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { api, unwrap } from '@/api/client'
+import { api, ApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { queryKeys } from '@/api/hooks'
 
@@ -19,6 +19,7 @@ export const adminKeys = {
   users: (limit: number) => ['instance', 'users', limit] as const,
   allUsers: ['instance', 'users'] as const,
   status: ['instance', 'status'] as const,
+  statusRefused: ['instance', 'status-refused'] as const,
   usage: (days: number) => ['instance', 'usage', days] as const,
   providers: ['instance', 'identity-providers'] as const,
   settings: ['instance', 'settings'] as const,
@@ -34,13 +35,41 @@ export function useInstanceUsers(limit: number) {
   })
 }
 
+/** A refresh the session or the role no longer allows must not leave old figures on screen. */
+function isAuthorizationError(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403)
+}
+
+/**
+ * The status keeps its last good snapshot across failures. A refusal is remembered in the cache
+ * too, so it outlives the page: the snapshot stays hidden until a request succeeds.
+ */
 export function useInstanceStatus() {
-  return useQuery({
+  const queryClient = useQueryClient()
+  const status = useQuery({
     queryKey: adminKeys.status,
-    queryFn: () => unwrap(api.GET('/api/v1/instance/status')),
+    queryFn: async () => {
+      try {
+        const data = await unwrap(api.GET('/api/v1/instance/status'))
+        queryClient.setQueryData(adminKeys.statusRefused, false)
+        return data
+      } catch (error) {
+        if (isAuthorizationError(error)) queryClient.setQueryData(adminKeys.statusRefused, true)
+        throw error
+      }
+    },
     // An operator keeps this page open: keep it current.
     refetchInterval: 60_000,
   })
+  const refused = useQuery({
+    queryKey: adminKeys.statusRefused,
+    queryFn: () => false,
+    initialData: false,
+    enabled: false,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  })
+  return { ...status, refused: refused.data }
 }
 
 export function useInstanceUsage(days: number) {
