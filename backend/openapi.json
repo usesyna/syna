@@ -35979,64 +35979,27 @@
         "title": "UnrestrictedItemOut",
         "type": "object"
       },
-      "UploadedThroughLink": {
-        "description": "A file sent to an upload link: in a new block of its page, or in a row's Files cell.",
+      "UploadedToCell": {
+        "description": "A file sent to an upload link, added to a row's Files cell.",
         "properties": {
           "attachment_id": {
             "format": "uuid",
             "title": "Attachment Id",
             "type": "string"
           },
-          "block_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Block Id"
-          },
           "memory_item_id": {
             "format": "uuid",
             "title": "Memory Item Id",
             "type": "string"
           },
-          "page_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Page Id"
-          },
           "property_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Property Id"
+            "title": "Property Id",
+            "type": "string"
           },
           "row_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Row Id"
+            "format": "uuid",
+            "title": "Row Id",
+            "type": "string"
           },
           "url": {
             "title": "Url",
@@ -36047,12 +36010,47 @@
           "attachment_id",
           "memory_item_id",
           "url",
-          "page_id",
-          "block_id",
           "row_id",
           "property_id"
         ],
-        "title": "UploadedThroughLink",
+        "title": "UploadedToCell",
+        "type": "object"
+      },
+      "UploadedToPage": {
+        "description": "A file sent to an upload link, in a new block of its page.",
+        "properties": {
+          "attachment_id": {
+            "format": "uuid",
+            "title": "Attachment Id",
+            "type": "string"
+          },
+          "block_id": {
+            "title": "Block Id",
+            "type": "string"
+          },
+          "memory_item_id": {
+            "format": "uuid",
+            "title": "Memory Item Id",
+            "type": "string"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page_id",
+          "attachment_id",
+          "memory_item_id",
+          "block_id",
+          "url"
+        ],
+        "title": "UploadedToPage",
         "type": "object"
       },
       "UploaderFacet": {
@@ -62026,10 +62024,7 @@
         "requestBody": {
           "content": {
             "application/octet-stream": {
-              "schema": {
-                "format": "binary",
-                "type": "string"
-              }
+              "schema": {}
             }
           },
           "required": true
@@ -62039,7 +62034,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UploadedThroughLink"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UploadedToPage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UploadedToCell"
+                    }
+                  ],
+                  "title": "Response Upload Through Link"
                 }
               }
             },
