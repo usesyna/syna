@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { queryKeys } from '@/api/hooks'
 import type { MemoryItem } from './api'
+import type { MemoryFilters } from './filters'
 import type { MemoryListProps } from './MemoryList'
 import { MoveImportsAction } from './MoveImportsAction'
 import { SelectableMemoryList } from './SelectableMemoryList'
@@ -20,7 +21,7 @@ vi.mock('./MemoryList', () => ({
 
 afterEach(() => vi.unstubAllGlobals())
 
-function setup(settings = false) {
+function setup(settings = false, filters: MemoryFilters = { mine: true, source: 'github' }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(queryKeys.me, {
     user: { id: 'user' },
@@ -49,12 +50,16 @@ function setup(settings = false) {
   render(
     <QueryClientProvider client={client}>
       {settings ? (
-        <MoveImportsAction scope={{ connectionId: 'connection' }} summary="Tracker" />
+        <MoveImportsAction
+          workspaceId="ws"
+          scope={{ connectionId: 'connection' }}
+          summary="Tracker"
+        />
       ) : (
         <SelectableMemoryList
           projectId="source"
           userId="user"
-          filters={{ q: 'update', mine: true, source: 'github' }}
+          filters={filters}
           items={items}
           selectedId={null}
           hrefFor={() => '#'}
@@ -87,7 +92,7 @@ it.each(['individual', 'matching', 'connection', 'settings'])(
       'target',
     )
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(screen.getByText(/Move this selection to Destination in Team/)).toBeVisible()
+    expect(screen.getByText(/Move this selection to Destination\?/)).toBeVisible()
     expect(fetch).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: /^Move$/ }))
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
@@ -99,7 +104,7 @@ it.each(['individual', 'matching', 'connection', 'settings'])(
     )
     const selection = {
       individual: { item_ids: ['one', 'two'] },
-      matching: { filters: { q: 'update', author_user_id: 'user', source_type: 'github' } },
+      matching: { filters: { author_user_id: 'user', source_type: 'github' } },
       connection: { connection_id: 'connection' },
       settings: {},
     }
@@ -109,3 +114,11 @@ it.each(['individual', 'matching', 'connection', 'settings'])(
     })
   },
 )
+
+it('does not offer every search match as a selection', async () => {
+  const { user } = setup(false, { q: 'update' })
+  await user.click(screen.getByRole('button', { name: 'Select imports' }))
+  const modes = screen.getByRole('combobox', { name: 'Select imports' })
+  expect(within(modes).queryByRole('option', { name: /matching the current filters/ })).toBeNull()
+  expect(within(modes).getByRole('option', { name: 'All imports from Tracker' })).toBeVisible()
+})

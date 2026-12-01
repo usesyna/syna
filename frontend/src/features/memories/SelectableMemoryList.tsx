@@ -54,7 +54,8 @@ export function SelectableMemoryList({
               className="max-w-full"
             >
               <option value="individual">{t('move.selected', { count: ids.length })}</option>
-              <option value="matching">{t('move.matching')}</option>
+              {/* Search ranks the best matches, not every one: it cannot select a move. */}
+              {filters.q?.trim() ? null : <option value="matching">{t('move.matching')}</option>}
               {connections.map((item) => (
                 <option key={item.id} value={item.id}>
                   {t('move.fromConnection', { name: item.name })}
@@ -62,6 +63,7 @@ export function SelectableMemoryList({
               ))}
             </Select>
             <MoveImportsAction
+              workspaceId={workspace.id}
               scope={{ projectId, selection }}
               summary={summary}
               disabled={mode === 'individual' && !ids.length}

@@ -301,7 +301,7 @@
     "noTargets": "Nessun progetto modificabile disponibile",
     "loading": "Caricamento dei progetti…",
     "confirmTitle": "Spostare gli elementi importati?",
-    "confirmBody": "Spostare la selezione in {{project}} nello spazio {{workspace}}? Verranno spostati anche gli elementi figli e i fatti basati interamente su queste importazioni.",
+    "confirmBody": "Spostare la selezione in {{project}}? Verranno spostati anche gli elementi figli e i fatti basati interamente su queste importazioni.",
     "confirm": "Sposta",
     "done_zero": "Nessuna importazione da spostare",
     "done_one": "{{count}} elemento spostato",
@@ -315,7 +315,9 @@
       "dependency": "Alcuni contenuti salvati dipendono da questi elementi. Le loro fonti devono restare insieme.",
       "duplicate": "Nel progetto di destinazione esiste già un’importazione corrispondente.",
       "changed": "La gerarchia degli elementi è cambiata. Selezionali di nuovo.",
-      "self": "Scegli un altro progetto."
+      "self": "Scegli un altro progetto.",
+      "workspace": "Le importazioni si spostano solo tra progetti dello stesso spazio di lavoro.",
+      "removing": "Questa connessione è in corso di rimozione insieme alle sue importazioni."
     },
     "continue": "Continua"
   }

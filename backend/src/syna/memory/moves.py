@@ -1,13 +1,19 @@
-"""Move existing imports without changing a connection's destination for future imports."""
+"""Move existing imports between the projects of a workspace.
+
+A connection keeps sending what it imports next to its configured project: only what it
+imported so far moves. Items imported through the ingest API stay where they are, since
+their project is part of how a retried ingest finds them again.
+"""
 
 import uuid
 
-from sqlalchemy import and_, exists, or_, select
+from fastapi import status
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.connections.models import RestrictedItem
-from syna.errors import ApiError, raise_on_unique
+from syna.connections.models import Connection, RestrictedItem
+from syna.errors import ApiError
 from syna.memory import access, listing, service
 from syna.memory.errors import ItemNotFound
 from syna.memory.models import MemoryItem, MemoryItemInputs, MemoryKind
@@ -23,10 +29,7 @@ def _imported():
     return and_(
         MemoryItem.kind == MemoryKind.SOURCE,
         MemoryItem.source_type != access.CONVERSATION_SOURCE_TYPE,
-        or_(
-            MemoryItem.connection_id.is_not(None),
-            MemoryItem.source_type == service.INGEST_SOURCE_TYPE,
-        ),
+        MemoryItem.connection_id.is_not(None),
     )
 
 
@@ -35,29 +38,13 @@ async def _selection(session, principal, source, request):
         **(request.filters.model_dump() if request.filters else {}),
         project_id=source.project_id,
         workspace_id=source.workspace_id,
-        limit=200,
     )
     stmt = listing.filtered_items(principal, filters).where(_imported())
     if request.item_ids is not None:
         stmt = stmt.where(matches_ids(MemoryItem.id, request.item_ids))
     elif request.connection_id is not None:
         stmt = stmt.where(MemoryItem.connection_id == request.connection_id)
-    elif filters.q and filters.q.strip():
-        found = set()
-        while True:
-            page = await listing.search_page(session, principal, filters)
-            found.update(hit.item_id for hit in page.hits)
-            if not page.next_cursor:
-                break
-            filters.cursor = page.next_cursor
-        stmt = listing.search_items(principal, filters, found).where(_imported())
-    selected = set(
-        await session.scalars(
-            stmt.with_only_columns(MemoryItem.id)
-            .order_by(MemoryItem.id)
-            .with_for_update(of=MemoryItem)
-        )
-    )
+    selected = set(await session.scalars(stmt.with_only_columns(MemoryItem.id)))
     if request.item_ids is not None and selected != request.item_ids:
         raise ItemNotFound()
     return selected
@@ -69,6 +56,8 @@ async def move_connection_items(
     connection_id: uuid.UUID,
     target_id: uuid.UUID,
 ) -> int:
+    """Move the readable imports of a connection from every project of its workspace."""
+    permissions.ensure_browser_session(principal)
     await service._project_for_write(session, principal, target_id)
     projects = await session.scalars(
         access.readable_items(principal)
@@ -83,7 +72,8 @@ async def move_connection_items(
     )
     request = MoveImportedItems(connection_id=connection_id, target_project_id=target_id)
     total = 0
-    for project_id in projects:
+    # In the order of the projects, so that two moves wait for each other without deadlock.
+    for project_id in list(projects):
         total += await move_imported_items(session, principal, project_id, request)
     return total
 
@@ -94,19 +84,38 @@ async def move_imported_items(
     source_id: uuid.UUID,
     request: MoveImportedItems,
 ) -> int:
+    """Move the selected imports, their whole trees and the facts resting only on them.
+
+    Needs a browser session and the editor role in both projects of the same workspace.
+    Nothing moves unless everything can: every related item must be manageable by the
+    caller, no item is tied to an audience, no evidence is left behind, and no level goes
+    down. Returns how many items moved, facts included.
+    """
+    permissions.ensure_browser_session(principal)
     target_id = request.target_project_id
     if source_id == target_id:
-        raise ApiError(422, "memory.move_self", "Choose another project")
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "memory.move_self", "Choose another project"
+        )
     source = await service._project_for_write(session, principal, source_id)
     target = await service._project_for_write(session, principal, target_id)
-    for workspace_id in sorted({source.workspace_id, target.workspace_id}):
-        await permissions.lock_membership(session, principal, workspace_id)
-    # Membership could have changed while waiting for the locks.
+    if source.workspace_id != target.workspace_id:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "memory.move_workspace",
+            "Imported items move only between projects of the same workspace",
+        )
+    await permissions.lock_membership(session, principal, source.workspace_id)
+    # Membership could have changed while waiting for the lock.
     source = await permissions.require_project_access(
         session, principal, source_id, permissions.Role.EDITOR
     )
     target = await permissions.require_project_access(
         session, principal, target_id, permissions.Role.EDITOR
+    )
+    # Moves out of one project run one after the other: their item locks cannot cross.
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(f"memory-move:{source_id}", 0)))
     )
     selected = await _selection(session, principal, source, request)
     if not selected:
@@ -115,22 +124,27 @@ async def move_imported_items(
     scope = permissions.access_scope_cte(principal, project_id=source_id)
     reachable = select(MemoryItem.id).join(scope, access.manageable(principal, scope))
     sources = await _tree_levels(session, selected, reachable)
-    mapping = {}
-    if source.workspace_id != target.workspace_id:
-        mapping = await _transfer_ranks(session, source.workspace_id, target.workspace_id, sources)
+    if await session.scalar(
+        select(
+            exists().where(
+                Connection.id == MemoryItem.connection_id,
+                Connection.remove_requested_at.is_not(None),
+                matches_ids(MemoryItem.id, sources),
+            )
+        )
+    ):
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "memory.move_removing",
+            "The connection of these imports is being removed with them",
+        )
+    await _keep_restricted_at_top(session, source.workspace_id, sources)
     plan = await service.plan_sources_move(
-        session,
-        source.workspace_id,
-        source_id,
-        target_id,
-        sources,
-        {},
-        target_workspace_id=target.workspace_id,
-        target_ranks=mapping,
+        session, source.workspace_id, source_id, target_id, sources, {}
     )
     if plan.staying:
         raise ApiError(
-            409,
+            status.HTTP_409_CONFLICT,
             "memory.move_evidence",
             "The selection cannot move with all its evidence and access restrictions",
         )
@@ -139,14 +153,8 @@ async def move_imported_items(
         .where(matches_ids(MemoryItem.id, plan.levels), MemoryItem.id.not_in(reachable))
         .limit(1)
     ):
-        raise ApiError(
-            403, "memory.move_access", "Moving this selection requires access to every related item"
-        )
+        raise _no_access()
     levels = plan.levels
-    if source.workspace_id != target.workspace_id:
-        if any(rank not in mapping for rank in levels.values()):
-            raise _level_conflict()
-        levels = {item_id: mapping[rank] for item_id, rank in levels.items()}
     permissions.ensure_can_assign_level(target, max(levels.values()))
     # A saved copy with a dependency must not expose text that moved out of its audience.
     # Ordinary citations are references and keep resolving by id under the reader's access.
@@ -169,7 +177,9 @@ async def move_imported_items(
         )
     ):
         raise ApiError(
-            409, "memory.move_dependency", "The move would separate saved content from its sources"
+            status.HTTP_409_CONFLICT,
+            "memory.move_dependency",
+            "The move would separate saved content from its sources",
         )
     for item_id in await session.scalars(
         select(MemoryItem.id).where(
@@ -186,16 +196,7 @@ async def move_imported_items(
             arriving=levels,
         )
 
-    with raise_on_unique(
-        {
-            "uq_memory_items_ingest_external_id": lambda: ApiError(
-                409, "memory.move_duplicate", "A matching import already exists in the destination"
-            )
-        }
-    ):
-        moved = await service.move_project_items(
-            session, source_id, target_id, workspace_id=target.workspace_id, item_levels=levels
-        )
+    moved = await service.move_project_items(session, source_id, target_id, item_levels=levels)
     await service.publish_project_move(session, moved, source_id)
     await events.emit(
         session,
@@ -203,29 +204,29 @@ async def move_imported_items(
         workspace_id=source.workspace_id,
         target_type="project",
         target_id=source_id,
-        metadata={
-            "target_project_id": target_id,
-            "target_workspace_id": target.workspace_id,
-            "moved": len(moved),
-            "item_ids": moved,
-        },
+        metadata={"target_project_id": target_id, "moved": len(moved), "item_ids": moved},
     )
     return len(moved)
 
 
 async def _tree_levels(session, selected, reachable):
+    """The selected roots and everything below them, at their levels, locked."""
+    # A child whose parent was never imported is a root: it is linked to nothing stored.
     roots = set(
         await session.scalars(
             select(MemoryItem.id).where(
-                matches_ids(MemoryItem.id, selected),
-                MemoryItem.parent_id.is_(None),
-                MemoryItem.parent_external_id.is_(None),
+                matches_ids(MemoryItem.id, selected), MemoryItem.parent_id.is_(None)
             )
         )
     )
     ids = roots.union(await service._descendant_ids(session, roots))
     if not selected <= ids:
-        raise ApiError(409, "memory.move_parent", "Select the top-level parent to move this item")
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "memory.move_parent",
+            "Select the top-level parent to move this item",
+        )
+    # One lock order for the whole tree.
     rows = (
         await session.execute(
             select(
@@ -240,12 +241,12 @@ async def _tree_levels(session, selected, reachable):
         )
     ).all()
     if len(rows) != len(ids):
-        raise ApiError(
-            403, "memory.move_access", "Moving this selection requires access to every related item"
-        )
+        raise _no_access()
     if any(row.audience_id is not None for row in rows):
         raise ApiError(
-            409, "memory.move_private", "Items restricted to an audience must stay in their project"
+            status.HTTP_409_CONFLICT,
+            "memory.move_private",
+            "Items restricted to an audience must stay in their project",
         )
     # A descendant may have acquired a child while we waited for its row lock.
     if any(
@@ -255,42 +256,36 @@ async def _tree_levels(session, selected, reachable):
             exists().where(matches_ids(MemoryItem.parent_id, ids), ~matches_ids(MemoryItem.id, ids))
         )
     ):
-        raise ApiError(409, "memory.move_changed", "The item tree changed. Select the items again")
-
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "memory.move_changed",
+            "The item tree changed. Select the items again",
+        )
     return {row.id: row.level_rank for row in rows}
 
 
-async def _transfer_ranks(session, source_workspace, target_workspace, sources):
-    """Use the next equal or higher destination rank, as for a whole-project transfer."""
-    rows = (
-        await session.execute(
-            select(ConfidentialityLevel.workspace_id, ConfidentialityLevel.rank)
-            .where(ConfidentialityLevel.workspace_id.in_((source_workspace, target_workspace)))
-            .order_by(ConfidentialityLevel.rank)
-            .with_for_update(read=True)
+async def _keep_restricted_at_top(session, workspace_id, sources):
+    """Items their source restricts go at the current top level, with what derives from them:
+    a level added above the one they had since the last import must not leave them below."""
+    restricted = list(
+        await session.scalars(
+            select(RestrictedItem.item_id).where(matches_ids(RestrictedItem.item_id, sources))
         )
-    ).all()
-    destination = [rank for workspace, rank in rows if workspace == target_workspace]
-    mapping = {}
-    for workspace, rank in rows:
-        if workspace == source_workspace:
-            mapped = next((level for level in destination if level >= rank), None)
-            if mapped is not None:
-                mapping[rank] = mapped
-    if not set(sources.values()) <= mapping.keys():
-        raise _level_conflict()
-    # Items marked restricted by their connector must stay at the top after moving.
-    highest = destination[-1]
-    restricted = await session.scalars(
-        select(RestrictedItem.item_id).where(matches_ids(RestrictedItem.item_id, sources))
+    )
+    if not restricted:
+        return
+    top = await session.scalar(
+        select(func.max(ConfidentialityLevel.rank)).where(
+            ConfidentialityLevel.workspace_id == workspace_id
+        )
     )
     for item_id in restricted:
-        sources[item_id] = highest
-    mapping[highest] = highest
-    return mapping
+        sources[item_id] = max(sources[item_id], top)
 
 
-def _level_conflict():
+def _no_access():
     return ApiError(
-        409, "memory.move_level", "The destination has no sufficiently high confidentiality level"
+        status.HTTP_403_FORBIDDEN,
+        "memory.move_access",
+        "Moving this selection requires access to every related item",
     )

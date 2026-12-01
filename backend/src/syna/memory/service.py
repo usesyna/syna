@@ -25,7 +25,6 @@ from sqlalchemy import (
     bindparam,
     case,
     delete,
-    func,
     or_,
     select,
     update,
@@ -69,7 +68,7 @@ from syna.memory.types import AudienceChange, ReviewDecision, UpsertOutcome
 from syna.pages.models import Page
 from syna.permissions import Principal, ProjectAccess, Role
 from syna.whiteboards.models import MirrorState, Whiteboard
-from syna.workspaces.models import ConfidentialityLevel, FactReviewMode, Project
+from syna.workspaces.models import FactReviewMode, Project
 from syna.workspaces.service import ensure_level_exists
 
 __all__ = [
@@ -841,26 +840,15 @@ async def purge_connection_items(session: AsyncSession, connection_id: uuid.UUID
     return await _purge(session, list(imported), "connection_removed")
 
 
-async def restrict_source_item(
-    session: AsyncSession, item_id: uuid.UUID, level_rank: int | None = None
-) -> bool:
-    """Raise an imported item to the given rank or the top level of its current workspace.
+async def restrict_source_item(session: AsyncSession, item_id: uuid.UUID, level_rank: int) -> bool:
+    """The source now restricts an imported item: raise it to ``level_rank``.
 
     For the connector engine. It only ever raises (lowering stays with
     :func:`lower_level`); the facts derived from the item are raised with it.
     Returns whether the level changed.
     """
     item = await session.get(MemoryItem, item_id, with_for_update=True)
-    if item is None:
-        return False
-    if level_rank is None:
-        # An import may have moved to another workspace since it was created.
-        level_rank = await session.scalar(
-            select(func.max(ConfidentialityLevel.rank)).where(
-                ConfidentialityLevel.workspace_id == item.workspace_id
-            )
-        )
-    if item.level_rank >= level_rank:
+    if item is None or item.level_rank >= level_rank:
         return False
     previous, item.level_rank = item.level_rank, level_rank
     await session.flush()
@@ -1694,7 +1682,9 @@ async def move_project_items(
     items = update(MemoryItem).where(MemoryItem.project_id == source_id)
     values = {"project_id": target_id, "updated_at": MemoryItem.updated_at}
     if workspace_id is not None:
-        assert level_ranks is not None or item_levels is not None
+        # Only whole projects change workspace.
+        assert level_ranks is not None
+        assert item_levels is None
         values["workspace_id"] = workspace_id
     if item_levels is not None:
         if not item_levels:
@@ -1756,19 +1746,12 @@ class SourcesMove:
 
 
 async def _editors_gain(
-    session: AsyncSession,
-    workspace_id: uuid.UUID,
-    source_id: uuid.UUID,
-    target_id: uuid.UUID,
-    target_workspace_id: uuid.UUID | None,
+    session: AsyncSession, workspace_id: uuid.UUID, source_id: uuid.UUID, target_id: uuid.UUID
 ) -> set[tuple[int, int]]:
     """The clearances, in the source and in the target project, of the editors of the target
     who are not editors at that clearance in the source: content only editors see gains
     readers by moving when its level is above the first and up to the second."""
-    overview = permissions.workspace_access_overview(workspace_id)
-    if target_workspace_id is not None and target_workspace_id != workspace_id:
-        overview = overview.union_all(permissions.workspace_access_overview(target_workspace_id))
-    overview = overview.subquery()
+    overview = permissions.workspace_access_overview(workspace_id).subquery()
     rows = (
         await session.execute(
             select(overview.c.user_id, overview.c.project_id, overview.c.clearance_rank).where(
@@ -1794,8 +1777,6 @@ async def plan_sources_move(
     mirrors: Mapping[uuid.UUID, int],
     *,
     allowed: Collection[uuid.UUID] | None = None,
-    target_workspace_id: uuid.UUID | None = None,
-    target_ranks: Mapping[int, int] | None = None,
 ) -> SourcesMove:
     """Which sources of a project move to another one with the facts derived from them.
 
@@ -1839,14 +1820,13 @@ async def plan_sources_move(
             )
         )
     )
-    gains = await _editors_gain(session, workspace_id, source_id, target_id, target_workspace_id)
+    gains = await _editors_gain(session, workspace_id, source_id, target_id)
 
     def widens(item: MemoryItem, level: int) -> bool:
         editors_only = item.trashed_at is not None or (
             item.kind is MemoryKind.FACT and item.review_status is not ReviewStatus.APPROVED
         )
-        target_level = target_ranks.get(level, level) if target_ranks else level
-        return editors_only and any(low < level and target_level <= high for low, high in gains)
+        return editors_only and any(low < level <= high for low, high in gains)
 
     staying = {
         item.id

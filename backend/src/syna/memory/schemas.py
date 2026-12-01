@@ -339,6 +339,9 @@ class MoveDestination(BaseModel):
 
 
 class MoveImportedItems(MoveDestination):
+    """Exactly one selection: these items, every import matching the filters, or every
+    import of a connection, in the project the move is from."""
+
     item_ids: set[uuid.UUID] | None = Field(default=None, min_length=1)
     filters: ItemMatch | None = None
     connection_id: uuid.UUID | None = None
@@ -350,6 +353,9 @@ class MoveImportedItems(MoveDestination):
             != 1
         ):
             raise ValueError("Choose exactly one of item_ids, filters, or connection_id")
+        if self.filters is not None and self.filters.q is not None and self.filters.q.strip():
+            # Search finds the best matches, not every one: a move would leave some behind.
+            raise ValueError("A text search cannot select what moves: select the items instead")
         return self
 
 

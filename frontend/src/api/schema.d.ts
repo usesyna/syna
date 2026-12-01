@@ -18692,7 +18692,11 @@ export interface components {
        */
       target_project_id: string
     }
-    /** MoveImportedItems */
+    /**
+     * MoveImportedItems
+     * @description Exactly one selection: these items, every import matching the filters, or every
+     *     import of a connection, in the project the move is from.
+     */
     MoveImportedItems: {
       /** Connection Id */
       connection_id?: string | null

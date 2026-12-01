@@ -338,7 +338,7 @@ class Writer:
 
     async def _restrict(self, session: AsyncSession, item_id: uuid.UUID) -> None:
         """Keep the item at the top level, whatever level it had before."""
-        await memory.restrict_source_item(session, item_id)
+        await memory.restrict_source_item(session, item_id, self.top_rank)
         await session.execute(
             insert(RestrictedItem)
             .values(

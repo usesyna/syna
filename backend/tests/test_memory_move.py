@@ -71,12 +71,12 @@ async def test_bulk_selection_is_project_scoped(db, world, by_connection):
         if by_connection
         else {"filters": {"source_type": "github", "level_rank": 0}}
     )
-    response = await move(world.owner, world.general, world.other_general, **selector)
+    response = await move(world.owner, world.general, world.secret, **selector)
     assert response.status_code == 200, response.text
     assert response.json()["moved"] == (2 if by_connection else 1)
-    assert (await get(world.owner, root.id))["workspace_id"] == world.other
+    assert (await get(world.owner, root.id))["project_id"] == world.secret
     assert (await get(world.owner, second.id))["project_id"] == (
-        world.other_general if by_connection else world.general
+        world.secret if by_connection else world.general
     )
     assert (await get(world.owner, elsewhere.id))["project_id"] == world.secret
     assert (await get(world.owner, manual["id"]))["project_id"] == world.general
@@ -113,39 +113,47 @@ async def test_audience_and_invalid_selections(db, world):
         {"filters": {}, "item_ids": [str(root.id)]},
         {"filters": {"project_id": world.secret}},
         {"filters": {"limt": 1}},
+        {"filters": {"q": "private"}},
     ):
         assert (
             await move(world.owner, world.general, world.secret, **selection)
         ).status_code == 422
 
 
-async def test_cross_workspace_uses_next_level_and_rejects_missing_rank(db, world):
-    for rank in (15, 40):
-        level = await world.owner.client.post(
-            f"/workspaces/{world.acme}/levels",
-            json={"rank": rank, "name": f"Level {rank}", "color": "#135790"},
-        )
-        assert level.is_success
-    source = await imported(db, world.general, "mapped", level_rank=15)
-    fact = await extracted(db, "Its fact", source)
-    high = await imported(db, world.general, "too high", level_rank=40)
-    response = await move(world.owner, world.general, world.other_general, filters={})
-    assert response.status_code == 409, response.text
-    assert (await get(world.owner, high.id))["project_id"] == world.general
-    response = await move(
-        world.owner, world.general, world.other_general, item_ids=[str(source.id)]
+async def test_moves_stay_in_the_workspace_and_need_a_browser_session(db, world, api):
+    root = await imported(db, world.general, "root")
+    response = await move(world.owner, world.general, world.other_general, item_ids=[str(root.id)])
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "memory.move_workspace"
+    client, _ = await api.token(world.owner)
+    response = await client.post(
+        f"/projects/{world.general}/memory/items/move",
+        json={"target_project_id": world.secret, "item_ids": [str(root.id)]},
     )
-    assert response.is_success, response.text
-    for item in (source, fact):
-        after = await get(world.owner, item.id)
-        assert (after["workspace_id"], after["level_rank"]) == (world.other, 20)
+    assert (response.status_code, response.json()["code"]) == (403, "auth.session_required")
+    assert (await get(world.owner, root.id))["project_id"] == world.general
 
 
-async def test_settings_moves_a_connections_imports_across_prior_projects(db, world, monkeypatch):
+async def test_an_unresolved_external_parent_does_not_block_a_move(db, world):
+    orphan = await imported(db, world.general, "file", parent_external_id="repo-never-imported")
+    child = await imported(db, world.general, "reply", parent_external_id="file")
+    response = await move(world.owner, world.general, world.secret, item_ids=[str(orphan.id)])
+    assert response.status_code == 200, response.text
+    assert response.json() == {"moved": 2}
+    for item in (orphan, child):
+        assert (await get(world.owner, item.id))["project_id"] == world.secret
+    await db.refresh(orphan)
+    assert orphan.parent_external_id == "repo-never-imported"
+
+
+async def test_settings_moves_a_connections_imports_across_prior_projects(
+    db, world, api, monkeypatch
+):
     from .connection_fakes import install
     from .test_connections_api import create
 
     install(monkeypatch)
+    destination = (await api.create_project(world.owner, world.acme, "Destination"))["id"]
     connection = await create(world.owner, world.acme, project_id=world.general)
     first = await imported(db, world.secret, "previous destination")
     second = await imported(db, world.general, "current destination")
@@ -153,7 +161,7 @@ async def test_settings_moves_a_connections_imports_across_prior_projects(db, wo
     first.connection_id = second.connection_id = uuid.UUID(connection["id"])
     await db.commit()
     url = f"/connections/{connection['id']}/memory/items/move"
-    target = {"target_project_id": world.other_general}
+    target = {"target_project_id": destination}
     assert (await world.editor.client.post(url, json=target)).status_code == 403
     response = await world.owner.client.post(url, json=target)
     assert response.status_code == 200, response.text
@@ -161,25 +169,21 @@ async def test_settings_moves_a_connections_imports_across_prior_projects(db, wo
     assert (await world.owner.client.post(url, json=target)).json() == {"moved": 0}
     assert (await get(world.owner, unrelated.id))["project_id"] == world.general
     for item in (first, second):
-        assert (await get(world.owner, item.id))["project_id"] == world.other_general
+        assert (await get(world.owner, item.id))["project_id"] == destination
     assert (await world.owner.client.get(f"/connections/{connection['id']}")).json()[
         "project_id"
     ] == world.general
 
 
-async def test_filter_search_moves_only_the_matching_imports(db, world):
+async def test_filters_move_only_the_matching_imports(db, world):
     matching = await imported(db, world.general, "parsley", labels=["kitchen"])
     other = await imported(db, world.general, "parsley seeds")
-    unrelated = await imported(db, world.general, "basil", labels=["kitchen"])
     await note(world.owner, world.general, "parsley by hand", labels=["kitchen"])
-    response = await move(
-        world.owner, world.general, world.secret, filters={"q": "parsley", "label": "kitchen"}
-    )
+    response = await move(world.owner, world.general, world.secret, filters={"label": "kitchen"})
     assert response.status_code == 200, response.text
     assert response.json() == {"moved": 1}
     assert (await get(world.owner, matching.id))["project_id"] == world.secret
-    for item in (other, unrelated):
-        assert (await get(world.owner, item.id))["project_id"] == world.general
+    assert (await get(world.owner, other.id))["project_id"] == world.general
 
 
 async def test_explicit_ids_must_be_readable_imports_in_the_source(db, world, api):
@@ -188,7 +192,18 @@ async def test_explicit_ids_must_be_readable_imports_in_the_source(db, world, ap
     hidden = await imported(db, world.general, "hidden", level_rank=30)
     elsewhere = await imported(db, world.secret, "elsewhere")
     manual = await note(world.owner, world.general, "Manual", level_rank=0)
-    for invalid in (hidden.id, elsewhere.id, manual["id"], uuid.uuid4()):
+    ingested = await world.owner.client.post(
+        "/ingest",
+        json={
+            "project_id": world.general,
+            "external_id": "issue-1",
+            "title": "Issue",
+            "body": "Body",
+        },
+    )
+    assert ingested.is_success, ingested.text
+    ingested_id = ingested.json()["item"]["id"]
+    for invalid in (hidden.id, elsewhere.id, manual["id"], ingested_id, uuid.uuid4()):
         response = await move(
             world.editor, world.general, target, item_ids=[str(visible.id), str(invalid)]
         )
@@ -204,49 +219,26 @@ async def test_move_respects_fact_and_destination_clearances(db, world, api):
     response = await move(world.editor, world.general, target, item_ids=[str(root.id)])
     assert response.status_code == 403
     assert str(hidden_fact.id) not in response.text
-    await api.add(world.owner, world.other, world.admin, role="editor", clearance_rank=10)
-    response = await move(world.admin, world.general, world.other_general, item_ids=[str(root.id)])
-    assert response.status_code == 403
-    assert response.json()["code"] == "permission.level_above_clearance"
 
 
-async def test_ingest_collision_and_saved_content_remain_intact(db, world):
+async def test_saved_content_keeps_its_sources_in_place(db, world):
     from syna.pages.models import ContentDependency
 
-    async def push(project):
-        response = await world.owner.client.post(
-            "/ingest",
-            json={
-                "project_id": project,
-                "external_id": "issue-1",
-                "title": "Issue",
-                "body": "Body",
-            },
-        )
-        assert response.is_success, response.text
-        return response.json()["item"]["id"]
-
-    source, duplicate = await push(world.general), await push(world.secret)
-    response = await move(world.owner, world.general, world.secret, item_ids=[source])
-    assert response.status_code == 409, response.text
-    assert response.json()["code"] == "memory.move_duplicate"
-    assert (await get(world.owner, duplicate))["project_id"] == world.secret
-
+    source = await imported(db, world.general, "issue-1", body="Body")
     saved = await note(world.owner, world.general, "Saved answer")
     db.add(
         ContentDependency(
             workspace_id=uuid.UUID(world.acme),
             target_id=uuid.UUID(saved["id"]),
             target_kind="memory_item",
-            source_ids=[uuid.UUID(source)],
+            source_ids=[source.id],
         )
     )
     await db.commit()
-    response = await move(world.owner, world.general, world.other_general, item_ids=[source])
+    response = await move(world.owner, world.general, world.secret, item_ids=[str(source.id)])
     assert response.status_code == 409
     assert response.json()["code"] == "memory.move_dependency"
-    assert (await get(world.owner, source))["project_id"] == world.general
-    assert (await get(world.owner, saved["id"]))["body"] == "Body of Saved answer"
+    assert (await get(world.owner, source.id))["project_id"] == world.general
 
 
 async def test_sync_after_move_keeps_destination_and_uses_its_restricted_level(
@@ -263,7 +255,7 @@ async def test_sync_after_move_keeps_destination_and_uses_its_restricted_level(
     await db.commit()
     assert (
         await world.owner.client.post(
-            f"/workspaces/{world.other}/levels",
+            f"/workspaces/{world.acme}/levels",
             json={
                 "rank": 50,
                 "name": "Destination restricted",
@@ -271,9 +263,7 @@ async def test_sync_after_move_keeps_destination_and_uses_its_restricted_level(
             },
         )
     ).is_success
-    response = await move(
-        world.owner, world.general, world.other_general, connection_id=str(connection)
-    )
+    response = await move(world.owner, world.general, world.secret, connection_id=str(connection))
     assert response.is_success, response.text
     assert (await get(world.owner, ids["1"]))["level_rank"] == 50
     scenario.pages.append([item(2, restricted=True), item(3)])
@@ -283,7 +273,7 @@ async def test_sync_after_move_keeps_destination_and_uses_its_restricted_level(
         assert (after[key].id, after[key].level_rank, str(after[key].project_id)) == (
             ids[key],
             50,
-            world.other_general,
+            world.secret,
         )
     assert str(after["3"].project_id) == world.general
 
@@ -299,3 +289,27 @@ async def test_matching_selection_extends_beyond_the_loaded_page(db, world):
     )
     assert response.status_code == 200, response.text
     assert response.json() == {"moved": 51}
+
+
+async def test_a_purge_needs_every_project_holding_the_imports(db, world, monkeypatch):
+    from .connection_fakes import install
+    from .test_connections_api import create
+
+    install(monkeypatch)
+    connection = await create(world.editor, world.acme, project_id=world.general, scope="personal")
+    item = await imported(db, world.general, "moved later")
+    item.connection_id = uuid.UUID(connection["id"])
+    await db.commit()
+    response = await move(world.owner, world.general, world.secret, item_ids=[str(item.id)])
+    assert response.status_code == 200, response.text
+    url = f"/connections/{connection['id']}"
+    refused = await world.editor.client.delete(url, params={"items": "purge"})
+    assert (refused.status_code, refused.json()["code"]) == (403, "connection.purge_needs_access")
+    assert (await get(world.owner, item.id))["project_id"] == world.secret
+
+    back = await move(world.owner, world.secret, world.general, item_ids=[str(item.id)])
+    assert back.status_code == 200, back.text
+    assert (await world.editor.client.delete(url, params={"items": "purge"})).status_code == 204
+    # Once a purge is asked for, what it will delete no longer moves.
+    response = await move(world.owner, world.general, world.secret, item_ids=[str(item.id)])
+    assert (response.status_code, response.json()["code"]) == (409, "memory.move_removing")

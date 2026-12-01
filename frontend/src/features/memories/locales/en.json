@@ -301,7 +301,7 @@
     "noTargets": "No editable projects available",
     "loading": "Loading projects…",
     "confirmTitle": "Move imported items?",
-    "confirmBody": "Move this selection to {{project}} in {{workspace}}? Child items and facts based entirely on these imports move with them.",
+    "confirmBody": "Move this selection to {{project}}? Child items and facts based entirely on these imports move with them.",
     "confirm": "Move",
     "done_zero": "No matching imports to move",
     "done_one": "{{count}} item moved",
@@ -315,7 +315,9 @@
       "dependency": "Saved content depends on these items. Its sources must stay together.",
       "duplicate": "A matching import already exists in the destination project.",
       "changed": "The item tree changed. Select the items again.",
-      "self": "Choose another project."
+      "self": "Choose another project.",
+      "workspace": "Imports move only between projects of the same workspace.",
+      "removing": "This connection is being removed with its imports."
     },
     "continue": "Continue"
   }

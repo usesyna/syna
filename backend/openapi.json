@@ -22421,6 +22421,7 @@
       },
       "MoveImportedItems": {
         "additionalProperties": false,
+        "description": "Exactly one selection: these items, every import matching the filters, or every\nimport of a connection, in the project the move is from.",
         "properties": {
           "connection_id": {
             "anyOf": [

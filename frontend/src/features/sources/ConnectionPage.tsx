@@ -295,6 +295,7 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
               </h2>
               <p className="mt-0.5 mb-4 text-sm text-fg-muted">{t('settings.moveImportsLead')}</p>
               <MoveImportsAction
+                workspaceId={connection.workspace_id}
                 scope={{ connectionId: connection.id }}
                 summary={t('settings.allImports', { name: connection.name })}
               />
