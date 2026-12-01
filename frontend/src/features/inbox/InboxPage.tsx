@@ -20,7 +20,11 @@ import { useMemoryItem } from '@/features/memories/api'
 import { projectActivityEdited } from '@/features/projects/activityEvents'
 import { kindOf } from '@/features/notifications/kinds'
 import { ContradictionPreview } from '@/features/review/ContradictionPreview'
-import { statement, useContradictions } from '@/features/review/contradictions'
+import {
+  statement,
+  useContradictionCount,
+  useContradictions,
+} from '@/features/review/contradictions'
 import type { Contradiction } from '@/features/review/contradictions'
 import {
   ShellPageContext,
@@ -89,7 +93,7 @@ function Queue({
   drafts: ReadonlyMap<string, string>
   writeDraft: (id: string, body: string) => void
 }) {
-  const { t, i18n } = useTranslation(['inbox', 'tasks'])
+  const { t, i18n } = useTranslation(['inbox', 'tasks', 'memories', 'review'])
   const language = i18n.language
   const { t: noticeText } = useTranslation('notifications')
   const label = useWorkspaceLabel()
@@ -117,15 +121,18 @@ function Queue({
   const [pairId, setPairId] = useState<string | null>(null)
   const workspaces = useWorkspaces()
   const showsPairs = tab === 'all' || tab === 'review'
-  const pairQuery = useContradictions(
-    shell.allWorkspaces ? undefined : workspace.id,
-    undefined,
-    'open',
-    showsPairs,
+  const pairScope = shell.allWorkspaces ? undefined : workspace.id
+  // The count of every tab, whichever is shown; the list only where pairs belong.
+  const pairCount = useContradictionCount(pairScope).data ?? 0
+  const pairQuery = useContradictions(pairScope, undefined, 'open', showsPairs)
+  const pairs = useMemo(
+    () => (showsPairs ? (pairQuery.data?.pages.flatMap((page) => page.items) ?? []) : []),
+    [showsPairs, pairQuery.data],
   )
-  const pairs = showsPairs ? (pairQuery.data?.pages[0]?.items ?? []) : []
-  totals.all += pairs.length
-  totals.review += pairs.length
+  const pairsLoading = showsPairs && pairQuery.isPending
+  const pairsError = showsPairs && pairQuery.isError
+  totals.all += pairCount
+  totals.review += pairCount
   const list = useRef<HTMLDivElement>(null)
   const actions = useInboxActions(hide)
   const { grouped, ordered } = useMemo(() => {
@@ -318,13 +325,34 @@ function Queue({
               </Button>
             </div>
           )}
-          {loading && <ListLoading className="px-6" />}
+          {(loading || pairsLoading) && <ListLoading className="px-6" />}
+          {pairsError && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 px-1 pt-3 text-sm">
+              <span>{t('review:contradictions.inbox.error')}</span>
+              <Button size="xs" onClick={() => void pairQuery.refetch()}>
+                {common('load.retry')}
+              </Button>
+            </div>
+          )}
           {pairs.length > 0 && (
             <PairSection
               pairs={pairs}
+              total={Math.max(pairCount, pairs.length)}
               selected={pair?.id}
               onSelect={(id) => setPairId(id)}
               detail={phone ? pairDetail : undefined}
+              more={
+                pairQuery.hasNextPage ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    loading={pairQuery.isFetchingNextPage}
+                    onClick={() => void pairQuery.fetchNextPage()}
+                  >
+                    {t('memories:list.loadMore')}
+                  </Button>
+                ) : undefined
+              }
             />
           )}
           {grouped.map((group) => {
@@ -368,14 +396,14 @@ function Queue({
               </section>
             )
           })}
-          {phone && !loading && !current && !pair && (
+          {phone && !loading && !pairsLoading && !pairsError && !current && !pair && (
             <EmptyState title={t('caughtUp')} description={t('empty')} className="p-6" />
           )}
         </div>
         {!phone && (
           <div className="min-w-0 overflow-y-auto">
             {(pair ? pairDetail : detail) ??
-              (!loading && (
+              (!loading && !pairsLoading && !pairsError && (
                 <EmptyState title={t('caughtUp')} description={t('empty')} className="p-8" />
               ))}
           </div>
@@ -389,21 +417,25 @@ function Queue({
 /** Facts that disagree, above the rest of the review queue: each opens a preview. */
 function PairSection({
   pairs,
+  total,
   selected,
   onSelect,
   detail,
+  more,
 }: {
   pairs: Contradiction[]
+  total: number
   selected: string | undefined
   onSelect: (id: string) => void
   detail?: ReactNode
+  more?: ReactNode
 }) {
   const { t, i18n } = useTranslation('review')
   return (
     <section className="mt-4">
       <h2 className="mb-1 flex items-center gap-2 px-2 text-xs font-semibold text-fg-muted">
         <GitCompareArrows aria-hidden className="size-4" />
-        {t('contradictions.inbox.title')} <Count value={pairs.length} />
+        {t('contradictions.inbox.title')} <Count value={total} />
       </h2>
       <ul>
         {pairs.map((pair) => (
@@ -435,6 +467,7 @@ function PairSection({
           </li>
         ))}
       </ul>
+      {more ? <div className="px-2 pt-1">{more}</div> : null}
     </section>
   )
 }

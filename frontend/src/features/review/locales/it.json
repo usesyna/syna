@@ -161,7 +161,8 @@
     "inbox": {
       "title": "Contrasti da rivedere",
       "open": "Apri il confronto",
-      "row": "{{first}} / {{second}}"
+      "row": "{{first}} / {{second}}",
+      "error": "Impossibile caricare i contrasti da rivedere."
     }
   }
 }

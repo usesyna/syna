@@ -77,7 +77,21 @@ const shell = {
   topBarSlots: { actions: null, level: null, presence: null },
 }
 
-async function show(queue: Entry[], loadFact?: () => Response | Promise<Response>) {
+/** No contradiction to review: what the Inbox reads besides its feed. */
+function noPairs(url: URL): Response {
+  return Response.json(
+    url.pathname.endsWith('/count') ? { count: 0 } : { items: [], next_cursor: null },
+  )
+}
+
+async function show(
+  queue: Entry[],
+  loadFact?: () => Response | Promise<Response>,
+  {
+    tab = 'all',
+    pairs = noPairs,
+  }: { tab?: 'all' | 'people' | 'review'; pairs?: (url: URL) => Response } = {},
+) {
   await i18n.changeLanguage('en')
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
@@ -95,6 +109,7 @@ async function show(queue: Entry[], loadFact?: () => Response | Promise<Response
   const calls: { path: string; body: unknown }[] = []
   vi.stubGlobal('fetch', async (request: Request) => {
     const path = new URL(request.url).pathname
+    if (path.includes('/memory/contradictions')) return pairs(new URL(request.url))
     if (request.method === 'GET' && path.endsWith('/memory/items/fact'))
       return loadFact?.() ?? Response.json(detail)
     calls.push({ path, body: await request.json() })
@@ -118,7 +133,7 @@ async function show(queue: Entry[], loadFact?: () => Response | Promise<Response
         >
           <InboxContext.Provider
             value={{
-              tab: 'all',
+              tab,
               setTab: () => {},
               items,
               counts: [
@@ -245,6 +260,7 @@ it('restores each reply draft after the reconnect clears the Inbox feed', async 
   const response = () => Response.json({ ...feed, facts: [], tasks: [], notices })
   vi.stubGlobal('fetch', async (request: Request) => {
     const pathname = new URL(request.url).pathname
+    if (pathname.includes('/memory/contradictions')) return noPairs(new URL(request.url))
     if (pathname.endsWith('/me/inbox')) return deferred ?? response()
     if (pathname.endsWith('/me/inbox/counts')) return Response.json([])
     if (pathname.endsWith('/auth/me')) return Response.json(me)
@@ -433,6 +449,7 @@ it('drops a cached older excerpt when the first page reports a new revision', as
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
     if (url.pathname.endsWith('/counts')) return Response.json([])
+    if (url.pathname.includes('/memory/contradictions')) return noPairs(url)
     const older = url.searchParams.has('cursor')
     return Response.json({
       ...feed,
@@ -477,6 +494,98 @@ it('shows the server tab total when only one review is loaded', async () => {
   await show(items.filter((i) => i.kind === 'review'))
   expect(screen.getByRole('button', { name: /To review/ })).toHaveTextContent('2')
   expect(screen.getByRole('button', { name: /Mentions and replies/ })).toHaveTextContent('50')
+})
+
+const pair = (id: string, first: string) => ({
+  id,
+  workspace_id: workspace.id,
+  project_id: 'launch-id',
+  relation: 'contradict',
+  reason: null,
+  status: 'open',
+  level_rank: 10,
+  facts: [first, 'The launch is on 21 January.'].map((body, index) => ({
+    item: {
+      id: `${id}-${index}`,
+      project_id: 'launch-id',
+      kind: 'fact',
+      title: null,
+      level_rank: 10,
+      review_status: 'approved',
+      review_revision: `r${index}`,
+      created_at: at,
+    },
+    body,
+    evidence: [],
+  })),
+  created_at: at,
+  resolution: null,
+  winner_id: null,
+  effective_on: null,
+  first_context: null,
+  second_context: null,
+  merged_id: null,
+  decided_by_id: null,
+  decided_at: null,
+  can_resolve: true,
+})
+
+it('counts the contradictions to review on every tab, from the server', async () => {
+  await show([], undefined, {
+    tab: 'people',
+    pairs: (url) =>
+      url.pathname.endsWith('/count')
+        ? Response.json({ count: 7 })
+        : Response.json({ items: [], next_cursor: null }),
+  })
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /To review/ })).toHaveTextContent('9'),
+  )
+  expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('59')
+})
+
+it('loads more contradictions than the first page', async () => {
+  await show([], undefined, {
+    pairs: (url) =>
+      url.pathname.endsWith('/count')
+        ? Response.json({ count: 2 })
+        : url.searchParams.get('cursor') === 'next'
+          ? Response.json({
+              items: [pair('late', 'The launch is on 28 January.')],
+              next_cursor: null,
+            })
+          : Response.json({
+              items: [pair('early', 'The launch is on 14 January.')],
+              next_cursor: 'next',
+            }),
+  })
+  expect(await screen.findByRole('button', { name: /The launch is on 14 January/ })).toBeVisible()
+  expect(screen.queryByText(/The launch is on 28 January/)).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+  expect(await screen.findByRole('button', { name: /The launch is on 28 January/ })).toBeVisible()
+})
+
+it('says when the contradictions could not load instead of showing a caught-up Inbox', async () => {
+  let failed = true
+  await show([], undefined, {
+    pairs: (url) =>
+      url.pathname.endsWith('/count')
+        ? Response.json({ count: 1 })
+        : failed
+          ? Response.json({}, { status: 503 })
+          : Response.json({
+              items: [pair('early', 'The launch is on 14 January.')],
+              next_cursor: null,
+            }),
+  })
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Contradictions to review couldn’t load.',
+  )
+  expect(screen.queryByText("You're up to date")).not.toBeInTheDocument()
+  failed = false
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByRole('button', { name: /The launch is on 14 January/ })).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
 it('refreshes the queue and shell badge for a capture saved in another session', async () => {
@@ -533,6 +642,9 @@ it('keeps Inbox entries visible and retries a failed count without showing a zer
   let failed = true
   let countRequests = 0
   vi.stubGlobal('fetch', async (request: Request) => {
+    if (new URL(request.url).pathname.includes('/memory/contradictions')) {
+      return noPairs(new URL(request.url))
+    }
     if (new URL(request.url).pathname.endsWith('/counts')) {
       countRequests += 1
       if (failed) return Response.json({}, { status: 503 })
