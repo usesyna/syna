@@ -253,6 +253,29 @@ async def test_moved_cover_owner_withdraws_the_image_from_published_references(
     assert (await anon.get(download)).status_code == 404
 
 
+async def test_moving_the_start_page_away_says_the_site_goes_offline(world: World, api: Api):
+    await allow(world)
+    editor = world.editor
+    root = await page(editor, world.general, level_rank=0)
+    child = await page(editor, world.general, parent_id=root["id"])
+    other = await page(editor, world.general, level_rank=0)
+    await publish(world, root_id=root["id"])
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+
+    async def preview(page_id: str) -> str | None:
+        response = await world.owner.client.post(
+            f"/pages/{page_id}/move", json={"project_id": lab, "parent_id": None, "dry_run": True}
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["move_change"]["site_offline"]
+
+    assert await preview(other["id"]) is None
+    # The start page goes with the page above it as with itself.
+    assert await preview(root["id"]) == "handbook"
+    assert await preview(child["id"]) is None
+    assert (await api.client().get(PUBLIC)).status_code == 200
+
+
 async def test_rollup_does_not_reveal_a_hidden_assignment(world: World, api: Api):
     await allow(world)
     editor = world.editor

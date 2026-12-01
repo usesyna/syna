@@ -87,6 +87,7 @@ from syna.pages.schemas import (
     WhiteboardNode,
 )
 from syna.permissions import Principal, ProjectAccess
+from syna.sites.models import PublicSite
 from syna.storage import service as storage
 from syna.storage.download import INLINE_TYPES
 from syna.storage.models import LISTED_PURPOSES, Attachment, AttachmentPurpose
@@ -1569,6 +1570,14 @@ async def move_page(
             len(levels),
         )
         change.files_staying = carried.staying
+        # A published site of the project left behind loses its start page.
+        change.site_offline = await session.scalar(
+            select(PublicSite.slug).where(
+                PublicSite.project_id == page.project_id,
+                PublicSite.published_at.is_not(None),
+                PublicSite.root_id.in_(moving),
+            )
+        )
     if dry_run:
         return [], change
     ensure_widening_confirmed(

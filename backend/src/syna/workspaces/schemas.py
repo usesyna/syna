@@ -332,6 +332,11 @@ class ContentMoveChange(BaseModel):
         description="Files the moved pages show that stay in the project they leave, because "
         "pages that stay or other content there use them. The others move with the pages.",
     )
+    site_offline: str | None = Field(
+        default=None,
+        description="The address of the published site of the project left behind when its "
+        "start page moves: the site goes offline until it gets another start page.",
+    )
 
 
 class ProjectUpdated(ProjectOut):
