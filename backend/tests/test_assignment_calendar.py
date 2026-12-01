@@ -237,12 +237,20 @@ async def test_only_a_browser_can_manage_its_secret(world, api, anonymous, db):
     assert (await anonymous.get(MANAGE)).status_code == 401
     token, _ = await api.token(world.editor, project_ids=[world.general])
     assert (await token.post(MANAGE)).status_code == 403
-    assert (await mine.get(MANAGE)).json() == {"active": False, "url": None}
+    inactive = {"active": False, "url": None, "generation": None}
+    assert (await mine.get(MANAGE)).json() == inactive
     issued = await mine.post(MANAGE)
     old = issued.json()["url"]
     secret = old.rsplit("/", 1)[1].removesuffix(".ics")
     assert await db.scalar(select(CalendarFeed.secret_hash)) == hash_token(secret)
-    assert (await mine.get(MANAGE)).json() == {"active": True, "url": None}
+    created_at = select(CalendarFeed.created_at).where(CalendarFeed.user_id == world.editor.id)
+    generation = issued.json()["generation"]
+    assert generation == (await db.scalar(created_at)).isoformat()
+    assert (await mine.get(MANAGE)).json() == {
+        "active": True,
+        "url": None,
+        "generation": generation,
+    }
     assert (await mine.post(MANAGE)).status_code == 409
     assert (await world.viewer.client.delete(MANAGE)).status_code == 200
     assert (await anonymous.get(old)).status_code == 200
@@ -250,6 +258,14 @@ async def test_only_a_browser_can_manage_its_secret(world, api, anonymous, db):
     new = rotated.json()["url"]
     assert rotated.headers["cache-control"] == "no-store"
     assert old != new
+    new_generation = rotated.json()["generation"]
+    assert new_generation != generation
+    assert new_generation == (await db.scalar(created_at)).isoformat()
+    assert (await mine.get(MANAGE)).json() == {
+        "active": True,
+        "url": None,
+        "generation": new_generation,
+    }
     unknown = await anonymous.get("/public/calendar/unknown.ics")
     assert unknown.status_code == 404
     assert (await anonymous.get(old)).content == unknown.content
@@ -259,7 +275,8 @@ async def test_only_a_browser_can_manage_its_secret(world, api, anonymous, db):
     assert (await anonymous.get(new)).content == unknown.content
     await db.execute(update(User).where(User.id == world.editor.id).values(is_active=True))
     await db.commit()
-    assert (await mine.delete(MANAGE)).json() == {"active": False, "url": None}
+    assert (await mine.delete(MANAGE)).json() == inactive
+    assert (await mine.get(MANAGE)).json() == inactive
     assert (await anonymous.get(new)).status_code == 404
 
 
@@ -281,7 +298,11 @@ async def test_deactivation_revokes_calendar_feed(world, anonymous):
         "/auth/login", json={"email": editor.email, "password": PASSWORD}
     )
     assert login.status_code == 200
-    assert (await editor.client.get(MANAGE)).json() == {"active": False, "url": None}
+    assert (await editor.client.get(MANAGE)).json() == {
+        "active": False,
+        "url": None,
+        "generation": None,
+    }
 
 
 async def test_due_reminders_follow_local_days_completion_and_access(world, db, assignments):

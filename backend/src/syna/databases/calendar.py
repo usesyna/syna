@@ -37,6 +37,7 @@ PUBLIC = "/public/calendar/{secret}.ics"
 class FeedState(BaseModel):
     active: bool
     url: str | None = None
+    generation: str | None = None
 
 
 @router.get(MANAGE)
@@ -44,12 +45,20 @@ async def my_calendar_feed(
     session: SessionDep, principal: SessionPrincipalDep, response: Response
 ) -> FeedState:
     response.headers.update(PUBLIC_HEADERS)
-    existing = select(CalendarFeed.id).where(CalendarFeed.user_id == principal.user_id)
-    return FeedState(active=await session.scalar(existing) is not None)
+    created_at = await session.scalar(
+        select(CalendarFeed.created_at).where(CalendarFeed.user_id == principal.user_id)
+    )
+    if created_at is None:
+        return FeedState(active=False)
+    return FeedState(active=True, generation=created_at.isoformat())
 
 
-def _issued(secret: str) -> FeedState:
-    return FeedState(active=True, url=weblinks.absolute("/api/v1" + PUBLIC.format(secret=secret)))
+def _issued(secret: str, created_at: datetime) -> FeedState:
+    return FeedState(
+        active=True,
+        url=weblinks.absolute("/api/v1" + PUBLIC.format(secret=secret)),
+        generation=created_at.isoformat(),
+    )
 
 
 async def _lock_active_user(session: AsyncSession, user_id: uuid.UUID) -> None:
@@ -64,17 +73,17 @@ async def create_calendar_feed(
 ) -> FeedState:
     await _lock_active_user(session, principal.user_id)
     secret = new_token()
-    created = await session.scalar(
+    created_at = await session.scalar(
         insert(CalendarFeed)
         .values(user_id=principal.user_id, secret_hash=hash_token(secret))
         .on_conflict_do_nothing(index_elements=[CalendarFeed.user_id])
-        .returning(CalendarFeed.id)
+        .returning(CalendarFeed.created_at)
     )
-    if created is None:
+    if created_at is None:
         raise ApiError(409, "calendar.already_active", "Calendar link already exists")
     await session.commit()
     response.headers.update(PUBLIC_HEADERS)
-    return _issued(secret)
+    return _issued(secret, created_at)
 
 
 @router.post(MANAGE + "/regenerate", responses=responses(404))
@@ -83,17 +92,17 @@ async def regenerate_calendar_feed(
 ) -> FeedState:
     await _lock_active_user(session, principal.user_id)
     secret = new_token()
-    updated = await session.scalar(
+    created_at = await session.scalar(
         update(CalendarFeed)
         .where(CalendarFeed.user_id == principal.user_id)
         .values(secret_hash=hash_token(secret), created_at=datetime.now(UTC))
-        .returning(CalendarFeed.id)
+        .returning(CalendarFeed.created_at)
     )
-    if updated is None:
+    if created_at is None:
         raise _gone()
     await session.commit()
     response.headers.update(PUBLIC_HEADERS)
-    return _issued(secret)
+    return _issued(secret, created_at)
 
 
 @router.delete(MANAGE)
