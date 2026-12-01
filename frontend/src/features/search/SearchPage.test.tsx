@@ -152,4 +152,18 @@ describe('search page operators', () => {
     expect(url().get('q')).toBe('alpha')
     expect(input.value).toBe('alpha')
   })
+
+  it('replays a recent search with its own filters only', () => {
+    localStorage.setItem('syna.recentSearches.w1', JSON.stringify(['kind:fact release']))
+    const input = renderPage('/search?q=login&source=jira')
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(url().get('source')).toBe('jira')
+    fireEvent.click(screen.getByRole('button', { name: 'kind:fact release' }))
+    expect(url().get('q')).toBe('release')
+    expect(url().get('kind')).toBe('fact')
+    expect(url().get('source')).toBeNull()
+    expect(JSON.parse(localStorage.getItem('syna.recentSearches.w1') ?? '[]')).toEqual([
+      'kind:fact release',
+    ])
+  })
 })

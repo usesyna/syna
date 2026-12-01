@@ -43,6 +43,14 @@ import { queryWords } from './Snippet'
 // Long enough to skip the keystrokes in between, short enough to feel immediate.
 const TYPING_MS = 180
 
+// The filters a typed operator can set, all cleared.
+const OPERATOR_FILTERS_CLEARED: Partial<SearchState> = {
+  kind: undefined,
+  source: undefined,
+  date: undefined,
+  verified: false,
+}
+
 export function SearchPage() {
   const { t } = useTranslation('search')
   const workspace = useCurrentWorkspace()
@@ -113,13 +121,19 @@ export function SearchPage() {
       latestUpdate.current({ q: q.trim(), ...filters })
     }, TYPING_MS)
   }
-  /** Searches for a value at once: Enter, a recent search, an example, clearing. */
-  const commit = (value: string) => {
+  /**
+   * Searches for a value at once: Enter, a recent search, an example, clearing. A recent
+   * search or an example (`fresh`) replaces the filters its operators can set, so one left
+   * from the previous search does not slip in.
+   */
+  const commit = (value: string, fresh = false) => {
     clearTimeout(typingTimer.current)
     const { q, filters } = parseOperators(value)
+    const reset = fresh ? OPERATOR_FILTERS_CLEARED : {}
+    const change = { ...reset, q, ...filters }
     setDraft(q)
-    update({ q, ...filters }, { push: true })
-    if (q) setRecent(rememberSearch(workspace.id, withOperators({ ...state, q, ...filters })))
+    update(change, { push: true })
+    if (q) setRecent(rememberSearch(workspace.id, withOperators({ ...state, ...change })))
   }
 
   const query = toQuery(state, workspace.id)
@@ -300,7 +314,7 @@ export function SearchPage() {
       {!state.q && !draft.trim() ? (
         <FirstUse
           recent={recent}
-          onPick={commit}
+          onPick={(value) => commit(value, true)}
           onForget={(value) => setRecent(forgetSearch(workspace.id, value))}
         />
       ) : search.isError && !hits.length ? (
