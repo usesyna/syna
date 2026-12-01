@@ -25491,15 +25491,9 @@
             "description": "Start the project with the parts of a built-in template."
           },
           "visibility": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProjectVisibility"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "`private` when omitted with a template, so people are added once it is ready; `workspace` otherwise."
+            "$ref": "#/components/schemas/ProjectVisibility",
+            "description": "`private` when omitted with a template, so people are added once it is ready; `workspace` otherwise.",
+            "title": "Visibility"
           }
         },
         "required": [
