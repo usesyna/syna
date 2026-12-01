@@ -3615,7 +3615,7 @@ export interface paths {
     /**
      * Create Database View
      * @description Add a view to the database, or, with ``page_id``, make the view of a block in that page
-     *     (for its editors, who need only read the database).
+     *     (for its editors, who need only read the database), possibly from another view.
      */
     post: operations['create_database_view']
     delete?: never
@@ -14212,6 +14212,11 @@ export interface components {
       config?: {
         [key: string]: unknown
       }
+      /**
+       * Filter Revision
+       * @description With source_view_id: the revision of its filter a filter in config is based on.
+       */
+      filter_revision?: number | null
       layout?: components['schemas']['DatabaseViewLayout']
       /** Name */
       name: string
@@ -14220,6 +14225,16 @@ export interface components {
        * @description Make the view of a database block in this page: it belongs to the page, whose editors change it, and stays out of the database's own views.
        */
       page_id?: string | null
+      /**
+       * Schema Version
+       * @description With source_view_id: the schema version a filter in config is based on.
+       */
+      schema_version?: number | null
+      /**
+       * Source View Id
+       * @description With page_id: start from this view of the database (or of a block in a page the caller reads) as it is saved; config then changes it as an update would.
+       */
+      source_view_id?: string | null
     }
     /** DatabaseViewDuplicate */
     DatabaseViewDuplicate: {
@@ -37597,6 +37612,15 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

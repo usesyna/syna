@@ -11997,6 +11997,19 @@
             "title": "Config",
             "type": "object"
           },
+          "filter_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With source_view_id: the revision of its filter a filter in config is based on.",
+            "title": "Filter Revision"
+          },
           "layout": {
             "$ref": "#/components/schemas/DatabaseViewLayout"
           },
@@ -12018,6 +12031,32 @@
             ],
             "description": "Make the view of a database block in this page: it belongs to the page, whose editors change it, and stays out of the database's own views.",
             "title": "Page Id"
+          },
+          "schema_version": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With source_view_id: the schema version a filter in config is based on.",
+            "title": "Schema Version"
+          },
+          "source_view_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With page_id: start from this view of the database (or of a block in a page the caller reads) as it is saved; config then changes it as an update would.",
+            "title": "Source View Id"
           }
         },
         "required": [
@@ -57277,7 +57316,7 @@
         ]
       },
       "post": {
-        "description": "Add a view to the database, or, with ``page_id``, make the view of a block in that page\n(for its editors, who need only read the database).",
+        "description": "Add a view to the database, or, with ``page_id``, make the view of a block in that page\n(for its editors, who need only read the database), possibly from another view.",
         "operationId": "create_database_view",
         "parameters": [
           {
@@ -57331,6 +57370,16 @@
               }
             },
             "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {
