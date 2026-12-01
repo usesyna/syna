@@ -185,7 +185,8 @@ export function hasVerifiedAnswer(conversation: Pick<ConversationDetail, 'turns'
 
 interface SourceLike {
   state: string
-  level_rank: number
+  // Null for an instance connection without a default project: its rules set the levels.
+  level_rank: number | null
   health: { running: boolean; item_count: number }
 }
 
@@ -199,7 +200,7 @@ export function indexingSources(sources: SourceLike[], ceiling: number | null): 
   return sources.filter(
     (source) =>
       source.state === 'active' &&
-      (ceiling === null || source.level_rank <= ceiling) &&
+      (ceiling === null || (source.level_rank !== null && source.level_rank <= ceiling)) &&
       source.health.running &&
       source.health.item_count === 0,
   ).length

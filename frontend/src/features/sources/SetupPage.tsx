@@ -194,7 +194,11 @@ function initialBasics(
     return {
       name: draft.name,
       scope: draft.scope === 'personal' ? 'personal' : 'shared',
-      target: { projectId: draft.project_id, levelRank: draft.level_rank, private: draft.private },
+      target: {
+        projectId: draft.project_id ?? '',
+        levelRank: draft.level_rank ?? 0,
+        private: draft.private,
+      },
     }
   }
   const project =

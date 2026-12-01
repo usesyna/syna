@@ -313,7 +313,7 @@ export function RestrictedSection({
       notify({ tone: 'error', title: t('restricted.failed'), description: errorMessage(error) })
     },
   })
-  const targetName = target ? levelName(target, tCommon) : String(connection.level_rank)
+  const targetName = target ? levelName(target, tCommon) : String(connection.level_rank ?? '')
   const topName = top ? levelName(top, tCommon) : ''
   return (
     <section aria-labelledby="restricted-title">
@@ -509,9 +509,10 @@ export function SettingsSection({
   const queryClient = useQueryClient()
   const notify = useToast()
   const fields = useMemo(() => fieldsOf(connector.config_schema), [connector])
+  // An instance connection may have no default project yet: none is chosen.
   const savedTarget: Target = {
-    projectId: connection.project_id,
-    levelRank: connection.level_rank,
+    projectId: connection.project_id ?? '',
+    levelRank: connection.level_rank ?? 0,
     private: connection.private,
   }
   const [name, setName] = useState(connection.name)
