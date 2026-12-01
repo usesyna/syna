@@ -55,6 +55,10 @@ class SyncedBlockUpdate(SyncedBlockContent):
     base_version: int = Field(ge=1)
 
 
+class SyncedBlockRestore(BaseModel):
+    base_version: int = Field(ge=1, description="The version of the block the caller saw.")
+
+
 class SyncedBlockChoice(BaseModel):
     id: uuid.UUID
     title: str
@@ -185,10 +189,17 @@ async def list_synced_block_revisions(
     responses=responses(403, 404, 409),
 )
 async def restore_synced_block_revision(
-    block_id: uuid.UUID, revision_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    block_id: uuid.UUID,
+    revision_id: uuid.UUID,
+    payload: SyncedBlockRestore,
+    principal: PrincipalDep,
+    session: SessionDep,
 ) -> SyncedBlockOut:
-    """Write the content of a revision again, as a new change seen on every page."""
-    found = await service.restore(session, principal, block_id, revision_id)
+    """Write the content of a revision again, as a new change seen on every page. 409 when
+    the block is no longer at ``base_version``."""
+    found = await service.restore(
+        session, principal, block_id, revision_id, base_version=payload.base_version
+    )
     await session.commit()
     return await _out(session, principal, found)
 

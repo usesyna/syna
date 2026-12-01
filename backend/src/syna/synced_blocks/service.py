@@ -132,6 +132,18 @@ async def update(
     """Change the content everywhere it is shown; the caller must be able to edit the original."""
     found = await find(session, principal, block_id, lock=True)
     _editable(found)
+    return await _write(session, principal, found, title, lines, base_version)
+
+
+async def _write(
+    session: AsyncSession,
+    principal: Principal,
+    found: Found,
+    title: str,
+    lines: list[str],
+    base_version: int,
+) -> Found:
+    """Write the content over the version the caller read, or 409 when it changed since."""
     block = found.block
     if base_version != block.version:
         raise ApiError(
@@ -155,9 +167,15 @@ async def update(
 
 
 async def restore(
-    session: AsyncSession, principal: Principal, block_id: uuid.UUID, revision_id: uuid.UUID
+    session: AsyncSession,
+    principal: Principal,
+    block_id: uuid.UUID,
+    revision_id: uuid.UUID,
+    *,
+    base_version: int,
 ) -> Found:
-    """Write the content of an earlier revision as a new change."""
+    """Write the content of an earlier revision as a new change over ``base_version``, the
+    version the caller saw: 409 when the block changed since."""
     found = await find(session, principal, block_id, lock=True)
     _editable(found)
     revision = await session.scalar(
@@ -171,13 +189,8 @@ async def restore(
             "synced_block.revision_level",
             "Raise the confidentiality of the original page to restore this version.",
         )
-    return await update(
-        session,
-        principal,
-        block_id,
-        title=revision.title,
-        lines=list(revision.lines),
-        base_version=found.block.version,
+    return await _write(
+        session, principal, found, revision.title, list(revision.lines), base_version
     )
 
 

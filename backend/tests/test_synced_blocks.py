@@ -120,7 +120,15 @@ async def test_readers_of_the_original_read_it_and_its_editors_change_it(
 
     revisions = (await world.editor.client.get(f"{url}/revisions")).json()
     assert [revision["lines"] for revision in revisions] == [["One", "Two", "Three"], [SECRET]]
-    restored = await world.editor.client.post(f"{url}/revisions/{revisions[1]['id']}/restore")
+    # A restore names the version it was chosen from: a stale one changes nothing.
+    stale_restore = await world.editor.client.post(
+        f"{url}/revisions/{revisions[1]['id']}/restore", json={"base_version": 1}
+    )
+    assert stale_restore.status_code == 409
+    assert stale_restore.json()["code"] == "synced_block.version_conflict"
+    restored = await world.editor.client.post(
+        f"{url}/revisions/{revisions[1]['id']}/restore", json={"base_version": 2}
+    )
     assert (restored.json()["lines"], restored.json()["version"]) == ([SECRET], 3)
     # Newest first by the version each one is, whatever time their transactions began.
     listed = (await world.editor.client.get(f"{url}/revisions")).json()
@@ -250,9 +258,13 @@ async def test_revisions_keep_the_level_they_were_written_at(world: World, enabl
     # The earlier content is not written back below the level it was written at.
     revisions = (await world.editor.client.get(f"{url}/revisions")).json()
     assert [revision["version"] for revision in revisions] == [2, 1]
-    refused = await world.editor.client.post(f"{url}/revisions/{revisions[1]['id']}/restore")
+    refused = await world.editor.client.post(
+        f"{url}/revisions/{revisions[1]['id']}/restore", json={"base_version": 2}
+    )
     assert refused.status_code == 409
     assert refused.json()["code"] == "synced_block.revision_level"
     assert (await world.viewer.client.get(url)).json()["lines"] == ["Open to all"]
-    hidden = await world.viewer.client.post(f"{url}/revisions/{revisions[1]['id']}/restore")
+    hidden = await world.viewer.client.post(
+        f"{url}/revisions/{revisions[1]['id']}/restore", json={"base_version": 2}
+    )
     assert hidden.status_code in (403, 404)
