@@ -23,8 +23,9 @@ class GoogleAccount(UpdatedAtMixin, Base):
     )
     # The Google account: its stable id and the address it showed when connected.
     subject: Mapped[str] = mapped_column(String(255))
-    # The Google Cloud project of the OAuth client that issued the grant
-    # (``syna.google.oauth.project``).
+    # The OAuth client that issued the grant, the only one it can be used with, and its
+    # Google Cloud project (``syna.google.oauth.project_of``).
+    client_id: Mapped[str] = mapped_column(String(255))
     project: Mapped[str] = mapped_column(String(255))
     email: Mapped[str] = mapped_column(String(320))
     scopes: Mapped[list[str]] = mapped_column(ARRAY(Text))
@@ -74,6 +75,8 @@ class GoogleRevocation(Base):
     # None for a grant whose id token named no Google account: the periodic task asks Google
     # whose it is before revoking it.
     subject: Mapped[str | None] = mapped_column(String(255))
+    # The OAuth client that issued the grant: only it can ask Google whose grant it is.
+    client_id: Mapped[str] = mapped_column(String(255))
     project: Mapped[str] = mapped_column(String(255))
     # Whose grant it was, for the audit log.
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

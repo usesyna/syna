@@ -72,8 +72,9 @@ class FakeGoogle:
         self.revoke_answer: Response | type[Exception] | None = None
         # The OAuth clients of the instance, by id: their secrets.
         self.clients = {CLIENT_ID: CLIENT_SECRET}
-        # Refresh token -> the Google Cloud project that issued it.
+        # Refresh token -> the Google Cloud project that issued it, and the client.
         self.projects: dict[str, str] = {}
+        self.issuers: dict[str, str] = {}
 
     def consent(
         self,
@@ -119,8 +120,9 @@ class FakeGoogle:
         if form.get("grant_type") == "refresh_token":
             if form.get("refresh_token") not in self.refresh_tokens:
                 return Response(400, json={"error": "invalid_grant"})
-            if self.projects[form["refresh_token"]] != project_of(client_id):
-                return Response(400, json={"error": "unauthorized_client"})
+            if self.issuers[form["refresh_token"]] != client_id:
+                # A grant is refreshed only by the client that issued it, whatever its project.
+                return Response(400, json={"error": "invalid_grant"})
             access = "ya29." + secrets.token_urlsafe(8)
             self.access_tokens.add(access)
             answer = {"access_token": access, "expires_in": 3599}
@@ -140,6 +142,7 @@ class FakeGoogle:
         self.refresh_tokens[refresh] = grant["scopes"]
         self.subjects[refresh] = grant["subject"]
         self.projects[refresh] = project_of(client_id)
+        self.issuers[refresh] = client_id
         id_token = self._id_token(client_id, grant["subject"], grant["email"], self.id_token_claims)
         return Response(
             200,
@@ -857,6 +860,53 @@ async def test_a_grant_of_the_previous_cloud_project_is_not_used(
     assert event.project == "111"
     assert event.revoked_at is not None
     assert (await start(world.admin, channel)).status_code == 201
+
+
+async def test_a_grant_of_another_client_of_the_same_project_is_not_used(
+    db: AsyncSession, world: World, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = await meet_calls(world)
+    use_client(monkeypatch, google, "111-first.apps.googleusercontent.com")
+    await connect(world.editor, google)
+    assert (await account_of(world.editor))["meet"] is True
+    use_client(monkeypatch, google, "111-second.apps.googleusercontent.com")
+    # Google refreshes a grant only for the client that issued it.
+    assert (await account_of(world.editor))["meet"] is False
+    google.requests.clear()
+    assert (await start(world.editor, channel)).json()["code"] == "call.google_required"
+    account = await accounts.get_account(db, world.editor.id)
+    assert account is not None
+    with pytest.raises(accounts.GoogleError):
+        accounts.connector_credentials(account)
+    with pytest.raises(accounts.GoogleError):
+        await accounts.access_token(account)
+    assert google.requests == []
+
+
+async def test_a_grant_of_another_client_naming_no_account_is_kept_until_it_is_known(
+    db: AsyncSession, world: World, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_client(monkeypatch, google, "111-first.apps.googleusercontent.com")
+    google.id_token_claims = {"sub": DROPPED}
+    assert (await connect(world.editor, google))["google_error"] == "google.unreachable"
+    google.id_token_claims = {}
+    [issued] = google.refresh_tokens
+    use_client(monkeypatch, google, "111-second.apps.googleusercontent.com")
+    # Someone keeps a grant in the project, which revoking a grant of an unknown account
+    # could end.
+    await connect(world.admin, google, subject="google-subject-2")
+    google.requests.clear()
+    assert await retry_due(db) == 1
+    # The new client cannot ask Google whose grant it is: a refusal would say nothing.
+    assert google.requests == []
+    [pending] = (await db.scalars(select(GoogleRevocation))).all()
+    assert (pending.subject, pending.revoked_at) == (None, None)
+    assert crypto.decrypt(pending.refresh_token) == issued
+    await db.rollback()
+    # Back to the client that issued it, the grant is found out and revoked.
+    use_client(monkeypatch, google, "111-first.apps.googleusercontent.com")
+    assert await retry_due(db) == 1
+    assert issued not in google.refresh_tokens
 
 
 @pytest.mark.parametrize("issued", ["before", "after"])

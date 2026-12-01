@@ -90,14 +90,23 @@ def client_credentials() -> tuple[str, str]:
     return settings.google_client_id, settings.google_client_secret.get_secret_value()
 
 
+def client_id() -> str:
+    """The instance's OAuth client: a grant is refreshed only with the client that issued it."""
+    return client_credentials()[0]
+
+
+def project_of(client: str) -> str:
+    """The Google Cloud project of an OAuth client, which every grant it obtains belongs to:
+    revoking one ends every grant of the same Google account for the project, whichever
+    client of the project issued it. A client id whose project cannot be read is taken as a
+    project of its own."""
+    number = _PROJECT_NUMBER.match(client)
+    return number.group(1) if number else client
+
+
 def project() -> str:
-    """The Google Cloud project of the instance's OAuth client, which every grant it obtains
-    belongs to: revoking one ends every grant of the same Google account for the project,
-    whichever client of the project issued it. A client id whose project cannot be read is
-    taken as a project of its own."""
-    client_id, _ = client_credentials()
-    number = _PROJECT_NUMBER.match(client_id)
-    return number.group(1) if number else client_id
+    """The Google Cloud project of the instance's OAuth client."""
+    return project_of(client_id())
 
 
 def authorization_url(*, redirect_uri: str, scopes: list[str], state: str, verifier: str) -> str:

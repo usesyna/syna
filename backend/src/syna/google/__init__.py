@@ -5,9 +5,9 @@ The instance operator creates one OAuth client in the Google Cloud console and s
 ``<SYNA_PUBLIC_BASE_URL>/api/v1/google/callback``, and the Google Meet REST API is enabled
 in its project (otherwise Google refuses every meeting). Without both values nothing of
 this domain is offered: the capability ``google_sign_in`` is not reported, connecting is
-refused and calls never reach Google. Grants belong to the Cloud project of the client
-(``oauth.project``): with a client of another project, those of the previous one are no
-longer used.
+refused and calls never reach Google. A grant is used only with the OAuth client that
+issued it (``client_id``), and belongs to that client's Cloud project (``oauth.project``):
+with another client, even of the same project, the person connects again.
 
 Connecting (``syna.google.accounts``)
 -------------------------------------
