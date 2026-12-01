@@ -23550,6 +23550,18 @@
             "title": "Show Subpages",
             "type": "boolean"
           },
+          "site_offline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The address of the project's published site whose start page this move takes elsewhere: the site goes offline until it gets another start page.",
+            "title": "Site Offline"
+          },
           "title": {
             "description": "May be empty: the page is untitled.",
             "title": "Title",
@@ -23658,7 +23670,8 @@
           "undo_token",
           "undo_replay",
           "applied",
-          "move_change"
+          "move_change",
+          "site_offline"
         ],
         "title": "PageMoved",
         "type": "object"

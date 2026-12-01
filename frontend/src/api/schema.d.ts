@@ -18913,6 +18913,11 @@ export interface components {
        */
       show_subpages: boolean
       /**
+       * Site Offline
+       * @description The address of the project's published site whose start page this move takes elsewhere: the site goes offline until it gets another start page.
+       */
+      site_offline: string | null
+      /**
        * Title
        * @description May be empty: the page is untitled.
        */
