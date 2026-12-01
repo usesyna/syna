@@ -15894,6 +15894,39 @@
         "title": "GoogleAccountOut",
         "type": "object"
       },
+      "GoogleConnectIn": {
+        "properties": {
+          "next": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The path of the app to land on afterwards (never another site).",
+            "title": "Next"
+          }
+        },
+        "title": "GoogleConnectIn",
+        "type": "object"
+      },
+      "GoogleConnectOut": {
+        "properties": {
+          "url": {
+            "description": "Google's consent page, for the browser to navigate to.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "GoogleConnectOut",
+        "type": "object"
+      },
       "GraphCluster": {
         "properties": {
           "count": {
@@ -39088,7 +39121,7 @@
           },
           "calls": {
             "default": "off",
-            "description": "How calls are started in conversations (the workspace setting `calls`), so that the conversation screens offer them, guests included.",
+            "description": "How calls are started in conversations (the workspace setting `calls`), so that the conversation screens offer them, guests included. `off` when the setting is `google_meet` and the instance has no Google sign-in.",
             "enum": [
               "off",
               "rooms",
@@ -51773,7 +51806,7 @@
     },
     "/api/v1/conversations/{conversation_id}/calls": {
       "post": {
-        "description": "Post a call message: its \"Join\" opens the service the workspace uses for calls\n(setting `calls`) in a new tab. A browser session only; the rules of posting a\nmessage apply. 409 `call.off` when calls are off, `call.link_required` when the\ncaller must save their own meeting link first, `call.google_required` when Google Meet\ncalls need the caller to connect their Google account (or save their own link) first,\n`call.google_reconnect` when Google no longer accepts that connection; 422\n`call.host_not_allowed` when the workspace does not allow the host of that link; 502\n`call.google_failed` when Google could not create the meeting.",
+        "description": "Post a call message: its \"Join\" opens the service the workspace uses for calls\n(setting `calls`) in a new tab. A browser session only; the rules of posting a\nmessage apply. 409 `call.off` when calls are off, `call.link_required` when the\ncaller must save their own meeting link first, `call.google_required` when Google Meet\ncalls need the caller to connect their Google account (or save their own link) first,\n`call.google_reconnect` when Google no longer accepts that connection,\n`call.google_not_allowed` when Google refuses for a reason connecting again cannot fix\n(the Meet API is off for the instance, a policy of the Google organisation); 422\n`call.host_not_allowed` when the workspace does not allow the host of that link; 502\n`call.google_failed` when Google could not create the meeting.",
         "operationId": "start_call",
         "parameters": [
           {
@@ -60182,7 +60215,7 @@
     },
     "/api/v1/google/callback": {
       "get": {
-        "description": "The redirect URI registered in the Google OAuth client of the instance.\n\nLands on the path the connection started from, with `google=connected` or\n`google_error=<code>`: `google.invalid_state`, `google.denied`, `google.scope_denied`,\n`google.refused`, `google.email_missing`, `google.unreachable` or\n`google.not_configured`.",
+        "description": "The redirect URI registered in the Google OAuth client of the instance.\n\nLands on the path the connection started from, with `google=connected` or\n`google_error=<code>`: `google.invalid_state` (on the profile, when no attempt of this\nbrowser session has this `state`), `google.denied`, `google.scope_denied`,\n`google.scope_unexpected`, `google.refused`, `google.email_missing`,\n`google.unreachable` or `google.not_configured`.",
         "operationId": "complete_google_connection",
         "parameters": [
           {
@@ -60274,30 +60307,28 @@
       }
     },
     "/api/v1/google/connect": {
-      "get": {
-        "description": "Navigate the browser here to connect a Google account, for Google Meet calls.\n\nRedirects to Google, which sends the browser back to `/google/callback`; `next` is the\npath of the app to land on afterwards, with `google=connected` or\n`google_error=<code>` added (`google.not_configured` when the instance has no Google\nOAuth client).",
+      "post": {
+        "description": "Start connecting a Google account, for Google Meet calls: the browser then navigates\nto `url`.\n\nGoogle sends the browser back to `/google/callback`, which lands on `next` with\n`google=connected` or `google_error=<code>` added. Each start is its own attempt, used\nonce and only by the browser session that started it, for ten minutes. 409\n`google.not_configured` when the instance has no Google OAuth client.",
         "operationId": "connect_google_account",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "next",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 2000,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Next"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleConnectIn"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
-          "302": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleConnectOut"
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "401": {
@@ -60319,6 +60350,16 @@
               }
             },
             "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {

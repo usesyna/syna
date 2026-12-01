@@ -2544,7 +2544,9 @@ export interface paths {
      *     message apply. 409 `call.off` when calls are off, `call.link_required` when the
      *     caller must save their own meeting link first, `call.google_required` when Google Meet
      *     calls need the caller to connect their Google account (or save their own link) first,
-     *     `call.google_reconnect` when Google no longer accepts that connection; 422
+     *     `call.google_reconnect` when Google no longer accepts that connection,
+     *     `call.google_not_allowed` when Google refuses for a reason connecting again cannot fix
+     *     (the Meet API is off for the instance, a policy of the Google organisation); 422
      *     `call.host_not_allowed` when the workspace does not allow the host of that link; 502
      *     `call.google_failed` when Google could not create the meeting.
      */
@@ -3952,9 +3954,10 @@ export interface paths {
      * @description The redirect URI registered in the Google OAuth client of the instance.
      *
      *     Lands on the path the connection started from, with `google=connected` or
-     *     `google_error=<code>`: `google.invalid_state`, `google.denied`, `google.scope_denied`,
-     *     `google.refused`, `google.email_missing`, `google.unreachable` or
-     *     `google.not_configured`.
+     *     `google_error=<code>`: `google.invalid_state` (on the profile, when no attempt of this
+     *     browser session has this `state`), `google.denied`, `google.scope_denied`,
+     *     `google.scope_unexpected`, `google.refused`, `google.email_missing`,
+     *     `google.unreachable` or `google.not_configured`.
      */
     get: operations['complete_google_connection']
     put?: never
@@ -3972,18 +3975,19 @@ export interface paths {
       path?: never
       cookie?: never
     }
+    get?: never
+    put?: never
     /**
      * Connect Google Account
-     * @description Navigate the browser here to connect a Google account, for Google Meet calls.
+     * @description Start connecting a Google account, for Google Meet calls: the browser then navigates
+     *     to `url`.
      *
-     *     Redirects to Google, which sends the browser back to `/google/callback`; `next` is the
-     *     path of the app to land on afterwards, with `google=connected` or
-     *     `google_error=<code>` added (`google.not_configured` when the instance has no Google
-     *     OAuth client).
+     *     Google sends the browser back to `/google/callback`, which lands on `next` with
+     *     `google=connected` or `google_error=<code>` added. Each start is its own attempt, used
+     *     once and only by the browser session that started it, for ten minutes. 409
+     *     `google.not_configured` when the instance has no Google OAuth client.
      */
-    get: operations['connect_google_account']
-    put?: never
-    post?: never
+    post: operations['connect_google_account']
     delete?: never
     options?: never
     head?: never
@@ -16070,6 +16074,22 @@ export interface components {
        */
       scopes: string[]
     }
+    /** GoogleConnectIn */
+    GoogleConnectIn: {
+      /**
+       * Next
+       * @description The path of the app to land on afterwards (never another site).
+       */
+      next?: string | null
+    }
+    /** GoogleConnectOut */
+    GoogleConnectOut: {
+      /**
+       * Url
+       * @description Google's consent page, for the browser to navigate to.
+       */
+      url: string
+    }
     /** GraphCluster */
     GraphCluster: {
       /**
@@ -25698,7 +25718,7 @@ export interface components {
       call_room_host: string | null
       /**
        * Calls
-       * @description How calls are started in conversations (the workspace setting `calls`), so that the conversation screens offer them, guests included.
+       * @description How calls are started in conversations (the workspace setting `calls`), so that the conversation screens offer them, guests included. `off` when the setting is `google_meet` and the instance has no Google sign-in.
        * @default off
        * @enum {string}
        */
@@ -39438,21 +39458,25 @@ export interface operations {
   }
   connect_google_account: {
     parameters: {
-      query?: {
-        next?: string | null
-      }
+      query?: never
       header?: never
       path?: never
       cookie?: never
     }
-    requestBody?: never
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GoogleConnectIn']
+      }
+    }
     responses: {
       /** @description Successful Response */
-      302: {
+      200: {
         headers: {
           [name: string]: unknown
         }
-        content?: never
+        content: {
+          'application/json': components['schemas']['GoogleConnectOut']
+        }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
@@ -39465,6 +39489,15 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
