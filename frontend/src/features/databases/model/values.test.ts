@@ -138,6 +138,15 @@ describe('pasting people whose names overlap', () => {
     expect(parseCellText(prop('person'), 'Rossi, Andrea', overlapping)).toBeUndefined()
   })
 
+  it('leaves the cell alone when a list part is a shared name', () => {
+    const shared: PasteContext = {
+      ...ctx,
+      userIdByName: (name) =>
+        ({ rossi: 'u1', andrea: null, 'rossi, andrea': 'u3' })[name.toLowerCase()],
+    }
+    expect(parseCellText(prop('person'), 'Rossi, Andrea', shared)).toBeUndefined()
+  })
+
   it('still reads a full name and a plain list', () => {
     expect(parseCellText(prop('person'), 'Ada Lovelace', overlapping)).toEqual({ value: ['u4'] })
     expect(parseCellText(prop('person'), 'Rossi, Ada Lovelace', overlapping)).toEqual({

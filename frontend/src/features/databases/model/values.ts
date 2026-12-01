@@ -443,11 +443,12 @@ export function parseCellText(
         .map((name) => name.trim())
         .filter(Boolean)
       if (names.length > 100) return undefined
-      const ids = names.map((name) => ctx.userIdByName(name)).filter((id): id is string => !!id)
-      const split = names.length === ids.length
+      const found = names.map((name) => ctx.userIdByName(name))
+      // A shared name (null) still reads as a person, just not one we can pick.
+      const split = found.every((id) => id !== undefined)
       // The text reads both as one full name and as several people: do not guess.
       if (person !== undefined) return split && names.length > 1 ? undefined : { value: [person] }
-      return split ? { value: ids } : undefined
+      return split && found.every((id) => id !== null) ? { value: found as string[] } : undefined
     }
     default:
       return undefined
