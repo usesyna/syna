@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from httpx import Response
 from pydantic import ValidationError
 from sqlalchemy import func, select, text, update
@@ -2226,7 +2227,8 @@ async def test_the_upgrade_leaves_where_logged_items_were_filed_unknown(
         await db.rollback()
         await asyncio.to_thread(command.upgrade, config, "head")
 
-    assert await db.scalar(text("SELECT version_num FROM alembic_version")) == FILED_REVISION
+    head = ScriptDirectory.from_config(config).get_current_head()
+    assert await db.scalar(text("SELECT version_num FROM alembic_version")) == head
     url = f"/connections/{connection_id}/routed-items"
     [row] = (await world.owner.client.get(url)).json()
     assert (row["filed_workspace_id"], row["filed_project_id"]) == (None, None)
