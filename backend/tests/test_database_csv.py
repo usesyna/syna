@@ -199,6 +199,7 @@ async def test_import_requires_an_email_for_a_shared_person_name(
     assert column["blocking_reason"]["code"] == "database_property.ambiguous_person"
     assert column["blocking_reason"]["params"] == {"name": name}
     assert "email" in column["reason"]
+    assert column["ambiguous_people"] == [name]
 
     refused = await world.editor.client.post(url, json={"csv": csv_text, "dry_run": False})
     assert refused.status_code == 422, refused.text
@@ -213,6 +214,42 @@ async def test_import_requires_an_email_for_a_shared_person_name(
     assert {r["title"]: r["values"][owner["id"]] for r in imported} == {
         "First": [str(first.id)],
         "Second": [str(second.id)],
+    }
+
+
+async def test_import_reads_a_shared_person_name_as_the_member_chosen_for_it(
+    world: World, andreas: tuple[Actor, Actor]
+) -> None:
+    _first, second = andreas
+    database = await create_database(world.editor, world.general)
+    owner = await add_property(world.editor, database, "Owner", "person")
+    url = f"/databases/{database['id']}/import"
+    csv_text = "Name,Owner\nOne,Andrea Rossi\nTwo,andrea rossi\n"
+
+    # A member without that name cannot be chosen for it.
+    wrong = await world.editor.client.post(
+        url, json={"csv": csv_text, "people": {"Andrea Rossi": str(world.viewer.id)}}
+    )
+    column = next(c for c in wrong.json()["columns"] if c["name"] == "Owner")
+    assert column["blocking_reason"]["code"] == "database_property.ambiguous_person"
+
+    people = {"Andrea Rossi": str(second.id)}
+    preview = await world.editor.client.post(url, json={"csv": csv_text, "people": people})
+    column = next(c for c in preview.json()["columns"] if c["name"] == "Owner")
+    assert (column["blocking_reason"], column["ambiguous_people"], column["invalid"]) == (
+        None,
+        [],
+        0,
+    )
+
+    done = await world.editor.client.post(
+        url, json={"csv": csv_text, "people": people, "dry_run": False}
+    )
+    assert done.status_code == 200, done.text
+    imported = (await run_query(world.editor, database))["rows"]
+    assert {r["title"]: r["values"][owner["id"]] for r in imported} == {
+        "One": [str(second.id)],
+        "Two": [str(second.id)],
     }
 
 

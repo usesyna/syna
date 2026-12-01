@@ -147,6 +147,7 @@ class ImportColumn:
     new_options: list[str] = field(default_factory=list)
     reason: str | None = None
     blocking_reason: ErrorResponse | None = None
+    ambiguous_people: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -242,6 +243,24 @@ def _option_names(prop: Property, cells: list[str]) -> list[str]:
     return list(found.values())
 
 
+def _choosing(members: MemberLookup, people: Mapping[str, str]) -> Callable[[str], str | None]:
+    """Read a name shared by several members as the member chosen for it, if one was."""
+    chosen = {name.strip().casefold(): user_id for name, user_id in people.items()}
+
+    def resolve(label: str) -> str | None:
+        try:
+            return members.resolve(label)
+        except AmbiguousPerson:
+            folded = label.strip().casefold()
+            user_id = chosen.get(folded)
+            # Only one of the members with that name can be chosen for it.
+            if user_id is None or members.names.get(user_id, "").strip().casefold() != folded:
+                raise
+            return user_id
+
+    return resolve
+
+
 async def import_csv(
     session: AsyncSession,
     principal: Principal,
@@ -250,6 +269,7 @@ async def import_csv(
     csv_text: str,
     mapping: Mapping[str, str | None] | None = None,
     create_missing: bool = False,
+    people: Mapping[str, str] | None = None,
     dry_run: bool = True,
 ) -> ImportOutcome:
     """Create one row per CSV record. Options missing from a select are added."""
@@ -288,7 +308,7 @@ async def import_csv(
                 },
             )
         if prop.type is T.PERSON and members is not None:
-            lookups[column.name] = members.resolve
+            lookups[column.name] = _choosing(members, people or {})
         elif prop.type is T.RELATION:
             lookups[column.name] = await _relation_lookup(session, principal, prop)
         for cell in cells:
@@ -301,6 +321,8 @@ async def import_csv(
                 column.blocking_reason = column.blocking_reason or ErrorResponse(
                     code=error.code, detail=error.detail, params=error.params
                 )
+                if error.params["name"] not in column.ambiguous_people:
+                    column.ambiguous_people.append(error.params["name"])
                 valid = False
             if not valid:
                 column.invalid += 1

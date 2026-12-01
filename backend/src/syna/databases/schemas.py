@@ -628,6 +628,11 @@ class DatabaseImport(BaseModel):
     create_missing: bool = Field(
         default=False, description="Add a text property for each column that matches none."
     )
+    people: dict[str, uuid.UUID] = Field(
+        default={},
+        description="A name shared by several members, as written in the file, to the member "
+        "it means.",
+    )
     dry_run: bool = True
 
 
@@ -641,6 +646,9 @@ class DatabaseImportColumn(BaseModel):
     new_options: list[str]
     reason: str | None
     blocking_reason: ErrorResponse | None = None
+    ambiguous_people: list[str] = Field(
+        default=[], description="Names in this column that several members share, to choose for."
+    )
 
 
 class DatabaseImportOutcome(BaseModel):

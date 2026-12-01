@@ -1274,6 +1274,7 @@ async def import_database_csv(
         csv_text=payload.csv,
         mapping=payload.mapping,
         create_missing=payload.create_missing,
+        people={name: str(user_id) for name, user_id in payload.people.items()},
         dry_run=payload.dry_run,
     )
     await session.commit()
