@@ -6,12 +6,15 @@ import uuid
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.databases.compute import Used
+from syna.databases.compute import Computer, Used
 from syna.databases.models import DatabaseRow
+from syna.db import SessionLocal
 from syna.mcp.tools import depend_on
+from syna.pages.models import Page
 
 from .conftest import Actor, Api, World
 from .database_support import (
@@ -575,3 +578,39 @@ async def test_the_pages_an_agent_answer_names_are_checked_again_in_one_statemen
     [(query, expected)] = rechecks
     assert len(expected) == 70_001
     assert set(await db.execute(query)) == {(uuid.UUID(handbook["id"]), general)}
+
+
+async def test_an_export_is_made_again_when_a_page_it_names_is_raised_meanwhile(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner, editor = world.owner, world.editor
+    database = await create_database(owner, world.general, "Tasks", level_rank=0)
+    key = (await add_property(owner, database, "Docs", "page"))["id"]
+    await add_property(owner, database, "Titles", "formula", expression='prop("Docs")')
+    handbook = await page(owner, world.general, "Handbook", level_rank=0)
+    plan = await page(owner, world.general, "Plan", level_rank=0)
+    row = await create_row(owner, database, "Launch", level_rank=0)
+    await update_row(owner, row, {key: [handbook["id"], plan["id"]]})
+
+    prepared = Computer.prepare
+    calls = 0
+
+    async def raise_meanwhile(self: Computer, *args: Any, **kwargs: Any) -> None:
+        nonlocal calls
+        calls += 1
+        await prepared(self, *args, **kwargs)
+        if calls == 1:
+            # Read as the editor may, then raised above its clearance before the export leaves.
+            async with SessionLocal() as other:
+                await other.execute(
+                    update(Page).where(Page.id == handbook["id"]).values(level_rank=20)
+                )
+                await other.commit()
+
+    monkeypatch.setattr(Computer, "prepare", raise_meanwhile)
+    exported = await editor.client.get(f"/databases/{database['id']}/export")
+    assert exported.status_code == 200, exported.text
+    assert calls == 2
+    assert "Plan" in exported.text
+    assert handbook["id"] not in exported.text
+    assert "Handbook" not in exported.text

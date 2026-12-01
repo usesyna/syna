@@ -473,6 +473,26 @@ class Computer:
         for page_id in missing:
             self.pages.setdefault(page_id, None)
 
+    async def pages_unchanged(self) -> bool:
+        """Whether the standalone pages a result named (:attr:`consumed_pages`) are all still
+        readable where they were read: a result made from one raised, made private, trashed
+        or moved meanwhile is to be made again."""
+        for batch in itertools.batched(self.consumed_pages.items(), PAGE_BATCH):
+            found = await self.session.execute(
+                select(Page.id, Page.project_id).where(
+                    Page.id.in_([page_id for page_id, _ in batch]),
+                    Page.kind == PageKind.DOC,
+                    Page.trashed_at.is_(None),
+                    self.reader.page_visible(
+                        Page.id, Page.project_id, Page.level_rank, Page.audience_id
+                    ),
+                )
+            )
+            expected = {(page_id, project_id) for page_id, (project_id, _) in batch}
+            if {tuple(page) for page in found} != expected:
+                return False
+        return True
+
     async def linked_pages(self, value: Any, project_id: uuid.UUID) -> list[Any]:
         """The readable standalone pages a page cell of a row of ``project_id`` names: a page
         of another project (moved since, or the row) is left out silently like a hidden one."""

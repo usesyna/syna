@@ -21,8 +21,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.databases import rows, service
-from syna.databases.access import DatabaseAccess, Reader, get_database, load_database
-from syna.databases.compute import fitting_value, row_from
+from syna.databases.access import (
+    DatabaseAccess,
+    Reader,
+    conflict,
+    get_database,
+    load_database,
+)
+from syna.databases.compute import Computer, fitting_value, row_from
 from syna.databases.properties import (
     AUTOMATIC,
     COMPUTED,
@@ -45,6 +51,8 @@ from syna.workspaces.models import Role
 
 T = PropertyType
 EXPORT_LIMIT = 20_000
+# Times an export is made again when a page it named changed access while it was written.
+EXPORT_ATTEMPTS = 3
 IMPORT_ROW_LIMIT = 5_000
 IMPORT_COLUMN_LIMIT = 100
 
@@ -86,7 +94,22 @@ async def rows_csv(
     view_id: uuid.UUID | None = None,
 ) -> tuple[str, int]:
     """:func:`export_csv` without its audit event, and the number of rows: for the
-    workspace export, which records itself."""
+    workspace export, which records itself. Made again when a page it names, in a page
+    cell or through a formula, changed access while it was written (``database.conflict``
+    when that keeps happening)."""
+    for _ in range(EXPORT_ATTEMPTS):
+        text, count, computer = await _rows_csv(session, principal, found, view_id)
+        if await computer.pages_unchanged():
+            return text, count
+    raise conflict("Pages of the export changed while it was written: try again")
+
+
+async def _rows_csv(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    view_id: uuid.UUID | None,
+) -> tuple[str, int, Computer]:
     compiled = await plan(session, principal, found, QuerySpec(view_id=view_id))
     schema, computer = compiled.schema, compiled.computer
     visible = compiled.config.get("visible_properties")
@@ -127,7 +150,7 @@ async def rows_csv(
                 cell = _page_cell(prop, cell, [str(page.id) for page in shown], linkable)
             cells.append(_inert(cell))
         writer.writerow(cells)
-    return output.getvalue(), len(loaded)
+    return output.getvalue(), len(loaded), computer
 
 
 def _person_cell(prop: Property, label: str, ids: list[str], members: MemberLookup) -> str:
