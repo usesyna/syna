@@ -55,7 +55,7 @@ Working locations, out of office, focus time and birthdays are not meetings and 
 
 ## Syncing
 
-The first sync lists the window of each calendar. Later syncs ask Google only for the events changed since the previous one (a few minutes of overlap, so nothing saved while a sync ran is missed) and for the days that entered the window meanwhile. When Google no longer answers for changes that old, the window is listed again. A calendar taken out of the connection takes its events with it. Events that leave the window stay in Syna.
+The first sync lists the window of each calendar. Later syncs ask Google only for the events changed since the previous one (a few minutes of overlap, so nothing saved while a sync ran is missed) and for the days that entered the window meanwhile. When Google no longer answers for changes that old, the window is listed again. A calendar taken out of the connection takes its events with it. Events that leave the window stay in Syna. An event moved past the end of the window leaves Syna until its day enters the window; one moved before its start is updated where it is, so Syna never keeps a time the meeting no longer has.
 
 ## Meeting prep
 
