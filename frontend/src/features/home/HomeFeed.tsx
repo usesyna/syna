@@ -112,10 +112,15 @@ export function HomeFeed({
   if (failed) return <LoadError error={failed.error} onRetry={refresh} />
   if (!query.data || queries.some((q) => q.isPending)) return <ListLoading rows={4} />
   const { recent, queue } = homeItems(query.data, selected, personal ? (inbox.data ?? []) : [])
-  // A failed refresh keeps the last feed, which is no longer current: the error wins.
-  // A retry of a failed briefing shows it loading again, not still failed. Without the
-  // person's choices it cannot tell what to leave out, or whether to show at all.
-  const failing = everywhere.isError ? everywhere : settings.data ? undefined : settings
+  // A failed refresh keeps the last feed or choices, which are no longer current: the error
+  // wins. A retry of a failed briefing shows it loading again, not still failed. Without the
+  // person's current choices it cannot tell what to leave out, or whether to show at all:
+  // it shows with its retry and lists nothing.
+  const failing = everywhere.isError
+    ? everywhere
+    : settings.isError || !settings.data
+      ? settings
+      : undefined
   const status = failing?.isError
     ? failing.isFetching
       ? 'loading'
@@ -123,9 +128,9 @@ export function HomeFeed({
     : everywhere.data && settings.data
       ? 'ready'
       : 'loading'
-  const shown = settings.data?.briefing_enabled ?? true
+  const shown = settings.isError || (settings.data?.briefing_enabled ?? true)
   const brief =
-    everywhere.data && shown
+    everywhere.data && shown && status === 'ready'
       ? briefing(
           covered(homeItems(everywhere.data, spaces, []), hiddenProjects),
           today,
