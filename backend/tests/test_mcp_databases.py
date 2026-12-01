@@ -1838,6 +1838,53 @@ async def test_update_rows_locks_every_database_and_partner_in_one_ordered_pass(
     assert not reply.is_error
 
 
+async def test_update_rows_does_not_lock_the_partners_of_the_partners_of_its_databases(
+    api: Api, world: World
+) -> None:
+    low, middle, high = sorted(
+        [await create_database(world.editor, world.general, name) for name in "XYZ"],
+        key=lambda database: database["id"],
+    )
+    # The middle database is related to the last one, which is related to the first one.
+    await add_property(
+        world.editor,
+        middle,
+        "Partner",
+        "relation",
+        database_id=high["id"],
+        two_way=True,
+        related_property_name="Back middle",
+    )
+    await add_property(
+        world.editor,
+        high,
+        "Other",
+        "relation",
+        database_id=low["id"],
+        two_way=True,
+        related_property_name="Back high",
+    )
+    row = await create_row(world.editor, middle, "Two")
+    async with connect(await token(api, world.editor)) as client, SessionLocal() as editing:
+        await editing.execute(sql("SET LOCAL deadlock_timeout = '10s'"))
+        # As a schema change of the first database does: it holds it and goes on to the
+        # last one, which the batch holds for its relation.
+        await database_access.load_database(editing, uuid.UUID(low["id"]), for_update=True)
+        # The batch writes into the last database only: it never waits for the first.
+        reply = await asyncio.wait_for(
+            call(
+                client,
+                "update_rows",
+                rows=[{"row_id": row["id"], "base_version": 0, "title": "Two!"}],
+            ),
+            timeout=5,
+        )
+        await editing.execute(sql("SET LOCAL lock_timeout = '3s'"))
+        await database_access.load_database(editing, uuid.UUID(high["id"]), for_update=True)
+        await editing.commit()
+    assert not reply.is_error
+
+
 async def test_create_rows_and_update_rows_run_together_without_waiting_on_each_other(
     api: Api, world: World, tasks: dict
 ) -> None:
