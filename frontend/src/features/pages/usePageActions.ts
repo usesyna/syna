@@ -14,7 +14,7 @@ import {
   useTrashPage,
 } from './api'
 import type { PageOut } from './api'
-import { dropEarlyTyping, holdEarlyTyping } from './page/earlyTyping'
+import { createdEarlyTyping, dropEarlyTyping, holdEarlyTyping } from './page/earlyTyping'
 import { pagePaths } from './paths'
 
 /** The page open in the URL, if any. */
@@ -43,7 +43,10 @@ export function usePageActions(workspace: Workspace, project: Project) {
     create.mutate(
       { parent_id: parentId, title: '', kind, private: privatePage },
       {
-        onSuccess: (page) => void open(page.id, { created: true, typing }),
+        onSuccess: (page) => {
+          createdEarlyTyping(typing)
+          void open(page.id, { created: true, typing })
+        },
         onError: (error) => {
           dropEarlyTyping(typing)
           notify({ tone: 'error', title: t('create.failed'), description: errorMessage(error) })

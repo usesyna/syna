@@ -11,7 +11,7 @@ import { useToast } from '@/lib/toast'
 import { errorMessage } from '@/api/errors'
 import { invalidatePages, pageKeys, usePage, useUpdatePage } from './api'
 import { PageIcon } from './PageIcon'
-import { dropEarlyTyping, holdEarlyTyping } from './page/earlyTyping'
+import { createdEarlyTyping, dropEarlyTyping, holdEarlyTyping } from './page/earlyTyping'
 import { pagePaths } from './paths'
 import { recentPageIds } from './recent'
 import type { OpenGallery } from './templates/galleryContext'
@@ -84,6 +84,7 @@ export function usePageCommands(
             {
               onSuccess: (page) => {
                 settled = true
+                if (typing !== undefined) createdEarlyTyping(typing)
                 queryClient.setQueryData(pageKeys.page(page.id), page)
                 void invalidatePages(queryClient)
                 void navigate(pagePaths.page(workspace.slug, here.slug, page.id), {

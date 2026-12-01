@@ -14,6 +14,10 @@ interface Held {
 
 let held: Held | null = null
 let tokens = 0
+// However slow the creation, keys are not kept from the page for longer than this.
+const LONGEST_MS = 30_000
+// Once the page exists, its title takes the keys at once or never.
+const AFTER_CREATED_MS = 3_000
 
 function editable(target: EventTarget | null): boolean {
   return (
@@ -60,11 +64,13 @@ export function holdEarlyTyping(): number {
   }
   document.addEventListener('focusin', onFocus, true)
   window.addEventListener('keydown', onKey, true)
+  const expiry = setTimeout(() => remove(token), LONGEST_MS)
   held = {
     token,
     input,
     previous: document.activeElement,
     stop: () => {
+      clearTimeout(expiry)
       document.removeEventListener('focusin', onFocus, true)
       window.removeEventListener('keydown', onKey, true)
       input.remove()
@@ -88,6 +94,16 @@ export function takeEarlyTyping(token: number | undefined): {
   return enter < 0
     ? { title: text, body: null }
     : { title: text.slice(0, enter), body: text.slice(enter + 1) }
+}
+
+/** The page was created: its title takes the keys soon, or they go back to the page. */
+export function createdEarlyTyping(token: number) {
+  setTimeout(() => remove(token), AFTER_CREATED_MS)
+}
+
+/** Whatever is held goes, wherever focus is. */
+export function releaseEarlyTyping() {
+  remove()
 }
 
 /** This creation failed: its keys go back where they were. */

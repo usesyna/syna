@@ -1,17 +1,23 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PageOut } from '../api'
-import { dropEarlyTyping, holdEarlyTyping, takeEarlyTyping } from './earlyTyping'
+import {
+  createdEarlyTyping,
+  dropEarlyTyping,
+  holdEarlyTyping,
+  releaseEarlyTyping,
+  takeEarlyTyping,
+} from './earlyTyping'
 import { TitleField } from './TitleField'
 
 vi.mock('@/lib/toast', () => ({ useToast: () => vi.fn() }))
 
 afterEach(() => {
   cleanup()
-  // Whatever is still held goes with the next hold.
-  dropEarlyTyping(holdEarlyTyping())
+  releaseEarlyTyping()
   document.body.replaceChildren()
   vi.unstubAllGlobals()
 })
@@ -116,4 +122,19 @@ it('drops what was typed when another field takes focus, and gives focus back wh
   dropEarlyTyping(failed)
   expect(button).toHaveFocus()
   expect(document.querySelectorAll('textarea')).toHaveLength(0)
+})
+
+it('gives the keys back to the page when the new title never takes them', async () => {
+  vi.useFakeTimers()
+  try {
+    const typing = holdEarlyTyping()
+    createdEarlyTyping(typing)
+    act(() => void vi.advanceTimersByTime(3_000))
+    expect(document.querySelectorAll('textarea')).toHaveLength(0)
+    const pressed = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    document.body.dispatchEvent(pressed)
+    expect(pressed.defaultPrevented).toBe(false)
+  } finally {
+    vi.useRealTimers()
+  }
 })

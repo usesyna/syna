@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
+import { releaseEarlyTyping } from '../page/earlyTyping'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Project, Workspace } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
@@ -24,6 +25,8 @@ const parent = {
 
 afterEach(() => {
   cleanup()
+  // A page created here opens nowhere: its title never takes the keys held for it.
+  releaseEarlyTyping()
   vi.unstubAllGlobals()
 })
 
