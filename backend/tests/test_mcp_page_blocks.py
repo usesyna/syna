@@ -86,7 +86,7 @@ async def test_get_page_shows_block_ids_only_when_asked(api: Api, world: World) 
 
 
 async def test_a_block_id_line_inside_code_is_kept(api: Api, world: World) -> None:
-    code = "```html\n<!-- block:example -->\n```"
+    code = "```html\n<!-- block:example -->\n  <!-- block:indented -->\n```"
     async with connect(await token(api, world.editor)) as client:
         page = (
             await ok(
@@ -94,7 +94,7 @@ async def test_a_block_id_line_inside_code_is_kept(api: Api, world: World) -> No
                 "create_page",
                 project_id=world.general,
                 title="Snippet",
-                markdown=f"<!-- block:stray -->\nIntro.\n\n{code}",
+                markdown=f"<!-- block:stray -->\n  <!-- block:indented -->\nIntro.\n\n{code}",
             )
         ).data["page"]
         plain = await ok(client, "get_page", id=page["id"])

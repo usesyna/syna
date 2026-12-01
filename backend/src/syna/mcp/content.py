@@ -65,7 +65,7 @@ _DATABASE_ADDRESS = re.compile(r"syna://database/([0-9a-fA-F-]{36})(?:/views/([0
 # The id of a block, as the editor makes them; one of another shape is never shown.
 BLOCK_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 _BLOCK_ID = re.compile(BLOCK_ID_PATTERN)
-_BLOCK_MARKER = re.compile(r"<!-- block:[A-Za-z0-9_-]{1,64} -->[ \t]*")
+_BLOCK_MARKER = re.compile(r"[ \t]*<!-- block:[A-Za-z0-9_-]{1,64} -->[ \t]*")
 
 
 # Results travel as text only: a structured copy of the data would double what the client
