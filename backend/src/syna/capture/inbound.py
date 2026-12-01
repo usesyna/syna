@@ -33,7 +33,8 @@ For each capture address among its recipients:
   receiving server verified that address (``mail.authenticated``: DMARC, or SPF or DKIM
   for the sender's own domain; ``SYNA_CAPTURE_MAIL_AUTHSERV_ID`` names the server whose
   results count). It lands in their captures with its subject, its text and its files,
-  once per Message-ID.
+  once per Message-ID (or source, without one) for :data:`RECEIPT_TTL`, even when its
+  capture was filed or deleted in the meantime.
 * A workspace's: the connection must be active. Mail claiming an allowed sender that
   the receiving server did not verify is refused. Other senders are refused, or held
   (the item is restricted: it stays at the top level of the workspace, or waits
@@ -67,7 +68,7 @@ from urllib.parse import quote, urljoin
 
 import httpx
 from pydantic import SecretStr, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_email import EmailConfig
@@ -79,7 +80,7 @@ from syna_connector_sdk import Author, ConnectorError, Item, ItemType, ItemUpser
 from syna import net, permissions
 from syna.auth.models import User
 from syna.capture import mail, service
-from syna.capture.models import Capture, CaptureAddress
+from syna.capture.models import Capture, CaptureAddress, CaptureReceipt
 from syna.config import get_settings
 from syna.connections import engine
 from syna.connections.errors import Sentence
@@ -104,6 +105,8 @@ POLL_BATCH = 25
 # On the first poll, or when the server renumbered the folder: mail of the last day.
 FIRST_POLL_WINDOW = timedelta(days=1)
 IMAP_CURSOR_KEY = "capture_mail_imap_cursor"
+# How long a personal address remembers a message it took, to keep it once.
+RECEIPT_TTL = timedelta(days=30)
 # Polls that try a message which fails to be delivered before it is passed over for good.
 MAX_DELIVERY_ATTEMPTS = 5
 _PUBLIC_ONLY = net.Allowlist()
@@ -160,7 +163,7 @@ async def deliver(
     for address in list(addresses):
         address.last_used_at = datetime.now(UTC)
         if address.user_id is not None:
-            await _to_inbox(session, address.user_id, message, outcome)
+            await _to_inbox(session, address.user_id, message, raw, outcome)
         elif address.connection_id is not None:
             await _to_connection(session, address.connection_id, message, raw, outcome)
     await session.flush()
@@ -175,7 +178,7 @@ def _refuse(outcome: Outcome, reason: str) -> None:
 
 
 async def _to_inbox(
-    session: AsyncSession, user_id: uuid.UUID, message: mail.Mail, outcome: Outcome
+    session: AsyncSession, user_id: uuid.UUID, message: mail.Mail, raw: bytes, outcome: Outcome
 ) -> None:
     user = await session.get(User, user_id)
     if user is None or not user.is_active:
@@ -187,9 +190,16 @@ async def _to_inbox(
     if not mail.authenticated(message.authentication):
         _refuse(outcome, "the receiving server did not verify the sender")
         return
-    if message.message_id and await session.scalar(
-        select(Capture.id).where(
-            Capture.owner_id == user_id, Capture.message_id == message.message_id
+    key = message.message_id or "sha256:" + hashlib.sha256(raw).hexdigest()
+    await session.execute(
+        delete(CaptureReceipt).where(
+            CaptureReceipt.owner_id == user_id,
+            CaptureReceipt.created_at < datetime.now(UTC) - RECEIPT_TTL,
+        )
+    )
+    if await session.scalar(
+        select(CaptureReceipt.id).where(
+            CaptureReceipt.owner_id == user_id, CaptureReceipt.message_key == key
         )
     ):
         outcome.duplicate += 1
@@ -204,6 +214,7 @@ async def _to_inbox(
         return
     try:
         async with session.begin_nested():
+            session.add(CaptureReceipt(owner_id=user_id, message_key=key))
             capture = Capture(
                 owner_id=user_id,
                 title=message.subject or None,

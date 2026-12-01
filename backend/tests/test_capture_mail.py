@@ -289,6 +289,36 @@ async def test_mail_from_the_owner_lands_in_their_captures_with_its_files(
     assert used is not None
 
 
+async def test_a_message_is_kept_once_even_after_its_capture_is_gone(
+    world: World, db: AsyncSession, anonymous: httpx.AsyncClient
+) -> None:
+    editor = world.editor
+    address = await address_of(editor)
+    raw = message(editor.email, address, message_id="<again@mail.example>")
+    await post_mail(anonymous, raw)
+    [kept] = await inbox(editor)
+    deleted = await editor.client.delete(f"/capture/{kept['id']}")
+    assert deleted.status_code == 204
+
+    # Delivered again, by a retry or a mailbox read again: not back in the inbox.
+    await post_mail(anonymous, raw)
+    assert await inbox(editor) == []
+
+    # Without a Message-ID, the same source is the same message.
+    lines = message(editor.email, address, subject="No id").split(b"\n")
+    bare = b"\n".join(line for line in lines if not line.startswith(b"Message-ID"))
+    assert mail.parse(bare).message_id is None
+    await post_mail(anonymous, bare)
+    await post_mail(anonymous, bare)
+    assert [capture["title"] for capture in await inbox(editor)] == ["No id"]
+
+    # Weeks later the receipt is gone: the message is taken as new.
+    await db.execute(text("UPDATE capture_receipts SET created_at = now() - interval '31 days'"))
+    await db.commit()
+    await post_mail(anonymous, raw)
+    assert len(await inbox(editor)) == 2
+
+
 async def test_mail_from_anyone_else_or_judged_forged_is_refused(
     world: World, anonymous: httpx.AsyncClient, caplog: pytest.LogCaptureFixture
 ) -> None:

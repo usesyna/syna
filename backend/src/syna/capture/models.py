@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -92,6 +93,18 @@ class CaptureFile(Base):
     content_type: Mapped[str] = mapped_column(String(127))
     size_bytes: Mapped[int] = mapped_column(BigInteger)
     storage_key: Mapped[str] = mapped_column(String(255), unique=True)
+
+
+class CaptureReceipt(Base):
+    """A message a person's capture address took, by its Message-ID or, without one, the
+    digest of its source: delivered again (a provider's retry, a mailbox read again) it is
+    not kept twice, even once its capture was filed or deleted. Kept a few weeks."""
+
+    __tablename__ = "capture_receipts"
+    __table_args__ = (UniqueConstraint("owner_id", "message_key"),)
+
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    message_key: Mapped[str] = mapped_column(String(255))
 
 
 class CaptureAddress(Base):
