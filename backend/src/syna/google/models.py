@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,6 +23,9 @@ class GoogleAccount(UpdatedAtMixin, Base):
     )
     # The Google account: its stable id and the address it showed when connected.
     subject: Mapped[str] = mapped_column(String(255))
+    # The Google Cloud project of the OAuth client that issued the grant
+    # (``syna.google.oauth.project``).
+    project: Mapped[str] = mapped_column(String(255))
     email: Mapped[str] = mapped_column(String(320))
     scopes: Mapped[list[str]] = mapped_column(ARRAY(Text))
     refresh_token: Mapped[str] = mapped_column(Text)
@@ -54,18 +57,21 @@ class GoogleConnectAttempt(Base):
 
 
 class GoogleRevocation(Base):
-    """A grant Syna gave up, by the Google account it belongs to (``subject``).
+    """A grant Syna gave up, by the Google account (``subject``) and the Google Cloud project
+    (``project``) it belongs to.
 
-    Google ends every token of a person for the OAuth client when one is revoked, so a
-    grant is revoked only while no person in Syna keeps one of the same Google account.
+    Google ends every token of a person for the project when one is revoked, so a grant is
+    revoked only while no person in Syna keeps one of the same Google account and project.
     Until Google confirms, the row keeps the refresh token, encrypted, and a periodic task
     tries again; once confirmed, ``revoked_at`` is set and the token cleared, which tells a
     connection of the same Google account that was under way that its new token ended too.
     """
 
     __tablename__ = "google_revocations"
+    __table_args__ = (Index("ix_google_revocations_project_subject", "project", "subject"),)
 
-    subject: Mapped[str] = mapped_column(String(255), index=True)
+    subject: Mapped[str] = mapped_column(String(255))
+    project: Mapped[str] = mapped_column(String(255))
     # Whose grant it was, for the audit log.
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     refresh_token: Mapped[str | None] = mapped_column(Text)

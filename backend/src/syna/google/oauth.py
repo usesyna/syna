@@ -6,6 +6,7 @@ without redirects or proxy settings and only to public addresses (``syna.net``);
 replace :data:`transport`. Tokens are never logged or put in an error.
 """
 
+import re
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
@@ -29,6 +30,8 @@ _SCOPE_ALIASES = {
     "profile": "https://www.googleapis.com/auth/userinfo.profile",
 }
 TIMEOUT = 10
+# A client id begins with the number of the Google Cloud project it belongs to.
+_PROJECT_NUMBER = re.compile(r"^(\d+)-")
 
 # Replaced in tests by an httpx mock transport.
 transport: httpx.AsyncBaseTransport | None = None
@@ -75,6 +78,16 @@ def client_credentials() -> tuple[str, str]:
     if not settings.google_client_id or not settings.google_client_secret:
         raise GoogleError("google.not_configured", "Google sign-in is not set up on this server")
     return settings.google_client_id, settings.google_client_secret.get_secret_value()
+
+
+def project() -> str:
+    """The Google Cloud project of the instance's OAuth client, which every grant it obtains
+    belongs to: revoking one ends every grant of the same Google account for the project,
+    whichever client of the project issued it. A client id whose project cannot be read is
+    taken as a project of its own."""
+    client_id, _ = client_credentials()
+    number = _PROJECT_NUMBER.match(client_id)
+    return number.group(1) if number else client_id
 
 
 def authorization_url(*, redirect_uri: str, scopes: list[str], state: str, verifier: str) -> str:

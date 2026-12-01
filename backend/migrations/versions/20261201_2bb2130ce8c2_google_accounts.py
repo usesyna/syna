@@ -22,6 +22,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("subject", sa.String(length=255), nullable=False),
+        sa.Column("project", sa.String(length=255), nullable=False),
         sa.Column("email", sa.String(length=320), nullable=False),
         sa.Column("scopes", sa.ARRAY(sa.Text()), nullable=False),
         sa.Column("refresh_token", sa.Text(), nullable=False),
@@ -72,6 +73,7 @@ def upgrade() -> None:
         "google_revocations",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("subject", sa.String(length=255), nullable=False),
+        sa.Column("project", sa.String(length=255), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=True),
         sa.Column("refresh_token", sa.Text(), nullable=True),
         sa.Column("attempts", sa.Integer(), server_default=sa.text("0"), nullable=False),
@@ -88,7 +90,10 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_google_revocations")),
     )
     op.create_index(
-        op.f("ix_google_revocations_subject"), "google_revocations", ["subject"], unique=False
+        "ix_google_revocations_project_subject",
+        "google_revocations",
+        ["project", "subject"],
+        unique=False,
     )
     op.create_index(
         op.f("ix_google_connect_attempts_session_id"),

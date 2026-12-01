@@ -40,6 +40,12 @@ EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email"
 DROPPED = object()
 
 
+def project_of(client_id: str) -> str:
+    """The Google Cloud project of a client, as Google keeps its grants."""
+    number, _, _ = client_id.partition("-")
+    return number if number.isdigit() else client_id
+
+
 class FakeGoogle:
     """Google's consent screen, token, revocation and Meet endpoints."""
 
@@ -61,6 +67,10 @@ class FakeGoogle:
         self.subjects: dict[str, str] = {}
         # How the revocation endpoint answers instead, when set.
         self.revoke_answer: Response | type[Exception] | None = None
+        # The OAuth clients of the instance, by id: their secrets.
+        self.clients = {CLIENT_ID: CLIENT_SECRET}
+        # Refresh token -> the Google Cloud project that issued it.
+        self.projects: dict[str, str] = {}
 
     def consent(
         self,
@@ -75,7 +85,7 @@ class FakeGoogle:
         parts = urlsplit(location)
         assert f"{parts.scheme}://{parts.netloc}{parts.path}" == oauth.AUTHORIZATION_URL
         query = {key: values[0] for key, values in parse_qs(parts.query).items()}
-        assert query["client_id"] == CLIENT_ID
+        assert query["client_id"] in self.clients
         assert query["redirect_uri"] == REDIRECT_URI
         assert query["response_type"] == "code"
         assert query["code_challenge_method"] == "S256"
@@ -100,11 +110,14 @@ class FakeGoogle:
 
     def _token(self, request: httpx.Request) -> Response:
         form = self._form(request)
-        if (form.get("client_id"), form.get("client_secret")) != (CLIENT_ID, CLIENT_SECRET):
+        client_id = form.get("client_id", "")
+        if client_id not in self.clients or form.get("client_secret") != self.clients[client_id]:
             return Response(401, json={"error": "invalid_client"})
         if form.get("grant_type") == "refresh_token":
             if form.get("refresh_token") not in self.refresh_tokens:
                 return Response(400, json={"error": "invalid_grant"})
+            if self.projects[form["refresh_token"]] != project_of(client_id):
+                return Response(400, json={"error": "unauthorized_client"})
             access = "ya29." + secrets.token_urlsafe(8)
             self.access_tokens.add(access)
             return Response(200, json={"access_token": access, "expires_in": 3599})
@@ -117,9 +130,10 @@ class FakeGoogle:
         refresh = "1//" + secrets.token_urlsafe(16)
         self.refresh_tokens[refresh] = grant["scopes"]
         self.subjects[refresh] = grant["subject"]
+        self.projects[refresh] = project_of(client_id)
         claims = {
             "iss": "https://accounts.google.com",
-            "aud": CLIENT_ID,
+            "aud": client_id,
             "sub": grant["subject"],
             "email": grant["email"],
             "email_verified": True,
@@ -174,9 +188,11 @@ class FakeGoogle:
         self.revoked.append(token)
         if token not in self.refresh_tokens:
             return Response(400, json={"error": "invalid_token"})
-        # Google ends the whole grant of the person for the client: every token of theirs.
-        subject = self.subjects[token]
-        for other in [key for key, owner in self.subjects.items() if owner == subject]:
+        # Google ends the whole grant of the person for the project: every token of theirs.
+        owner = (self.subjects[token], self.projects[token])
+        for other in [
+            key for key in self.subjects if (self.subjects[key], self.projects[key]) == owner
+        ]:
             self.refresh_tokens.pop(other, None)
         return Response(200)
 
@@ -223,6 +239,12 @@ def google(monkeypatch: pytest.MonkeyPatch) -> FakeGoogle:
     monkeypatch.setattr(get_settings(), "google_client_secret", SecretStr(CLIENT_SECRET))
     monkeypatch.setattr(oauth, "transport", httpx.MockTransport(fake.handler))
     return fake
+
+
+def use_client(monkeypatch: pytest.MonkeyPatch, google: FakeGoogle, client_id: str) -> None:
+    """The owner sets another OAuth client of Google for the instance."""
+    google.clients[client_id] = CLIENT_SECRET
+    monkeypatch.setattr(get_settings(), "google_client_id", client_id)
 
 
 @pytest.fixture(autouse=True)
@@ -644,6 +666,49 @@ async def test_connecting_again_cancels_a_revocation_still_pending(
     assert await accounts.retry_revocations(db) == 0
     assert google.revoked == []
     assert (await start(world.editor, channel)).status_code == 201
+
+
+async def test_a_grant_of_another_cloud_project_is_revoked_apart(
+    db: AsyncSession, world: World, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = await meet_calls(world)
+    use_client(monkeypatch, google, "111-old.apps.googleusercontent.com")
+    await connect(world.editor, google)
+    [old] = google.refresh_tokens
+    google.revoke_answer = Response(503)
+    await world.editor.client.delete("/google/account")
+    google.revoke_answer = None
+    # The owner moves Syna to a client of another project; the person consents there.
+    use_client(monkeypatch, google, "222-new.apps.googleusercontent.com")
+    await connect(world.editor, google)
+    [new] = [token for token in google.refresh_tokens if token != old]
+    # Consenting in the new project leaves the grant of the old one to be revoked.
+    [pending] = (await db.scalars(select(GoogleRevocation))).all()
+    assert (pending.project, pending.subject) == ("111", "google-subject-1")
+    assert await accounts.retry_revocations(db) == 1
+    assert old not in google.refresh_tokens
+    assert new in google.refresh_tokens
+    assert (await start(world.editor, channel)).status_code == 201
+
+
+async def test_a_grant_of_the_previous_cloud_project_is_not_used(
+    db: AsyncSession, world: World, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = await meet_calls(world)
+    use_client(monkeypatch, google, "111-old.apps.googleusercontent.com")
+    await connect(world.editor, google)
+    use_client(monkeypatch, google, "222-new.apps.googleusercontent.com")
+    # Connecting again asks the new client for a grant of its own.
+    assert (await start(world.editor, channel)).json()["code"] == "call.google_required"
+    # Another person keeping the same Google account in the new project shares nothing with
+    # the old grant: disconnecting it is revoked.
+    await connect(world.admin, google)
+    response = await world.editor.client.delete("/google/account")
+    assert response.status_code == 200
+    [event] = (await db.scalars(select(GoogleRevocation))).all()
+    assert event.project == "111"
+    assert event.revoked_at is not None
+    assert (await start(world.admin, channel)).status_code == 201
 
 
 async def test_a_connection_under_way_when_its_google_account_is_revoked_keeps_nothing(

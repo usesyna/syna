@@ -191,29 +191,38 @@ async def complete(
         refusal = GoogleError(
             "google.scope_unexpected", "Google granted more than Syna asked for: try again"
         )
+    project = oauth.project()
     if refusal is not None:
         # Given back, unless someone in Syna keeps a grant of the same Google account, which
         # revoking would end too: the person reconnecting with fewer permissions keeps theirs.
-        await release(session, user_id, grant.subject, grant.refresh_token)
+        await release(session, user_id, project, grant.subject, grant.refresh_token)
         raise refusal
-    await _lock_subject(session, grant.subject)
+    await _lock_subject(session, project, grant.subject)
     ended = await session.scalar(
         select(GoogleRevocation.id)
-        .where(GoogleRevocation.subject == grant.subject, GoogleRevocation.revoked_at >= started)
+        .where(
+            GoogleRevocation.project == project,
+            GoogleRevocation.subject == grant.subject,
+            GoogleRevocation.revoked_at >= started,
+        )
         .limit(1)
     )
     if ended is not None:
         # Revoked at Google while this connection was under way: the new token ended with it.
         raise GoogleError("google.refused", "Google ended this connection meanwhile: try again")
     # Consenting again outweighs giving the grant up: revoking it later would end this one.
+    # Only in the same project: a grant of another one stays to be revoked.
     await session.execute(
         delete(GoogleRevocation).where(
-            GoogleRevocation.subject == grant.subject, GoogleRevocation.revoked_at.is_(None)
+            GoogleRevocation.project == project,
+            GoogleRevocation.subject == grant.subject,
+            GoogleRevocation.revoked_at.is_(None),
         )
     )
     previous = await get_account(session, user_id)
     values = {
         "subject": grant.subject,
+        "project": project,
         "email": grant.email,
         "scopes": grant.scopes,
         "refresh_token": crypto.encrypt(grant.refresh_token),
@@ -224,9 +233,15 @@ async def complete(
             index_elements=[GoogleAccount.user_id], set_={**values, "updated_at": func.now()}
         )
     )
-    if previous is not None and previous.subject != grant.subject:
-        # Another Google account takes its place: its grant is no longer of use.
-        await release(session, user_id, previous.subject, _decrypted(previous.refresh_token))
+    if previous is not None and (previous.project, previous.subject) != (project, grant.subject):
+        # Another grant takes its place: the earlier one is no longer of use.
+        await release(
+            session,
+            user_id,
+            previous.project,
+            previous.subject,
+            _decrypted(previous.refresh_token),
+        )
     await events.emit(
         session,
         "google_account.connect",
@@ -257,11 +272,15 @@ async def get_account(session: AsyncSession, user_id: uuid.UUID) -> GoogleAccoun
 async def account_with(
     session: AsyncSession, user_id: uuid.UUID, scope: str
 ) -> GoogleAccount | None:
-    """The person's Google account when the instance can use it and it granted ``scope``."""
-    if not configured():
-        return None
+    """The person's Google account when the instance can use it (its OAuth client belongs
+    to the project that issued the grant) and it granted ``scope``."""
     account = await get_account(session, user_id)
-    return account if account is not None and scope in account.scopes else None
+    return account if account is not None and usable(account) and scope in account.scopes else None
+
+
+def usable(account: GoogleAccount) -> bool:
+    """Whether the instance's OAuth client can use the grant now."""
+    return configured() and account.project == oauth.project()
 
 
 async def access_token(account: GoogleAccount) -> str:
@@ -298,27 +317,37 @@ def _decrypted(token: str) -> str | None:
         return None
 
 
-async def _lock_subject(session: AsyncSession, subject: str) -> None:
-    """Grants of one Google account are revoked and kept one at a time."""
+def _subject_key(project: str, subject: str) -> str:
+    return f"google:{project}:{subject}"
+
+
+async def _lock_subject(session: AsyncSession, project: str, subject: str) -> None:
+    """Grants of one Google account in one project are revoked and kept one at a time."""
     await session.execute(
-        select(func.pg_advisory_xact_lock(func.hashtextextended("google:" + subject, 0)))
+        select(func.pg_advisory_xact_lock(func.hashtextextended(_subject_key(project, subject), 0)))
     )
 
 
-async def _shared(session: AsyncSession, subject: str) -> bool:
+async def _shared(session: AsyncSession, project: str, subject: str) -> bool:
     found = await session.scalar(
-        select(GoogleAccount.id).where(GoogleAccount.subject == subject).limit(1)
+        select(GoogleAccount.id)
+        .where(GoogleAccount.project == project, GoogleAccount.subject == subject)
+        .limit(1)
     )
     return found is not None
 
 
 async def release(
-    session: AsyncSession, user_id: uuid.UUID | None, subject: str, refresh_token: str | None
+    session: AsyncSession,
+    user_id: uuid.UUID | None,
+    project: str,
+    subject: str,
+    refresh_token: str | None,
 ) -> Revocation:
     """Give up a grant Syna no longer keeps: revoke it at Google unless it is shared, and
     keep it for :func:`retry_revocations` when Google does not confirm."""
-    await _lock_subject(session, subject)
-    if await _shared(session, subject):
+    await _lock_subject(session, project, subject)
+    if await _shared(session, project, subject):
         return "shared"
     if refresh_token is None:
         # Unreadable with the key of the server: nothing can revoke it.
@@ -327,6 +356,7 @@ async def release(
     session.add(
         GoogleRevocation(
             subject=subject,
+            project=project,
             user_id=user_id,
             refresh_token=None if revoked else crypto.encrypt(refresh_token),
             attempts=1,
@@ -342,7 +372,11 @@ async def _forget(session: AsyncSession, account: GoogleAccount, **metadata: str
     went."""
     await session.execute(delete(GoogleAccount).where(GoogleAccount.id == account.id))
     revocation = await release(
-        session, account.user_id, account.subject, _decrypted(account.refresh_token)
+        session,
+        account.user_id,
+        account.project,
+        account.subject,
+        _decrypted(account.refresh_token),
     )
     await events.emit(
         session,
@@ -410,9 +444,9 @@ async def _retry(session: AsyncSession, revocation_id: uuid.UUID) -> None:
     )
     if row is None:
         return
-    await _lock_subject(session, row.subject)
+    await _lock_subject(session, row.project, row.subject)
     audit = {"target_type": "user", "target_id": row.user_id}
-    if await _shared(session, row.subject):
+    if await _shared(session, row.project, row.subject):
         # The same Google account was connected again meanwhile: revoking would end it.
         await session.delete(row)
         await events.emit(
