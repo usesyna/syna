@@ -1116,6 +1116,30 @@ async def test_history_details_stay_with_the_places_a_run_reached_once_its_rule_
     assert (run["seen"], run["skipped"]) == (1, 1)
 
 
+async def test_an_invalid_item_seen_first_keeps_the_run_details_withheld_once_its_rule_is_gone(
+    db: AsyncSession, world: World, api, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",), type="x" * 65)]]))
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    run = await sync(connection_id)
+    assert (run.failed, run.reach) == (1, None)
+    response = await world.owner.client.delete(
+        f"/connections/{connection_id}/routing-rules/{rule['id']}"
+    )
+    assert response.status_code == 204
+    top = await api.join(
+        world.owner, world.acme, "top@example.com", role="admin", clearance_rank=30
+    )
+
+    # Where the rule would have sent it cannot be told: its id is shown to nobody.
+    for actor in (top, world.owner):
+        [run] = (await actor.client.get(f"/connections/{connection_id}/runs")).json()["items"]
+        assert (run["failed"], run["errors"]) == (None, [])
+
+
 async def test_an_item_routed_elsewhere_and_no_longer_restricted_is_offered_for_review(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:

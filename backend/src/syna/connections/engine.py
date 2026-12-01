@@ -199,6 +199,8 @@ class Counts:
     # (workspace, private) of what waits. Only who reads all of it sees the totals.
     items: set[tuple[uuid.UUID, int, uuid.UUID | None]] = field(default_factory=set)
     holds: set[tuple[uuid.UUID, bool]] = field(default_factory=set)
+    # Something counted or named has no place that can be told: the totals stay withheld.
+    unknown: bool = False
 
     def copy(self) -> "Counts":
         return Counts(
@@ -210,8 +212,11 @@ class Counts:
             }
         )
 
-    def reach(self) -> list[dict[str, Any]]:
-        """Where the run reached, as stored with it (see ``syna.connections.service``)."""
+    def reach(self) -> list[dict[str, Any]] | None:
+        """Where the run reached, as stored with it (see ``syna.connections.service``);
+        None when that cannot be told."""
+        if self.unknown:
+            return None
         return [
             {
                 "project_id": str(project_id),
@@ -377,20 +382,32 @@ class Writer:
                 level_rank = max(level_rank, await self._top(session, stored.workspace_id))
                 await self._restrict(session, stored.id, level_rank)
             self.counts.items.add((stored.project_id, level_rank, stored.audience_id))
-        waiting = await session.execute(
-            update(UnroutedItem)
-            .where(
-                UnroutedItem.connection_id == self.connection_id,
-                UnroutedItem.external_id == item.external_id,
+        waiting = (
+            await session.execute(
+                update(UnroutedItem)
+                .where(
+                    UnroutedItem.connection_id == self.connection_id,
+                    UnroutedItem.external_id == item.external_id,
+                )
+                .values(
+                    last_seen_at=self.seen_at,
+                    restricted=UnroutedItem.restricted | item.restricted,
+                    source_restricted=UnroutedItem.source_restricted | item.restricted,
+                )
+                .returning(UnroutedItem.workspace_id, UnroutedItem.private)
             )
-            .values(
-                last_seen_at=self.seen_at,
-                restricted=UnroutedItem.restricted | item.restricted,
-                source_restricted=UnroutedItem.source_restricted | item.restricted,
-            )
-            .returning(UnroutedItem.workspace_id, UnroutedItem.private)
-        )
+        ).all()
         self.counts.holds.update(tuple(row) for row in waiting)
+        if stored is None and not waiting:
+            # Seen for the first time, and named among the errors of the run.
+            if self.routes is None:
+                # It would go to the connection's own target, restricted or not.
+                assert self.project_id is not None
+                top_rank = self._top_ranks[self.workspace_id]
+                self.counts.items.add((self.project_id, top_rank, self.audience_id))
+            else:
+                # Where the rules would send it cannot be told: nobody reads the details.
+                self.counts.unknown = True
 
     async def _upsert(self, session: AsyncSession, item: Item, source: SourceItem) -> None:
         latest = sticky = item.restricted
@@ -1484,7 +1501,8 @@ async def _duplicate_delivery(
     session.add(
         WebhookDelivery(
             connection_id=connection_id,
-            reach=[],
+            # Its events were never applied: where they would go is not known.
+            reach=None if event_count else [],
             status=DeliveryStatus.DUPLICATE,
             event_count=event_count,
             message="Already received: ignored.",
@@ -1498,6 +1516,8 @@ async def _duplicate_delivery(
 def _delivery_values(result: WebhookResult) -> dict[str, Any]:
     pending = bool(result.events)
     return {
+        # Where what it carries goes is known once it is applied.
+        "reach": None if pending else [],
         "status": DeliveryStatus.PENDING if pending else DeliveryStatus.PROCESSED,
         "events": [_encode(event) for event in result.events] if pending else None,
         "event_count": len(result.events),

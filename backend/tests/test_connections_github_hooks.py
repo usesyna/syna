@@ -266,6 +266,14 @@ async def test_a_github_delivery_seen_before_is_dropped_before_github_is_asked(
     again = {**push, "pusher": {"name": "octo"}}
     first = await deliver(anonymous, connection, "push", again, "d-2")
     assert first.status_code == 202, first.text
+    # Not applied yet: where what it carries goes is not known, so nobody reads its totals.
+    reach = await db.scalar(
+        select(WebhookDelivery.reach).where(
+            WebhookDelivery.connection_id == uuid.UUID(connection["id"]),
+            WebhookDelivery.delivery_id == "d-2",
+        )
+    )
+    assert reach is None
     asked = len(guarded[-1].requests)
     assert asked
     replayed = await deliver(anonymous, connection, "push", again, "d-3")
