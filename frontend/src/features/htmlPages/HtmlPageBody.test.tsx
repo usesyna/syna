@@ -2,6 +2,7 @@ import { EditorView } from '@codemirror/view'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PageOut } from '@/features/pages/api'
@@ -111,7 +112,12 @@ it('replays typing after Enter in the title when the source loads and saves it',
   }
 
   const user = userEvent.setup()
-  renderPage(<Page />)
+  // Development replays the source editor's effects, destroying the first CodeMirror view.
+  renderPage(
+    <StrictMode>
+      <Page />
+    </StrictMode>,
+  )
   const title = screen.getByRole('textbox')
   await user.click(title)
   await user.keyboard('{Enter}<p>hi</p>{Enter}')

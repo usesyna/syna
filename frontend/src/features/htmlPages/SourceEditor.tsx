@@ -90,15 +90,26 @@ export default function SourceEditor({
   }, [value])
 
   useEffect(() => {
+    if (!onReady) return
     const view = editor.current!
-    return onReady?.((typed, focus) => {
-      view.dispatch({
-        changes: { from: 0, insert: typed },
-        selection: { anchor: typed.length },
-        userEvent: 'input.type',
+    let unregister: (() => void) | undefined
+    let cancelled = false
+    // Registers after a development effect replay, which would destroy a view given the typing.
+    queueMicrotask(() => {
+      if (cancelled) return
+      unregister = onReady((typed, focus) => {
+        view.dispatch({
+          changes: { from: 0, insert: typed },
+          selection: { anchor: typed.length },
+          userEvent: 'input.type',
+        })
+        if (focus) view.focus()
       })
-      if (focus) view.focus()
     })
+    return () => {
+      cancelled = true
+      unregister?.()
+    }
   }, [label, onReady])
 
   return <div ref={parent} className="h-96 min-w-0 text-sm lg:h-[min(65dvh,48rem)]" />
