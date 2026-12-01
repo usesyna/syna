@@ -1,5 +1,5 @@
 import { BlockNoteEditor } from '@blocknote/core'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { dictionaryFor } from './dictionary'
@@ -81,6 +81,35 @@ describe('GuideEditor', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(screen.getByText('Kitchen')).toBeInTheDocument()
     expect(screen.queryByText('Pantry')).toBeNull()
+  })
+
+  it('keeps what it shows when the language changes', async () => {
+    try {
+      const { rerender, unmount } = render(<GuideEditor content={GUIDE} editable />)
+      expect(await screen.findByText('Kitchen')).toBeInTheDocument()
+      rerender(<GuideEditor content={NEWER} editable />)
+      expect(await screen.findByText('Pantry')).toBeInTheDocument()
+      // A new editor opens in the other language: it keeps the newer guide.
+      await act(() => i18n.changeLanguage('it'))
+      rerender(<GuideEditor content={NEWER} editable />)
+      expect(await screen.findByText('Pantry')).toBeInTheDocument()
+      expect(screen.queryByText('Kitchen')).toBeNull()
+      unmount()
+
+      // Nor does a draft started over the newer guide go back to the first one.
+      const draft = render(<GuideEditor content={GUIDE} editable />)
+      expect(await screen.findByText('Kitchen')).toBeInTheDocument()
+      draft.rerender(<GuideEditor content={NEWER} editable />)
+      expect(await screen.findByText('Pantry')).toBeInTheDocument()
+      draft.rerender(<GuideEditor content={NEWER} editable dirty />)
+      await act(() => i18n.changeLanguage('en'))
+      draft.rerender(<GuideEditor content={NEWER} editable dirty />)
+      expect(await screen.findByText('Pantry')).toBeInTheDocument()
+      expect(screen.queryByText('Kitchen')).toBeNull()
+      draft.unmount()
+    } finally {
+      await i18n.changeLanguage('en')
+    }
   })
 
   it('opens empty without a guide', async () => {

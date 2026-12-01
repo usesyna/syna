@@ -58,9 +58,13 @@ export default function GuideEditor({
 }: GuideEditorProps) {
   const { t, i18n } = useTranslation('pages')
   const language = (i18n.resolvedLanguage ?? i18n.language)?.split('-')[0] === 'it' ? 'it' : 'en'
-  // The text the editor opened with, and the one it shows from the server since.
+  // The text the first editor opened with. Another one (a change of language) opens with it
+  // too, and then gets what the one before it showed.
   const [initial] = useState(() => blocksOf(content))
-  const shown = useRef(content)
+  // The editor that got the latest text of the server, and that text.
+  const shown = useRef<{ editor: unknown; content: Json | null }>({ editor: null, content })
+  // What the editor shows now: the text of the server, or the person's draft.
+  const latest = useRef(content)
   // Set while a newer text replaces the blocks: that is no change of the person's.
   const replacing = useRef(false)
   const editor = useCreateBlockNote(
@@ -75,18 +79,24 @@ export default function GuideEditor({
   )
 
   useEffect(() => {
-    if (!onChange) return
     return editor.onChange(() => {
-      if (!replacing.current) onChange(editor.prosemirrorState.doc.toJSON() as Json)
+      if (replacing.current) return
+      const shownNow = editor.prosemirrorState.doc.toJSON() as Json
+      latest.current = shownNow
+      onChange?.(shownNow)
     })
   }, [editor, onChange])
 
   // A newer text of the server (a refetch after a cached one, a save) replaces what is shown,
-  // unless the person is changing it.
+  // unless the person is changing it. A new editor gets what the one before it showed.
   useEffect(() => {
-    if (content === shown.current || dirty) return
-    shown.current = content
-    const blocks = blocksOf(content) ?? [{ type: 'paragraph' as const }]
+    const replacement = shown.current.editor !== null && shown.current.editor !== editor
+    const newer = content !== shown.current.content && !dirty
+    if (shown.current.editor === null) shown.current.editor = editor
+    if (!replacement && !newer) return
+    if (newer) latest.current = content
+    shown.current = { editor, content: newer ? content : shown.current.content }
+    const blocks = blocksOf(latest.current) ?? [{ type: 'paragraph' as const }]
     replacing.current = true
     try {
       editor.replaceBlocks(editor.document, blocks)
