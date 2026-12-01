@@ -618,7 +618,7 @@ export function SiteViewRows({
 }
 
 export function SiteDatabase({
-  views,
+  views: allViews,
   itemHref,
   initialView,
   loadView,
@@ -636,6 +636,9 @@ export function SiteDatabase({
   const { t } = useTranslation('sites')
   const [params] = useSearchParams()
   const { open } = useRowParam()
+  // The view of a block in a page is that block's alone, as in the app: never among the tabs.
+  const own = allViews.find((view) => view.page_id && view.id === initialView)
+  const views = own ? [own] : allViews.filter((view) => !view.page_id)
   const [active, setActive] = useState(() => {
     // A view in the address (a row opened from it) wins over the one the table starts on.
     const fromAddress = views.findIndex((view) => view.id === params.get('view'))

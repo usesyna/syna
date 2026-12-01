@@ -49,6 +49,7 @@ function table(columns: Column[], cells: Record<string, Cell[]>) {
     layout: 'table',
     card_size: 'medium',
     row_open: 'center',
+    page_id: null,
     columns,
     groups: [{ name: null, rows: [{ id: 'speaker', cells }] }],
   }
@@ -198,6 +199,7 @@ it('shows published board columns and switches to the published list', async () 
     layout: 'board',
     card_size: 'medium',
     row_open: 'center',
+    page_id: null,
     columns: [column('title', 'Name', 'title')],
     groups: [
       {
@@ -275,6 +277,7 @@ it('names no column after a database it does not serve', () => {
     layout: 'board',
     card_size: 'medium',
     row_open: 'center',
+    page_id: null,
     columns: [
       column('title', 'Name', 'title'),
       stage,
@@ -300,4 +303,37 @@ it('names no column after a database it does not serve', () => {
   const card = screen.getByRole('listitem')
   expect(within(card).getByText('Relation')).toBeInTheDocument()
   expect(within(card).queryByText('OutsideInventory')).not.toBeInTheDocument()
+})
+
+it('shows the view of a block only in that block, alone', () => {
+  const view = (id: string, name: string, pageId: string | null): SiteView => ({
+    id,
+    name,
+    layout: 'table',
+    card_size: 'medium',
+    row_open: 'center',
+    page_id: pageId,
+    columns: [column('title', 'Name', 'title')],
+    groups: [{ name: null, rows: [{ id, cells: { title: [cell(`Row of ${name}`)] } }] }],
+  })
+  const views = [view('all', 'All', null), view('open', 'Open', null), view('own', 'Mine', 'page')]
+  const shown = (initialView?: string) =>
+    render(
+      <MemoryRouter>
+        <TooltipProvider>
+          <SiteDatabase
+            views={views}
+            initialView={initialView}
+            itemHref={(id) => sitePath('conference', id)}
+          />
+        </TooltipProvider>
+      </MemoryRouter>,
+    )
+
+  const database = shown()
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['All', 'Open'])
+  database.unmount()
+  shown('own')
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(screen.getByText('Row of Mine')).toBeVisible()
 })
