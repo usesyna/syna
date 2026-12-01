@@ -9,12 +9,14 @@
     "all": "All",
     "people": "Mentions and replies",
     "review": "To review",
+    "approval": "To approve",
     "task": "Tasks",
     "file": "To file"
   },
   "groups": {
     "people": "Mentions and replies",
     "review": "Facts to review",
+    "approval": "Drafts to approve",
     "task": "Tasks due",
     "file": "Captures and items to file"
   },
@@ -32,6 +34,36 @@
   "factChanged": "The fact changed. Read it again before deciding.",
   "openSource": "Open source",
   "destination": "Approving adds this fact to {{place}} at the {{level}} level for use in answers.",
+  "approval": {
+    "heading": "Draft to approve",
+    "lead": "Prepared by the rule “{{rule}}”. Nothing is published until you approve it.",
+    "draft": "The draft",
+    "withheld": "You can no longer read everything this draft was prepared from, so it isn’t shown. Reject it, or let it expire.",
+    "destination": "Destination",
+    "approver": "Approver",
+    "deadline": "Deadline",
+    "expires": "Expires {{when}}",
+    "hidden": {
+      "page": "A page you can’t open",
+      "channel": "A channel you can’t open"
+    },
+    "effect": {
+      "page": "Approving writes this digest into the page as the rule, with its sources.",
+      "channel": "Approving posts this digest in the channel as the rule, with its sources."
+    },
+    "published": "Published",
+    "notPublished": "Approved, but not published",
+    "expired": "The deadline passed: this draft can no longer be published.",
+    "decided": "This draft was already decided.",
+    "reasons": {
+      "rule_changed": "The rule changed or was paused after preparing it.",
+      "owner_lost_access": "The owner of the rule can no longer run it.",
+      "destination_unavailable": "The destination is gone or out of reach.",
+      "sources_changed": "A source changed and may no longer be shown there.",
+      "block_removed": "The rule’s block was removed from the page.",
+      "failed": "Something went wrong. The details are in the server log."
+    }
+  },
   "personalCapture": "Capture in your personal workspace",
   "reply": "Reply",
   "replyTo": "Reply to {{name}}…",
@@ -47,5 +79,5 @@
   "failed": "Couldn't complete the action",
   "untitled": "Untitled",
   "caughtUp": "You're up to date",
-  "empty": "Mentions, replies, comments on your pages, facts to review, captures to file and assigned tasks that are due will appear here."
+  "empty": "Mentions, replies, comments on your pages, facts to review, drafts to approve, captures to file and assigned tasks that are due will appear here."
 }

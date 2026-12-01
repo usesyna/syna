@@ -1,5 +1,5 @@
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Send } from 'lucide-react'
+import { ArrowUpRight, FileText, Hash, Send } from 'lucide-react'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -19,7 +19,7 @@ import { WorkspaceMark } from '@/features/home/WorkspaceMark'
 import { useShortcuts } from '@/features/memories/keys'
 import type { useMemoryItem } from '@/features/memories/api'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
-import { formatDate, formatRelative } from '@/lib/format'
+import { formatDate, formatDateTime, formatRelative } from '@/lib/format'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import type { Entry } from './feed'
@@ -73,6 +73,53 @@ function Fact({
           level: levelName({ rank: fact.level_rank, name: entry.fact.level }, common),
         })}
       </p>
+    </>
+  )
+}
+
+function Publication({ entry }: { entry: Entry & { kind: 'approval' } }) {
+  const { t, i18n } = useTranslation('inbox')
+  const draft = entry.publication
+  const Place = draft.target === 'channel' ? Hash : FileText
+  return (
+    <>
+      <p className="mt-2 text-sm text-fg-muted">{t('approval.lead', { rule: draft.rule_name })}</p>
+      <section className="mt-5 space-y-2 rounded-md border border-border bg-subtle p-4 text-sm">
+        <h3 className="text-xs font-semibold text-fg-muted">{t('approval.draft')}</h3>
+        <strong className="block">{draft.title}</strong>
+        {draft.withheld ? (
+          <p className="text-warning-text">{t('approval.withheld')}</p>
+        ) : (
+          <ul className="list-disc space-y-1 pl-5">
+            {draft.statements.map((statement, index) => (
+              <li key={index} className="whitespace-pre-wrap break-words">
+                {statement.text}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-sm">
+        <dt className="text-fg-muted">{t('approval.destination')}</dt>
+        <dd className="flex min-w-0 items-center gap-1">
+          <Place aria-hidden className="size-4 shrink-0 text-fg-muted" />
+          {draft.destination ?? t(`approval.hidden.${draft.target}`)}
+        </dd>
+        <dt className="text-fg-muted">{t('approval.approver')}</dt>
+        <dd className="flex items-center gap-2">
+          <Avatar name={draft.approver} userId={draft.approver_id} size="sm" decorative />
+          {draft.approver}
+        </dd>
+        <dt className="text-fg-muted">{t('approval.deadline')}</dt>
+        <dd>
+          {formatDateTime(draft.expires_at, i18n.language)}
+          <span className="text-fg-muted">
+            {' · '}
+            {formatRelative(draft.expires_at, i18n.language)}
+          </span>
+        </dd>
+      </dl>
+      <p className="mt-4 text-sm text-fg-muted">{t(`approval.effect.${draft.target}`)}</p>
     </>
   )
 }
@@ -190,9 +237,14 @@ export function Detail({
           .join(' · ')}
       </p>
       <h2 className="mt-2 text-balance font-display text-2xl font-semibold">
-        {entry.kind === 'review' ? t('tabs.review') : title}
+        {entry.kind === 'review'
+          ? t('tabs.review')
+          : entry.kind === 'approval'
+            ? t('approval.heading')
+            : title}
       </h2>
       {entry.kind === 'review' && <Fact entry={entry} query={factQuery} />}
+      {entry.kind === 'approval' && <Publication entry={entry} />}
       {reminder?.excerpt && (
         <blockquote className="mt-5 whitespace-pre-wrap break-words text-fg-muted">
           {reminder.excerpt}

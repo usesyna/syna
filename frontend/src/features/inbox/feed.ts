@@ -5,11 +5,12 @@ import { captureName } from '@/features/capture/draft'
 import { pagePaths } from '@/features/pages/paths'
 import { paths, safeNext } from '@/lib/paths'
 
-export const kinds = ['people', 'review', 'task', 'file'] as const
+export const kinds = ['people', 'review', 'approval', 'task', 'file'] as const
 export type Kind = (typeof kinds)[number]
 type Source =
   | { kind: 'people'; notice: Schemas['InboxNotice'] }
   | { kind: 'review'; fact: Schemas['InboxFact'] }
+  | { kind: 'approval'; publication: Schemas['InboxPublication'] }
   | { kind: 'task'; row: Schemas['HomeAssignedRow'] }
   | { kind: 'file'; capture: Capture }
 export type Entry = Source & {
@@ -56,6 +57,28 @@ export function entries(
         href: paths.memory(workspace.slug, fact.id),
         at: fact.created_at,
       })
+  }
+  for (const publication of feed.publications ?? []) {
+    const workspace = byId.get(publication.workspace_id)
+    if (!workspace) continue
+    const { destination, destination_id: id, project_slug } = publication
+    items.push({
+      kind: 'approval',
+      publication,
+      id: publication.id,
+      workspace,
+      title: publication.title,
+      place: destination ?? undefined,
+      href:
+        destination === null
+          ? undefined
+          : publication.target === 'channel'
+            ? paths.conversation(workspace.slug, id)
+            : project_slug
+              ? pagePaths.page(workspace.slug, project_slug, id)
+              : undefined,
+      at: publication.created_at,
+    })
   }
   for (const row of feed.tasks) {
     const workspace = byId.get(row.workspace_id)

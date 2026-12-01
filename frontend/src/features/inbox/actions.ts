@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError, unwrap } from '@/api/client'
+import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import type { Capture } from '@/features/capture/api'
 import { completeTask } from '@/features/tasks/write'
@@ -12,13 +13,26 @@ import { useToast } from '@/lib/toast'
 import type { Entry } from './feed'
 
 type Undo = () => void | Promise<unknown>
+type Reason = NonNullable<Schemas['PublicationOutcome']['reason']>
 type Review = { version: string; onSuccess: () => void }
 export type Action = 'approve' | 'reject' | 'file' | 'done' | 'dismiss' | 'snooze'
 export const keyFor = { approve: 'a', reject: 'x', file: 'f', done: 'd', dismiss: 'e', snooze: 's' }
 
+/** An approved draft its rule could not publish. */
+class NotPublished extends Error {
+  constructor(readonly reason: Reason) {
+    super(reason)
+  }
+}
+
+const approvalErrors: Record<string, 'approval.expired' | 'approval.decided'> = {
+  'inbox.publication_expired': 'approval.expired',
+  'inbox.publication_decided': 'approval.decided',
+}
+
 export function actionsFor(item: Entry): Action[] {
   const result: Action[] = []
-  if (item.kind === 'review') result.push('approve', 'reject')
+  if (item.kind === 'review' || item.kind === 'approval') result.push('approve', 'reject')
   if (item.kind === 'file') result.push('file')
   if (item.kind === 'task' && item.row.status_property && item.row.complete_status)
     result.push('done')
@@ -39,11 +53,15 @@ export function useInboxActions(hide: (id: string, until?: string) => void) {
     onError: (error) =>
       notify({
         tone: 'error',
-        title: t('failed'),
+        title: t(error instanceof NotPublished ? 'approval.notPublished' : 'failed'),
         description:
-          error instanceof ApiError && error.code === 'memory.fact_changed'
-            ? t('factChanged')
-            : errorMessage(error),
+          error instanceof NotPublished
+            ? t(`approval.reasons.${error.reason}`)
+            : error instanceof ApiError && error.code === 'memory.fact_changed'
+              ? t('factChanged')
+              : error instanceof ApiError && error.code && approvalErrors[error.code]
+                ? t(approvalErrors[error.code]!)
+                : errorMessage(error),
       }),
     onSettled: async () => {
       await Promise.all([
@@ -65,6 +83,19 @@ export function useInboxActions(hide: (id: string, until?: string) => void) {
       mutation.mutate(async () => {
         await read.mutateAsync({ id: item.id, read: true })
         return () => read.mutateAsync({ id: item.id, read: false })
+      })
+    } else if ((action === 'approve' || action === 'reject') && item.kind === 'approval') {
+      const path = { params: { path: { publication_id: item.id } } }
+      mutation.mutate(async () => {
+        if (action === 'reject') {
+          await unwrap(api.POST('/api/v1/me/inbox/publications/{publication_id}/reject', path))
+          return
+        }
+        const outcome = await unwrap(
+          api.POST('/api/v1/me/inbox/publications/{publication_id}/approve', path),
+        )
+        if (outcome.reason) throw new NotPublished(outcome.reason)
+        notify({ title: t('approval.published') })
       })
     } else if ((action === 'approve' || action === 'reject') && review) {
       mutation.mutate(

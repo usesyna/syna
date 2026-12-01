@@ -8,6 +8,7 @@ import { MemoryRouter, useNavigate } from 'react-router'
 import type { Workspace } from '@/api/hooks'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import i18n from '@/i18n'
+import { Toaster } from '@/lib/toast'
 import { InboxContext, useInbox, useInboxCounts } from './api'
 import { InboxProvider } from './InboxProvider'
 import { entries } from './feed'
@@ -21,6 +22,7 @@ const feed: Parameters<typeof entries>[0] = {
   revision: 'fixture',
   next_cursor: null,
   captures: [],
+  publications: [],
   has_more: false,
   facts: [
     {
@@ -112,6 +114,15 @@ async function show(
     if (path.includes('/memory/contradictions')) return pairs(new URL(request.url))
     if (request.method === 'GET' && path.endsWith('/memory/items/fact'))
       return loadFact?.() ?? Response.json(detail)
+    if (path.includes('/inbox/publications/')) {
+      calls.push({ path, body: null })
+      if (path.endsWith('/reject')) return new Response(null, { status: 204 })
+      return Response.json(
+        path.includes('/stale/')
+          ? { state: 'failed', reason: 'rule_changed' }
+          : { state: 'published', reason: null },
+      )
+    }
     calls.push({ path, body: await request.json() })
     if (path.endsWith('/review')) return new Response(null, { status: 204 })
     return Response.json({
@@ -122,44 +133,47 @@ async function show(
   })
   const view = (items: Entry[]) => (
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <ShellPageContext.Provider
-          value={{
-            workspace,
-            allWorkspaces: true,
-            setTitle: () => {},
-            topBarSlots: { actions: null, level: null, presence: null },
-          }}
-        >
-          <InboxContext.Provider
+      <Toaster>
+        <MemoryRouter>
+          <ShellPageContext.Provider
             value={{
-              tab,
-              setTab: () => {},
-              items,
-              counts: [
-                {
-                  workspace_id: workspace.id,
-                  count: 52,
-                  review: 2,
-                  people: 50,
-                  captures: 0,
-                  tasks: 0,
-                  visible_tasks: 0,
-                },
-              ],
-              countsError: null,
-              retryCounts: () => {},
-              loadMore: undefined,
-              hide: () => {},
-              loading: false,
-              error: null,
-              retry: () => {},
+              workspace,
+              allWorkspaces: true,
+              setTitle: () => {},
+              topBarSlots: { actions: null, level: null, presence: null },
             }}
           >
-            <InboxPage />
-          </InboxContext.Provider>
-        </ShellPageContext.Provider>
-      </MemoryRouter>
+            <InboxContext.Provider
+              value={{
+                tab,
+                setTab: () => {},
+                items,
+                counts: [
+                  {
+                    workspace_id: workspace.id,
+                    count: 52,
+                    review: 2,
+                    approvals: 0,
+                    people: 50,
+                    captures: 0,
+                    tasks: 0,
+                    visible_tasks: 0,
+                  },
+                ],
+                countsError: null,
+                retryCounts: () => {},
+                loadMore: undefined,
+                hide: () => {},
+                loading: false,
+                error: null,
+                retry: () => {},
+              }}
+            >
+              <InboxPage />
+            </InboxContext.Provider>
+          </ShellPageContext.Provider>
+        </MemoryRouter>
+      </Toaster>
     </QueryClientProvider>
   )
   const { rerender } = render(view(queue))
@@ -181,6 +195,63 @@ it.each([
       body: { decision, expected_updated_at: at },
     }),
   )
+})
+
+const draft = (id: string): Entry =>
+  entries(
+    {
+      ...feed,
+      facts: [],
+      tasks: [],
+      notices: [],
+      publications: [
+        {
+          id,
+          workspace_id: 'studio',
+          rule_id: 'rule',
+          rule_name: 'Customer update',
+          title: 'Friday update',
+          target: 'channel',
+          destination_id: 'customers-id',
+          destination: 'customers',
+          project_slug: null,
+          approver_id: 'ada',
+          approver: 'Ada',
+          statements: [{ text: 'The launch moved to May.', source_ids: ['source'] }],
+          withheld: false,
+          created_at: at,
+          expires_at: '2026-11-23T12:00:00Z',
+        },
+      ],
+    },
+    [],
+    [workspace],
+  )[0]!
+
+it.each([
+  ['a', 'approve'],
+  ['x', 'reject'],
+])('decides the selected draft using %s', async (key, decision) => {
+  const { calls } = await show([draft('draft')])
+  expect(screen.getByText('Draft to approve')).toBeVisible()
+  expect(screen.getByText('The launch moved to May.')).toBeVisible()
+  expect(screen.getByText(/Prepared by the rule “Customer update”/)).toBeVisible()
+  expect(screen.getAllByText('customers').length).toBeGreaterThan(0)
+  fireEvent.keyDown(document, { key })
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      path: `/api/v1/me/inbox/publications/draft/${decision}`,
+      body: null,
+    }),
+  )
+})
+
+it('says why an approved draft was not published', async () => {
+  await show([draft('stale')])
+  fireEvent.click(screen.getByRole('button', { name: /Approve/ }))
+  expect(
+    await screen.findByText('The rule changed or was paused after preparing it.'),
+  ).toBeVisible()
 })
 
 it('refreshes the open fact on a feed version change and uses the newly displayed version', async () => {

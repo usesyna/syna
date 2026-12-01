@@ -9,12 +9,14 @@
     "all": "Tutto",
     "people": "Menzioni e risposte",
     "review": "Da rivedere",
+    "approval": "Da approvare",
     "task": "Attività",
     "file": "Da archiviare"
   },
   "groups": {
     "people": "Menzioni e risposte",
     "review": "Fatti da rivedere",
+    "approval": "Bozze da approvare",
     "task": "Attività in scadenza",
     "file": "Catture e da archiviare"
   },
@@ -32,6 +34,36 @@
   "factChanged": "Il fatto è cambiato. Rileggilo prima di decidere.",
   "openSource": "Apri la fonte",
   "destination": "Se lo approvi, il fatto sarà disponibile in {{place}}, livello {{level}}, e Chiedi potrà usarlo nelle risposte.",
+  "approval": {
+    "heading": "Bozza da approvare",
+    "lead": "Preparata dalla regola “{{rule}}”. Non viene pubblicata finché non la approvi.",
+    "draft": "La bozza",
+    "withheld": "Non puoi più leggere tutto ciò da cui è stata preparata, quindi non viene mostrata. Rifiutala o lasciala scadere.",
+    "destination": "Destinazione",
+    "approver": "Approvazione di",
+    "deadline": "Scadenza",
+    "expires": "Scade {{when}}",
+    "hidden": {
+      "page": "Una pagina che non puoi aprire",
+      "channel": "Un canale che non puoi aprire"
+    },
+    "effect": {
+      "page": "Se la approvi, la regola scrive questo riepilogo nella pagina, con le sue fonti.",
+      "channel": "Se la approvi, la regola pubblica questo riepilogo nel canale, con le sue fonti."
+    },
+    "published": "Pubblicata",
+    "notPublished": "Approvata, ma non pubblicata",
+    "expired": "La scadenza è passata: questa bozza non può più essere pubblicata.",
+    "decided": "Su questa bozza è già stata presa una decisione.",
+    "reasons": {
+      "rule_changed": "La regola è stata modificata o messa in pausa dopo averla preparata.",
+      "owner_lost_access": "Chi possiede la regola non può più eseguirla.",
+      "destination_unavailable": "La destinazione non esiste più o non è raggiungibile.",
+      "sources_changed": "Una fonte è cambiata e potrebbe non poter più essere mostrata lì.",
+      "block_removed": "Il blocco della regola è stato rimosso dalla pagina.",
+      "failed": "Qualcosa è andato storto. I dettagli sono nel log del server."
+    }
+  },
   "personalCapture": "Cattura nel tuo spazio personale",
   "reply": "Rispondi",
   "replyTo": "Rispondi a {{name}}…",
@@ -47,5 +79,5 @@
   "failed": "Impossibile completare l’azione",
   "untitled": "Senza titolo",
   "caughtUp": "Sei in pari",
-  "empty": "Qui arrivano menzioni e risposte, commenti sulle tue pagine, fatti da rivedere, catture da archiviare e attività assegnate a te in scadenza."
+  "empty": "Qui arrivano menzioni e risposte, commenti sulle tue pagine, fatti da rivedere, bozze da approvare, catture da archiviare e attività assegnate a te in scadenza."
 }

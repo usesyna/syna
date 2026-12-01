@@ -1,4 +1,4 @@
-import { AtSign, FolderInput, GitCompareArrows, ListChecks, ShieldCheck } from 'lucide-react'
+import { AtSign, FileCheck, FolderInput, GitCompareArrows, ListChecks, ShieldCheck } from 'lucide-react'
 import { memo, useContext, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
@@ -43,7 +43,13 @@ import { Detail } from './Detail'
 import { kinds } from './feed'
 import type { Entry } from './feed'
 
-const icons = { people: AtSign, review: ShieldCheck, task: ListChecks, file: FolderInput }
+const icons = {
+  people: AtSign,
+  review: ShieldCheck,
+  approval: FileCheck,
+  task: ListChecks,
+  file: FolderInput,
+}
 export function InboxPage() {
   const inbox = useContext(InboxContext)!
   const shell = useContext(ShellPageContext)!
@@ -103,13 +109,14 @@ function Queue({
   const { tab, setTab, counts, countsError, retryCounts, loading } = useContext(InboxContext)!
   const { t: common } = useTranslation()
   const shell = useContext(ShellPageContext)!
-  const totals = { all: 0, review: 0, people: 0, task: 0, file: 0 }
+  const totals = { all: 0, review: 0, approval: 0, people: 0, task: 0, file: 0 }
   const workspaceCounts = new Map<string, number>()
   for (const row of counts ?? []) {
     if (!shell.allWorkspaces && row.workspace_id !== workspace.id) continue
     const fields = {
       all: row.count,
       review: row.review,
+      approval: row.approvals,
       people: row.people,
       task: row.visible_tasks,
       file: row.captures,
@@ -169,7 +176,7 @@ function Queue({
       : undefined
   const allowed = current ? actionsFor(current) : []
   const reviewAction = (action: (typeof allowed)[number]) =>
-    action === 'approve' || action === 'reject'
+    current?.kind === 'review' && (action === 'approve' || action === 'reject')
   function move(by: number) {
     if (!current) return
     const next = ordered[ordered.indexOf(current) + by]
@@ -532,6 +539,10 @@ const InboxRow = memo(function InboxRow({
                 date: formatDate(day + 'T12:00:00', i18n.language),
               })}
             </span>
+          ) : item.kind === 'approval' ? (
+            t('approval.expires', {
+              when: formatRelative(item.publication.expires_at, i18n.language),
+            })
           ) : (
             formatRelative(item.at, i18n.language)
           )}
