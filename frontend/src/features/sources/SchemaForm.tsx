@@ -249,7 +249,7 @@ export function SecretForm({
         })
         const isSaved = Boolean(saved[field.name]) && !cleared.includes(field.name)
         const value = values[field.name] ?? ''
-        const long = field.name.endsWith('_json')
+        const long = field.name.endsWith('_json') || field.name === 'ssh_private_key'
         const status = isSaved ? (
           <Badge tone="success">{t('secrets.set')}</Badge>
         ) : (

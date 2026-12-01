@@ -79,6 +79,21 @@
       }
     }
   },
+  "git": {
+    "config": {
+      "url": {
+        "title": "Repository address (HTTPS or SSH)",
+        "help": "Use https://host/owner/repo.git, ssh://git@host/owner/repo.git or git@host:owner/repo.git. Keep HTTPS credentials in the connection secrets. SSH needs a deploy key secret and trusts the server host key on first use."
+      }
+    },
+    "secrets": {
+      "ssh_private_key": {
+        "title": "SSH deploy key",
+        "help": "Paste the complete multiline private key, including its BEGIN and END lines. Use a read-only deploy key without a passphrase."
+      }
+    },
+    "actions": {}
+  },
   "github": {
     "config": {
       "repositories": {

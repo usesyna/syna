@@ -79,6 +79,21 @@
       }
     }
   },
+  "git": {
+    "config": {
+      "url": {
+        "title": "Indirizzo del repository (HTTPS o SSH)",
+        "help": "Usa https://host/owner/repo.git, ssh://git@host/owner/repo.git oppure git@host:owner/repo.git. Salva le credenziali HTTPS nei segreti della connessione. Per SSH serve una chiave di deploy nei segreti. Al primo collegamento Syna considera attendibile la chiave host del server."
+      }
+    },
+    "secrets": {
+      "ssh_private_key": {
+        "title": "Chiave di deploy SSH",
+        "help": "Incolla la chiave privata completa su più righe, comprese le righe BEGIN ed END. Usa una chiave di deploy con accesso in sola lettura e senza passphrase."
+      }
+    },
+    "actions": {}
+  },
   "github": {
     "config": {
       "repositories": {
