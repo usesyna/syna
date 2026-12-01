@@ -576,7 +576,7 @@ async def test_releases_are_published_ones_only():
     assert first.body == "Notes of v1.0.0"
     assert first.url == "https://github.com/octo/app/releases/tag/v1.0.0"
     assert first.created_at.isoformat() == "2026-03-01T09:00:00+00:00"
-    assert first.parent_external_id == f"{REPO_ID}:releases"
+    assert (first.parent_external_id, first.parent_is_scope) == (f"{REPO_ID}:releases", True)
     assert first.metadata == {"repository": "octo/app", "tag": "v1.0.0", "prerelease": False}
     assert second.metadata["prerelease"] is True
     assert result.cursor["repositories"]["octo/app"]["releases"] is True

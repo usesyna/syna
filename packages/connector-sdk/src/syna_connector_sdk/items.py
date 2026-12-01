@@ -60,6 +60,14 @@ class Item(BaseModel):
         default=None,
         description="The item this one replies to or belongs to (thread, commented issue).",
     )
+    parent_is_scope: bool = Field(
+        default=False,
+        description=(
+            "True when parent_external_id names a container the source never sends as an "
+            "item (a repository, a channel, a folder): it only groups items, so that deleting "
+            "it deletes them, and no item waits for it."
+        ),
+    )
     labels: tuple[str, ...] = ()
     restricted: bool = Field(
         default=False,

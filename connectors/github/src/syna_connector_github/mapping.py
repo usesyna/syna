@@ -128,6 +128,7 @@ def issue_item(
         updated_at=data["updated_at"],
         labels=[label["name"] for label in data.get("labels") or []],
         parent_external_id=repository_scope(repository.id),
+        parent_is_scope=True,
         restricted=restricted,
         metadata=metadata,
     )
@@ -160,6 +161,7 @@ def release_item(repository: Repository, data: dict[str, Any], *, restricted: bo
         author=_author(data.get("author")),
         created_at=data.get("published_at") or data.get("created_at"),
         parent_external_id=releases_scope(repository.id),
+        parent_is_scope=True,
         restricted=restricted,
         metadata={
             "repository": repository.full_name,

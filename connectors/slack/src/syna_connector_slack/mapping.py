@@ -173,6 +173,7 @@ class Renderer:
             created_at=moment(shown[0]["ts"]),
             updated_at=moment(max([float(m["ts"]) for m in shown] + edits)),
             parent_external_id=channel_item_id(channel.id),
+            parent_is_scope=True,
             labels=(channel.name,),
             restricted=self.restricted,
             metadata={

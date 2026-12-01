@@ -75,6 +75,8 @@ async def test_first_sync_imports_issues_pull_requests_and_comments():
     assert first_comment.type == "comment"
     assert first_comment.title is None
     assert first_comment.parent_external_id == bug.external_id
+    # A comment waits for its issue; an issue never waits for its repository.
+    assert (first_comment.parent_is_scope, bug.parent_is_scope) == (False, True)
     assert first_comment.url.endswith("#issuecomment-900")
     assert second_comment.parent_external_id == change.external_id
 

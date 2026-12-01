@@ -319,6 +319,7 @@ An `Item` is what Syna stores and searches.
 | `author`             | `Author(name=..., external_id=...)`.                                                   |
 | `created_at`, `updated_at` | Timezone-aware datetimes or ISO 8601 strings with an offset.                     |
 | `parent_external_id` | Ownership only: the issue of a comment, the first message of a thread. The parent may arrive later, or never. Deleting the parent deletes its children (see rule 5), so never use it for a loose link. |
+| `parent_is_scope`    | `True` when `parent_external_id` names a container you never emit as an item (a repository, a channel, a folder), only there so that deleting it deletes its items. A connection that routes items keeps a child of a real parent waiting until the parent arrives; a child of a scope is placed at once. Default `False`. |
 | `labels`             | Short tags from the source.                                                            |
 | `restricted`         | `True` when the source restricts the item more narrowly than the connection's scope. Default `False`. See "Content restricted in the source". |
 | `metadata`           | Anything else worth keeping, as JSON (state, assignees, channel).                      |

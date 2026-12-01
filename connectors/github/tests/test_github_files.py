@@ -165,7 +165,7 @@ def test_markdown_takes_its_title_from_the_first_heading_and_loses_its_front_mat
     assert item.body_format == "markdown"
     assert item.type == "document"
     assert item.external_id == f"{REPO_ID}:file:docs/intro.md"
-    assert item.parent_external_id == f"{REPO_ID}:files"
+    assert (item.parent_external_id, item.parent_is_scope) == (f"{REPO_ID}:files", True)
     assert item.url == "https://github.com/octo/app/blob/main/docs/intro.md"
     assert item.metadata == {
         "repository": "octo/app",

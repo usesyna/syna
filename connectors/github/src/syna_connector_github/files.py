@@ -200,6 +200,7 @@ def file_item(
         body_format=body_format,
         url=f"{repository.html_url}/blob/{quote(branch, safe='/')}/{quote(path, safe='/')}",
         parent_external_id=files_scope(repository.id),
+        parent_is_scope=True,
         restricted=restricted,
         metadata=metadata,
     )

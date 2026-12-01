@@ -118,7 +118,7 @@ async def test_first_sync_imports_every_supported_file():
         "parents": {POLICIES: ROOT},
     }
     assert {item.parent_external_id for item in result.upserts} == {ROOT, POLICIES}
-    assert leave.parent_external_id == POLICIES
+    assert (leave.parent_external_id, leave.parent_is_scope) == (POLICIES, True)
     run.assert_no_secret_leaked(result)
 
 

@@ -21,7 +21,7 @@ async def test_messages_without_replies_are_grouped_one_item_per_day():
     day = items[f"{GENERAL}:day:2026-03-02"]
     assert day.type == "message"
     assert day.title == "#general on 2026-03-02"
-    assert day.parent_external_id == GENERAL
+    assert (day.parent_external_id, day.parent_is_scope) == (GENERAL, True)
     assert day.restricted is False
     assert day.url == f"{CHANNEL}/p{at('2026-03-02', '09:00').replace('.', '')}"
     assert day.body == (

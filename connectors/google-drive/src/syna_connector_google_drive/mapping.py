@@ -155,6 +155,8 @@ def file_item(file: dict[str, Any], location: Location, content: Content) -> Ite
         updated_at=file.get("modifiedTime"),
         # Removing the folder removes the file (see the connector).
         parent_external_id=next(iter(file.get("parents") or []), None),
+        # Folders are never imported as items.
+        parent_is_scope=True,
         restricted=location.restricted,
         metadata=metadata,
     )
