@@ -1135,6 +1135,9 @@ async def test_an_item_routed_elsewhere_and_no_longer_restricted_is_offered_for_
 
     listed = await world.owner.client.get(url)
     assert [found["item_id"] for found in listed.json()] == [str(stored.id)]
+    # Where it is, and the level of the rule that filed it there, not the connection's.
+    [found] = listed.json()
+    assert (found["project_id"], found["proposed_level_rank"]) == (world.other_general, 10)
     response = await world.owner.client.post(f"{url}/{stored.id}/accept")
     assert response.status_code == 204, response.text
     assert (await items_of(db, connection_id))["1"].level_rank == 10

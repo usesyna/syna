@@ -1355,8 +1355,10 @@ async def _require_target(
 
 async def list_unrestricted(
     session: AsyncSession, principal: Principal, connection_id: uuid.UUID
-) -> list[tuple[RestrictedItem, MemoryItem]]:
-    """Items kept at the top level whose source no longer restricts them.
+) -> list[tuple[RestrictedItem, MemoryItem, int | None]]:
+    """Items kept at the top level whose source no longer restricts them, each with the
+    level accepting it would lower it to (see :func:`accept_unrestricted`), None when it
+    would stay where it is.
 
     Only those the caller can read are listed, wherever its rules filed them: their
     titles are content.
@@ -1376,8 +1378,27 @@ async def list_unrestricted(
             MemoryItem.connection_id == connection.id, MemoryItem.id.in_(lifted)
         )
     )
-    rows = [(lifted[item.id], item) for item in items]
+    found = list(items)
+    routed: dict[uuid.UUID, int] = {
+        row.item_id: row.level_rank
+        for row in await session.execute(
+            select(RoutedItem.item_id, RoutedItem.level_rank).where(
+                RoutedItem.item_id.in_([item.id for item in found])
+            )
+        )
+    }
+    rows = [
+        (lifted[item.id], item, _given_level(connection, routed.get(item.id), item))
+        for item in found
+    ]
     return sorted(rows, key=lambda row: (row[0].lifted_at, row[0].id), reverse=True)
+
+
+def _given_level(connection: Connection, routed: int | None, item: MemoryItem) -> int | None:
+    """The level an item was given before its source restricted it: the one of the rule
+    that filed it, otherwise the connection's; None when it is not below where it is."""
+    level_rank = connection.level_rank if routed is None else routed
+    return level_rank if level_rank is not None and level_rank < item.level_rank else None
 
 
 async def _lifted(
@@ -1409,8 +1430,8 @@ async def accept_unrestricted(
     routed = await session.scalar(
         select(RoutedItem.level_rank).where(RoutedItem.item_id == item_id)
     )
-    level_rank = connection.level_rank if routed is None else routed
-    if level_rank is not None and item.level_rank > level_rank:
+    level_rank = _given_level(connection, routed, item)
+    if level_rank is not None:
         await memory.lower_level(session, principal, item_id, level_rank)
     await session.delete(restriction)
     await session.flush()

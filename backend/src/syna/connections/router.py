@@ -492,7 +492,7 @@ async def list_unrestricted_items(
     Only the items the caller can read are listed. Results depend on your access.
     """
     rows = await service.list_unrestricted(session, principal, connection_id)
-    return [UnrestrictedItemOut.of(restriction, item) for restriction, item in rows]
+    return [UnrestrictedItemOut.of(*row) for row in rows]
 
 
 @router.post(

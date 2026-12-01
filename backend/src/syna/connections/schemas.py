@@ -511,16 +511,27 @@ class UnrestrictedItemOut(BaseModel):
     item_id: uuid.UUID
     title: str | None
     url: str | None
+    workspace_id: uuid.UUID = Field(description="Where it is: routing may have filed it there.")
+    project_id: uuid.UUID
     level_rank: int
+    proposed_level_rank: int | None = Field(
+        description=(
+            "The level accepting it lowers it to: the one the routing rule that filed it "
+            "gave it, otherwise the connection's. Null when it stays where it is."
+        )
+    )
     lifted_at: datetime | None = Field(description="When the source stopped restricting it.")
 
     @classmethod
-    def of(cls, restriction: RestrictedItem, item: MemoryItem) -> Self:
+    def of(cls, restriction: RestrictedItem, item: MemoryItem, proposed: int | None) -> Self:
         return cls(
             item_id=item.id,
             title=item.title,
             url=item.url,
+            workspace_id=item.workspace_id,
+            project_id=item.project_id,
             level_rank=item.level_rank,
+            proposed_level_rank=proposed,
             lifted_at=restriction.lifted_at,
         )
 
