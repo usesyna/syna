@@ -205,6 +205,37 @@ async def test_an_admin_cannot_redirect_a_webhook_above_their_clearance(world: W
     assert (listed["url"], listed["name"]) == (URL, "Board sync")
 
 
+async def test_an_address_no_longer_allowed_can_be_replaced_and_bad_ones_are_refused(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    operator = webhooks.allowlist
+    monkeypatch.setattr(webhooks, "allowlist", lambda: net.Allowlist.parse(["hooks.internal"]))
+    webhook = await create_webhook(world, url="http://hooks.internal/syna")
+    monkeypatch.setattr(webhooks, "allowlist", operator)
+    # The operator no longer allows the host: an admin replaces the address, or deletes it.
+    moved = await world.admin.client.patch(
+        f"/automation-webhooks/{webhook['id']}", json={"url": "https://hooks.example.com/new"}
+    )
+    assert moved.status_code == 200, moved.text
+    [changed] = await api.audit(world.owner, world.acme, action="automation_webhook.update")
+    assert changed["metadata"]["changes"]["host"] == {
+        "from": "hooks.internal",
+        "to": "hooks.example.com",
+    }
+    for malformed in ("https://hooks.example.com:99999/x", "https://[::1/x"):
+        refused = await world.admin.client.patch(
+            f"/automation-webhooks/{webhook['id']}", json={"url": malformed}
+        )
+        assert refused.status_code == 422, malformed
+        created = await world.admin.client.post(
+            f"/workspaces/{world.acme}/automation-webhooks",
+            json={"name": "Other", "url": malformed, "level_rank": 0},
+        )
+        assert created.status_code == 422, malformed
+    removed = await world.admin.client.delete(f"/automation-webhooks/{webhook['id']}")
+    assert removed.status_code == 204, removed.text
+
+
 # --- Rules ------------------------------------------------------------------
 
 

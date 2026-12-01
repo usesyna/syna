@@ -50,6 +50,7 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException, status
@@ -159,14 +160,22 @@ async def _ensure_confirmed(session: AsyncSession, principal: Principal) -> None
 
 
 async def _check_url(url: str) -> None:
+    """A new address: allowed by the destination rules now, and well formed."""
     try:
         await net.check_destination(url, allow=allowlist())
     except net.BlockedDestination as exc:
         raise _invalid("url_blocked", str(exc)) from None
+    except ValueError:
+        # A port out of range or a broken IPv6 authority.
+        raise _invalid("url_invalid", "The address is not a valid URL") from None
 
 
 def _host(url: str) -> str:
-    return net.check_url(url, allow=allowlist())
+    """The host of an address, for the audit: whatever the destination rules say of it now."""
+    try:
+        return urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
 
 
 async def _check_level(
