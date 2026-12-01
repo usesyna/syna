@@ -31225,6 +31225,104 @@
         "title": "RouteState",
         "type": "string"
       },
+      "RouteVia": {
+        "enum": [
+          "rule",
+          "default",
+          "parent",
+          "manual"
+        ],
+        "title": "RouteVia",
+        "type": "string"
+      },
+      "RoutedItemOut": {
+        "description": "Where an imported item went, and what sent it there.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "level_rank": {
+            "description": "Its level now.",
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rule that sent it; null when none did or the rule was removed since.",
+            "title": "Rule Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "via": {
+            "$ref": "#/components/schemas/RouteVia",
+            "description": "rule; default when no rule took it; parent when it followed its parent; manual when a person filed it from where it waited."
+          },
+          "workspace_id": {
+            "description": "Where the item is now.",
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "type",
+          "title",
+          "url",
+          "workspace_id",
+          "project_id",
+          "level_rank",
+          "via",
+          "rule_id",
+          "created_at"
+        ],
+        "title": "RoutedItemOut",
+        "type": "object"
+      },
       "RoutingPreviewOut": {
         "description": "How the conditions fare on the latest items of the connection the caller reads and\non the items waiting for a destination the caller may see.",
         "properties": {
@@ -51792,6 +51890,72 @@
           }
         ],
         "summary": "Retry Connection",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/connections/{connection_id}/routed-items": {
+      "get": {
+        "description": "Where the latest items of the connection went when they were imported, and which\nrule sent them there, newest first. Results depend on your access.",
+        "operationId": "list_routed_items",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoutedItemOut"
+                  },
+                  "title": "Response List Routed Items",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Routed Items",
         "tags": [
           "connections"
         ]

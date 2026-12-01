@@ -2259,6 +2259,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/connections/{connection_id}/routed-items': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Routed Items
+     * @description Where the latest items of the connection went when they were imported, and which
+     *     rule sent them there, newest first. Results depend on your access.
+     */
+    get: operations['list_routed_items']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/connections/{connection_id}/routing-rules': {
     parameters: {
       query?: never
@@ -22702,6 +22723,56 @@ export interface components {
      */
     RouteState: 'active' | 'pending' | 'paused'
     /**
+     * RouteVia
+     * @enum {string}
+     */
+    RouteVia: 'rule' | 'default' | 'parent' | 'manual'
+    /**
+     * RoutedItemOut
+     * @description Where an imported item went, and what sent it there.
+     */
+    RoutedItemOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string
+      /**
+       * Level Rank
+       * @description Its level now.
+       */
+      level_rank: number
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Rule Id
+       * @description The rule that sent it; null when none did or the rule was removed since.
+       */
+      rule_id: string | null
+      /** Title */
+      title: string | null
+      /** Type */
+      type: string
+      /** Url */
+      url: string | null
+      /** @description rule; default when no rule took it; parent when it followed its parent; manual when a person filed it from where it waited. */
+      via: components['schemas']['RouteVia']
+      /**
+       * Workspace Id
+       * Format: uuid
+       * @description Where the item is now.
+       */
+      workspace_id: string
+    }
+    /**
      * RoutingPreviewOut
      * @description How the conditions fare on the latest items of the connection the caller reads and
      *     on the items waiting for a destination the caller may see.
@@ -34245,6 +34316,46 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_routed_items: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RoutedItemOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
         headers: {
           [name: string]: unknown
         }
