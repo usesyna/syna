@@ -50,18 +50,24 @@ export function useApproveAction(itemId: string) {
 }
 
 const SECTION = /^##\s+action items\s*#*\s*$/i
+const TRANSCRIPT = /^##\s+transcript\s*#*\s*$/i
+const CHECKLIST = /^\s*[-*]\s+\[[ xX]\]\s/
 
 /**
  * The text of a meeting before and after its "Action items" section, the one the
- * server reads the proposals from: the list replaces it. Null when there is none.
+ * server reads the proposals from: the list replaces the checklist lines, and what
+ * else the section holds is kept. Null when there is none before the transcript.
  */
 export function aroundActionItems(body: string): { before: string; after: string } | null {
   const lines = body.split('\n')
+  const transcript = lines.findIndex((line) => TRANSCRIPT.test(line))
   const start = lines.findIndex((line) => SECTION.test(line))
-  if (start < 0) return null
+  if (start < 0 || (transcript >= 0 && transcript < start)) return null
   const next = lines.findIndex((line, index) => index > start && /^#{1,2}\s/.test(line))
+  const end = next < 0 ? lines.length : next
+  const rest = lines.slice(start + 1, end).filter((line) => !CHECKLIST.test(line))
   return {
     before: lines.slice(0, start).join('\n'),
-    after: next < 0 ? '' : lines.slice(next).join('\n'),
+    after: [...rest, ...lines.slice(end)].join('\n'),
   }
 }

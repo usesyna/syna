@@ -21,7 +21,11 @@ export function MeetingBody({ item }: { item: MemoryDetail }) {
   if (!parts) {
     return (
       <>
-        <Markdown>{item.body}</Markdown>
+        {item.body_format === 'markdown' ? (
+          <Markdown>{item.body}</Markdown>
+        ) : (
+          <p className="text-md leading-relaxed whitespace-pre-wrap">{item.body}</p>
+        )}
         {list}
       </>
     )

@@ -166,6 +166,9 @@ it('creates the row with the matched owner, a due date and a type once approved'
   expect(within(dialog).getByRole('combobox', { name: 'Assignee' })).toHaveValue('andrea')
   // A suspended member is not offered.
   expect(within(dialog).queryByRole('option', { name: 'Gone Away' })).not.toBeInTheDocument()
+  const title = within(dialog).getByLabelText('Title')
+  await user.clear(title)
+  await user.type(title, 'Fix the CSV export')
   await user.type(within(dialog).getByLabelText('Due date'), '2026-11-27')
   await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Type' }), 'bug')
   await user.click(within(dialog).getByRole('button', { name: 'Create issue' }))
@@ -176,7 +179,7 @@ it('creates the row with the matched owner, a due date and a type once approved'
     items: [
       {
         id: 'one',
-        title: 'Fix the export',
+        title: 'Fix the CSV export',
         values: { who: ['andrea'], when: '2026-11-27', kind: 'bug' },
       },
     ],
@@ -191,4 +194,16 @@ it('says when the owner of an action item is nobody of the workspace', async () 
   const dialog = await screen.findByRole('dialog')
   expect(within(dialog).getByText('Elena Villa is not a member of this workspace.')).toBeVisible()
   expect(within(dialog).getByRole('combobox', { name: 'Assignee' })).toHaveValue('')
+})
+
+it('keeps a long action usable and tells an ambiguous name from a stranger', async () => {
+  await i18n.changeLanguage('en')
+  const user = userEvent.setup()
+  const long = 'Prepare the answer. '.repeat(20).trim()
+  show([{ ...proposal, text: long, owner_name: 'Sara', user_id: null, owner_ambiguous: true }])
+  expect(await screen.findByText(/Sara · several members/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Create issue' }))
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText('Several members are called Sara. Choose one.')).toBeVisible()
+  expect(within(dialog).getByLabelText('Title')).toHaveValue(long.slice(0, 255))
 })

@@ -336,6 +336,9 @@
     "due": "Scadenza",
     "type": "Tipo",
     "visibility": "L'issue cita la riunione e non può essere letta da più persone della riunione stessa. Livello della riunione: {{level}}.",
-    "createdToast": "Issue {{name}} creata"
+    "createdToast": "Issue {{name}} creata",
+    "ambiguous": "più membri",
+    "ambiguousHelp": "Più membri si chiamano {{name}}. Scegline uno.",
+    "titleLabel": "Titolo"
   }
 }

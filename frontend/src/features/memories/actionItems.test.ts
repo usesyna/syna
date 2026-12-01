@@ -27,7 +27,9 @@ it('splits a meeting around its first level two Action items section', () => {
   expect(parts?.before).toContain('## Summary')
   expect(parts?.before).toContain('### Action items')
   expect(parts?.before).not.toContain('Fix the export')
-  expect(parts?.after.startsWith('## Transcript')).toBe(true)
+  expect(parts?.after).toContain('### Notes of the section')
+  expect(parts?.after).not.toContain('Still in the section')
+  expect(parts?.after).toContain('## Transcript')
   expect(parts?.after).toContain('Said out loud')
 })
 
@@ -40,4 +42,15 @@ it('keeps the whole text when the section is the last one', () => {
 
 it('finds nothing in a text without the section', () => {
   expect(aroundActionItems('## Summary\nText')).toBeNull()
+})
+
+it('keeps what the section holds besides its checklist', () => {
+  const parts = aroundActionItems(
+    '## Action items\n- [ ] One\nLonger words of one.\n- [x] Two\n## Next',
+  )
+  expect(parts?.after).toBe('Longer words of one.\n## Next')
+})
+
+it('does not look for the section inside the transcript', () => {
+  expect(aroundActionItems('## Transcript\n\n## Action items\n- [ ] Said out loud')).toBeNull()
 })

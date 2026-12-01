@@ -336,6 +336,9 @@
     "due": "Due date",
     "type": "Type",
     "visibility": "The issue cites the meeting and is never more widely readable than it. Meeting level: {{level}}.",
-    "createdToast": "Issue {{name}} created"
+    "createdToast": "Issue {{name}} created",
+    "ambiguous": "several members",
+    "ambiguousHelp": "Several members are called {{name}}. Choose one.",
+    "titleLabel": "Title"
   }
 }

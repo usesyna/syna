@@ -27,6 +27,9 @@ import { useToast } from '@/lib/toast'
 import { useApproveAction } from './actionItems'
 import type { ActionProposal, MeetingActions as Proposals } from './actionItems'
 
+/** The longest title of a row. */
+const TITLE_MAX = 255
+
 /**
  * The action items of a meeting. They are proposals: each one waits until a person
  * who can edit a tracker approves it, and that person's approval creates the row.
@@ -75,13 +78,20 @@ export function MeetingActions({
                 {item.done ? <Check aria-hidden className="size-3 stroke-[2.4]" /> : null}
               </span>
               <span className="min-w-0 flex-1">
-                <span className={cn('block font-medium text-fg', item.done && 'text-fg-muted')}>
+                <span
+                  className={cn(
+                    'block font-medium break-words text-fg',
+                    item.done && 'text-fg-muted',
+                  )}
+                >
                   {item.text}
                 </span>
                 {item.owner_name ? (
                   <span className="block text-xs text-fg-subtle">
                     {item.owner_name}
-                    {item.user_id ? null : ` · ${t('actions.notMember')}`}
+                    {item.user_id
+                      ? null
+                      : ` · ${t(item.owner_ambiguous ? 'actions.ambiguous' : 'actions.notMember')}`}
                   </span>
                 ) : null}
               </span>
@@ -108,7 +118,7 @@ export function MeetingActions({
       </ul>
       <Dialog open={creating !== null} onOpenChange={(open) => !open && setCreating(null)}>
         <DialogContent className="w-150">
-          {creating ? (
+          {creating && canCreate ? (
             <CreateIssue
               itemId={itemId}
               levelRank={levelRank}
@@ -146,10 +156,12 @@ function CreateIssue({
   const approve = useApproveAction(itemId)
 
   const [databaseId, setDatabaseId] = useState(proposals.targets[0]!.id)
+  const [title, setTitle] = useState(proposal.text.slice(0, TITLE_MAX))
   const [assignee, setAssignee] = useState(proposal.user_id ?? '')
   const [due, setDue] = useState('')
   const [type, setType] = useState<string | undefined>(undefined)
-  const target = proposals.targets.find((entry) => entry.id === databaseId)!
+  // The tracker may leave the list while the form is open: the first one takes its place.
+  const target = proposals.targets.find((entry) => entry.id === databaseId) ?? proposals.targets[0]!
   const chosenType = type ?? target.type_options[0]?.id
 
   function submit(event: FormEvent) {
@@ -159,7 +171,7 @@ function CreateIssue({
     if (due && target.due_property_id) values[target.due_property_id] = due
     if (chosenType && target.type_property_id) values[target.type_property_id] = chosenType
     approve.mutate(
-      { databaseId, id: proposal.id, title: proposal.text, values },
+      { databaseId: target.id, id: proposal.id, title: title.trim(), values },
       {
         onSuccess: ({ rows }) => {
           notify({ title: t('actions.createdToast', { name: rows[0]?.key ?? rows[0]?.title }) })
@@ -176,7 +188,7 @@ function CreateIssue({
         {approve.isError ? <FormAlert>{errorMessage(approve.error)}</FormAlert> : null}
         <FormField label={t('actions.tracker')}>
           <Select
-            value={databaseId}
+            value={target.id}
             onChange={(event) => {
               setDatabaseId(event.target.value)
               setType(undefined)
@@ -192,13 +204,21 @@ function CreateIssue({
             })}
           </Select>
         </FormField>
-        <p className="text-md font-semibold text-fg">{proposal.text}</p>
+        <FormField label={t('actions.titleLabel')}>
+          <Input
+            value={title}
+            maxLength={TITLE_MAX}
+            onChange={(event) => setTitle(event.target.value)}
+          />
+        </FormField>
         <div className="grid gap-4 sm:grid-cols-3">
           <FormField
             label={t('actions.assignee')}
             help={
               proposal.owner_name && !proposal.user_id
-                ? t('actions.unmatched', { name: proposal.owner_name })
+                ? t(proposal.owner_ambiguous ? 'actions.ambiguousHelp' : 'actions.unmatched', {
+                    name: proposal.owner_name,
+                  })
                 : undefined
             }
           >
@@ -237,7 +257,12 @@ function CreateIssue({
         <DialogClose asChild>
           <Button>{tCommon('ui.cancel')}</Button>
         </DialogClose>
-        <Button type="submit" variant="primary" loading={approve.isPending}>
+        <Button
+          type="submit"
+          variant="primary"
+          loading={approve.isPending}
+          disabled={!title.trim()}
+        >
           <Plus aria-hidden />
           {t('actions.create')}
         </Button>
