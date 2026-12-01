@@ -698,6 +698,28 @@ async def test_forms_migration_downgrades_without_losing_ordinary_rows(world: Wo
         await asyncio.to_thread(command.upgrade, config, "head")
 
 
+async def test_page_view_downgrade_leaves_only_the_views_of_databases(world: World) -> None:
+    from .test_database_block_views import block_view
+    from .test_whiteboards_embedding import page as new_host
+
+    host = await new_host(world.editor, world.general, "Host", level_rank=0)
+    database = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    own = await block_view(world.editor, database, host["id"])
+    config = Config(BACKEND_DIR / "alembic.ini")
+    previous = ScriptDirectory.from_config(config).get_revision("7c2e19b4d05a").down_revision
+    try:
+        await asyncio.to_thread(command.downgrade, config, previous)
+        async with engine.connect() as connection:
+            left = await connection.scalars(
+                text("SELECT id::text FROM database_views WHERE database_id = :id"),
+                {"id": database["id"]},
+            )
+            assert left.all() == [database["views"][0]["id"]]
+            assert own["id"] != database["views"][0]["id"]
+    finally:
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
 async def test_whiteboard_icon_downgrade_drops_the_column(world: World) -> None:
     board = await create_whiteboard(world.owner, world.general, "Roadmap", icon="🚀")
     config = Config(BACKEND_DIR / "alembic.ini")
