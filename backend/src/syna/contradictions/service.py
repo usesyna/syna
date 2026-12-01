@@ -732,20 +732,18 @@ async def count_open(
     *,
     workspace_id: uuid.UUID | None = None,
     project_id: uuid.UUID | None = None,
-    cap: int = 100,
 ) -> int:
-    """Open pairs the principal can resolve, up to ``cap``."""
+    """Open pairs the principal can resolve: the inbox adds them to its totals."""
     stmt, first, second, editor = _visible(
         principal, workspace_id=workspace_id, project_id=project_id
     )
-    capped = (
+    pairs = (
         _filtered(stmt, first, second, Status.OPEN)
         .where(editor)
         .with_only_columns(FactContradiction.id)
-        .limit(cap)
         .subquery()
     )
-    return await session.scalar(select(func.count()).select_from(capped)) or 0
+    return await session.scalar(select(func.count()).select_from(pairs)) or 0
 
 
 async def get_pair(

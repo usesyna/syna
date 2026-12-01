@@ -89,7 +89,7 @@ async def count_contradictions(
     workspace_id: uuid.UUID | None = None,
     project_id: uuid.UUID | None = None,
 ) -> ContradictionCount:
-    """Open contradictions the caller can resolve, at most 100."""
+    """Open contradictions the caller can resolve."""
     count = await service.count_open(
         session, principal, workspace_id=workspace_id, project_id=project_id
     )

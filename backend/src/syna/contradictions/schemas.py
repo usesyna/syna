@@ -87,7 +87,7 @@ class ContradictionPage(BaseModel):
 
 
 class ContradictionCount(BaseModel):
-    count: int = Field(description="Open contradictions the caller can resolve, at most 100.")
+    count: int = Field(description="Open contradictions the caller can resolve.")
 
 
 class ContradictionResolve(BaseModel):

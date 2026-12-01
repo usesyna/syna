@@ -785,3 +785,12 @@ async def test_an_open_pair_of_a_fact_set_aside_elsewhere_is_not_offered(
     # The decision itself is still read.
     response = await world.owner.client.get(f"/memory/contradictions/{elsewhere['id']}")
     assert response.status_code == 200, response.text
+
+
+async def test_the_count_is_exact(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    install_embeddings(monkeypatch)
+    for _ in range(15):
+        await fact(world.owner, world.general, THIRTY)
+    await run_jobs()
+    # Fifteen copies of one text: 105 pairs of duplicates, each counted, past any page.
+    assert await count(world.owner) == 105
