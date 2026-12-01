@@ -44,7 +44,7 @@ function isEmptyParagraph(block: AnyBlock | undefined): boolean {
 }
 
 /** Puts the block where the slash menu was opened: in place of an empty line, else after it. */
-function place(editor: PageEditor, anchorId: string, block: NewBlock): string | null {
+export function place(editor: PageEditor, anchorId: string, block: NewBlock): string | null {
   const anchor = editor.getBlock(anchorId)
   const last = editor.document[editor.document.length - 1]
   if (!anchor && !last) return null

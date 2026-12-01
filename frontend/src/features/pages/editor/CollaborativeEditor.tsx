@@ -18,6 +18,9 @@ import { LivingBlockHost } from '@/features/automations/living/LivingBlockHost'
 import { EmbedHost } from '@/features/embeds/EmbedHost'
 import { WhiteboardOverlay } from '@/features/embeds/WhiteboardOverlay'
 import { projectActivityEdited } from '@/features/projects/activityEvents'
+import { useSyncedBlocksEnabled } from '@/features/syncedBlocks/api'
+import { syncedBlockSlashItems } from '@/features/syncedBlocks/slash'
+import { SyncedBlockHost } from '@/features/syncedBlocks/SyncedBlockHost'
 import { pageKeys } from '../api'
 import type { PageOut } from '../api'
 import { watchSync } from '../page/watchSync'
@@ -307,6 +310,7 @@ function BoundEditor({
             <ReferenceMenu />
             <LivingBlockHost />
             <EmbedHost />
+            <SyncedBlockHost />
             <WhiteboardOverlay />
             {suggestionMenus.map((menu) => (
               <SuggestionMenuController
@@ -335,11 +339,13 @@ function EditorSlashMenu({
 }) {
   const { t } = useTranslation('pages')
   const writing = useWritingControls()
+  const synced = useSyncedBlocksEnabled()
   return (
     <SuggestionMenuController
       triggerCharacter="/"
       getItems={async (query) => {
         const items = slashMenuItems(editor, t, pageId, createSubPage, openTemplates)
+        if (synced) items.push(...syncedBlockSlashItems(editor, pageId))
         if (writing?.enabled && writing.editable) {
           items.push(
             {
