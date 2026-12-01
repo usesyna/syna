@@ -329,6 +329,23 @@ describe('narrowing the results', () => {
     )
   })
 
+  it('keeps a result type chosen before the pause, with the words typed', () => {
+    const input = renderPage('/search?q=okta')
+    vi.useFakeTimers()
+    try {
+      fireEvent.change(input, { target: { value: 'okta rollout' } })
+      const types = screen.getByRole('group', { name: 'Result type' })
+      fireEvent.click(within(types).getByRole('button', { name: 'Facts 1' }))
+      expect(url().get('kind')).toBe('fact')
+      expect(url().get('q')).toBe('okta rollout')
+      act(() => void vi.advanceTimersByTime(200))
+      expect(url().get('kind')).toBe('fact')
+      expect(url().get('q')).toBe('okta rollout')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps the filters of a link, shown while they narrow and removable', () => {
     renderPage('/search?q=okta&source=jira&date=month')
     const filters = screen.getByRole('group', { name: 'Narrow the results' })

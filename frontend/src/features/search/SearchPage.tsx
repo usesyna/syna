@@ -147,6 +147,16 @@ export function SearchPage() {
     }, TYPING_MS)
   }
   /**
+   * Narrows or widens the results: words still waiting for the pause go with the change, in
+   * one change of the address, as typed now.
+   */
+  const refine = (change: Partial<SearchState>) => {
+    clearTimeout(typingTimer.current)
+    const { q, filters } = parseOperators(draft)
+    setDraft(q)
+    update({ ...filters, ...change, q })
+  }
+  /**
    * Searches for a value at once: Enter, a recent search, an example, clearing. A recent
    * search or an example (`fresh`) replaces the filters its operators can set, so one left
    * from the previous search does not slip in.
@@ -372,11 +382,11 @@ export function SearchPage() {
               <ChevronDown aria-hidden className={cn(iconXs, 'shrink-0 text-fg-subtle')} />
             </Button>
           </ScopePicker>
-          {state.q || filters.length ? <FilterChips state={state} onChange={update} /> : null}
+          {state.q || filters.length ? <FilterChips state={state} onChange={refine} /> : null}
           <span className="ml-auto text-xs text-fg-subtle max-sm:hidden">{t('scope.forThis')}</span>
         </div>
         {state.q || filters.length ? (
-          <KindTabs state={state} facets={first?.facets} total={total} onChange={update} />
+          <KindTabs state={state} facets={first?.facets} total={total} onChange={refine} />
         ) : null}
       </header>
 
@@ -463,7 +473,7 @@ export function SearchPage() {
               state={state}
               filters={filters}
               canWiden={multipleWorkspaces && !everywhere}
-              onChange={update}
+              onChange={refine}
             />
           )}
         </div>
