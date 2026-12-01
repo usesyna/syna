@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import permissions
 from syna.auth.models import User, UserKind
 from syna.connections.models import Connection, ConnectionScope, ConnectionState
 from syna.errors import ApiError
@@ -215,9 +216,12 @@ async def prep(session: AsyncSession, principal: Principal, item_id: uuid.UUID) 
         select(func.lower(User.email)).where(User.id == principal.user_id)
     )
     invited = _attendees(item, reader_email)
-    members = await _members_by_email(
-        session, item.workspace_id, {person["email"] for person in invited if person["email"]}
-    )
+    members: dict[str, uuid.UUID] = {}
+    # Who the members are is for members: a guest is told names and addresses only.
+    if await permissions.get_workspace_access(session, principal, item.workspace_id):
+        members = await _members_by_email(
+            session, item.workspace_id, {person["email"] for person in invited if person["email"]}
+        )
     attendees = []
     for person in invited:
         query = _query(person["name"]) or _query(person["email"])

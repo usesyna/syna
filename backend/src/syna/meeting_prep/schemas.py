@@ -23,7 +23,8 @@ class PrepAttendee(BaseModel):
     name: str | None
     email: str | None
     user_id: uuid.UUID | None = Field(
-        description="The member of the workspace with this email, when there is one."
+        description="The member of the workspace with this email, when there is one and the "
+        "caller is a member too: a guest is told names and addresses only."
     )
     response: str | None = Field(
         description="What they answered: `accepted`, `tentative`, `declined` or `needsAction`."
