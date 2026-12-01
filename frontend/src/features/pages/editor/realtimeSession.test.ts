@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 import { dropIdleDocuments } from '@/api/documentCache'
-import { realtimeSessions } from './realtimeSession'
+import { realtimeSessions, whenApplied } from './realtimeSession'
+import type { WebsocketProvider } from 'y-websocket'
 
 class Socket {
   static OPEN = 1
@@ -122,4 +123,29 @@ it('keeps a synced document warm without presence and discards it when access ch
   expect(replacement).not.toBe(first)
   expect(replacement.doc.getArray('blocks').toArray()).toEqual([])
   dropIdleDocuments()
+})
+
+it('tells when the server has applied the edits sent before, by its answer to a sync request', async () => {
+  const socket = new EventTarget() as EventTarget & { readyState: number; send: () => void }
+  const sent: Uint8Array[] = []
+  socket.readyState = WebSocket.OPEN
+  socket.send = (frame?: unknown) => void sent.push(frame as Uint8Array)
+  const doc = new Y.Doc()
+  const provider = { synced: true, ws: socket, doc } as unknown as WebsocketProvider
+  const answer = (...bytes: number[]) =>
+    socket.dispatchEvent(new MessageEvent('message', { data: Uint8Array.of(...bytes).buffer }))
+
+  let applied: boolean | undefined
+  void whenApplied(provider).then((done) => (applied = done))
+  // A request to sync from what this tab holds: step 1 of the sync protocol.
+  expect([...sent[0]!.subarray(0, 2)]).toEqual([0, 0])
+  answer(0, 2, 0) // an edit of someone else
+  answer(1, 0) // awareness
+  await Promise.resolve()
+  expect(applied).toBeUndefined()
+  answer(0, 1, 0) // step 2: everything sent before was applied
+  await vi.waitFor(() => expect(applied).toBe(true))
+
+  expect(await whenApplied({ ...provider, synced: false } as WebsocketProvider)).toBe(false)
+  doc.destroy()
 })

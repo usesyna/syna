@@ -122,17 +122,19 @@ export interface SyncedBlockMaking {
   anchorId?: string
   /** Blocks of text of the page, side by side: the new block takes their text and place. */
   replaceIds?: string[]
+  /** With `replaceIds`, their text as this person sees it: nothing is made from other text. */
+  seen?: { title: string; lines: string[] }
 }
 
 // The page's own edits reach the server through its room, apart from this request: a
 // block just written may not be there yet when it is asked for.
 const MISSING_RETRY_MS = 800
 
-function makeSyncedBlock({ pageId, anchorId, replaceIds }: SyncedBlockMaking) {
+function makeSyncedBlock({ pageId, anchorId, replaceIds, seen }: SyncedBlockMaking) {
   return unwrap(
     api.POST('/api/v1/pages/{page_id}/synced-blocks', {
       params: { path: { page_id: pageId } },
-      body: { anchor_id: anchorId ?? null, replace_ids: replaceIds ?? [] },
+      body: { anchor_id: anchorId ?? null, replace_ids: replaceIds ?? [], ...seen },
     }),
   )
 }
@@ -148,7 +150,11 @@ export function useCreateSyncedBlock() {
       try {
         return await makeSyncedBlock(making)
       } catch (error) {
-        if (!(isApiError(error, 409) && error.code === 'synced_block.blocks_missing')) throw error
+        const late =
+          isApiError(error, 409) &&
+          (error.code === 'synced_block.blocks_missing' ||
+            error.code === 'synced_block.blocks_changed')
+        if (!late) throw error
         await new Promise((resolve) => setTimeout(resolve, MISSING_RETRY_MS))
         return makeSyncedBlock(making)
       }

@@ -101,6 +101,43 @@ function sendPageEdit(
   })
 }
 
+// How long to wait for the server to answer a request to sync.
+const APPLIED_TIMEOUT_MS = 5_000
+
+/**
+ * Resolves true once the server has applied every edit this tab sent before the call: it
+ * answers a request to sync (step 1) only after the messages that came before it, with step
+ * 2. False when it cannot tell (offline, closed, no answer in time).
+ */
+export function whenApplied(provider: WebsocketProvider): Promise<boolean> {
+  const socket = provider.ws
+  if (!provider.synced || socket?.readyState !== WebSocket.OPEN) return Promise.resolve(false)
+  const vector = Y.encodeStateVector(provider.doc)
+  const frame = new Uint8Array([0, 0, ...lengthBytes(vector.length), ...vector])
+  return new Promise((resolve) => {
+    const timeout = setTimeout(() => finish(false), APPLIED_TIMEOUT_MS)
+    const closed = () => finish(false)
+    function finish(applied: boolean) {
+      clearTimeout(timeout)
+      socket!.removeEventListener('close', closed)
+      socket!.removeEventListener('message', received)
+      resolve(applied)
+    }
+    function received(event: MessageEvent) {
+      if (!(event.data instanceof ArrayBuffer)) return
+      const data = new Uint8Array(event.data)
+      if (data[0] === 0 && data[1] === 1) finish(true)
+    }
+    socket.addEventListener('close', closed)
+    socket.addEventListener('message', received)
+    try {
+      socket.send(frame)
+    } catch {
+      finish(false)
+    }
+  })
+}
+
 export function sendAnswerInsertion(
   provider: WebsocketProvider,
   proposal: string,
