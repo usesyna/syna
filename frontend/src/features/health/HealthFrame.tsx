@@ -14,7 +14,8 @@ const segment = cn(
   'aria-[current=page]:bg-raised aria-[current=page]:text-fg aria-[current=page]:shadow-[var(--shadow-control),inset_0_0_0_1px_var(--glass-divider)]',
 )
 
-/** The two halves of knowledge health: pages gone stale, and questions with no answer. */
+/** The parts of knowledge health: pages gone stale, questions with no answer, facts that
+ * disagree. */
 export function HealthNav() {
   const { t } = useTranslation('health')
   const workspace = useCurrentWorkspace()
@@ -36,6 +37,13 @@ export function HealthNav() {
         className={segment}
       >
         {t('nav.questions')}
+      </NavLink>
+      <NavLink
+        to={scope ? `${pages}/contradictions` : healthPaths.contradictions(workspace.slug)}
+        end
+        className={segment}
+      >
+        {t('nav.contradictions')}
       </NavLink>
     </nav>
   )

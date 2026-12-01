@@ -10,7 +10,7 @@ import {
   ShieldOff,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { ApiError } from '@/api/client'
@@ -53,8 +53,11 @@ const choices: { key: Resolution; icon: typeof Check }[] = [
   { key: 'merge', icon: Layers },
 ]
 
-/** The review queue of facts that disagree, one pair at a time, and the decisions taken. */
-export function ContradictionsPage() {
+/**
+ * The review queue of facts that disagree, one pair at a time, and the decisions taken.
+ * Under review by default; knowledge health shows it with its own navigation and title.
+ */
+export function ContradictionsPage({ nav, section }: { nav?: ReactNode; section?: string } = {}) {
   const { t } = useTranslation('review')
   const workspace = useCurrentWorkspace()
   const scope = useProjectScope()
@@ -64,7 +67,7 @@ export function ContradictionsPage() {
   const [params, setParams] = useSearchParams()
   const history = params.get('view') === 'decisions'
   const queue = useContradictions(workspace.id, scope?.id, history ? 'resolved' : 'open')
-  useScopedTitle(t('title'), t('contradictions.title'))
+  useScopedTitle(section ?? t('title'), t('contradictions.title'))
 
   const all = useMemo(() => queue.data?.pages.flatMap((page) => page.items) ?? [], [queue.data])
   // A pair named in the link is read on its own when the loaded queue does not hold it:
@@ -97,7 +100,7 @@ export function ContradictionsPage() {
   return (
     <div className="w-full max-w-280 px-4 pt-6 pb-24 sm:px-8">
       <header className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <ReviewNav />
+        {nav ?? <ReviewNav />}
         <div className="ml-auto flex items-center gap-2">
           {!history && current ? (
             <span className="text-sm font-semibold text-fg tabular-nums" aria-live="polite">

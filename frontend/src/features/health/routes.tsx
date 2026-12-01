@@ -7,6 +7,12 @@ const health: RouteObject[] = [
     lazy: async () => ({ Component: (await import('./StalePagesPage')).StalePagesPage }),
   },
   {
+    path: 'health/contradictions',
+    lazy: async () => ({
+      Component: (await import('./ContradictionsHealthPage')).ContradictionsHealthPage,
+    }),
+  },
+  {
     path: 'health/unanswered',
     lazy: async () => ({
       Component: (await import('@/features/ask/UnansweredPage')).UnansweredPage,
@@ -15,7 +21,8 @@ const health: RouteObject[] = [
 ]
 
 /**
- * Knowledge health (pages gone stale, questions without an answer) is a tab of
+ * Knowledge health (pages gone stale, questions without an answer, facts that
+ * disagree) is a tab of
  * "All projects" and of each project: the projects feature mounts these routes.
  */
 export const healthTool = { workspace: health, project: health }
