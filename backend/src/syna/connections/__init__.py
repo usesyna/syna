@@ -32,8 +32,10 @@ item through the audited lowering of the memory). Each run writes one audit
 event with its totals, never one per item.
 
 Webhooks arrive on ``POST /api/v1/hooks/{hook_id}``: the connector
-authenticates the raw body, the delivery id drops replays, and a job writes
-the items through the same path as a sync.
+authenticates the raw body, the delivery id or the replay key (what the source
+signed) drops replays, and a job writes the items through the same path as a sync.
+A run and a delivery record where what they wrote, held or removed went: their
+totals are shown only to who reads all of it.
 
 Routing (``syna.connections.routing``, saved through ``syna.connections.rules``)
 ------------------------------------------------------------------------------
@@ -49,8 +51,11 @@ the rules stops the sync running with the old ones. An instance connection,
 managed by instance admins in a browser session, may have no project: what no
 rule takes, and what a pending or paused rule takes, waits as an unrouted item
 outside the memory, in one workspace, until a rule or an admin there files it
-(``rules.file_waiting_item``); it is forgotten after 30 days without news from
-the source. Each routed item is logged with the rule that placed it.
+(``rules.file_waiting_item``), at the level and privacy it was held with; a
+child waits for a parent the source has not sent yet, unless the source says
+the parent only names a scope (a repository, a channel); it is forgotten after
+30 days without news from the source. Each routed item is logged with the rule
+that placed it.
 
 For other domains
 -----------------
