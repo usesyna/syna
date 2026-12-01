@@ -256,6 +256,28 @@ async def test_changing_the_rule_withdraws_its_waiting_draft(
     assert ("automation_publication.withdraw", "success") in await audited(draft.id)
 
 
+async def test_an_approver_who_no_longer_edits_the_destination_cannot_approve(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor)
+    await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+    [card] = (await inbox(world.editor))["publications"]
+    member = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    assert (await world.owner.client.patch(member, json={"role": "viewer"})).status_code == 200
+
+    response = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert response.status_code == 403, response.text
+    assert response.json()["code"] == "inbox.publication_not_editor"
+    assert await rule_messages(db, channel) == []
+    [draft] = await drafts(rule)
+    assert draft.state is PublicationState.PENDING
+    rejected = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/reject")
+    assert rejected.status_code == 204, rejected.text
+
+
 async def test_a_draft_of_a_disabled_rule_is_not_published(world: World, db: AsyncSession) -> None:
     await only_defaults(world.acme)
     channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
@@ -476,9 +498,19 @@ async def test_the_audit_of_a_draft_is_listed_only_to_who_reads_its_channel(
 
 async def test_an_approver_is_a_member_who_reaches_the_destination(world: World) -> None:
     channel = await create_channel(world.admin, world.general, "board", level_rank=20)
+    lobby = await create_channel(world.admin, world.general, "lobby", level_rank=0)
     page = await create(world.admin, world.general, "Weekly")
     base = {"name": "Digest", "trigger": {"type": "manual"}}
     cases = [
+        (
+            {
+                "type": "digest",
+                "target": "channel",
+                "conversation_id": lobby["id"],
+                "approval": {"approver_id": str(world.viewer.id)},
+            },
+            "approver_access",
+        ),
         ({"type": "digest", "approval": {"approver_id": str(world.editor.id)}}, None),
         (
             {

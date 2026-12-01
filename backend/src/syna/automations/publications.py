@@ -32,7 +32,7 @@ from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.messaging import access as conversation_access
 from syna.pages import service as pages
-from syna.permissions import Principal
+from syna.permissions import Principal, Role
 from syna.search import service as search
 from syna.workspaces.models import Project, Workspace
 
@@ -277,6 +277,46 @@ async def _pending(
     return draft
 
 
+async def edits_destination(
+    session: AsyncSession,
+    approver: Principal,
+    *,
+    page_id: uuid.UUID | None,
+    conversation_id: uuid.UUID | None,
+) -> bool:
+    """Whether the person is an editor where a digest goes: of its page, or of the project
+    of its channel, which they read. Only then may they approve it."""
+    if page_id is not None:
+        found = await pages.find_page(session, approver, page_id)
+        return (
+            found is not None
+            and found.page.trashed_at is None
+            and found.access.role.at_least(Role.EDITOR)
+        )
+    if conversation_id is None:
+        return False
+    found_channel = await conversation_access.get_access(session, approver, conversation_id)
+    if found_channel is None or found_channel.conversation.project_id is None:
+        return False
+    project = await permissions.get_project_access(
+        session, approver, found_channel.conversation.project_id
+    )
+    return project is not None and project.role.at_least(Role.EDITOR)
+
+
+async def _require_editor(
+    session: AsyncSession, approver: Principal, draft: AutomationPublication
+) -> None:
+    if not await edits_destination(
+        session, approver, page_id=draft.page_id, conversation_id=draft.conversation_id
+    ):
+        raise ApiError(
+            403,
+            "inbox.publication_not_editor",
+            "Only an editor of where this draft goes can approve it",
+        )
+
+
 async def reject(session: AsyncSession, principal: Principal, publication_id: uuid.UUID) -> None:
     draft = await _pending(session, principal, publication_id)
     draft.state = PublicationState.REJECTED
@@ -291,6 +331,7 @@ async def approve(
 ) -> PublicationOutcome:
     """Approve the draft and publish it now, as its rule would have."""
     draft = await _pending(session, principal, publication_id)
+    await _require_editor(session, principal, draft)
     draft.state = PublicationState.APPROVED
     draft.decided_at = datetime.now(UTC)
     draft.decided_by = principal.user_id

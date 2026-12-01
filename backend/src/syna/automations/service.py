@@ -528,20 +528,16 @@ async def _check_references(
 async def _check_approver(
     session: AsyncSession, workspace_id: uuid.UUID, definition: RuleDefinition
 ) -> None:
-    """The approver of a digest is a member who edits its page, or reads its channel."""
+    """The approver of a digest is a member who edits where it goes: its page, or the
+    project of its channel, whose channel they read."""
     action = definition.action
     approver = await principal_of_user(session, action.approval.approver_id)
     if await permissions.get_workspace_access(session, approver, workspace_id) is None:
         raise _invalid("unknown_approver", "The approver must be a member of the workspace")
-    if action.page_id is not None:
-        found = await pages.find_page(session, approver, action.page_id)
-        if found is None or not found.access.role.at_least(Role.EDITOR):
-            raise _invalid("approver_access", "The approver must be able to edit the digest page")
-    elif (
-        action.conversation_id is not None
-        and await conversation_access.get_access(session, approver, action.conversation_id) is None
+    if not await publications.edits_destination(
+        session, approver, page_id=action.page_id, conversation_id=action.conversation_id
     ):
-        raise _invalid("approver_access", "The approver must be able to read the channel")
+        raise _invalid("approver_access", "The approver must be an editor of where the digest goes")
 
 
 async def _check_connection(
