@@ -87,7 +87,11 @@ export function HomeFeed({
   useEffect(() => {
     if (day.current === today) return
     day.current = today
-    void client.invalidateQueries({ queryKey: ['home', userId] })
+    // A request still on its way began yesterday: its answer must not settle the new day's feed.
+    const key = ['home', userId]
+    void client
+      .cancelQueries({ queryKey: key })
+      .then(() => client.invalidateQueries({ queryKey: key }))
   }, [client, today, userId])
   const actions = useHomeActions(userId)
   const queries = [query, ...(personal ? [inbox] : []), favourites]

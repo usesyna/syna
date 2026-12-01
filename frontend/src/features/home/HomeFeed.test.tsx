@@ -679,6 +679,46 @@ it('asks for the new day’s feed when Home stays open past midnight', async () 
   }
 })
 
+it('drops a Home request still loading at midnight and keeps the new day’s feed', async () => {
+  await i18n.changeLanguage('en')
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
+  try {
+    vi.setSystemTime(new Date(2026, 10, 23, 23, 59, 50))
+    const studio = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+    const reply = (excerpt: string) => ({
+      id: 'n1',
+      workspace_id: studio.id,
+      kind: 'direct_message',
+      source: { type: 'conversation', id: 'grace' },
+      target: { type: 'message', id: 'quote' },
+      thread_id: null,
+      place: null,
+      excerpt,
+      path: '/w/studio/messages/grace',
+      created_at: '2026-11-23T08:00:00Z',
+    })
+    let resolveFirst!: (response: Response) => void
+    const first = new Promise<Response>((resolve) => {
+      resolveFirst = resolve
+    })
+    const home = vi
+      .fn<() => Response | Promise<Response>>(() =>
+        Response.json({ ...empty, replies: [reply('Sent after midnight')] }),
+      )
+      .mockReturnValueOnce(first)
+    const client = renderHome([studio], home)
+    await waitFor(() => expect(home).toHaveBeenCalledTimes(1))
+    await act(() => vi.advanceTimersByTimeAsync(15_000))
+    await waitFor(() => expect(home).toHaveBeenCalledTimes(2))
+    resolveFirst(Response.json({ ...empty, replies: [reply('Sent before midnight')] }))
+    expect(await screen.findByText('Sent after midnight')).toBeVisible()
+    expect(screen.queryByText('Sent before midnight')).not.toBeInTheDocument()
+    client.clear()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('refreshes the shared Home feed once from the unfiltered briefing', async () => {
   await i18n.changeLanguage('en')
   const studio = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
