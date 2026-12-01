@@ -740,3 +740,37 @@ async def test_a_later_decision_keeping_both_is_not_opened_again(
     await service.check(uuid.UUID(first["id"]))
     assert await listed(world.owner) == []
     assert len(await listed(world.owner, status="resolved")) == 2
+
+
+async def test_an_open_pair_of_a_fact_set_aside_elsewhere_is_not_offered(
+    world: World, fake: FakeChat
+) -> None:
+    first, second = await pair(world, level_rank=0)
+    third = await fact(world.owner, world.general, THIRTY.replace("30", "90"), level_rank=0)
+    await run_jobs()
+    pairs = await listed(world.owner)
+    [elsewhere] = [
+        found
+        for found in pairs
+        if {entry["item"]["id"] for entry in found["facts"]} == {first["id"], third["id"]}
+    ]
+    [linked] = [
+        found
+        for found in pairs
+        if {entry["item"]["id"] for entry in found["facts"]} == {first["id"], second["id"]}
+    ]
+    # Another decision sets the first fact aside.
+    await resolve(
+        world.owner,
+        elsewhere["id"],
+        resolution="keep",
+        winner_id=third["id"],
+        revisions=revisions(elsewhere),
+    )
+    # A link to the other open pair of that fact offers no decision that would be refused.
+    response = await world.owner.client.get(f"/memory/contradictions/{linked['id']}")
+    assert response.status_code == 404
+    assert linked["id"] not in {found["id"] for found in await listed(world.owner)}
+    # The decision itself is still read.
+    response = await world.owner.client.get(f"/memory/contradictions/{elsewhere['id']}")
+    assert response.status_code == 200, response.text

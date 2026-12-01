@@ -651,10 +651,18 @@ def _visible(
 
 
 def _standing(first: type[MemoryItem], second: type[MemoryItem]) -> ColumnElement[bool]:
-    """A decision, or an open pair whose facts read as they were compared. An open pair
-    of a fact edited since is not: the edited fact is compared again. A decision stays
-    in the history, whatever became of the texts it was taken on."""
-    return or_(FactContradiction.status == Status.RESOLVED, current(first, second))
+    """A decision, or an open pair of two approved facts that read as they were
+    compared. An open pair of a fact edited since is not: the edited fact is compared
+    again; nor one of a fact rejected meanwhile, by another decision or a reviewer. A
+    decision stays in the history, whatever became of the texts it was taken on."""
+    return or_(
+        FactContradiction.status == Status.RESOLVED,
+        and_(
+            current(first, second),
+            first.review_status == ReviewStatus.APPROVED,
+            second.review_status == ReviewStatus.APPROVED,
+        ),
+    )
 
 
 def _filtered(
@@ -665,11 +673,7 @@ def _filtered(
 ) -> Select:
     stmt = stmt.where(_standing(first, second))
     if status is Status.OPEN:
-        stmt = stmt.where(
-            FactContradiction.status == Status.OPEN,
-            first.review_status == ReviewStatus.APPROVED,
-            second.review_status == ReviewStatus.APPROVED,
-        )
+        stmt = stmt.where(FactContradiction.status == Status.OPEN)
     elif status is Status.RESOLVED:
         stmt = stmt.where(FactContradiction.status == Status.RESOLVED)
     return stmt
@@ -740,7 +744,7 @@ async def get_pair(
     session: AsyncSession, principal: Principal, pair_id: uuid.UUID, *, outdated: bool = False
 ) -> Pair:
     """A pair the principal can read; with ``outdated``, also an open one whose facts
-    were edited since they were compared."""
+    were edited, or one of them rejected, since they were compared."""
     stmt, first, second, editor = _visible(principal)
     if not outdated:
         stmt = stmt.where(_standing(first, second))
