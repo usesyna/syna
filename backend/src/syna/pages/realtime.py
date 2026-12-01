@@ -851,6 +851,37 @@ class Room:
             editor_ids={editor for editor in editors if editor is not None},
         )
 
+    async def check_draft(self, session: AsyncSession, draft: Doc) -> None:
+        """Make ``draft``, the document with a change the room does not have yet, fit to be
+        stored, as :meth:`store` does with the document (see :meth:`RoomManager.write`)."""
+        for guard in document_guards:
+            await guard(session, self.page_id, draft)
+
+    async def persist_draft(
+        self,
+        session: AsyncSession,
+        draft: Doc,
+        state: bytes,
+        *,
+        editor_id: uuid.UUID | None,
+        agent_revision: service.AgentRevision | None,
+        restored_from_id: uuid.UUID | None,
+    ) -> int | None:
+        """Write ``draft`` (``state`` is its update), returning its new version or None when
+        the page is gone."""
+        text, snapshot = document.derive(draft)
+        return await service.store_content(
+            session,
+            self.page_id,
+            state=state,
+            text=text,
+            snapshot=snapshot,
+            editor_id=editor_id,
+            agent_revision=agent_revision,
+            restored_from_id=restored_from_id,
+            restore_via_cli=restored_from_id is not None and editor_id is None,
+        )
+
     @contextlib.contextmanager
     def pause_client_updates(self) -> Iterator[None]:
         """Keep incoming edits out of the content version about to be stored."""
@@ -1004,7 +1035,8 @@ class RoomManager:
         are stored together.
 
         Use ``draft_change`` in place of ``change`` when the edit needs to create other
-        rows in the same transaction. Only the committed document reaches the room.
+        rows in the same transaction, or must not stay in the room when its transaction
+        fails. Only the committed document reaches the room.
         """
         async with self.open(page_id) as room, room.lock:
             pause = agent_revision is not None or draft_change is not None
@@ -1064,24 +1096,19 @@ class RoomManager:
         record: Record | None = None,
         restored_from_id: uuid.UUID | None = None,
     ) -> int:
-        for guard in document_guards:
-            await guard(session, room.page_id, draft)
+        await room.check_draft(session, draft)
         state = draft.get_update()
         limit = get_settings().realtime_max_document_bytes
         if len(state) > limit:
             raise DocumentTooLarge(f"Document too large: the limit is {limit} bytes")
         update = draft.get_update(room.doc.get_state())
-        text, snapshot = document.derive(draft)
-        version = await service.store_content(
+        version = await room.persist_draft(
             session,
-            room.page_id,
-            state=state,
-            text=text,
-            snapshot=snapshot,
+            draft,
+            state,
             editor_id=editor_id,
             agent_revision=agent_revision,
             restored_from_id=restored_from_id,
-            restore_via_cli=restored_from_id is not None and editor_id is None,
         )
         if version is None:
             raise PageGone(room.page_id)

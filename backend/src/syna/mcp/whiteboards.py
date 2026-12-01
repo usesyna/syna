@@ -29,6 +29,7 @@ from typing import Annotated, Any, Literal, Self
 from pycrdt import Doc
 from pydantic import AliasChoices, Field, StringConstraints, model_validator
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.db import after_outer_commit
@@ -576,7 +577,9 @@ async def _draw[T](
     ``change`` runs on the document as it is at that moment, under the room's lock: what it
     checks still holds when the change is written. A refusal leaves the board as it was.
     ``report`` answers from the board's id and version and what ``change`` returned, once the
-    room committed it: kept for a retry with the call's key in the room's transaction.
+    room committed it: kept for a retry with the call's key in the room's transaction. With a
+    key, the room shows the change only once it is committed with it: a call lost before
+    leaves nothing in the room for a later save to write besides its retry.
     """
     found: WhiteboardAccess = await service.get_whiteboard(
         call.session, call.principal, whiteboard_id, Role.EDITOR, in_trash=False
@@ -590,12 +593,17 @@ async def _draw[T](
         result["written"] = board.save()
         return bool(result["written"])
 
+    async def draft(_: AsyncSession, doc: Doc) -> None:
+        write(doc)
+
+    keyed = call.idempotency_key is not None
     try:
         version, changed = await _room_write(
             call,
             rooms,
             found.whiteboard.id,
-            write,
+            None if keyed else write,
+            draft_change=draft if keyed else None,
             workspace_id=found.whiteboard.workspace_id,
             target_type="whiteboard",
             editor_id=found.access.user_id,

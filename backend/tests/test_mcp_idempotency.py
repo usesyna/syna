@@ -696,3 +696,39 @@ async def test_a_drawing_whose_store_failed_is_drawn_once_while_the_board_is_ope
             read = await ok(client, "get_whiteboard", whiteboard_id=board["id"])
 
     assert read.data["element_count"] == 1
+
+
+async def test_a_drawing_lost_before_its_room_commit_is_drawn_once_while_the_board_is_open(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        board = (await ok(client, "create_whiteboard", project_id=world.general, title="W")).data[
+            "whiteboard"
+        ]
+    arguments = {
+        "whiteboard_id": board["id"],
+        "elements": [{"kind": "sticky", "x": 0, "y": 0, "text": "Once"}],
+        "idempotency_key": "c",
+    }
+    principal = await _principal(token)
+    store = board_service.store_content
+    lost = [asyncio.CancelledError()]
+
+    async def lose_once(*args, **kwargs):
+        if lost:
+            # The process goes away before the room's transaction commits.
+            raise lost.pop()
+        return await store(*args, **kwargs)
+
+    monkeypatch.setattr(board_service, "store_content", lose_once)
+    async with board_rooms.open(uuid.UUID(board["id"])) as room:
+        with pytest.raises(asyncio.CancelledError):
+            await invoke(principal, tools.MCP, "add_whiteboard_elements", arguments)
+        assert not room.dirty
+        async with connect(token["token"]) as client:
+            again = await ok(client, "add_whiteboard_elements", **arguments)
+            read = await ok(client, "get_whiteboard", whiteboard_id=board["id"])
+
+    assert "replayed" not in again.data
+    assert read.data["element_count"] == 1

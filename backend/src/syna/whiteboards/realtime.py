@@ -89,6 +89,24 @@ class WhiteboardRoom(Room):
             editor_id=self.last_editor_id,
         )
 
+    async def check_draft(self, session: AsyncSession, draft: Doc) -> None:
+        await service.prune_stale_images(session, self.page_id, draft)
+
+    async def persist_draft(
+        self,
+        session: AsyncSession,
+        draft: Doc,
+        state: bytes,
+        *,
+        editor_id: uuid.UUID | None,
+        agent_revision: AgentRevision | None,
+        restored_from_id: uuid.UUID | None,
+    ) -> int | None:
+        text, snapshot = document.derive(draft)
+        return await service.store_content(
+            session, self.page_id, state=state, text=text, snapshot=snapshot, editor_id=editor_id
+        )
+
 
 class WhiteboardRoomManager(realtime.RoomManager):
     async def _load(self, page_id: uuid.UUID) -> Room:
