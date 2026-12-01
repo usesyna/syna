@@ -50864,7 +50864,7 @@
     },
     "/api/v1/capture/mail/inbound": {
       "post": {
-        "description": "Where a mail provider or relay posts each message it receives, as raw MIME.\n\nAuthenticated with the instance's inbound secret, as a Bearer token or the password\nof basic authentication. The answer never says what became of the mail.",
+        "description": "Where a mail provider or relay posts each message it receives, as raw MIME.\n\nAuthenticated with the instance's inbound secret, as a Bearer token or the password\nof basic authentication. The answer never says what became of the mail. A client that\ngave a wrong secret too often in the last minute waits (429 `capture.mail_throttled`).",
         "operationId": "receive_mail",
         "parameters": [
           {
@@ -50934,6 +50934,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
           }
         },
         "summary": "Receive Mail",

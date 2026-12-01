@@ -1778,7 +1778,8 @@ export interface paths {
      * @description Where a mail provider or relay posts each message it receives, as raw MIME.
      *
      *     Authenticated with the instance's inbound secret, as a Bearer token or the password
-     *     of basic authentication. The answer never says what became of the mail.
+     *     of basic authentication. The answer never says what became of the mail. A client that
+     *     gave a wrong secret too often in the last minute waits (429 `capture.mail_throttled`).
      */
     post: operations['receive_mail']
     delete?: never
@@ -33927,6 +33928,15 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }
