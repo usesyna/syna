@@ -4,6 +4,8 @@ The first sync lists the events of each chosen calendar in a window around today
 days back, more ahead). Later syncs ask only for what changed since the previous one
 (``updatedMin``, cancelled events included, which become deletions), plus the days that
 entered the window meanwhile. Recurring events are expanded: each occurrence is an item.
+An event moved out of the window is no longer among the changes inside it, so the changes
+are also asked for without a window, and the events now outside are placed by their time.
 """
 
 from collections.abc import AsyncIterator, Callable
@@ -23,13 +25,14 @@ from syna_connector_sdk import (
     Event,
     InvalidConfigurationError,
     ItemDelete,
+    ItemEvent,
     ItemUpsert,
     Manifest,
     Resource,
 )
 
 from .config import ACCOUNT, CalendarConfig, CalendarSecrets
-from .mapping import cancelled, event_item, external_id, skipped
+from .mapping import cancelled, event_item, external_id, skipped, span
 from .version import __version__
 
 API = "https://www.googleapis.com/calendar/v3"
@@ -173,6 +176,8 @@ class GoogleCalendarConnector(Connector[CalendarConfig, CalendarSecrets]):
             }
             async for event in self._items(ctx, calendar, changed):
                 yield event
+            async for event in self._moved_out(ctx, calendar, stored["updated_min"], start, end):
+                yield event
             if end > until:
                 # Days that entered the window since the previous sync, whenever their
                 # events were last changed.
@@ -180,21 +185,40 @@ class GoogleCalendarConnector(Connector[CalendarConfig, CalendarSecrets]):
                 async for event in self._items(ctx, calendar, entered):
                     yield event
 
+    async def _moved_out(
+        self, ctx: CalendarContext, calendar: str, updated_min: str, start: datetime, end: datetime
+    ) -> AsyncIterator[Event]:
+        """The events changed since the previous sync that now lie outside the window.
+
+        One moved past its end leaves Syna, and comes back with the days that enter the
+        window. One moved before its start is updated where it is, as the events that left
+        the window stay in Syna. A recurring series is not expanded here: its occurrences
+        inside the window are among the changes there, and one moved alone comes as an
+        event of its own.
+        """
+        changed = {"updatedMin": updated_min, "showDeleted": "true", "singleEvents": "false"}
+        async for event in self._events(ctx, calendar, changed):
+            begins, ends = span(event)
+            if event.get("recurrence") or begins is None or ends is None:
+                continue
+            if begins >= end:
+                yield ItemDelete(external_id(calendar, event["id"]))
+            elif ends <= start and (found := _event_of(calendar, event)):
+                yield found
+
     async def _items(
         self, ctx: CalendarContext, calendar: str, listing: dict[str, Any]
     ) -> AsyncIterator[Event]:
         async for event in self._events(ctx, calendar, listing):
-            if cancelled(event):
-                yield ItemDelete(external_id(calendar, event["id"]))
-            elif not skipped(event):
-                yield ItemUpsert(event_item(calendar, event))
+            if found := _event_of(calendar, event):
+                yield found
 
     async def _events(
         self, ctx: CalendarContext, calendar: str, listing: dict[str, Any]
     ) -> AsyncIterator[dict[str, Any]]:
         token = None
         while True:
-            params = {**listing, "singleEvents": "true", "maxResults": PAGE_SIZE}
+            params = {"singleEvents": "true", **listing, "maxResults": PAGE_SIZE}
             if token:
                 params["pageToken"] = token
             path = f"/calendars/{quote(calendar, safe='')}/events"
@@ -221,6 +245,14 @@ class GoogleCalendarConnector(Connector[CalendarConfig, CalendarSecrets]):
         self, ctx: CalendarContext, path: str, params: dict[str, Any], **kwargs: Any
     ) -> httpx.Response:
         return await self._client.request(ctx, "GET", f"{API}{path}", params=params, **kwargs)
+
+
+def _event_of(calendar: str, event: dict[str, Any]) -> ItemEvent | None:
+    if cancelled(event):
+        return ItemDelete(external_id(calendar, event["id"]))
+    if skipped(event):
+        return None
+    return ItemUpsert(event_item(calendar, event))
 
 
 def _signed_in(ctx: CalendarContext) -> None:

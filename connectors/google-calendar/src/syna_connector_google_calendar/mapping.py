@@ -5,7 +5,7 @@ written by whoever created it: it is kept as text and metadata, never read as in
 """
 
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from html.parser import HTMLParser
 from typing import Any
 
@@ -75,6 +75,23 @@ def _instant(value: dict[str, Any] | None) -> tuple[str | None, bool]:
     if value.get("date"):
         return date.fromisoformat(value["date"]).isoformat(), True
     return None, False
+
+
+def _moment(value: dict[str, Any] | None) -> datetime | None:
+    if not value:
+        return None
+    if value.get("dateTime"):
+        moment = datetime.fromisoformat(value["dateTime"])
+        return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+    if value.get("date"):
+        return datetime.combine(date.fromisoformat(value["date"]), time(), UTC)
+    return None
+
+
+def span(event: dict[str, Any]) -> tuple[datetime | None, datetime | None]:
+    """When an event starts and ends; an all-day event from midnight UTC of its days."""
+    begins = _moment(event.get("start"))
+    return begins, _moment(event.get("end")) or begins
 
 
 def _person(entry: dict[str, Any] | None) -> dict[str, Any] | None:

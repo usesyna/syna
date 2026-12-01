@@ -113,6 +113,7 @@ async def test_later_syncs_ask_for_changes_and_the_days_that_entered_the_window(
         params={"showDeleted": "true"},
         json=page(event("moved"), event("gone", status="cancelled")),
     )
+    source.add("GET", EVENTS, params={"showDeleted": "true", "singleEvents": "false"}, json=page())
     source.add("GET", EVENTS, json=page(event("new")))
     cursor = {
         "calendars": ["primary"],
@@ -122,7 +123,7 @@ async def test_later_syncs_ask_for_changes_and_the_days_that_entered_the_window(
     result = await connect(source).pull(cursor)
     assert [item.external_id for item in result.upserts] == ["primary/moved", "primary/new"]
     assert result.deletes == ["primary/gone"]
-    changed, entered = listings(source)
+    changed, _, entered = listings(source)
     assert changed == {
         "timeMin": "2026-11-01T08:00:00Z",
         "timeMax": "2027-01-29T08:00:00Z",
@@ -137,6 +138,54 @@ async def test_later_syncs_ask_for_changes_and_the_days_that_entered_the_window(
     )
     assert "updatedMin" not in entered
     assert result.cursor["updated_min"] == "2026-12-01T07:55:00Z"
+
+
+async def test_an_event_moved_out_of_the_window_leaves_or_is_updated_where_it_is():
+    def at(day: str, **over):
+        return {
+            "start": {"dateTime": f"{day}T10:00:00Z"},
+            "end": {"dateTime": f"{day}T11:00:00Z"},
+            **over,
+        }
+
+    source = MockSource()
+    add_token(source)
+    source.add("GET", EVENTS, params={"showDeleted": "true"}, json=page())
+    source.add(
+        "GET",
+        EVENTS,
+        params={"showDeleted": "true", "singleEvents": "false"},
+        json=page(
+            event("postponed", **at("2027-03-01")),
+            event("earlier", **at("2026-09-01")),
+            event("inside"),
+            event("series", recurrence=["RRULE:FREQ=WEEKLY"], **at("2027-03-01")),
+            event(
+                "across",
+                start={"dateTime": "2027-01-30T07:00:00Z"},
+                end={"dateTime": "2027-01-30T09:00:00Z"},
+            ),
+            event("day", start={"date": "2027-02-10"}, end={"date": "2027-02-11"}),
+            event("dropped", status="cancelled", **at("2026-09-02")),
+        ),
+    )
+    cursor = {
+        "calendars": ["primary"],
+        "updated_min": "2026-11-30T07:55:00Z",
+        "until": "2027-01-30T08:00:00Z",
+    }
+    result = await connect(source).pull(cursor)
+    # Past the end of the window it leaves Syna; before its start it is updated where it is.
+    assert result.deletes == ["primary/postponed", "primary/day", "primary/dropped"]
+    assert [item.external_id for item in result.upserts] == ["primary/earlier"]
+    assert result.upserts[0].metadata["start"] == "2026-09-01T10:00:00Z"
+    _, moved = listings(source)
+    assert moved == {
+        "updatedMin": "2026-11-30T07:55:00Z",
+        "showDeleted": "true",
+        "singleEvents": "false",
+        "maxResults": "250",
+    }
 
 
 async def test_changes_google_no_longer_keeps_list_the_window_again():
