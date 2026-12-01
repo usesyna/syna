@@ -39,8 +39,10 @@ export const sourceKeys = {
   audience: (connectionId: string, target?: AudienceTarget) =>
     ['connections', 'one', connectionId, 'audience', target ?? null] as const,
   rules: (connectionId: string) => ['connections', 'one', connectionId, 'rules'] as const,
-  preview: (connectionId: string, conditions: Partial<RouteConditions>) =>
-    ['connections', 'one', connectionId, 'rules', 'preview', conditions] as const,
+  preview: (connectionId: string, conditions: Partial<RouteConditions>, ruleId?: string) =>
+    ['connections', 'one', connectionId, 'rules', 'preview', conditions, ruleId ?? null] as const,
+  ruleAudience: (connectionId: string, ruleId: string) =>
+    ['connections', 'one', connectionId, 'rules', 'audience', ruleId] as const,
   unrouted: (connectionId: string) => ['connections', 'one', connectionId, 'unrouted'] as const,
   workspaceRules: (workspaceId: string) => ['connections', 'rules', workspaceId] as const,
   workspaceUnrouted: (workspaceId: string) => ['connections', 'unrouted', workspaceId] as const,
@@ -389,24 +391,57 @@ export function useRoutingRules(connectionId: string, enabled = true) {
   })
 }
 
-/** How conditions fare on the latest items of the connection the person reads. */
+/**
+ * How conditions fare on the latest items of the connection the person reads and on what
+ * waits there: what the rules above take first is counted apart. For a new rule every rule
+ * is above; for the rule ``ruleId``, those above it.
+ */
 export function useRoutingPreview(
   connectionId: string,
   conditions: Partial<RouteConditions>,
   enabled: boolean,
+  ruleId?: string,
 ) {
   return useQuery({
-    queryKey: sourceKeys.preview(connectionId, conditions),
+    queryKey: sourceKeys.preview(connectionId, conditions, ruleId),
     queryFn: () =>
       unwrap(
         api.POST('/api/v1/connections/{connection_id}/routing-rules/preview', {
           params: { path: { connection_id: connectionId } },
-          body: { conditions: conditions as RouteConditions },
+          body: { conditions: conditions as RouteConditions, rule_id: ruleId ?? null },
         }),
       ),
     enabled,
     staleTime: 30_000,
   })
+}
+
+/** Who reads what a rule files; refused to someone who cannot open its project. */
+export function useRuleAudience(connectionId: string, ruleId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: sourceKeys.ruleAudience(connectionId, ruleId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/connections/{connection_id}/routing-rules/{rule_id}/audience', {
+          params: { path: { connection_id: connectionId, rule_id: ruleId } },
+        }),
+      ),
+    enabled,
+    retry: false,
+  })
+}
+
+export function updateRoutingRule(
+  connectionId: string,
+  ruleId: string,
+  body: Schemas['RoutingRuleUpdate'],
+): Promise<RoutingRule> {
+  return unwrap(
+    api.PATCH('/api/v1/connections/{connection_id}/routing-rules/{rule_id}', {
+      params: { path: { connection_id: connectionId, rule_id: ruleId } },
+      body,
+    }),
+  )
 }
 
 export function createRoutingRule(

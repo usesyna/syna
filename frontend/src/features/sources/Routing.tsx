@@ -1,5 +1,5 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ExternalLink, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ExternalLink, Pencil, Trash2, Users } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -24,13 +24,17 @@ import {
   fileUnrouted,
   reorderRoutingRules,
   sourceKeys,
+  storeConnection,
+  updateConnection,
+  updateRoutingRule,
   useRoutingPreview,
   useRoutingRules,
+  useRuleAudience,
 } from './api'
 import type { Connection, RouteConditions, RoutingRule, UnroutedItem } from './api'
 import { clausesOf, conditionsOf, moved, ruleTargets } from './ruleClauses'
 import type { Clause, ClauseKind } from './ruleClauses'
-import { assignableLevels } from './target'
+import { AudiencePanel, assignableLevels } from './target'
 
 function Heading({ id, title, lead }: { id: string; title: ReactNode; lead?: ReactNode }) {
   return (
@@ -159,6 +163,9 @@ export function RulesSection({ connection }: { connection: Connection }) {
   })
   const busy = reorder.isPending || remove.isPending || accept.isPending
   const list = rules.data ?? []
+  // The rule whose editor or audience is open.
+  const [open, setOpen] = useState<string | null>(null)
+  const toggle = (key: string) => setOpen((value) => (value === key ? null : key))
   return (
     <section aria-labelledby="routing-title" className="grid gap-8">
       <div>
@@ -210,33 +217,42 @@ export function RulesSection({ connection }: { connection: Connection }) {
                     </Button>
                   ) : null}
                   <IconButton
+                    label={t('routing.audience')}
+                    icon={<Users aria-hidden className={iconSm} />}
+                    aria-pressed={open === `audience:${rule.id}`}
+                    onClick={() => toggle(`audience:${rule.id}`)}
+                  />
+                  <IconButton
+                    label={t('routing.edit')}
+                    icon={<Pencil aria-hidden className={iconSm} />}
+                    aria-pressed={open === `edit:${rule.id}`}
+                    disabled={busy}
+                    onClick={() => toggle(`edit:${rule.id}`)}
+                  />
+                  <IconButton
                     label={t('routing.remove')}
                     icon={<Trash2 aria-hidden className={iconSm} />}
                     disabled={busy}
                     onClick={() => remove.mutate(rule)}
                   />
                 </span>
+                {open === `audience:${rule.id}` ? (
+                  <div className="basis-full">
+                    <RuleAudience connection={connection} rule={rule} />
+                  </div>
+                ) : null}
+                {open === `edit:${rule.id}` ? (
+                  <div className="basis-full">
+                    <RuleComposer
+                      connection={connection}
+                      rule={rule}
+                      onDone={() => setOpen(null)}
+                    />
+                  </div>
+                ) : null}
               </li>
             ))}
-            <li className="flex flex-wrap items-center gap-x-4 border-b border-border py-3 text-sm">
-              <span className="w-[4.75rem] shrink-0" aria-hidden />
-              <p className="min-w-0 flex-1 basis-60 text-fg-muted">
-                {connection.project_id ? (
-                  <>
-                    {t('routing.restTo')}{' '}
-                    <Destination
-                      workspaceId={connection.workspace_id}
-                      projectId={connection.project_id}
-                    />
-                  </>
-                ) : (
-                  <>
-                    {t('routing.restWaits')}{' '}
-                    <Destination workspaceId={connection.workspace_id} projectId={null} />
-                  </>
-                )}
-              </p>
-            </li>
+            <Fallback connection={connection} />
           </ol>
         )}
       </div>
@@ -249,7 +265,16 @@ export function RulesSection({ connection }: { connection: Connection }) {
 
 const KINDS: ClauseKind[] = ['labels', 'field', 'item_types', 'authors', 'text']
 
-function RuleComposer({ connection }: { connection: Connection }) {
+function RuleComposer({
+  connection,
+  rule,
+  onDone,
+}: {
+  connection: Connection
+  /** The rule to change; a new rule without it. */
+  rule?: RoutingRule
+  onDone?: () => void
+}) {
   const { t } = useTranslation('sources')
   const { t: tCommon } = useTranslation()
   const notify = useToast()
@@ -264,10 +289,13 @@ function RuleComposer({ connection }: { connection: Connection }) {
     companies,
     (id) => projectLists[companies.findIndex((item) => item.id === id)]?.data,
   )
-  const [kind, setKind] = useState<ClauseKind>('labels')
-  const [field, setField] = useState('')
-  const [text, setText] = useState('')
-  const [chosen, setWorkspaceId] = useState<string | null>(null)
+  // A rule of several conditions keeps them: only its destination changes here.
+  const clauses = rule ? clausesOf(rule.conditions) : []
+  const editable = !rule || clauses.length === 1
+  const [kind, setKind] = useState<ClauseKind>(clauses[0]?.kind ?? 'labels')
+  const [field, setField] = useState(clauses[0]?.field ?? '')
+  const [text, setText] = useState(clauses[0]?.values.join(', ') ?? '')
+  const [chosen, setWorkspaceId] = useState<string | null>(rule?.workspace_id ?? null)
   const workspaceId =
     chosen ??
     (workspaces.some((item) => item.id === current.id) ? current.id : (workspaces[0]?.id ?? ''))
@@ -279,64 +307,88 @@ function RuleComposer({ connection }: { connection: Connection }) {
     useLevels(workspaceId || undefined).data ?? [],
     workspace ?? current,
   )
-  const [projectId, setProjectId] = useState('')
+  const [projectId, setProjectId] = useState(rule?.project_id ?? '')
   const project = projects.find((item) => item.id === projectId) ?? projects[0]
-  const [levelRank, setLevelRank] = useState<number | null>(null)
+  const [levelRank, setLevelRank] = useState<number | null>(rule?.level_rank ?? null)
   const level = levelRank ?? project?.default_level_rank
-  const conditions = conditionsOf(kind, text, field)
-  const preview = useRoutingPreview(connection.id, conditions ?? {}, conditions !== null)
-  const add = useMutation({
-    mutationFn: () =>
-      createRoutingRule(connection.id, {
+  const conditions = editable ? conditionsOf(kind, text, field) : (rule?.conditions ?? null)
+  const preview = useRoutingPreview(connection.id, conditions ?? {}, conditions !== null, rule?.id)
+  const save = useMutation({
+    mutationFn: () => {
+      const target = { project_id: project!.id, level_rank: level ?? null }
+      if (rule) {
+        return updateRoutingRule(connection.id, rule.id, {
+          ...(editable ? { conditions: conditions as RouteConditions } : {}),
+          ...target,
+        })
+      }
+      return createRoutingRule(connection.id, {
         conditions: (conditions ?? {}) as RouteConditions,
-        project_id: project!.id,
-        level_rank: level ?? null,
-      }),
-    onSuccess: (rule) => {
-      notify({ title: rule.state === 'pending' ? t('routing.addedPending') : t('routing.added') })
-      setText('')
-      setField('')
+        ...target,
+      })
+    },
+    onSuccess: (saved) => {
+      notify({
+        title: rule
+          ? t('routing.saved')
+          : saved.state === 'pending'
+            ? t('routing.addedPending')
+            : t('routing.added'),
+      })
+      if (!rule) {
+        setText('')
+        setField('')
+      }
+      onDone?.()
     },
     onSettled: refresh,
   })
   if (!workspaces.length) return null
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (project && conditions) add.mutate()
+    if (project && conditions) save.mutate()
   }
   return (
     <form onSubmit={submit} className="grid gap-4 rounded-md border border-border p-4">
-      <h3 className="text-md font-semibold">{t('routing.new')}</h3>
-      {add.isError ? <FormAlert>{errorMessage(add.error)}</FormAlert> : null}
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
-        <FormField label={t('routing.what')}>
-          <Select value={kind} onChange={(event) => setKind(event.target.value as ClauseKind)}>
-            {KINDS.map((item) => (
-              <option key={item} value={item}>
-                {t(`routing.kinds.${item}`)}
-              </option>
-            ))}
-          </Select>
-        </FormField>
-        <div className="grid gap-4 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
-          {kind === 'field' ? (
-            <FormField label={t('routing.field')} help={t('routing.fieldHelp')}>
+      <h3 className="text-md font-semibold">{rule ? t('routing.edit') : t('routing.new')}</h3>
+      {save.isError ? <FormAlert>{errorMessage(save.error)}</FormAlert> : null}
+      {editable ? (
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
+          <FormField label={t('routing.what')}>
+            <Select value={kind} onChange={(event) => setKind(event.target.value as ClauseKind)}>
+              {KINDS.map((item) => (
+                <option key={item} value={item}>
+                  {t(`routing.kinds.${item}`)}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
+            {kind === 'field' ? (
+              <FormField label={t('routing.field')} help={t('routing.fieldHelp')}>
+                <Input
+                  value={field}
+                  maxLength={64}
+                  onChange={(event) => setField(event.target.value)}
+                />
+              </FormField>
+            ) : null}
+            <FormField
+              label={t('routing.values')}
+              help={kind === 'text' ? t('routing.textHelp') : t('routing.valuesHelp')}
+              className={kind === 'field' ? undefined : 'sm:col-span-2'}
+            >
               <Input
-                value={field}
-                maxLength={64}
-                onChange={(event) => setField(event.target.value)}
+                value={text}
+                maxLength={500}
+                onChange={(event) => setText(event.target.value)}
               />
             </FormField>
-          ) : null}
-          <FormField
-            label={t('routing.values')}
-            help={kind === 'text' ? t('routing.textHelp') : t('routing.valuesHelp')}
-            className={kind === 'field' ? undefined : 'sm:col-span-2'}
-          >
-            <Input value={text} maxLength={500} onChange={(event) => setText(event.target.value)} />
-          </FormField>
+          </div>
         </div>
-      </div>
+      ) : (
+        <p className="text-sm text-fg-muted">{t('routing.conditionsKept')}</p>
+      )}
       <div className="grid gap-4 sm:grid-cols-3">
         <FormField label={t('routing.workspace')}>
           <Select
@@ -387,27 +439,154 @@ function RuleComposer({ connection }: { connection: Connection }) {
           {!conditions
             ? t('routing.previewIdle')
             : preview.data
-              ? preview.data.checked && !preview.data.matched
-                ? t('routing.previewNone', { count: preview.data.checked })
-                : t('routing.preview', {
-                    matched: preview.data.matched,
-                    count: preview.data.checked,
-                  })
+              ? [
+                  preview.data.checked && !preview.data.matched
+                    ? t('routing.previewNone', { count: preview.data.checked })
+                    : t('routing.preview', {
+                        matched: preview.data.matched,
+                        count: preview.data.checked,
+                      }),
+                  preview.data.taken_first
+                    ? t('routing.takenFirst', { count: preview.data.taken_first })
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' ')
               : null}
         </p>
+        {onDone ? (
+          <Button type="button" size="sm" variant="ghost" onClick={onDone}>
+            {t('routing.cancel')}
+          </Button>
+        ) : null}
         <Button
           type="submit"
           variant="primary"
           size="sm"
-          disabled={!conditions || !project || add.isPending}
+          disabled={!conditions || !project || save.isPending}
         >
-          {t('routing.add')}
+          {rule ? t('routing.save') : t('routing.add')}
         </Button>
       </div>
       {workspaceId !== connection.workspace_id ? (
         <p className="text-xs text-fg-subtle">{t('routing.otherWorkspace')}</p>
       ) : null}
     </form>
+  )
+}
+
+/** Who reads what a rule files, for those who can open its project. */
+function RuleAudience({ connection, rule }: { connection: Connection; rule: RoutingRule }) {
+  const { t } = useTranslation('sources')
+  const workspace = useWorkspaces().find((item) => item.id === rule.workspace_id)
+  const levels = useLevels(workspace ? rule.workspace_id : undefined).data ?? []
+  const audience = useRuleAudience(connection.id, rule.id, Boolean(workspace))
+  if (!workspace || audience.isError) {
+    return <p className="text-sm text-fg-muted">{t('routing.audienceHidden')}</p>
+  }
+  return <AudiencePanel audience={audience.data} levels={levels} workspace={workspace} />
+}
+
+/** For an instance source: where what no rule takes goes, and changing it. */
+function Fallback({ connection }: { connection: Connection }) {
+  const { t } = useTranslation('sources')
+  const notify = useToast()
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const workspaces = useWorkspaces().filter(
+    (item) => item.kind === 'company' && isAdminRole(item.role),
+  )
+  const [workspaceId, setWorkspaceId] = useState(connection.workspace_id)
+  const projects = (useProjects(open ? workspaceId : undefined).data ?? []).filter((item) =>
+    ['owner', 'admin', 'editor'].includes(item.role),
+  )
+  const [projectId, setProjectId] = useState(connection.project_id ?? '')
+  const save = useMutation({
+    mutationFn: () =>
+      updateConnection(connection.id, {
+        ...(workspaceId !== connection.workspace_id ? { workspace_id: workspaceId } : {}),
+        project_id: projectId || null,
+      }),
+    onSuccess: (saved) => {
+      storeConnection(queryClient, saved)
+      void queryClient.invalidateQueries({ queryKey: ['connections'] })
+      notify({ title: t('routing.fallbackSaved') })
+      setOpen(false)
+    },
+    onError: (error) =>
+      notify({ tone: 'error', title: t('routing.failed'), description: errorMessage(error) }),
+  })
+  const sentence = connection.project_id ? (
+    <>
+      {t('routing.restTo')}{' '}
+      <Destination workspaceId={connection.workspace_id} projectId={connection.project_id} />
+    </>
+  ) : (
+    <>
+      {t('routing.restWaits')}{' '}
+      <Destination workspaceId={connection.workspace_id} projectId={null} />
+    </>
+  )
+  return (
+    <li className="grid gap-3 border-b border-border py-3 text-sm">
+      <div className="flex flex-wrap items-center gap-x-4">
+        <span className="w-[4.75rem] shrink-0" aria-hidden />
+        <p className="min-w-0 flex-1 basis-60 text-fg-muted">{sentence}</p>
+        {connection.scope === 'instance' && !open ? (
+          <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+            {t('routing.changeFallback')}
+          </Button>
+        ) : null}
+      </div>
+      {open ? (
+        <form
+          className="grid gap-3 rounded-md border border-border p-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            save.mutate()
+          }}
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label={t('routing.workspace')}>
+              <Select
+                value={workspaceId}
+                onChange={(event) => {
+                  setWorkspaceId(event.target.value)
+                  setProjectId('')
+                }}
+              >
+                {workspaces.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label={t('routing.project')}>
+              <Select value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+                <option value="">{t('routing.toSort')}</option>
+                {projects.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="min-w-0 flex-1 basis-60 text-xs text-fg-subtle">
+              {t('routing.fallbackNote')}
+            </p>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
+              {t('routing.cancel')}
+            </Button>
+            <Button type="submit" size="sm" variant="primary" disabled={save.isPending}>
+              {t('routing.save')}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+    </li>
   )
 }
 

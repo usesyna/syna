@@ -202,7 +202,7 @@
       "instanceHelp": "Only instance admins manage it. Its routing rules send each item to a workspace and project; what none takes waits in this workspace to be sorted."
     },
     "personalOnly": "As an editor you connect personal sources: you manage them with your own credentials.",
-    "instanceFallback": "{{workspace}} is its fallback workspace: until you write the rules, and whenever none takes an item, items wait there to be sorted by its owners and admins. They are not in the memory until someone files them.",
+    "instanceFallback": "{{workspace}} is its fallback workspace: until you write the rules, and whenever none takes an item, items wait there to be sorted by its owners and admins. They are not in the memory until someone files them. You can change it, and its default project, from the routing of the source.",
     "sensitive": "Meetings often hold more than anyone would write down, so a higher level is suggested.",
     "draftNote": "Saved as a draft: you can leave and come back."
   },
@@ -799,7 +799,20 @@
     "addedPending": "Rule added: it waits for an admin of that workspace to accept it",
     "otherWorkspace": "A rule into another workspace waits until one of its admins accepts it. It files with your access: if you lose it, the rule stops and what it takes waits.",
     "incoming": "Rules from sources into this workspace",
-    "incomingLead": "Sources managed elsewhere that file here. A waiting rule files nothing until you accept it."
+    "incomingLead": "Sources managed elsewhere that file here. A waiting rule files nothing until you accept it.",
+    "edit": "Change rule",
+    "save": "Save rule",
+    "saved": "Rule saved: it applies to what comes from now on",
+    "cancel": "Cancel",
+    "conditionsKept": "This rule tests several things: they stay as they are, only where it files changes.",
+    "audience": "Who reads what it files",
+    "audienceHidden": "Only those who can open its project see who reads there.",
+    "takenFirst_one": "{{count}} more is taken first by a rule above.",
+    "takenFirst_other": "{{count}} more are taken first by a rule above.",
+    "changeFallback": "Change",
+    "toSort": "Waits to be sorted",
+    "fallbackSaved": "Saved: what comes from now on goes there",
+    "fallbackNote": "What already waits stays where it waits."
   },
   "unrouted": {
     "title": "To sort",

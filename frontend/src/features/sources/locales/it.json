@@ -202,7 +202,7 @@
       "instanceHelp": "La gestiscono solo gli amministratori del server. Le regole mandano ogni elemento in uno spazio e un progetto; quello che nessuna prende aspetta, da smistare, in questo spazio."
     },
     "personalOnly": "Come editor puoi collegare fonti personali: le gestisci con le tue credenziali.",
-    "instanceFallback": "{{workspace}} è il suo spazio di riserva: finché non scrivi le regole, e ogni volta che nessuna prende un elemento, gli elementi aspettano lì, da smistare, per i suoi proprietari e admin. Non entrano in memoria finché qualcuno non li mette in un progetto.",
+    "instanceFallback": "{{workspace}} è il suo spazio di riserva: finché non scrivi le regole, e ogni volta che nessuna prende un elemento, gli elementi aspettano lì, da smistare, per i suoi proprietari e admin. Non entrano in memoria finché qualcuno non li mette in un progetto. Puoi cambiarlo, con il suo progetto predefinito, dal routing della fonte.",
     "sensitive": "Le riunioni contengono spesso più di quanto qualcuno scriverebbe, quindi ti suggeriamo un livello più alto.",
     "draftNote": "Salvata come bozza: puoi uscire e riprendere più tardi."
   },
@@ -799,7 +799,20 @@
     "addedPending": "Regola aggiunta: aspetta che un amministratore di quello spazio la accetti",
     "otherWorkspace": "Una regola che porta in un altro spazio aspetta che un suo amministratore la accetti. Gira con il tuo accesso: se lo perdi, la regola si ferma e quello che prende aspetta.",
     "incoming": "Regole delle fonti verso questo spazio",
-    "incomingLead": "Fonti gestite altrove che mettono qui. Una regola da accettare non mette niente finché non la accetti."
+    "incomingLead": "Fonti gestite altrove che mettono qui. Una regola da accettare non mette niente finché non la accetti.",
+    "edit": "Cambia la regola",
+    "save": "Salva la regola",
+    "saved": "Regola salvata: vale per quello che arriva da ora",
+    "cancel": "Annulla",
+    "conditionsKept": "Questa regola guarda più cose: restano come sono, cambia solo dove mette.",
+    "audience": "Chi legge quello che mette",
+    "audienceHidden": "Solo chi può aprire il suo progetto vede chi legge lì.",
+    "takenFirst_one": "Una regola più in alto ne prende prima {{count}}.",
+    "takenFirst_other": "Una regola più in alto ne prende prima altri {{count}}.",
+    "changeFallback": "Cambia",
+    "toSort": "Da smistare",
+    "fallbackSaved": "Salvato: quello che arriva da ora va lì",
+    "fallbackNote": "Quello che aspetta già resta dove aspetta."
   },
   "unrouted": {
     "title": "Da smistare",
