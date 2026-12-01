@@ -25,7 +25,7 @@ import {
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
-import { sitePath } from '@/features/sites/api'
+import { sitePath, useProjectSite } from '@/features/sites/api'
 import { previewWhiteboardMove, useMoveWhiteboard } from '@/features/whiteboards/api'
 import {
   isPageNode,
@@ -197,7 +197,7 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
               />
             ) : null}
             {crossing ? <FilesStaying workspaceId={workspace.id} change={change} /> : null}
-            <SiteGoingOffline site={site} />
+            <SiteGoingOffline projectId={project.id} site={site} />
             {raisedTo ? (
               <Callout tone="warning">
                 {t('move.raised', { level: levelName(raisedTo, tCommon) })}
@@ -248,11 +248,26 @@ export function FilesStaying({
   )
 }
 
-/** The published site of the project left behind goes offline when its start page moves. */
-export function SiteGoingOffline({ site }: { site: string | null | undefined }) {
+/**
+ * The site of the project left behind goes offline when its start page moves, or stays so when
+ * it already is (its publication was not confirmed again after an earlier change).
+ */
+export function SiteGoingOffline({
+  projectId,
+  site,
+}: {
+  projectId: string
+  site: string | null | undefined
+}) {
   const { t } = useTranslation('pages')
+  const state = useProjectSite(site ? projectId : undefined)
   if (!site) return null
-  return <Callout tone="warning">{t('move.siteOffline', { path: sitePath(site) })}</Callout>
+  const offline = state.data !== undefined && state.data.published_at === null
+  return (
+    <Callout tone="warning">
+      {t(offline ? 'move.siteAlreadyOffline' : 'move.siteOffline', { path: sitePath(site) })}
+    </Callout>
+  )
 }
 
 function Choices({

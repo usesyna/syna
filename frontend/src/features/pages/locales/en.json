@@ -155,6 +155,7 @@
     "filesStay_other": "{{count}} files stay in {{project}} because other pages or sources there use them. People who can't open {{project}} won't open them from these pages:",
     "privateFile": "a private file",
     "siteOffline": "This move changes where the start page of the published site {{path}} sits: the site goes offline until it is published again.",
+    "siteAlreadyOffline": "This move changes where the start page of the site {{path}} sits. The site is offline now and stays offline until it is published again.",
     "cancel": "Cancel",
     "submit": "Move here",
     "moved": "“{{title}}” moved to {{destination}}",

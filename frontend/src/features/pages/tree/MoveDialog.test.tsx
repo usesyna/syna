@@ -29,6 +29,15 @@ vi.mock('@/api/hooks', () => ({
   useLevels: () => ({ data: [] }),
 }))
 
+// The site of the project the page leaves: live, unless a test says it already is offline.
+const site = vi.hoisted(() => ({ publishedAt: '2026-11-30T10:00:00Z' as string | null }))
+vi.mock('@/features/sites/api', () => ({
+  sitePath: (slug: string) => `/s/${slug}`,
+  useProjectSite: (project?: string) => ({
+    data: project ? { published_at: site.publishedAt } : undefined,
+  }),
+}))
+
 vi.mock('@/components/AudienceGain', () => ({ MoveAudience: () => null }))
 
 vi.mock('@/features/whiteboards/api', () => ({
@@ -65,13 +74,20 @@ vi.mock('../api', () => ({
   wideningOf: () => null,
 }))
 
-function renderDialog() {
+function renderDialog(page: Partial<Parameters<typeof MoveDialog>[0]['page']> = {}) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MoveDialog
         workspace={workspace}
         project={general}
-        page={{ id: 'pg1', title: 'Plan', parent_id: null, level_rank: 0, has_children: false }}
+        page={{
+          id: 'pg1',
+          title: 'Plan',
+          parent_id: null,
+          level_rank: 0,
+          has_children: false,
+          ...page,
+        }}
         onClose={() => {}}
       />
     </QueryClientProvider>,
@@ -99,6 +115,34 @@ describe('MoveDialog', () => {
       expect.objectContaining({ confirmSiteOffline: true }),
       expect.anything(),
     )
+  })
+
+  it('warns that a page moving with its parent takes the start page of the site along', async () => {
+    renderDialog({ has_children: true })
+    await userEvent.click(screen.getByText('Top level of Lab'))
+    expect(
+      await screen.findByText(/start page of the published site \/s\/engineering.*goes offline/),
+    ).toBeVisible()
+    expect(screen.queryByText(/is offline now/)).toBeNull()
+  })
+
+  it('words the warning for a site that is offline already', async () => {
+    site.publishedAt = null
+    try {
+      renderDialog()
+      await userEvent.click(screen.getByText('Top level of Lab'))
+      expect(await screen.findByText(/start page of the site \/s\/engineering/)).toHaveTextContent(
+        'The site is offline now and stays offline until it is published again.',
+      )
+      expect(screen.queryByText(/published site/)).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: 'Move here' }))
+      expect(movePage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ confirmSiteOffline: true }),
+        expect.anything(),
+      )
+    } finally {
+      site.publishedAt = '2026-11-30T10:00:00Z'
+    }
   })
 
   it('says nothing about files within the same project', async () => {
