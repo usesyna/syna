@@ -21,6 +21,7 @@ from syna.db import SessionDep
 from syna.home import briefing
 from syna.memory.models import MemoryItem, ReviewStatus
 from syna.memory.router import _review_inbox
+from syna.messaging.models import Conversation
 from syna.notifications import preferences
 from syna.notifications import service as notifications
 from syna.notifications.models import Notification
@@ -57,6 +58,13 @@ class HomeSource(BaseModel):
     updated_at: datetime
 
 
+class HomeNotification(notifications.NotificationItem):
+    project_id: uuid.UUID | None = Field(
+        description="The project of the page, fact or channel it happened in, which the "
+        "caller can read; null for a direct or group conversation."
+    )
+
+
 class HomeFeed(BaseModel):
     recent: list[HomePageItem]
     changes: list[HomePageItem] = Field(
@@ -64,8 +72,8 @@ class HomeFeed(BaseModel):
     )
     assigned: list[HomeAssignedRow]
     reviews: list[HomeReview]
-    mentions: list[notifications.NotificationItem]
-    replies: list[notifications.NotificationItem] = Field(
+    mentions: list[HomeNotification]
+    replies: list[HomeNotification] = Field(
         description="The newest unread direct message or reply to the caller in each "
         "conversation or page, newest first."
     )
@@ -250,10 +258,29 @@ async def home_feed(
         )
     replies = sorted(replies, key=lambda n: n.created_at, reverse=True)
     rendered = await notifications.render(session, principal, [*mentions, *replies])
+    readable = [
+        n for n in [*mentions, *replies] if n.id in rendered and not rendered[n.id].withheld
+    ]
+    # Where each one happened, read only of what the caller can open now.
+    projects: dict[tuple[str, uuid.UUID], uuid.UUID | None] = {}
+    for kind, table in (
+        ("page", Page),
+        ("memory_item", MemoryItem),
+        ("conversation", Conversation),
+    ):
+        ids = {n.source_id for n in readable if n.source_type == kind}
+        if ids:
+            rows = await session.execute(
+                select(table.id, table.project_id).where(table.id.in_(ids))
+            )
+            projects.update(((kind, row.id), row.project_id) for row in rows)
 
-    def shown(entries: list[Notification]) -> list[notifications.NotificationItem]:
+    def shown(entries: list[Notification]) -> list[HomeNotification]:
         return [
-            notifications.item(n, rendered[n.id])
+            HomeNotification(
+                **notifications.item(n, rendered[n.id]).model_dump(),
+                project_id=projects.get((n.source_type, n.source_id)),
+            )
             for n in entries
             if n.id in rendered and not rendered[n.id].withheld
         ]

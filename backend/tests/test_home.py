@@ -17,6 +17,7 @@ from .messaging import create_channel, join, mention, open_direct, post
 from .test_connections_api import create
 from .test_favourites import page
 from .test_memory_api import extracted, imported, queue_reviews
+from .test_notifications import comment_mention, open_thread, text
 from .test_private_pages import change
 
 
@@ -125,6 +126,23 @@ async def test_reviews_and_mentions_follow_current_source_visibility(
     assert (await home(world.editor, world.other))["mentions"] == []
     await world.editor.client.post("/notifications/read", json={})
     assert (await home(world.editor))["mentions"] == []
+
+
+async def test_mentions_and_replies_carry_the_project_they_happened_in(world: World) -> None:
+    channel = await create_channel(world.owner, world.general, "updates", level_rank=0)
+    await join(world.editor, channel)
+    await post(world.owner, channel, f"{mention(world.editor)} please confirm")
+    plan = await page(world.owner, world.secret, "Plan", level_rank=0)
+    await open_thread(world.owner, plan["id"], [comment_mention(world.admin), *text(" see")])
+    direct = await open_direct(world.owner, world.acme, world.editor)
+    await post(world.owner, direct, "A word")
+    editor = await home(world.editor)
+    assert [m["project_id"] for m in editor["mentions"]] == [world.general]
+    assert [r["project_id"] for r in editor["replies"]] == [None]
+    admin = await home(world.admin)
+    assert [(m["kind"], m["project_id"]) for m in admin["mentions"]] == [
+        ("comment_mention", world.secret)
+    ]
 
 
 async def test_changes_leave_out_own_old_and_unreadable_edits(
