@@ -616,8 +616,10 @@ async def _public_charts(
     ).all()
     defaults: dict[uuid.UUID, DatabaseView] = {}
     for view in views:
-        defaults.setdefault(view.database_id, view)
-    by_id = {view.id: view for view in views}
+        if view.page_id is None:
+            defaults.setdefault(view.database_id, view)
+    # The view of a block counts only in the pages served.
+    by_id = {view.id: view for view in views if view.page_id is None or view.page_id in stored}
     cached: dict[uuid.UUID, PublicChart] = {}
     shown: dict[tuple[uuid.UUID, uuid.UUID | None], PublicChart] = {}
     reader = None

@@ -89,6 +89,11 @@ class SiteViewDefinition(BaseModel):
     name: str | None
     layout: SiteLayout
     columns: list[SiteColumn]
+    page_id: uuid.UUID | None = Field(
+        default=None,
+        description="The page whose database block owns this view: only that block shows it, "
+        "never among the database's views.",
+    )
     row_open: Literal["side", "center", "full"] = Field(
         default="center",
         description="How the saved view opens a row: `side` and `center` over the table, "

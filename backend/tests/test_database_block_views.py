@@ -274,3 +274,42 @@ async def test_agents_read_and_write_back_the_view_of_a_block(
     assert shown_views(content) == [{"databaseId": tasks["id"], "viewId": own["id"]}]
     assert (await world.editor.client.get(f"/database-views/{own['id']}")).status_code == 200
 
+
+async def test_a_site_shows_the_view_of_a_block_only_in_that_block(world: World, api: Api) -> None:
+    from .test_sharing import allow
+    from .test_sites import PUBLIC, _nodes, publish
+
+    await allow(world)
+    editor = world.editor
+    home = await page(editor, world.general, "Home", level_rank=0)
+    left_out = await page(editor, world.general, "Drafts", level_rank=0, parent_id=home["id"])
+    tasks = await create_database(
+        editor, world.general, "Tasks", level_rank=0, parent_id=home["id"]
+    )
+    await create_row(editor, tasks, "Published row")
+    own = await block_view(editor, tasks, home["id"], name="Home board", layout="list")
+    hidden = await block_view(editor, tasks, left_out["id"], name="Draft view")
+    await store(home["id"], paragraph("Welcome"), view_block(tasks["id"], own["id"]))
+    await store(left_out["id"], view_block(tasks["id"], hidden["id"]))
+
+    preview = await publish(world, root_id=home["id"], excluded_ids=[left_out["id"]])
+    assert "Draft view" not in str(preview)
+    anon = api.client()
+    index = await anon.get(PUBLIC, params={"item": home["id"]})
+    assert index.status_code == 200, index.text
+    [embed] = [
+        node for node in _nodes(index.json()["item"]["content"]) if node["type"] == "siteEmbed"
+    ]
+    assert embed["attrs"] == {"pageId": tasks["id"], "viewId": own["id"]}
+    item = await anon.get(f"{PUBLIC}/items/{tasks['id']}")
+    assert item.status_code == 200, item.text
+    views = item.json()["views"]
+    # The database's own views first, then the view of the block, marked as the block's.
+    assert [(view["name"], view["page_id"]) for view in views] == [
+        (tasks["views"][0]["name"], None),
+        ("Home board", home["id"]),
+    ]
+    assert [row["cells"]["title"][0]["text"] for row in views[1]["groups"][0]["rows"]] == [
+        "Published row"
+    ]
+    assert "Draft view" not in item.text

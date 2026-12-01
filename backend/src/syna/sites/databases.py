@@ -406,8 +406,19 @@ async def _definitions(
     saved: dict[uuid.UUID, list[DatabaseView]] = defaultdict(list)
     for view in await session.scalars(
         select(DatabaseView)
-        .where(DatabaseView.database_id.in_(ids), DatabaseView.deleted_at.is_(None))
-        .order_by(DatabaseView.position, DatabaseView.created_at, DatabaseView.id)
+        .where(
+            DatabaseView.database_id.in_(ids),
+            DatabaseView.deleted_at.is_(None),
+            # The view of a block, only from a page that is served.
+            DatabaseView.page_id.is_(None) | DatabaseView.page_id.in_(list(scope.nodes)),
+        )
+        # The database's own views first: the first of them is the one a database opens on.
+        .order_by(
+            DatabaseView.page_id.is_not(None),
+            DatabaseView.position,
+            DatabaseView.created_at,
+            DatabaseView.id,
+        )
     ):
         if view.layout in LAYOUTS:
             saved[view.database_id].append(view)
@@ -416,7 +427,11 @@ async def _definitions(
     for key, schema in schemas.items():
         views[key] = []
         allowed = confirmed.get(str(key), {}) if confirmed is not None else None
-        for view in saved[key] or [None]:
+        listed: list[DatabaseView | None] = list(saved[key])
+        if all(view.page_id is not None for view in saved[key]):
+            # A database without views of its own shows its default table.
+            listed.insert(0, None)
+        for view in listed:
             view_key = str(view.id) if view else "default"
             if allowed is not None and view_key not in allowed:
                 continue
@@ -438,6 +453,7 @@ async def _definitions(
             definition = SiteViewDefinition(
                 id=view.id if view else None,
                 name=view.name if view else None,
+                page_id=view.page_id if view else None,
                 layout=layout,
                 row_open=row_open if row_open in ("side", "full") else "center",
                 columns=[
@@ -492,7 +508,12 @@ async def one_view(
     None for the rows when the database or the view is not in the scope.
     """
     databases, schemas, views = await _definitions(session, scope, {database_id})
-    listed = views.get(database_id, [])
+    # The view of a block is listed only when it is the one asked for.
+    listed = [
+        view
+        for view in views.get(database_id, [])
+        if view.definition.page_id is None or view.definition.id == view_id
+    ]
     chosen = next(
         (view for view in listed if view_id is None or view.definition.id == view_id), None
     )
