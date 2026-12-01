@@ -514,6 +514,8 @@ async def routed_items(
             MemoryItem.created_at,
             RoutedItem.via,
             RoutedItem.rule_id,
+            RoutedItem.workspace_id.label("filed_workspace_id"),
+            RoutedItem.project_id.label("filed_project_id"),
             maintain_column_froms=True,
         )
         .where(MemoryItem.connection_id == connection.id)

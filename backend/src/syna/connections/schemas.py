@@ -653,12 +653,20 @@ class RoutingRuleOut(BaseModel):
 
 
 class RoutedItemOut(BaseModel):
-    """Where an imported item went, and what sent it there."""
+    """Where an imported item was filed when it arrived, what sent it there, and where it
+    is now."""
 
     item_id: uuid.UUID
     type: str
     title: str | None
     url: str | None
+    filed_workspace_id: uuid.UUID | None = Field(
+        description=(
+            "Where the route filed it when it arrived; null when that is not known, for an "
+            "item logged before it was kept or whose workspace or project is gone."
+        )
+    )
+    filed_project_id: uuid.UUID | None
     workspace_id: uuid.UUID = Field(description="Where the item is now.")
     project_id: uuid.UUID
     level_rank: int = Field(description="Its level now.")
@@ -676,11 +684,14 @@ class RoutedItemOut(BaseModel):
     @classmethod
     def of(cls, row: Row[Any]) -> Self:
         """From a row of ``rules.routed_items``."""
+        filed = row.filed_workspace_id is not None and row.filed_project_id is not None
         return cls(
             item_id=row.item_id,
             type=row.item_type,
             title=row.title,
             url=row.url,
+            filed_workspace_id=row.filed_workspace_id if filed else None,
+            filed_project_id=row.filed_project_id if filed else None,
             workspace_id=row.workspace_id,
             project_id=row.project_id,
             level_rank=row.level_rank,

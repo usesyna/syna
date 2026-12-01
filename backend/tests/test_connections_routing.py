@@ -1284,6 +1284,47 @@ async def test_the_routing_log_says_where_each_item_went_to_who_can_read_it(
     assert (after["Item 2"]["via"], after["Item 2"]["rule_id"]) == ("rule", None)
 
 
+async def test_the_routing_log_says_where_an_item_was_filed_and_where_it_is_now(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",)), item(2)]]))
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    await sync(connection_id)
+    stored = await items_of(db, connection_id)
+    # Item 1 moves from Other to Acme; item 2 was logged before its place was kept.
+    await db.execute(
+        update(MemoryItem)
+        .where(MemoryItem.id == stored["1"].id)
+        .values(workspace_id=uuid.UUID(world.acme), project_id=uuid.UUID(world.general))
+    )
+    await db.execute(
+        update(RoutedItem)
+        .where(RoutedItem.item_id == stored["2"].id)
+        .values(workspace_id=None, project_id=None)
+    )
+    await db.commit()
+
+    response = await world.owner.client.get(f"/connections/{connection_id}/routed-items")
+
+    assert response.status_code == 200, response.text
+    log = {
+        row["title"]: (
+            row["filed_workspace_id"],
+            row["filed_project_id"],
+            row["workspace_id"],
+            row["project_id"],
+        )
+        for row in response.json()
+    }
+    assert log == {
+        "Item 1": (world.other, world.other_general, world.acme, world.general),
+        "Item 2": (None, None, world.acme, world.general),
+    }
+
+
 async def test_the_routing_log_lists_the_latest_readable_items_newest_first(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:

@@ -154,6 +154,8 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("level_rank", sa.Integer(), nullable=False),
+        sa.Column("workspace_id", sa.Uuid(), nullable=True),
+        sa.Column("project_id", sa.Uuid(), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -165,6 +167,18 @@ def upgrade() -> None:
             ["connections.id"],
             name=op.f("fk_connection_routed_items_connection_id_connections"),
             ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["project_id"],
+            ["projects.id"],
+            name=op.f("fk_connection_routed_items_project_id_projects"),
+            ondelete="SET NULL",
+        ),
+        sa.ForeignKeyConstraint(
+            ["workspace_id"],
+            ["workspaces.id"],
+            name=op.f("fk_connection_routed_items_workspace_id_workspaces"),
+            ondelete="SET NULL",
         ),
         sa.ForeignKeyConstraint(
             ["item_id"],

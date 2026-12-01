@@ -419,3 +419,11 @@ class RoutedItem(Base):
     via: Mapped[RouteVia] = mapped_column(string_enum(RouteVia, "via"))
     # The level the route gave it, before any restriction of the source raised it.
     level_rank: Mapped[int] = mapped_column(Integer)
+    # Where it was filed then, which a later move does not change; null when that place is
+    # gone, or for a row logged before it was kept.
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="SET NULL")
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL")
+    )

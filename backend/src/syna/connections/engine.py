@@ -626,6 +626,8 @@ class Writer:
                     rule_id=destination.rule_id,
                     via=destination.via,
                     level_rank=destination.level_rank,
+                    workspace_id=result.item.workspace_id,
+                    project_id=result.item.project_id,
                 )
             )
         await session.execute(
