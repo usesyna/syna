@@ -140,7 +140,8 @@ async def deliver(
     if domain is None:
         return outcome
     try:
-        message = mail.parse(raw)
+        # Up to MAX_MAIL_BYTES of MIME: parsed off the event loop.
+        message = await asyncio.to_thread(mail.parse, raw)
     except mail.Unreadable as exc:
         logger.info("An inbound mail was refused: %s", exc)
         outcome.refused += 1
