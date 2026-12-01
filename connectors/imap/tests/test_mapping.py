@@ -104,3 +104,18 @@ def test_mime_section_paths_and_encoded_filename(filename):
     content, attachment = parts(tree, multipart, headers.__getitem__)
     assert (content.section, content.decode(b"caf=E9")) == ("1", "café")
     assert (attachment.section, attachment.headers.get_filename()) == ("2", filename)
+
+
+def test_root_stays_when_a_later_sibling_brings_a_lower_absent_ancestor():
+    first = message(
+        "Message-ID: <first@example.org>\nReferences: <zulu@example.org>\n"
+        "Date: Mon, 30 Nov 2026 10:00:00 +0000",
+        "One",
+    )
+    later = message(
+        "Message-ID: <later@example.org>\nReferences: <alpha@example.org> <first@example.org>\n"
+        "Date: Mon, 30 Nov 2026 11:00:00 +0000",
+        "Two",
+    )
+    assert thread_item([first], CONFIG).external_id == "<zulu@example.org>"
+    assert thread_item([first, later], CONFIG).external_id == "<zulu@example.org>"

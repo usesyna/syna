@@ -50,6 +50,7 @@ def thread_item(messages: list[Mail], config: ImapConfig) -> Item:
     candidates: set[str] = set()
     children: set[str] = set()
     unique: dict[str, Mail] = {}
+    first_seen: dict[str, datetime] = {}
     folders = sorted({m.folder for m in messages})
     for message in sorted(messages, key=lambda m: m.folder):
         own, parents = identifiers(message.headers)
@@ -61,9 +62,13 @@ def thread_item(messages: list[Mail], config: ImapConfig) -> Item:
             own = "imap:" + digest
         chain = (*parents, own)
         candidates.update(chain)
+        when = message.date or datetime.max.replace(tzinfo=UTC)
+        for identifier in chain:
+            first_seen[identifier] = min(first_seen.get(identifier, when), when)
         children.update(chain[1:])
         unique.setdefault(own, message)
-    root = min(candidates - children or candidates)
+    # Of several roots, the one seen earliest wins, so a later message cannot change the identity.
+    root = min(candidates - children or candidates, key=lambda i: (first_seen[i], i))
     ordered = sorted(
         unique.items(),
         key=lambda pair: (
