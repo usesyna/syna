@@ -1032,6 +1032,15 @@ def _created_ids(row_ids: list[uuid.UUID]) -> str:
     return line + (f" (and {more} more, not listed)" if more > 0 else "")
 
 
+def _created_versions(row_ids: list[uuid.UUID]) -> str:
+    """The ids of created rows with their version, in order, on one line."""
+    line = "ids in order: " + ", ".join(
+        f"{row_id} (version 0)" for row_id in row_ids[:MAX_LISTED_IDS]
+    )
+    more = len(row_ids) - MAX_LISTED_IDS
+    return line + (f" (and {more} more, not listed)" if more > 0 else "")
+
+
 class CreateRows(Arguments):
     database_id: Id
     rows: list[NewRow] = Field(min_length=1, max_length=MAX_BATCH)
@@ -1093,21 +1102,24 @@ async def create_rows(call: Call, args: CreateRows) -> Outcome:
         (await call.session.execute(select(Page.id, Page.title).where(Page.id.in_(row_ids)))).all()
     )
     created = [
-        {"id": row_id, "uri": content.page_uri(row_id), "title": titles.get(row_id)}
+        # A new row is at version 0, which update_row takes as its base_version.
+        {"id": row_id, "uri": content.page_uri(row_id), "title": titles.get(row_id), "version": 0}
         for row_id in row_ids
     ]
     return Outcome(
         {"database_id": found.id, "rows": created},
-        f"Created {len(created)} rows, {_created_ids(row_ids)}",
+        f"Created {len(created)} rows, {_created_versions(row_ids)}",
     )
 
 
 class UpdateRow(Arguments):
     row_id: Id
-    base_version: int = Field(
+    base_version: int | None = Field(
+        default=None,
         ge=0,
-        description="The version get_row or query_database returned: if the row changed "
-        "since, nothing is written.",
+        description="The version get_row, query_database or create_rows returned: if the row "
+        "changed since, nothing is written. Leave it out to write only the values given on "
+        "top of the row as it is now.",
     )
     title: str | None = Field(default=None, max_length=255)
     values: dict[str, Any] = Field(default_factory=dict, max_length=100, description=VALUES_HELP)
@@ -1119,10 +1131,12 @@ class UpdateRow(Arguments):
     target="database_row",
     writes=True,
     description=(
-        "Change values or the title of a row you can edit. Only the values given change. It "
-        "needs the base_version you read and fails with database.conflict when someone changed "
-        "the row since: read it again with get_row and retry. Its body is changed with "
-        "update_page."
+        "Change values or the title of a row you can edit. Only the values given change. With "
+        "the base_version you read it fails with database.conflict when someone changed the "
+        "row since (linking rows through a two-way relation changes the rows on the other "
+        "side): read it again with get_row and retry. Without base_version the values given "
+        "are written over the row as it is, which suits properties nobody else edits. Its body "
+        "is changed with update_page."
     ),
 )
 async def update_row(call: Call, args: UpdateRow) -> Outcome:

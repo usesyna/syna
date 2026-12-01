@@ -29,7 +29,7 @@ from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, ProjectVisibility
 
 from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
-from .database_support import add_property, create_database, create_row, get_row
+from .database_support import add_property, create_database, create_row, get_row, update_row
 from .messaging import create_channel, open_direct, post
 from .test_pages import create as create_page
 from .test_pages import write as write_page
@@ -282,7 +282,30 @@ async def test_rows_are_added_to_a_database(
     assert response.status_code == 200, response.text
     assert len(response.json()["result"]["rows"]) == 2
     [row_id] = await _page_ids(db, "Call Ada")
-    assert {"id": str(row_id), "uri": f"syna://page/{row_id}"} in response.json()["result"]["rows"]
+    created = response.json()["result"]["rows"]
+    assert {"id": str(row_id), "uri": f"syna://page/{row_id}", "version": 0} in created
+
+
+async def test_a_row_edited_since_the_preview_makes_the_proposal_stale(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    database = await create_database(world.editor, world.general, "Tasks")
+    points = await add_property(world.editor, database, "Points", "number")
+    row = await create_row(world.editor, database, "Ship", values={points["id"]: 1})
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "update_row",
+        {"row_id": row["id"], "values": {"Points": 2}},
+    )
+    assert proposed.proposal.arguments["base_version"] == 0
+    await update_row(world.editor, row, {points["id"]: 5})
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 409
+    assert (await _stored(db, proposed.proposal.id)).status == "stale"
+    assert (await get_row(world.editor, row))["values"][points["id"]] == 5
 
 
 async def test_a_null_status_takes_the_default_when_rows_come_from_a_proposal(
@@ -1250,3 +1273,45 @@ async def test_a_stopped_turn_discards_what_it_proposed(
     assert discarded == [first.proposal.id]
     assert (await _stored(db, first.proposal.id)).status == "discarded"
     assert (await _stored(db, kept.proposal.id)).status == "pending"
+
+
+async def test_an_explicit_base_version_is_kept_when_the_row_changed_before_the_proposal(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    database = await create_database(world.editor, world.general, "Tasks")
+    points = await add_property(world.editor, database, "Points", "number")
+    row = await create_row(world.editor, database, "Ship", values={points["id"]: 1})
+    await update_row(world.editor, row, {points["id"]: 5})
+    proposed = await _propose(
+        world.editor,
+        conversation,
+        "update_row",
+        {"row_id": row["id"], "values": {"Points": 2}, "base_version": 0},
+    )
+    assert proposed.proposal.arguments["base_version"] == 0
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 409
+    assert (await get_row(world.editor, row))["values"][points["id"]] == 5
+
+
+async def test_a_row_renamed_while_it_is_proposed_shows_the_title_that_goes_with_its_version(
+    db: AsyncSession, world: World, conversation: AskConversation, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = await create_database(world.editor, world.general, "Tasks")
+    row = await create_row(world.editor, database, "Ship")
+    resolve = proposals._resolve
+
+    async def renamed_after_resolving(*args, **kwargs):
+        resolved = await resolve(*args, **kwargs)
+        await update_row(world.editor, row, {}, title="Launch")
+        return resolved
+
+    monkeypatch.setattr(proposals, "_resolve", renamed_after_resolving)
+    proposed = await _propose(
+        world.editor, conversation, "update_row", {"row_id": row["id"], "values": {}}
+    )
+
+    assert proposed.proposal.preview["target"]["title"] == "Launch"
+    assert proposed.proposal.arguments["base_version"] == 1

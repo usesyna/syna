@@ -570,6 +570,7 @@ async def test_create_rows_adds_a_batch_or_nothing(api: Api, world: World, tasks
 
     assert [row["title"] for row in added.data["rows"]] == ["Plan", "Test", "Release"]
     assert listed.data["total"] == 5
+    assert [row["version"] for row in added.data["rows"]] == [0, 0, 0]
     assert plan["values"][tasks["status"]["id"]]["value"] == "Todo"
     assert plan["level"]["rank"] == 0
     assert page.data["body"] == "Ask **Ada**"
@@ -1339,7 +1340,9 @@ async def test_a_text_client_gets_the_ids_of_the_rows_it_creates_in_order(
         listed = await ok(client, "query_database", database_id=database_id, limit=100)
 
     ids = dict(re.findall(r"- (\w+) \[.*?\] id=(\S+)", listed.text))
-    assert added.text.endswith(f"Created 2 rows, ids in order: {ids['One']}, {ids['Two']}")
+    assert added.text.endswith(
+        f"Created 2 rows, ids in order: {ids['One']} (version 0), {ids['Two']} (version 0)"
+    )
     assert (
         f"Imported 3 rows, ids in order: {ids['Three']}, {ids['Four']} (and 1 more, not listed)"
         in imported.text
@@ -1664,3 +1667,20 @@ async def test_create_rows_keeps_a_status_given_as_null_empty(api: Api, world: W
     assert first["values"][status["id"]]["value"] is not None
     assert default
     assert second["values"].get(status["id"], {}).get("value") is None
+
+
+async def test_update_row_without_base_version_merges_the_values_given(
+    api: Api, world: World, tasks: dict
+) -> None:
+    row_id = tasks["spec"]["id"]
+    async with connect(await token(api, world.editor)) as client:
+        await ok(client, "update_row", row_id=row_id, base_version=0, values={"Points": 8})
+        stale = await call(
+            client, "update_row", row_id=row_id, base_version=0, values={"Points": 9}
+        )
+        merged = await ok(client, "update_row", row_id=row_id, values={"Status": "Done"})
+    assert stale.error["code"] == "database.conflict"
+    values = merged.data["row"]["values"]
+    assert merged.data["row"]["version"] == 2
+    assert values[tasks["status"]["id"]]["value"] == "Done"
+    assert values[tasks["points"]["id"]]["value"] == 8

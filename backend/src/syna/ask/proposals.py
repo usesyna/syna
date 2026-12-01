@@ -78,6 +78,7 @@ from syna.ask.schemas import (
 )
 from syna.auth.models import User
 from syna.databases.access import get_database
+from syna.databases.models import DatabaseRow
 from syna.databases.properties import PropertyType, Schema
 from syna.errors import ApiError
 from syna.mcp import content
@@ -723,6 +724,23 @@ async def propose(
                 principal, conversation.id, model.id, model
             )
             args["base_version"] = base_version
+        elif tool == "update_row" and model.base_version is None:
+            # A version the caller read is kept: it is what they saw. Without one, the person
+            # is shown the row as it is now, so an edit made before they confirm makes the
+            # proposal stale instead of being overwritten. The title shown and the version
+            # come from one statement, so a rename in between cannot pair one with the other.
+            seen = (
+                await session.execute(
+                    select(Page.title, DatabaseRow.version)
+                    .select_from(Page)
+                    .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
+                    .where(Page.id == model.row_id)
+                )
+            ).one_or_none()
+            if seen is None or resolved.subject is None:
+                raise _unreachable()
+            resolved.subject = (*resolved.subject[:2], seen.title)
+            args["base_version"] = seen.version or 0
     except ProposalRefused as refused:
         # It tells about the target, as a reply about the proposal would.
         refused.read = read
