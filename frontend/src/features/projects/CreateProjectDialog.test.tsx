@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -80,7 +80,7 @@ const release: components['schemas']['ProjectTemplateOut'] = {
   database: null,
 }
 
-function open() {
+function open(onOpenChange: (open: boolean) => void = () => {}) {
   const queries = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   })
@@ -99,7 +99,7 @@ function open() {
           workspace={workspace}
           workspaceLabel="Acme"
           open
-          onOpenChange={() => {}}
+          onOpenChange={onOpenChange}
         />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -365,6 +365,34 @@ describe('the new project dialog', () => {
     await waitFor(() =>
       expect(invalidate).toHaveBeenCalledWith({ queryKey: databaseKeys.list(workspace.id) }),
     )
+  })
+
+  it('cannot be dismissed while the project is being created', async () => {
+    let finish: (value: unknown) => void = () => {}
+    post.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const onOpenChange = vi.fn()
+    const user = userEvent.setup()
+    open(onOpenChange)
+    await user.click(screen.getByRole('button', { name: /Customize/ }))
+    await user.click(screen.getByRole('checkbox', { name: /^Decisions/ }))
+    await user.type(screen.getByRole('textbox', { name: 'Project name' }), 'Riva{Enter}')
+    await waitFor(() => expect(post).toHaveBeenCalledOnce())
+    const dialog = screen.getByRole('dialog', { name: 'Customize project' })
+    expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull()
+    await user.keyboard('{Escape}')
+    fireEvent.pointerDown(document.body)
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(dialog).toBeVisible()
+    expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue('Riva')
+    expect(screen.getByRole('checkbox', { name: /^Decisions/ })).not.toBeChecked()
+    expect(screen.getByRole('region', { name: 'Will be created' })).not.toHaveTextContent(
+      'Decisions',
+    )
+    // A failed request gives the way out back.
+    finish({ error: { detail: 'Nope' }, response: new Response(null, { status: 500 }) })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Close' })).toBeVisible())
+    await user.keyboard('{Escape}')
+    expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
   it('creates a blank project without a template', async () => {

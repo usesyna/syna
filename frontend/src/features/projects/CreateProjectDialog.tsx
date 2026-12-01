@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { ArrowRight, ChevronRight, FileText, Filter, Rows3, Table2, Zap } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
@@ -50,6 +56,7 @@ export interface PlanItem {
 const DATABASE = 'database'
 const AUTOMATIONS = 'automations'
 const planIcons = { page: FileText, database: Table2, view: Rows3, automation: Zap }
+const createKey = (workspaceId: string) => ['projects', 'create', workspaceId]
 
 /** What creating the project from a template makes, given the parts left out. */
 export function creationPlan(template: ProjectTemplate, skip: ReadonlySet<string>): PlanItem[] {
@@ -93,9 +100,20 @@ export function CreateProjectDialog({
   onOpenChange,
   onCreated,
 }: CreateProjectDialogProps) {
+  // While the project is being created the dialog stays open on the choices sent.
+  const creating = useIsMutating({ mutationKey: createKey(workspace.id), exact: true }) > 0
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-auto flex-col">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!creating) onOpenChange(next)
+      }}
+    >
+      <DialogContent
+        className="flex max-h-[calc(100dvh-2rem)] w-auto flex-col"
+        onEscapeKeyDown={(event) => creating && event.preventDefault()}
+        onInteractOutside={(event) => creating && event.preventDefault()}
+      >
         {open ? (
           <CreateProjectForm
             workspace={workspace}
@@ -169,6 +187,7 @@ function CreateProjectForm({
   const chosenLevel = level ?? fallback?.rank ?? null
 
   const create = useMutation({
+    mutationKey: createKey(workspace.id),
     mutationFn: (body: Schemas['ProjectCreate']) =>
       unwrap(
         api.POST('/api/v1/workspaces/{workspace_id}/projects', {
@@ -318,7 +337,10 @@ function CreateProjectForm({
       noValidate
       className={cn('flex min-h-0 max-w-[calc(100vw-2rem)] flex-col', chosen ? 'w-240' : 'w-130')}
     >
-      <DialogHeader title={t(chosen ? 'create.customizeTitle' : 'create.title')} />
+      <DialogHeader
+        title={t(chosen ? 'create.customizeTitle' : 'create.title')}
+        closable={!create.isPending}
+      />
       <DialogBody
         className={cn(
           'min-h-0 overflow-y-auto',
