@@ -672,7 +672,11 @@ async def trigger_holds(
 ) -> bool:
     """Whether what started ``run`` would start it now, as :func:`_run_chunk` checks it: no
     project it involves is in the trash, and the item or page it was for is still there
-    and meets the rule's conditions. For the draft of a run, approved later."""
+    and meets the rule's conditions. For the draft of a run, approved later.
+
+    The item, or the page's project and its mirror, are share-locked until the transaction
+    ends: a change of the item (its labels, text, project or trash) or a move, level or
+    audience change or the trash of the page waits for the publication that checked it."""
     item_id = page_id = None
     if run is not None and run.target_id is not None:
         if run.target_type == "page":
@@ -683,14 +687,31 @@ async def trigger_holds(
         return False
     item: MemoryItem | None = None
     if item_id is not None:
-        item = await session.get(MemoryItem, item_id, populate_existing=True)
+        item = await session.get(
+            MemoryItem, item_id, populate_existing=True, with_for_update={"read": True}
+        )
         if not await item_starts_runs(session, item):
             return False
     elif run is not None and page_id is not None and run.trigger == "page":
-        page = await session.get(Page, page_id, populate_existing=True)
-        if page is None or page.audience_id is not None or page.trashed_at is not None:
+        unlocked = await session.get(Page, page_id)
+        if unlocked is None or not await permissions.lock_active_tenancy(
+            session, unlocked.workspace_id, unlocked.project_id
+        ):
             return False
-        item = await page_mirror(session, page_id)
+        page = await session.get(Page, page_id, populate_existing=True)
+        if (
+            page is None
+            or page.project_id != unlocked.project_id
+            or page.audience_id is not None
+            or page.trashed_at is not None
+        ):
+            return False
+        item = await session.scalar(
+            select(MemoryItem)
+            .where(MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == str(page_id))
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
+        )
     return item is None or matches(rule, definition_of(rule).conditions, item)
 
 

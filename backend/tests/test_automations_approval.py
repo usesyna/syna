@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived
 from syna.audit.models import AuditEvent
-from syna.automations import actions, publications
+from syna.automations import actions, engine, publications
 from syna.automations.models import (
     AutomationOutboundWrite,
     AutomationPageBlock,
@@ -443,6 +443,100 @@ async def test_a_draft_whose_triggering_item_turns_out_an_echo_is_not_published(
     response = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
     assert response.json() == {"state": "failed", "reason": "sources_changed"}, response.text
     assert await rule_messages(db, channel) == []
+
+
+async def test_what_started_a_draft_keeps_meeting_the_rule_while_it_is_published(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Outages",
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"labels": ["outage"]},
+        action={
+            "type": "digest",
+            "target": "channel",
+            "conversation_id": channel["id"],
+            "approval": {"approver_id": str(world.editor.id)},
+        },
+    )
+    item = await note(db, world.editor, world.general, "Status", "Down in Milan.", level_rank=0)
+    async with SessionLocal() as session:
+        await session.execute(
+            update(MemoryItem).where(MemoryItem.id == item.id).values(labels=["outage"])
+        )
+        await session.commit()
+    await engine.run_rule(rule_id=uuid.UUID(rule["id"]), trigger="memory_item", item_id=item.id)
+    [card] = (await inbox(world.editor))["publications"]
+    publish = actions.publish_draft
+    waited = []
+
+    async def relabelled_meanwhile(*args, **kwargs):
+        # Its label is taken off while the digest is posted.
+        waited.append(
+            await blocked("UPDATE memory_items SET labels = '{}' WHERE id = :id", id=item.id)
+        )
+        return await publish(*args, **kwargs)
+
+    monkeypatch.setattr(actions, "publish_draft", relabelled_meanwhile)
+    approved = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+
+    assert approved.json() == {"state": "published", "reason": None}, approved.text
+    assert waited == [True]
+
+
+async def test_the_page_that_started_a_draft_keeps_its_place_while_it_is_published(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    ops = (await api.create_project(world.owner, world.acme, "Ops"))["id"]
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    status = await create(world.admin, ops, "Status")
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Status",
+        trigger={"type": "page", "page_id": status["id"]},
+        action={
+            "type": "digest",
+            "target": "channel",
+            "conversation_id": channel["id"],
+            "approval": {"approver_id": str(world.editor.id)},
+        },
+    )
+    await note(db, world.admin, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run_due()
+    await engine.run_rule(
+        rule_id=uuid.UUID(rule["id"]), trigger="page", page_id=uuid.UUID(status["id"])
+    )
+    [card] = (await inbox(world.editor))["publications"]
+    publish = actions.publish_draft
+    waited = []
+
+    async def changed_meanwhile(*args, **kwargs):
+        # The page is moved out of reach, and its mirror changed, while the digest is posted.
+        waited.append(
+            await blocked(
+                "UPDATE projects SET name = name WHERE id = :id",
+                id=uuid.UUID(ops),
+            )
+        )
+        waited.append(
+            await blocked(
+                "UPDATE memory_items SET labels = '{}' WHERE kind = 'page' AND external_id = :id",
+                id=status["id"],
+            )
+        )
+        return await publish(*args, **kwargs)
+
+    monkeypatch.setattr(actions, "publish_draft", changed_meanwhile)
+    approved = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+
+    assert approved.json() == {"state": "published", "reason": None}, approved.text
+    assert waited == [True, True]
 
 
 async def test_a_rule_change_waits_for_the_publication_in_progress(
