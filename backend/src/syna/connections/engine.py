@@ -352,6 +352,16 @@ class Writer:
         key = f"connection-item:{self.connection_id}:{external_id}"
         await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
 
+    async def _lock_family(
+        self, session: AsyncSession, external_id: str, parent_external_id: str | None
+    ) -> None:
+        """Take turns with the writers of the item and of its parent, the parent first as
+        every writer does: a child that starts waiting for its parent and that parent
+        arriving never miss each other."""
+        if parent_external_id is not None and parent_external_id != external_id:
+            await self._lock_item(session, parent_external_id)
+        await self._lock_item(session, external_id)
+
     async def _invalid(self, session: AsyncSession, item: Item) -> None:
         """The source still has the item, although its new version cannot be stored.
 
@@ -466,7 +476,7 @@ class Writer:
         Returns whether the latest version the source sent is restricted, and whether the
         item was restricted while it waited. Both follow the order of the versions: an older
         delivery than what waits changes neither."""
-        await self._lock_item(session, item.external_id)
+        await self._lock_family(session, item.external_id, _parent_of(source))
         stored = (
             await session.execute(
                 select(
@@ -706,7 +716,13 @@ class Writer:
         routes = await self.prepare(session)
         if routes is None:
             return False
-        await self._lock_item(session, external_id)
+        parent = await session.scalar(
+            select(UnroutedItem.parent_external_id).where(
+                UnroutedItem.connection_id == self.connection_id,
+                UnroutedItem.external_id == external_id,
+            )
+        )
+        await self._lock_family(session, external_id, parent)
         held = await self._held(session, external_id)
         if held is None or held.awaiting_parent is not awaiting:
             return False  # Filed or deleted meanwhile, or waiting for something else now.
@@ -832,6 +848,11 @@ class Writer:
             )
             .values(state=RestrictionState.LIFTED, lifted_at=func.now())
         )
+
+
+def _parent_of(source: SourceItem) -> str | None:
+    """The parent a writer of the item takes turns with: none for a scope of the source."""
+    return None if source.parent_is_scope else source.parent_external_id
 
 
 def _below(destination: Destination, held: UnroutedItem) -> bool:

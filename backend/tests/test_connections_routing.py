@@ -2136,3 +2136,33 @@ async def test_an_older_version_than_a_withheld_restriction_never_lifts_it(
     assert (stored.title, stored.level_rank) == ("Item 1", 30)
     state = await db.scalar(select(RestrictedItem.state).where(RestrictedItem.item_id == stored.id))
     assert state is RestrictionState.RESTRICTED
+
+
+async def test_a_child_starting_to_wait_takes_turns_with_a_writer_of_its_parent(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch)
+    connection_id = await instance_connection(db, world)
+    await add_rule(world.owner, connection_id, project_id=world.general)
+    connection = await load(db, connection_id)
+    key = f"connection-item:{connection_id}:1"
+
+    async with engine.SessionLocal() as parent:
+        # A writer of the parent, not committed yet.
+        await parent.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+
+        async def child() -> None:
+            async with engine.SessionLocal() as session:
+                writer = await engine.Writer.of(session, connection, datetime.now(UTC))
+                await writer.apply(
+                    session, ItemUpsert(item(2, type="comment", parent_external_id="1"))
+                )
+                await session.commit()
+
+        task = asyncio.create_task(child())
+        await wait_for_waiters(1)
+        assert not task.done()
+        await parent.commit()
+    await task
+
+    assert (await held(db))["2"].awaiting_parent is True
