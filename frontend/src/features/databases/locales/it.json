@@ -727,6 +727,8 @@
     "newProperty": "Nuova proprietà «{{name}}»",
     "skip": "Escludi",
     "fixOrSkip": "Correggi il file e selezionalo di nuovo, oppure escludi questa colonna.",
+    "choosePerson": "Scegli chi è «{{name}}»",
+    "chooseFixOrSkip": "Scegli la persona qui sotto, correggi il file oppure escludi questa colonna.",
     "unsupported": "Questa proprietà non può essere importata.",
     "invalid_one": "{{count}} cella non si può leggere e resta vuota",
     "invalid_other": "{{count}} celle non si possono leggere e restano vuote",

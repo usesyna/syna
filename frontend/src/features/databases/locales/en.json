@@ -727,6 +727,8 @@
     "newProperty": "New property “{{name}}”",
     "skip": "Leave out",
     "fixOrSkip": "Correct the file and select it again, or leave out this column.",
+    "choosePerson": "Choose who “{{name}}” is",
+    "chooseFixOrSkip": "Choose the person below, correct the file, or leave out this column.",
     "unsupported": "This property cannot be imported.",
     "invalid_one": "{{count}} cell can't be read and stays empty",
     "invalid_other": "{{count}} cells can't be read and stay empty",

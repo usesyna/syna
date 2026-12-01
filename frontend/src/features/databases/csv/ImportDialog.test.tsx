@@ -19,6 +19,11 @@ vi.mock('../context', () => ({
         { id: 'score', name: 'Score', type: 'number' },
       ],
     },
+    members: [
+      { user_id: 'one', name: 'Rossi, Andrea', email: 'one@example.com' },
+      { user_id: 'two', name: 'Rossi, Andrea', email: 'two@example.com' },
+      { user_id: 'maya', name: 'Maya Chen', email: 'maya@example.com' },
+    ],
   }),
 }))
 
@@ -28,7 +33,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-it.each(['skip', 'correct'])(
+it.each(['skip', 'correct', 'choose'])(
   'explains a blocking column in Italian and allows import after %s',
   async (resolution) => {
     await i18n.changeLanguage('it')
@@ -36,7 +41,8 @@ it.each(['skip', 'correct'])(
     const close = vi.fn()
     post.mockImplementation(async (_url, { body }) => {
       const skipped = body.mapping.Owner === null
-      const blocked = !skipped && body.csv.includes('Rossi, Andrea')
+      const blocked =
+        !skipped && body.csv.includes('Rossi, Andrea') && !body.people['Rossi, Andrea']
       return {
         data: {
           rows: 1,
@@ -56,6 +62,7 @@ it.each(['skip', 'correct'])(
                     params: { name: 'Rossi, Andrea' },
                   }
                 : null,
+              ambiguous_people: blocked ? ['Rossi, Andrea'] : [],
             },
             {
               name: 'Score',
@@ -65,6 +72,7 @@ it.each(['skip', 'correct'])(
               invalid: 1,
               new_options: [],
               blocking_reason: null,
+              ambiguous_people: [],
             },
           ],
         },
@@ -85,7 +93,13 @@ it.each(['skip', 'correct'])(
     expect(screen.getByText(/Più persone si chiamano «Rossi, Andrea»/)).toBeVisible()
     await user.click(submit)
     expect(post).toHaveBeenCalledTimes(1)
-    if (resolution === 'skip') {
+    const choose = screen.getByRole('combobox', { name: 'Scegli chi è «Rossi, Andrea»' })
+    expect(
+      Array.from(choose.querySelectorAll('option:not([disabled])'), (option) => option.textContent),
+    ).toEqual(['Rossi, Andrea (one@example.com)', 'Rossi, Andrea (two@example.com)'])
+    if (resolution === 'choose') {
+      await user.selectOptions(choose, 'two')
+    } else if (resolution === 'skip') {
       await user.selectOptions(
         screen.getByRole('combobox', { name: 'Proprietà per Owner' }),
         'Escludi',
@@ -101,6 +115,7 @@ it.each(['skip', 'correct'])(
     expect(post.mock.lastCall?.[1].body).toMatchObject({
       dry_run: false,
       mapping: resolution === 'skip' ? { Owner: null } : {},
+      people: resolution === 'choose' ? { 'Rossi, Andrea': 'two' } : {},
     })
   },
 )

@@ -35,12 +35,14 @@ let selections = 0
  */
 export default function ImportDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation('databases')
-  const { database } = useDatabaseContext()
+  const { database, members } = useDatabaseContext()
   const queryClient = useQueryClient()
   const notify = useToast()
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<{ id: number; name: string; text: string } | null>(null)
   const [mapping, setMapping] = useState<Record<string, string | null>>({})
+  // A name several members share, to the member it means.
+  const [people, setPeople] = useState<Record<string, string>>({})
   const [createMissing, setCreateMissing] = useState(true)
   const [importing, setImporting] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -50,13 +52,21 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
     return unwrap(
       api.POST('/api/v1/databases/{database_id}/import', {
         params: { path: { database_id: database.id } },
-        body: { csv: file.text, mapping, create_missing: createMissing, dry_run: dryRun },
+        body: { csv: file.text, mapping, create_missing: createMissing, people, dry_run: dryRun },
       }),
     )
   }
 
   const check = useQuery({
-    queryKey: ['databases', database.id, 'import-preview', file?.id, mapping, createMissing],
+    queryKey: [
+      'databases',
+      database.id,
+      'import-preview',
+      file?.id,
+      mapping,
+      createMissing,
+      people,
+    ],
     queryFn: () => run(true),
     enabled: Boolean(file),
     gcTime: 0,
@@ -75,6 +85,7 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
       return
     }
     setMapping({})
+    setPeople({})
     setError(null)
     setFile({ id: ++selections, name: chosen.name, text: await chosen.text() })
   }
@@ -102,6 +113,10 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
   }
 
   const blocked = preview?.columns.some((column) => column.blocking_reason)
+  const namesakes = (name: string) =>
+    members.filter(
+      (member) => member.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase(),
+    )
   const problems = preview?.columns.filter((column) => column.invalid > 0) ?? []
 
   return (
@@ -228,9 +243,38 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
                           {column.blocking_reason ? (
                             <span className="block text-warning-text">
                               {errorMessage(new ApiError(422, column.blocking_reason))}{' '}
-                              {t('csv.fixOrSkip')}
+                              {column.ambiguous_people.some((name) => namesakes(name).length)
+                                ? t('csv.chooseFixOrSkip')
+                                : t('csv.fixOrSkip')}
                             </span>
-                          ) : column.invalid ? (
+                          ) : null}
+                          {column.ambiguous_people.map((name) => {
+                            const choices = namesakes(name)
+                            return choices.length ? (
+                              <Select
+                                key={name}
+                                aria-label={t('csv.choosePerson', { name })}
+                                value={people[name] ?? ''}
+                                onChange={(event) =>
+                                  setPeople((current) => ({
+                                    ...current,
+                                    [name]: event.target.value,
+                                  }))
+                                }
+                                className="mt-1.5 min-w-44 [&_select]:h-(--control-sm) [&_select]:text-sm"
+                              >
+                                <option value="" disabled>
+                                  {t('csv.choosePerson', { name })}
+                                </option>
+                                {choices.map((member) => (
+                                  <option key={member.user_id} value={member.user_id}>
+                                    {member.name} ({member.email})
+                                  </option>
+                                ))}
+                              </Select>
+                            ) : null
+                          })}
+                          {column.blocking_reason ? null : column.invalid ? (
                             <span className="inline-flex items-center gap-1 text-warning-text">
                               <TriangleAlert aria-hidden className="size-3" />
                               {t('csv.invalid', { count: column.invalid })}
