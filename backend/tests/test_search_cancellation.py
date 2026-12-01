@@ -150,11 +150,11 @@ async def test_http_search_eventually_releases_connection(
         # Observed: the server does not cancel the statement when the socket closes, so the
         # connection stays held for the full ~2 s sleep and is freed right after it. Stopping
         # earlier would need a disconnect watcher on every search request; the hold is
-        # bounded by the statement itself, so no server change was made. Both timestamps
-        # are checked against the statement start: the polls may see the two events in
-        # either order, so only the release lag is bounded.
+        # bounded by the statement itself, so no server change was made. The polls may see
+        # the two events in either order, so only a late release is bounded.
         assert 2 <= ended - started < 3.5
-        assert 2 <= freed - started < 4.5
+        assert freed - started >= 2
+        assert freed - ended < 1
         if not disconnect:
             assert (await request).status_code == 200
         print(
