@@ -334,14 +334,13 @@ async def test_what_is_due_is_read_on_the_readers_calendar(world: World, model: 
         "Call the bank",
         values={person["id"]: [str(world.editor.id)], due["id"]: late.isoformat()},
     )
-    await summary(world.editor, "POST", time_zone="Pacific/Pago_Pago")
+    await settle(world.editor, time_zone="Pacific/Pago_Pago")
+    # The zone is the one the person saved: a request cannot pick another day.
+    written = await summary(world.editor, "POST", time_zone="Pacific/Kiritimati")
     prompt = json.loads(model.requests[0]["messages"][-1]["content"])
     assert {"number": 1, "type": "due today", "title": "Call the bank"} in prompt["items"]
-    response = await world.editor.client.get(
-        "/me/home/briefing/summary", params={"time_zone": "Mars/Olympus"}
-    )
-    assert response.status_code == 422
-    assert response.json()["code"] == "briefing.time_zone"
+    assert await summary(world.editor, "POST", time_zone="UTC") == written
+    assert len(model.requests) == 1
 
 
 async def test_a_token_sees_and_replaces_no_hidden_project_beyond_its_reach(

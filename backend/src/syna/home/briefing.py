@@ -17,7 +17,6 @@ from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import status
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -25,7 +24,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm, permissions
 from syna.auth.principal import Principal
-from syna.errors import ApiError
 from syna.home.models import BriefingSummary
 from syna.llm.settings import resolve
 from syna.memory import access
@@ -141,13 +139,11 @@ class Listing:
 
 
 def today_in(time_zone: str) -> tuple[date, ZoneInfo]:
-    """The reader's today, from their time zone: never a day the caller picks."""
+    """The reader's today in the time zone they saved: never a day the caller picks."""
     try:
         zone = ZoneInfo(time_zone)
     except (ValueError, ZoneInfoNotFoundError):
-        raise ApiError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "briefing.time_zone", "Unknown time zone"
-        ) from None
+        zone = ZoneInfo("UTC")
     return datetime.now(zone).date(), zone
 
 
