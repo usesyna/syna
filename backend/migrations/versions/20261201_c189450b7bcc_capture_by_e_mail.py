@@ -1,7 +1,7 @@
 """Capture by e-mail: private addresses, the sender of a mailed capture, its files, receipts.
 
 Revision ID: c189450b7bcc
-Revises: df579cbc818e
+Revises: 2a37d0f453d1
 """
 
 from collections.abc import Sequence

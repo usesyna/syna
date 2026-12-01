@@ -6,7 +6,7 @@ showing one refer to it in ``page_references`` (target ``synced_block``). Nothin
 exists yet to backfill: the feature is new and off by default.
 
 Revision ID: 2a37d0f453d1
-Revises: 482b5b0efb85
+Revises: df579cbc818e
 Create Date: 2026-12-01 18:00:00.000000
 
 """

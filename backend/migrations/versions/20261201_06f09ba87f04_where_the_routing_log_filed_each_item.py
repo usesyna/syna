@@ -5,7 +5,7 @@ arrived, which a later move does not change. Rows logged before stay without
 them, as do those whose workspace or project is removed later.
 
 Revision ID: 06f09ba87f04
-Revises: 979d4db19ff1
+Revises: e3a71c9d5b28
 Create Date: 2026-12-01 16:00:00.000000
 
 """

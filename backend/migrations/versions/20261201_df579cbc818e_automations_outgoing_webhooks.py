@@ -1,7 +1,7 @@
 """Let rules send signed requests to webhooks outside Syna, with a delivery log.
 
 Revision ID: df579cbc818e
-Revises: b4d81f2a6c07
+Revises: 06f09ba87f04
 Create Date: 2026-12-01 13:50:35.261981
 
 """
