@@ -4,6 +4,7 @@ import uuid
 
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import agent_guides
 from syna.agent_guides import MAX_LENGTH
@@ -14,6 +15,7 @@ from syna.mcp.server import INSTRUCTIONS, rate_limit
 
 from .conftest import Api, World
 from .mcp_support import call, connect, ok
+from .search_support import note
 from .test_mcp_conversations import revoke
 
 INSTANCE_GUIDE = "Recipes live in the **Kitchen** project."
@@ -279,6 +281,30 @@ def test_a_session_gets_a_guide_once_and_each_session_its_own() -> None:
     changed = Guide("Ask before you trash a page.", project, "General")
     assert deliver(first, [changed]) == [changed]
     assert deliver(first, [changed]) == []
+
+
+async def test_a_search_hit_brings_the_guide_of_its_project(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+    await note(db, world.owner, world.general, "Pump maintenance", "Replace the pump seals")
+    async with connect(await token(api, world.editor)) as client:
+        found = await ok(client, "search", query="pump")
+    assert [hit["project"]["id"] for hit in found.data["hits"]] == [world.general]
+    assert found.raw.content[1].text.endswith(PROJECT_GUIDE)
+
+
+async def test_a_resource_read_brings_the_guide_apart_from_the_document(
+    api: Api, world: World
+) -> None:
+    await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(client, "create_page", project_id=world.general, title="Plan")
+        resource = await client.read_resource(f"syna://page/{created.data['page']['id']}")
+    document, guide = resource.contents
+    assert PROJECT_GUIDE not in document.text
+    assert str(guide.uri) == f"syna://project/{world.general}/agent-guide"
+    assert guide.text.endswith(PROJECT_GUIDE)
 
 
 async def test_a_guide_leaves_only_while_the_token_holds(

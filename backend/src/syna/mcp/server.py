@@ -23,7 +23,7 @@ Every request
    (DNS-rebinding protection), then dispatches to the handlers below, which
    read the principal of the request and call ``syna.mcp.tools``.
 
-The instructions end with the agent guide of the instance, and the first result of a call
+The instructions end with the agent guide of the instance, and a result or a resource read
 in a project brings the guide of that project (``syna.mcp.guides``).
 
 Access is decided by the services the tools call, with the token's principal:
@@ -232,6 +232,7 @@ async def read_resource(
         try:
             await tools.start(call)
             outcome = await read(call, target)
+            found = await guides.collect(call, None)
             # What a resource returns leaves, like a tool's result, only if the call is
             # still allowed it now.
             await tools.still_authorized(call)
@@ -242,11 +243,22 @@ async def read_resource(
         except HTTPException:
             raise MCPError(RESOURCE_NOT_FOUND, "Resource not found") from None
     result = _result(outcome)
+    # The guide of the project comes as a content of its own, apart from the document.
+    sent = guides.deliver(guides.reader(principal, _session_id(ctx)), found)
     return ReadResourceResult(
         contents=[
             TextResourceContents(
                 uri=str(params.uri), mime_type="text/markdown", text=result.content[0].text
-            )
+            ),
+            *(
+                TextResourceContents(
+                    uri=content.agent_guide_uri(guide.project_id),
+                    mime_type="text/markdown",
+                    text=guide.text(),
+                )
+                for guide in sent
+                if guide.project_id is not None
+            ),
         ]
     )
 

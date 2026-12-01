@@ -2,9 +2,10 @@
 
 The guide of the instance follows the server instructions (:func:`instructions`), which
 every client reads when it connects. The guide of a project comes with the result of a call
-that works in that project: one that names it (``project_id``) or loads content of it. The
-guides are read inside the call (:func:`collect`), before its final check, so they leave only
-while the call is still allowed what it read.
+that works in that project: one that names it (``project_id``), loads content of it or shows
+content of it (a search hit), and with a resource read of a page or an item of it. The guides
+are read inside the call (:func:`collect`), before its final check, so they leave only while
+the call is still allowed what it read.
 
 Who has a guide is remembered per reader (:class:`Reader`): the token and the session of the
 transport. Without a session id (the server is stateless), two agents with the same token
@@ -127,8 +128,9 @@ async def project_guides(
 
 
 def worked_in(call: Call, arguments: Mapping[str, Any] | None) -> set[uuid.UUID]:
-    """The projects a call worked in: the one it names and those of the content it loaded."""
-    rows = call.authorization.loaded.values()
+    """The projects a call worked in: the one it names, those of the content it loaded and
+    those of the content it shows without loading it (search hits)."""
+    rows = [*call.authorization.loaded.values(), *call.authorization.seen.values()]
     projects = {row["project_id"] for row in rows if row.get("project_id") is not None}
     named = (arguments or {}).get("project_id")
     if isinstance(named, str):

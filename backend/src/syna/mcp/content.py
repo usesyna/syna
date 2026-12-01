@@ -115,6 +115,10 @@ def tool_result(data: Json, text: str, guides: Sequence[Guide] = ()) -> CallTool
     return result
 
 
+def agent_guide_uri(project_id: uuid.UUID) -> str:
+    return f"syna://project/{project_id}/agent-guide"
+
+
 def memory_uri(item_id: uuid.UUID) -> str:
     return f"syna://memory/{item_id}"
 
