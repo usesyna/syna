@@ -891,5 +891,15 @@
     "confirm": "Move",
     "done_one": "{{count}} item moved",
     "done_other": "{{count}} items moved"
+  },
+  "makeInstance": {
+    "title": "Use it for the whole instance",
+    "lead": "Make this source an instance source: one connection whose routing rules file into any workspace. Nothing changes until you ask.",
+    "action": "Make it an instance source…",
+    "confirmTitle": "Make it an instance source?",
+    "confirmBody": "From now on only instance admins manage it, and workspace admins no longer see it among their sources. A rule whose author is not an instance admin pauses until one saves it again.",
+    "confirmNote": "What it imported stays where it is and nothing is imported again: this workspace becomes its fallback, and what no rule takes keeps going to its project. The change is recorded in the audit log.",
+    "confirm": "Make it an instance source",
+    "done": "It is now an instance source"
   }
 }

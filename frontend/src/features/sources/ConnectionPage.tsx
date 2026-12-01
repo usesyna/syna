@@ -28,6 +28,7 @@ import {
   SettingsSection,
 } from './ConnectionSections'
 import { abilities, healthKind } from './health'
+import { MakeInstanceSection } from './MakeInstance'
 import { RulesSection, UnroutedSection } from './Routing'
 import {
   ConnectorGlyph,
@@ -311,6 +312,7 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
                 summary={t('settings.allImports', { name: connection.name })}
               />
             </section>
+            <MakeInstanceSection connection={connection} />
             {connector ? (
               <SettingsSection
                 connection={connection}

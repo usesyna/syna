@@ -891,5 +891,15 @@
     "confirm": "Sposta",
     "done_one": "{{count}} elemento spostato",
     "done_other": "{{count}} elementi spostati"
+  },
+  "makeInstance": {
+    "title": "Usala per tutto il server",
+    "lead": "Rendi questa fonte una fonte del server: un solo collegamento, con regole che mettono gli elementi in qualsiasi spazio. Non cambia niente finché non lo chiedi.",
+    "action": "Rendila una fonte del server…",
+    "confirmTitle": "Renderla una fonte del server?",
+    "confirmBody": "Da ora la gestiscono solo gli amministratori del server, e gli admin dello spazio non la vedono più tra le loro fonti. Una regola il cui autore non è amministratore del server va in pausa finché uno di loro non la salva di nuovo.",
+    "confirmNote": "Quello che ha importato resta dov'è e non viene importato di nuovo: questo spazio diventa il suo spazio di riserva, e quello che nessuna regola prende continua ad andare nel suo progetto. Il cambio resta nel registro delle attività.",
+    "confirm": "Rendila una fonte del server",
+    "done": "Ora è una fonte del server"
   }
 }

@@ -384,6 +384,15 @@ export function runAction(connectionId: string, action: string, input: Record<st
   )
 }
 
+/** For an instance admin who administers its workspace: a shared source for the whole instance. */
+export function makeInstanceConnection(connectionId: string) {
+  return unwrap(
+    api.POST('/api/v1/connections/{connection_id}/make-instance', {
+      params: { path: { connection_id: connectionId } },
+    }),
+  )
+}
+
 // --- Routing ------------------------------------------------------------------
 
 /** Where the latest items the person reads went when they arrived, and what sent them. */
