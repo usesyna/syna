@@ -62,6 +62,8 @@ test('the checklist stays away once it is hidden, and comes back with undo', asy
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Explore a sample company' })).toBeVisible()
   await expect(checklist).toHaveCount(0)
+  // With the first steps hidden, the ways to begin offer the source and the page again.
+  await expect(page.getByRole('heading', { name: 'Write a first page' })).toBeVisible()
 })
 
 test('loading the sample company lands in a workspace with pages', async () => {

@@ -15,21 +15,24 @@ import {
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { useConnections } from '@/features/sources/api'
 import { audienceOf } from './checklist'
+import { useChecklistDismissed } from './dismissal'
 import { FirstRun } from './FirstRun'
 import { HomeFeed } from './HomeFeed'
 import { WorkspaceMark } from './WorkspaceMark'
 import { SampleBanner } from './SampleBanner'
 import { SetupChecklist } from './SetupChecklist'
 
-function WorkspaceSetup({ workspace }: { workspace: Workspace }) {
+function WorkspaceSetup({ workspace, userId }: { workspace: Workspace; userId: string }) {
   const { t } = useTranslation('home')
   const project = useDefaultProject(workspace.id)
   const hasPages = useHasPages(workspace.id)
   const connections = useConnections(workspace.id)
   const fresh = hasPages === false && connections.isSuccess && connections.data.length === 0
   const isAdmin = isAdminRole(workspace.role)
+  const [dismissed] = useChecklistDismissed(userId, workspace.id)
   // The first steps lead the way: the ways to begin then only add the sample company.
-  const guided = Boolean(audienceOf(workspace.role)) && !workspace.is_sample
+  // Hidden, they leave the ways to begin whole again.
+  const guided = Boolean(audienceOf(workspace.role)) && !workspace.is_sample && !dismissed
   return (
     <>
       {workspace.is_sample && <SampleBanner workspace={workspace} />}
@@ -47,7 +50,9 @@ function WorkspaceSetup({ workspace }: { workspace: Workspace }) {
           />
         </>
       )}
-      {guided && <SetupChecklist workspace={workspace} />}
+      {audienceOf(workspace.role) && !workspace.is_sample && (
+        <SetupChecklist workspace={workspace} />
+      )}
     </>
   )
 }
@@ -151,7 +156,9 @@ function Home() {
         </TopBarSlot>
       )}
       <div className="grid gap-7">
-        {setup.role !== 'guest' && <WorkspaceSetup key={setup.id} workspace={setup} />}
+        {setup.role !== 'guest' && (
+          <WorkspaceSetup key={setup.id} workspace={setup} userId={me.user.id} />
+        )}
         <HomeFeed
           key={[me.user.id, selected?.id ?? 'all'].join('/')}
           spaces={spaces}
