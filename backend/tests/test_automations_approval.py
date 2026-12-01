@@ -10,6 +10,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import derived
 from syna.audit.models import AuditEvent
 from syna.automations import actions, publications
 from syna.automations.models import (
@@ -780,6 +781,59 @@ async def test_a_page_draft_keeps_what_its_text_came_from_when_a_source_is_rebui
     [draft] = await drafts(rule)
     assert upstream.id in draft.input_ids
     assert str(upstream.id) in {source["id"] for source in draft.provenance}
+
+
+@pytest.mark.parametrize("target", ["page", "channel"])
+async def test_a_draft_pairs_the_text_it_read_with_its_inputs_when_rebuilt_between_reads(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    await only_defaults(world.acme)
+    if target == "page":
+        page = await create(world.admin, world.general, "Customer page")
+        rule = await page_rule(world, page, world.editor)
+    else:
+        channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+        rule = await channel_rule(world, channel, world.editor)
+    upstream, fact = await derived_fact(db, world)
+    other = await note(db, world.admin, world.general, "Invoice", "Paid in full.")
+    async with SessionLocal() as session:
+        await session.execute(
+            update(MemoryItem)
+            .where(MemoryItem.id == other.id)
+            .values(updated_at=datetime.now(UTC) - timedelta(days=30))
+        )
+        await session.commit()
+    read_inputs = derived.all_inputs
+    rebuilt = False
+
+    async def rebuilt_between(session, ids):
+        # The fact is rebuilt, its text and its inputs together, once its text was read.
+        nonlocal rebuilt
+        if fact.id in ids and not rebuilt:
+            rebuilt = True
+            async with SessionLocal() as other_session:
+                await other_session.execute(
+                    update(MemoryItem).where(MemoryItem.id == fact.id).values(title="Renewal off")
+                )
+                await other_session.execute(
+                    update(MemoryItemInputs)
+                    .where(MemoryItemInputs.id == fact.id)
+                    .values(input_ids=[other.id])
+                )
+                await other_session.commit()
+        return await read_inputs(session, ids)
+
+    monkeypatch.setattr(derived, "all_inputs", rebuilt_between)
+    await run(world.admin, rule)
+
+    assert rebuilt
+    [draft] = await drafts(rule)
+    told = [text for text, sources in draft.statements if str(fact.id) in sources]
+    assert told
+    assert all("Renewal off" not in text for text in told)
+    assert upstream.id in draft.input_ids
+    assert other.id not in draft.input_ids
+    assert str(other.id) not in {source["id"] for source in draft.provenance}
 
 
 async def test_a_replacing_page_draft_keeps_what_the_waiting_one_told_beyond_its_limit(

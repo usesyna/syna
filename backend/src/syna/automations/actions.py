@@ -1696,12 +1696,12 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
     changed = await _with_waiting(ctx, query, changed)
     ctx.inputs.update(item.id for item in changed)
     changed = await _caller_reads(ctx, changed)
+    # Their text with what it was derived from and where everything was read, as it was
+    # before the model wrote from it: the checks below load the same items again as they
+    # are now.
+    changed, inputs, frozen = await _read_together(changed, private)
     ctx.read += len(changed)
-    inputs = await derived.all_inputs(ctx.session, [item.id for item in changed])
     provenance = _digest_provenance(changed, private)
-    # Where everything was read, as it was before the model wrote from it: the checks
-    # below load the same items again as they are now.
-    frozen = await _frozen_provenance(ctx, changed, inputs, private)
     statements = await _digest_statements(ctx, changed, provenance, channel=channel)
     # What was read a while ago, as it is now: nothing of it is posted, or shown by a dry
     # run, unless every reader of the channel still reads all of it. Held until the post
@@ -1776,20 +1776,33 @@ def _digest_provenance(items, private):
     return marked(read, private).dump()
 
 
-async def _frozen_provenance(
-    ctx: RunContext,
-    changed: list[MemoryItem],
-    inputs: list[uuid.UUID],
-    private,
-) -> list[dict[str, Any]]:
-    """Where every input of a draft was read: the items read and what they were derived
-    from (``derived.all_inputs``: a fact, a page mirror), each as it is now: taken before
-    the model writes from them, so a change meanwhile does not lower what is kept."""
-    upstream = set(inputs) - {item.id for item in changed}
-    items = list(changed)
-    if upstream:
-        items += await ctx.session.scalars(select(MemoryItem).where(MemoryItem.id.in_(upstream)))
-    return _digest_provenance(items, private)
+async def _read_together(
+    changed: list[MemoryItem], private
+) -> tuple[list[MemoryItem], list[uuid.UUID], list[dict[str, Any]]]:
+    """The items read, what they were derived from (``derived.all_inputs``: a fact, a page
+    mirror) and where all of it was read, from one snapshot of the database: a source
+    rebuilt meanwhile never pairs its old text with its new inputs. Taken before the model
+    writes from them, so a change meanwhile does not lower what is kept; the items are
+    returned as the snapshot has them, without those purged meanwhile."""
+    ids = [item.id for item in changed]
+    if not ids:
+        return [], [], _digest_provenance([], private)
+    async with SessionLocal() as snapshot:
+        await snapshot.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        found = {
+            item.id: item
+            for item in await snapshot.scalars(select(MemoryItem).where(MemoryItem.id.in_(ids)))
+        }
+        read = [found[item_id] for item_id in ids if item_id in found]
+        inputs = await derived.all_inputs(snapshot, [item.id for item in read])
+        upstream = set(inputs) - found.keys()
+        items = list(read)
+        if upstream:
+            items += await snapshot.scalars(select(MemoryItem).where(MemoryItem.id.in_(upstream)))
+        provenance = _digest_provenance(items, private)
+        # Closed, the snapshot leaves the items as it read them.
+        snapshot.expunge_all()
+    return read, inputs, provenance
 
 
 async def _digest_statements(
@@ -1931,17 +1944,14 @@ async def digest(ctx: RunContext) -> None:
             changed = await _with_waiting(ctx, query, changed)
         ctx.inputs.update(item.id for item in changed)
         changed = await _caller_reads(ctx, changed)
-        ctx.read += len(changed)
-        provenance = _digest_provenance(changed, private)
         drafted: tuple[list[uuid.UUID], list[dict[str, Any]]] | None = None
         if action.approval is not None and not ctx.dry_run:
-            # What a draft is derived from, taken with what is read and before the model
-            # writes from it: a source rebuilt meanwhile keeps what the text came from.
-            derived_from = await derived.all_inputs(ctx.session, [item.id for item in changed])
-            drafted = (
-                derived_from,
-                await _frozen_provenance(ctx, changed, derived_from, private),
-            )
+            # What a draft is derived from, read with its text before the model writes
+            # from it: a source rebuilt meanwhile keeps what the text came from.
+            changed, derived_from, frozen = await _read_together(changed, private)
+            drafted = (derived_from, frozen)
+        ctx.read += len(changed)
+        provenance = _digest_provenance(changed, private)
         statements = await _digest_statements(
             ctx, changed, provenance, scope=scope, binding=binding
         )
