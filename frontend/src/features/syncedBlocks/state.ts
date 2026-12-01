@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
+import { onSessionCleared } from '@/api/session'
 
 /*
  * The editor may draw a block afresh at any change of the page, which starts its
@@ -7,7 +8,8 @@ import { useCallback, useSyncExternalStore } from 'react'
  * page, the block of the page and the synced block it shows. A copied page keeps the ids
  * of its blocks, and a block of the page may come to show another synced block: neither
  * finds a draft that was not written there. Another person signed in, or none, drops
- * everything kept.
+ * everything kept, and so does the end of the session, whoever signs in next: a draft
+ * belongs to the session it was written in.
  */
 
 export interface Draft {
@@ -62,6 +64,13 @@ export function forSession(current: string): void {
   states.clear()
   emit()
 }
+
+onSessionCleared(() => {
+  session = ''
+  request = null
+  states.clear()
+  emit()
+})
 
 export function setSyncedUi(place: SyncedPlace, change: Partial<SyncedUi>): void {
   forSession(place.session)

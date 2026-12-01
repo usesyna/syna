@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PageEditor } from '@/features/pages/editor/schema'
 import { queryKeys } from '@/api/hooks'
+import { clearSessionData } from '@/api/session'
 import i18n from '@/i18n'
 import type { SyncedBlock } from './api'
 import { syncedBlockKeys } from './api'
@@ -306,6 +307,18 @@ it('keeps a draft only where it was written, for whoever wrote it', async () => 
   act(() => forSession('someone else'))
   expect(screen.queryByLabelText('Block title')).toBeNull()
   act(() => forSession('me'))
+  expect(screen.queryByLabelText('Block title')).toBeNull()
+})
+
+it('drops every draft when the session ends, even when the same person signs in again', async () => {
+  show(() => Response.json(block), block)
+  act(() => setSyncedUi(PLACE, { draft: { title: 'Mine', lines: '', baseVersion: 2 } }))
+  expect(await screen.findByLabelText('Block title')).toHaveValue('Mine')
+  cleanup()
+  // Signed out with no block on screen, then signed in again as the same person.
+  clearSessionData(new QueryClient())
+  show(() => Response.json(block), block)
+  expect(await screen.findByText('Status on 20 November')).toBeInTheDocument()
   expect(screen.queryByLabelText('Block title')).toBeNull()
 })
 

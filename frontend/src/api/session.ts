@@ -17,9 +17,19 @@ export function useSignOut() {
   })
 }
 
+// What features keep outside the query cache for a session, dropped with it.
+const clearers = new Set<() => void>()
+
+/** Runs `clear` each time the data of a session is dropped from the tab. */
+export function onSessionCleared(clear: () => void): () => void {
+  clearers.add(clear)
+  return () => clearers.delete(clear)
+}
+
 /** A new sign-in can reuse this tab, but none of the previous account's data. */
 export function clearSessionData(client: QueryClient) {
   dropIdleDocuments()
+  for (const clear of clearers) clear()
   client.setQueryData(queryKeys.me, null)
   client.removeQueries({
     predicate: ({ queryKey: [domain] }) => domain !== 'me' && domain !== 'instance',
