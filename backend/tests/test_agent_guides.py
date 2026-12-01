@@ -104,7 +104,21 @@ async def test_a_malformed_replacement_keeps_the_guide(world: World) -> None:
     await set_instance_guide(world, markdown=INSTANCE_GUIDE)
     paragraph = {"type": "paragraph", "content": [{"type": "text", "text": "Lost"}]}
     outside = {"type": "blockContainer", "content": [paragraph]}
+
+    def doc(*blocks: dict) -> dict:
+        group = [{"type": "blockContainer", "content": [block]} for block in blocks]
+        return {"type": "doc", "content": [{"type": "blockGroup", "content": group}]}
+
     for content in (
+        # Text on a block, not in a text node of it, reads as nothing too.
+        doc({"type": "paragraph", "text": "Lost"}),
+        doc({"type": "paragraph", "content": [{"type": "text"}]}),
+        doc({"type": "paragraph", "content": [{"type": "text", "text": "Lost", "content": [1]}]}),
+        doc({"type": "paragraph", "content": [{"type": "text", "text": "Lost", "marks": [1]}]}),
+        doc({"type": "paragraph", "content": [{"type": "text", "text": "x", "marks": "bold"}]}),
+        doc({"type": "paragraph", "content": [{"type": "blockGroup", "content": [outside]}]}),
+        # Text the conversion reads as nothing.
+        doc({"type": "whiteboard", "content": [{"type": "text", "text": "Lost"}]}),
         # A block outside a group reads as nothing: it would clear the guide.
         {"type": "doc", "content": [paragraph]},
         {"type": "doc", "content": [{"type": "blockGroup", "content": [paragraph]}]},
@@ -156,8 +170,16 @@ async def test_a_large_replacement_is_refused_before_it_is_converted(
             }
         ],
     }
+    link = {"type": "link", "attrs": {"href": "x" * (agent_guides.MAX_CONTENT_CHARACTERS + 1)}}
+    long_link = {
+        **block,
+        "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "x", "marks": [link]}]}
+        ],
+    }
     for content in (
         many,
+        {"type": "doc", "content": [{"type": "blockGroup", "content": [long_link]}]},
         {
             "type": "doc",
             "content": [

@@ -90,10 +90,34 @@ _HOLDS = {
 }
 
 
-def check_content(content: Any) -> None:
+# The nodes that only hold other nodes: never text, and never inside a block.
+_STRUCTURE = (*_HOLDS, "blockContainer")
+
+
+def _attribute_characters(attrs: dict[str, Any] | None) -> int:
+    return sum(len(value) for value in (attrs or {}).values() if isinstance(value, str))
+
+
+def _mark_characters(marks: Any) -> int:
+    """The characters of the marks of a text, a link's address included."""
+    if not isinstance(marks, list):
+        raise _invalid()
+    characters = 0
+    for mark in marks:
+        if not isinstance(mark, dict) or not isinstance(mark.get("type"), str):
+            raise _invalid()
+        attrs = mark.get("attrs", {})
+        if not isinstance(attrs, dict | None):
+            raise _invalid()
+        characters += _attribute_characters(attrs)
+    return characters
+
+
+def check_content(content: Any) -> int:
     """Refuse a document that is not one of the page editor, or is too large to convert:
-    a block outside a group would read as nothing and clear the guide."""
-    nodes = characters = 0
+    a block outside a group, or text that is not a text node, would read as nothing and
+    clear the guide. Returns the characters of its text."""
+    nodes = characters = written = 0
     stack: list[tuple[Any, str | None, int]] = [(content, None, 1)]
     while stack:
         node, parent, depth = stack.pop()
@@ -105,17 +129,25 @@ def check_content(content: Any) -> None:
         kind = node["type"]
         children = node.get("content", [])
         attrs = node.get("attrs", {})
-        text = node.get("text", "")
         if not isinstance(children, list) or not isinstance(attrs, dict | None):
             raise _invalid()
-        if not isinstance(text, str):
+        characters += _attribute_characters(attrs) + _mark_characters(node.get("marks", []))
+        if kind == "text":
+            # Only a text node holds text, inside a block and with nothing in it.
+            text = node.get("text")
+            if not isinstance(text, str) or children or parent in _STRUCTURE:
+                raise _invalid()
+            characters += len(text)
+            written += len(text.strip())
+        elif "text" in node:
             raise _invalid()
-        characters += len(text) + sum(len(v) for v in (attrs or {}).values() if isinstance(v, str))
         if characters > MAX_CONTENT_CHARACTERS:
             raise _too_long()
         if parent is None and kind != "doc":
             raise _invalid()
         if parent in _HOLDS and kind not in _HOLDS[parent]:
+            raise _invalid()
+        if parent is not None and parent not in _STRUCTURE and kind in _STRUCTURE:
             raise _invalid()
         if kind == "blockContainer":
             types = [child.get("type") if isinstance(child, dict) else None for child in children]
@@ -123,6 +155,7 @@ def check_content(content: Any) -> None:
             if len(blocks) != 1 or len(types) - len(blocks) > 1 or blocks[0] in _HOLDS:
                 raise _invalid()
         stack.extend((child, kind, depth + 1) for child in children)
+    return written
 
 
 def markdown_of(update: AgentGuideUpdate) -> str:
@@ -132,13 +165,17 @@ def markdown_of(update: AgentGuideUpdate) -> str:
             raise _too_long(len(update.markdown))
         # Read and written back, so it keeps only what a guide can hold.
         content = markdown_to_page_content(update.markdown)
+        written = 0
     else:
-        check_content(update.content)
+        written = check_content(update.content)
         content = update.content
     try:
         markdown = page_content_to_markdown(content, directives=True).strip()
     except (AttributeError, KeyError, TypeError, ValueError):
         raise _invalid() from None
+    if written and not markdown:
+        # Text that reads as nothing: a document the conversion does not understand.
+        raise _invalid()
     if len(markdown) > MAX_LENGTH:
         raise _too_long(len(markdown))
     return markdown
