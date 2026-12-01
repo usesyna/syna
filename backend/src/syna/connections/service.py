@@ -1,7 +1,7 @@
 """Connections on behalf of a caller: setup, operation, actions and health.
 
-Functions add and flush; the caller commits. Every function that takes a
-``principal`` decides what that caller may do through ``syna.permissions``:
+The caller commits changes, except for cursor updates during guided setup. Every function
+that takes a ``principal`` decides what that caller may do through ``syna.permissions``:
 
 * a shared connection is managed by the workspace owners and admins, and seen
   (with its actions) by the editors of its target project;
@@ -15,7 +15,8 @@ import asyncio
 import secrets as random_tokens
 import uuid
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -24,8 +25,8 @@ import httpx
 from fastapi import HTTPException, status
 from pydantic import ValidationError
 from sqlalchemy import CTE, ColumnElement, and_, func, or_, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
-from syna_connector_sdk import Capability, Connector, Estimate, Resource, Target
+from sqlalchemy.ext.asyncio import AsyncSession, async_object_session
+from syna_connector_sdk import Capability, Connector, Context, Estimate, Resource, Target
 
 from syna import events, jobs, permissions
 from syna.audiences.preview import project_readers
@@ -709,14 +710,39 @@ class StepOutcome:
         )
 
 
+@asynccontextmanager
+async def _setup_context(
+    connection: Connection, transport: httpx.AsyncBaseTransport | None
+) -> AsyncIterator[tuple[Connector, Context]]:
+    async with engine.connection_context(
+        connection, cursor=connection.cursor, transport=transport
+    ) as (connector, ctx):
+        try:
+            yield connector, ctx
+        finally:
+            if connection.state is ConnectionState.DRAFT and ctx.cursor != connection.cursor:
+                session = async_object_session(connection)
+                assert session is not None
+                # Setup can overlap activation or a settings edit during the remote call.
+                config, cursor = connection.config, connection.cursor
+                await session.refresh(
+                    connection, ["state", "config", "cursor"], with_for_update=True
+                )
+                if (
+                    connection.state is ConnectionState.DRAFT
+                    and connection.config == config
+                    and connection.cursor == cursor
+                ):
+                    connection.cursor = dict(ctx.cursor)
+                await session.commit()
+
+
 async def check(
     connection: Connection, *, transport: httpx.AsyncBaseTransport | None = None
 ) -> StepOutcome:
     """Do the credentials and the settings work? Asks the connector, with few requests."""
     try:
-        async with engine.connection_context(
-            connection, cursor=connection.cursor, transport=transport
-        ) as (connector, ctx):
+        async with _setup_context(connection, transport) as (connector, ctx):
             result = await connector.check(ctx)
     except Exception as exc:
         return StepOutcome.failed(problem_of(exc))
@@ -736,9 +762,7 @@ async def discover(
 ) -> StepOutcome:
     """What the credentials can import, for the admin to choose from."""
     try:
-        async with engine.connection_context(
-            connection, cursor=connection.cursor, transport=transport
-        ) as (connector, ctx):
+        async with _setup_context(connection, transport) as (connector, ctx):
             resources = await connector.discover(ctx)
     except Exception as exc:
         return StepOutcome.failed(problem_of(exc))
@@ -762,9 +786,7 @@ async def estimate(
 ) -> StepOutcome:
     """How much a first import brings in and how long it takes, roughly."""
     try:
-        async with engine.connection_context(
-            connection, cursor=connection.cursor, transport=transport
-        ) as (connector, ctx):
+        async with _setup_context(connection, transport) as (connector, ctx):
             result = await connector.estimate(ctx)
     except Exception as exc:
         return StepOutcome.failed(problem_of(exc))
@@ -816,7 +838,8 @@ async def activate(
     if connection.state is not ConnectionState.DRAFT:
         raise _conflict("Only a connection being set up can be activated")
     connection.state = ConnectionState.ACTIVE
-    connection.cursor = {}
+    pin = connection.cursor.get("ssh_host_key")
+    connection.cursor = {"ssh_host_key": pin} if connection.connector_key == "git" and pin else {}
     if schedule:
         await _schedule_now(session, connection, RunTrigger.ACTIVATE)
     else:

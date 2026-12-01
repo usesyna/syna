@@ -2,6 +2,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import os
 import shlex
 import sys
@@ -14,7 +15,7 @@ from syna_connector_git import GitConfig, GitConnector, remote
 from syna_connector_git import git as git_module
 from syna_connector_git.remote import parse_url
 from syna_connector_git.ssh import SshTransport
-from syna_connector_sdk import InvalidConfigurationError
+from syna_connector_sdk import InvalidConfigurationError, TransientError, open_context
 from syna_connector_sdk.testing import ConnectorTester
 
 URL = "ssh://reader@git.internal:2222/team/docs.git"
@@ -168,14 +169,40 @@ async def test_ssh_requires_an_allowed_address_and_deploy_key(
     assert not (tmp_path / "calls").exists()
 
 
-async def test_ssh_error_scrubs_individual_private_key_lines(ssh: ConnectorTester, tmp_path: Path):
-    (tmp_path / "refuse").touch()
-    checked = await ssh.check()
-    assert not checked.ok
+@pytest.mark.parametrize(("cached", "refused"), [(False, False), (False, True), (True, True)])
+async def test_check_remembers_the_pin_before_any_pull(
+    ssh: ConnectorTester,
+    tmp_path: Path,
+    cache: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cached: bool,
+    refused: bool,
+    caplog: pytest.LogCaptureFixture,
+):
+    caplog.set_level(logging.DEBUG, logger="syna.connectors.git")
+    if cached:
+        assert (await ssh.check()).ok
+    if refused:
+        (tmp_path / "refuse").touch()
+    async with open_context(
+        ssh.connector.manifest,
+        config=ssh.config,
+        secrets=ssh.secrets,
+        connection_id=ssh.connection_id,
+    ) as ctx:
+        checked = await ssh.connector.check(ctx)
+        cursor = dict(ctx.cursor)
+    assert checked.ok == (not refused)
     assert fingerprint(b"first server key") in checked.message
     assert all(
-        line not in str([checked.message, checked.fix, ssh.logs]) for line in KEY.splitlines()
+        line not in str([checked.message, checked.fix, caplog.text]) for line in KEY.splitlines()
     )
+    [pin] = host_key_records(cache)
+    assert cursor == {"ssh_host_key": pin}
+    monkeypatch.setenv("SYNA_CONNECTOR_CACHE_DIR", str(tmp_path / "empty"))
+    (tmp_path / "server-key").write_bytes(b"rotated")
+    with pytest.raises(InvalidConfigurationError, match="server key changed"):
+        await ssh.pull(cursor)
 
 
 async def test_scp_check_and_sync_preserve_home_relative_path(ssh: ConnectorTester):

@@ -413,6 +413,7 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
                         record=ctx.cursor.get("ssh_host_key"),
                         allow_enrollment=allow_enrollment,
                         established=bool(ctx.cursor),
+                        remember=lambda record: ctx.cursor.__setitem__("ssh_host_key", record),
                     ),
                     logger=ctx.logger,
                 )
