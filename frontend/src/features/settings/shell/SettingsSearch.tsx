@@ -6,12 +6,13 @@ import type { KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { api, unwrap } from '@/api/client'
-import { queryKeys, useMe, useWorkspaces } from '@/api/hooks'
+import { hasCapability, queryKeys, useInstance, useMe, useWorkspaces } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
 import { IconButton } from '@/components/ui/Button'
 import { veilClasses } from '@/components/ui/Dialog'
 import { Kbd } from '@/components/ui/Kbd'
+import { useGoogleAccount } from '@/features/google/api'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
@@ -81,6 +82,10 @@ function SearchBody({ current }: { current: Workspace }) {
   const navigate = useNavigate()
   const workspaces = useWorkspaces()
   const instanceAdmin = Boolean(useMe().data?.user.is_instance_admin)
+  // The same rule as the profile: offered by the server, or an account still connected.
+  const googleOffered = hasCapability(useInstance().data, 'google_sign_in')
+  const googleConnected = Boolean(useGoogleAccount(!googleOffered).data?.connected)
+  const google = googleOffered || googleConnected
   const names = useSearchNames()
   const projects = useEveryProject(workspaces, true)
   const phone = useMediaQuery(PHONE)
@@ -88,7 +93,7 @@ function SearchBody({ current }: { current: Workspace }) {
   const [selected, setSelected] = useState(0)
 
   // A few hundred entries at most: built again on each render, as the projects arrive.
-  const index = searchIndex({ workspaces, projects, instanceAdmin, names })
+  const index = searchIndex({ workspaces, projects, instanceAdmin, google, names })
   const typed = query.trim() !== ''
   const all = typed ? searchSettings(index, query, current.id) : []
   const results = typed ? all.slice(0, SHOWN) : suggestions(index, current)

@@ -171,6 +171,8 @@ export function shortcutTarget(pathname: string, fallback: string): string {
 interface RowDef {
   id: string
   keywords: string
+  /** Found only where Google is offered to the person (`SearchInput.google`). */
+  google?: true
 }
 
 interface PageDef {
@@ -184,10 +186,10 @@ interface PageDef {
  */
 const YOU_PAGES: Record<YouSection, PageDef> = {
   profile: {
-    keywords: 'name photo avatar email meeting link google nome foto riunione',
+    keywords: 'name photo avatar email meeting link nome foto riunione',
     rows: [
       { id: 'meetingLink', keywords: 'call meeting zoom meet link chiamata riunione' },
-      { id: 'googleAccount', keywords: 'google account meet connect collega' },
+      { id: 'googleAccount', keywords: 'google account meet connect collega', google: true },
     ],
   },
   appearance: {
@@ -336,6 +338,11 @@ export interface SearchInput {
   /** The projects of each workspace by its id, where they are known. */
   projects: Record<string, Project[] | undefined>
   instanceAdmin: boolean
+  /**
+   * Whether the profile shows the Google account: the server offers Google sign-in, or the
+   * person still has an account connected.
+   */
+  google?: boolean
   names: SearchNames
 }
 
@@ -345,7 +352,13 @@ export function normalise(text: string): string {
 }
 
 /** Every page and setting the person may find, in every workspace and project they reach. */
-export function searchIndex({ workspaces, projects, instanceAdmin, names }: SearchInput) {
+export function searchIndex({
+  workspaces,
+  projects,
+  instanceAdmin,
+  google = false,
+  names,
+}: SearchInput) {
   const entries: SearchEntry[] = []
   const add = (
     base: Omit<SearchEntry, 'haystack' | 'own' | 'label' | 'page' | 'key'>,
@@ -363,6 +376,7 @@ export function searchIndex({ workspaces, projects, instanceAdmin, names }: Sear
       haystack: normalise(`${pageLabel} ${def.keywords} ${where}`),
     })
     for (const row of def.rows ?? []) {
+      if (row.google && !google) continue
       const label = names.row(row.id)
       entries.push({
         ...base,

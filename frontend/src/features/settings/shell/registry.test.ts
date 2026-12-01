@@ -204,6 +204,20 @@ describe('the search of Settings', () => {
   it('finds nothing for nothing typed', () => {
     expect(searchSettings(index, '   ', acme.id)).toEqual([])
   })
+
+  it('finds the Google account only where the profile shows it', () => {
+    expect(searchSettings(index, 'google', acme.id)).toEqual([])
+    const withGoogle = searchIndex({
+      workspaces: [acme],
+      projects: {},
+      instanceAdmin: false,
+      google: true,
+      names,
+    })
+    expect(searchSettings(withGoogle, 'google', acme.id)).toMatchObject([
+      { key: '/settings/you/profile#googleAccount', href: '/settings/you/profile' },
+    ])
+  })
 })
 
 describe('the index', () => {
