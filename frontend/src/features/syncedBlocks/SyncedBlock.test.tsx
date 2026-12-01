@@ -9,6 +9,7 @@ import type { SyncedBlock } from './api'
 import { syncedBlockKeys } from './api'
 import { changedLines, splitLine } from './content'
 import { syncedBlockSpec, SyncedBlockSlot, SyncedBlockView } from './SyncedBlock'
+import { SyncedBlockPreview } from './preview'
 import { forSession, setSyncedUi } from './state'
 
 const block: SyncedBlock = {
@@ -312,5 +313,28 @@ it('shows only a reference, asking nothing, while the instance keeps synced bloc
     </QueryClientProvider>,
   )
   expect(screen.getByText('Synced blocks are turned off on this instance.')).toBeInTheDocument()
+  expect(requests.filter((request) => request.path.includes('synced-blocks'))).toEqual([])
+})
+
+it("shows a read-only reference in a past version of the page, without today's text", () => {
+  vi.stubGlobal('fetch', async (request: Request) => {
+    requests.push({ method: request.method, path: new URL(request.url).pathname, body: null })
+    return Response.json(block)
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(queryKeys.instance, { capabilities: ['synced_blocks'] })
+  client.setQueryData(syncedBlockKeys.block('block'), block)
+  render(
+    <QueryClientProvider client={client}>
+      <SyncedBlockPreview.Provider value>
+        <SyncedBlockSlot blockId="container" id="block" editor={{} as PageEditor} />
+      </SyncedBlockPreview.Provider>
+    </QueryClientProvider>,
+  )
+  expect(
+    screen.getByText('A past version shows where the block was, not what it said.'),
+  ).toBeInTheDocument()
+  expect(screen.queryByText('Status on 20 November')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Synced block options' })).toBeNull()
   expect(requests.filter((request) => request.path.includes('synced-blocks'))).toEqual([])
 })

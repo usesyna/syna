@@ -7,6 +7,7 @@ import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import './editor.css'
 import { withPlainAnchors } from '@/features/comments/anchor'
+import { SyncedBlockPreview } from '@/features/syncedBlocks/preview'
 import { hasPageContent } from './blocks'
 import { pageExtensions, pageSchema } from './schema'
 import type { PageBlock } from './schema'
@@ -57,13 +58,15 @@ export default function RevisionDocument({
   }, [editor, onContentChange])
 
   return (
-    <BlockNoteView
-      editor={editor}
-      editable={false}
-      theme={editorTheme}
-      sideMenu={false}
-      formattingToolbar={false}
-      className="syna-editor"
-    />
+    <SyncedBlockPreview.Provider value>
+      <BlockNoteView
+        editor={editor}
+        editable={false}
+        theme={editorTheme}
+        sideMenu={false}
+        formattingToolbar={false}
+        className="syna-editor"
+      />
+    </SyncedBlockPreview.Provider>
   )
 }

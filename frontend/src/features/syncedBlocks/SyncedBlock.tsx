@@ -11,7 +11,7 @@ import {
   TriangleAlert,
   Unlink,
 } from 'lucide-react'
-import { useEffect, useId } from 'react'
+import { useContext, useEffect, useId } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -36,6 +36,7 @@ import { useToast } from '@/lib/toast'
 import { useSyncedBlock, useSyncedBlocksEnabled, useUpdateSyncedBlock } from './api'
 import type { SyncedBlock } from './api'
 import { splitLine } from './content'
+import { SyncedBlockPreview } from './preview'
 import { SyncedDialogs } from './SyncedDialogs'
 import { forSession, useSyncedUi } from './state'
 import type { Draft, SyncedPlace } from './state'
@@ -66,18 +67,19 @@ export const syncedBlockSpec = createReactBlockSpec(
 )
 
 /** The block as the page shows it: a reference only, asking nothing, while the instance
- * keeps synced blocks off. */
+ * keeps synced blocks off and in a past version of the page (`SyncedBlockPreview`). */
 export function SyncedBlockSlot(props: { blockId: string; id: string; editor: PageEditor }) {
   const { t } = useTranslation('syncedBlocks')
   const enabled = useSyncedBlocksEnabled()
-  if (!enabled) {
+  const preview = useContext(SyncedBlockPreview)
+  if (!enabled || preview) {
     return (
       <div data-synced-block="" className="my-2 w-full" contentEditable={false}>
         <SyncedNote
           role="note"
           icon={<RefreshCw aria-hidden />}
           title={t('label')}
-          body={t('inert.disabled')}
+          body={t(enabled ? 'inert.preview' : 'inert.disabled')}
         />
       </div>
     )

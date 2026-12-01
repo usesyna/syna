@@ -12,7 +12,8 @@
     "body": "You don't have access to what is shown here."
   },
   "inert": {
-    "disabled": "Synced blocks are turned off on this instance."
+    "disabled": "Synced blocks are turned off on this instance.",
+    "preview": "A past version shows where the block was, not what it said."
   },
   "failed": {
     "title": "Couldn't load the content",

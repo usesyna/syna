@@ -12,7 +12,8 @@
     "body": "Non hai accesso a quello che è mostrato qui."
   },
   "inert": {
-    "disabled": "I blocchi sincronizzati sono disattivati su questa istanza."
+    "disabled": "I blocchi sincronizzati sono disattivati su questa istanza.",
+    "preview": "Una versione passata mostra dove si trovava il blocco, non cosa diceva."
   },
   "failed": {
     "title": "Impossibile caricare il contenuto",
