@@ -36,9 +36,7 @@ interface ChecklistInput {
   sourceCount?: number
   /** The person can read at least one indexed item within what the model may process. */
   readableItems?: boolean
-  /** One of those items comes from a connected source. */
-  sourceItems?: boolean
-  /** The person wrote something here: a note, a page or a whiteboard. */
+  /** The person wrote something here: a note, a page or a whiteboard. Asked of editors only. */
   wroteContent?: boolean
   /** A reader went to look at what was shared with them. */
   browsed?: boolean
@@ -81,15 +79,16 @@ export function buildChecklist(input: ChecklistInput): Step[] {
     input.hasPages === undefined || input.readableItems === undefined
       ? undefined
       : input.hasPages || input.readableItems
-  // A reader's step is looking at it; a writer's is adding to it, or connecting a source.
-  const own = admin ? [input.wroteContent, input.sourceItems] : [input.wroteContent]
-  const contributed = own.includes(true) ? true : own.includes(undefined) ? undefined : false
+  // A reader's step is looking at it; an editor's is adding their own; whoever runs the workspace,
+  // alone or with a team, has content once the workspace has some, whoever wrote it.
   const content =
     available === undefined
       ? undefined
       : audience === 'reader'
         ? input.browsed === true
-        : contributed
+        : audience === 'editor'
+          ? input.wroteContent
+          : available
   const projectDone = known(input.extraProjects, (count) => count > 0)
   const needsProject = admin && company && projectDone === false
   const contentWait: Wait | undefined =

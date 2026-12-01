@@ -100,7 +100,7 @@ export function SetupChecklist({
   // What members see of the workspace's models is its rules: the effective availability.
   const memberChat = rules.data?.models.find((slot) => slot.slot === 'chat')
   const readable = useReadableItems(workspace.id, ceiling)
-  const wrote = useWroteContent(workspace.id, userId, audience !== 'reader')
+  const wrote = useWroteContent(workspace.id, userId, audience === 'editor')
   const [browsed, markBrowsed] = useBrowsed(userId, workspace.id)
   const indexing =
     connections.data && ceiling !== undefined
@@ -125,8 +125,7 @@ export function SetupChecklist({
         : instance.data?.services?.chat_model,
     sourceCount: connections.data?.length,
     readableItems: readable.data?.any,
-    sourceItems: readable.data?.fromSource,
-    wroteContent: audience === 'reader' ? undefined : wrote.data,
+    wroteContent: audience === 'editor' ? wrote.data : undefined,
     browsed,
     indexingSources: indexing,
     extraProjects: projects.data?.filter((project) => !project.is_default).length,

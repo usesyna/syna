@@ -358,13 +358,33 @@ it('leaves a new editor to write their own page in a populated workspace', async
   }
 })
 
+it('counts a page a teammate wrote for an owner but not for an editor', async () => {
+  await i18n.changeLanguage('en')
+  memory = [{ id: 'i1', level_rank: 0, connection_id: null, author_user_id: 'grace' }]
+  const owner = mount(quiet)
+  try {
+    expect(await screen.findByText('2 of 4 done')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Write a page/ })).toBeNull()
+  } finally {
+    owner()
+  }
+  const writer = mount(quiet, editor)
+  try {
+    expect(await screen.findByRole('button', { name: /Write a page/ })).toBeVisible()
+  } finally {
+    writer()
+  }
+})
+
 const withNotes = (url: URL) =>
   url.pathname.endsWith('/projects')
     ? Response.json([
         project,
         { id: 'notes', slug: 'notes', name: 'Notes', is_default: false, role: 'owner' },
       ])
-    : quiet(url)
+    : url.pathname.endsWith('/pages')
+      ? Response.json([])
+      : quiet(url)
 
 it('starts a page in the project and opens it, not the project overview', async () => {
   await i18n.changeLanguage('en')
