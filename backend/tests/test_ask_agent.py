@@ -2060,6 +2060,10 @@ async def test_a_follow_up_of_an_answer_without_provenance_takes_no_action(
     if mode == "agent":
         assert "It nests on the north tower" in json.dumps(agent.requests[-1]["messages"])
     turn = await db.get_one(AskTurn, uuid.UUID(follow_up["id"]), populate_existing=True)
+    if mode == "answer":
+        # The standalone question is searched again: the passages found are recorded.
+        assert turn.provenance
+        return
     assert turn.provenance is None
 
     response = await _act(world.admin, follow_up, action="save_page", project_id=world.secret)
