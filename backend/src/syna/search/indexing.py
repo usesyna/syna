@@ -425,6 +425,21 @@ def active_embedding_item() -> ColumnElement[bool]:
     return MemoryItem.trashed_at.is_(None) & _active_item()
 
 
+def embedded_as_it_reads() -> ColumnElement[bool]:
+    """Whether every vector of an item is that of its text as it reads now: an item
+    edited since is not, until its chunks are built and embedded again."""
+    return (
+        select(IndexedItem.id)
+        .where(
+            IndexedItem.item_id == MemoryItem.id,
+            IndexedItem.content_hash == _source_hash_sql(),
+            IndexedItem.index_version == INDEX_VERSION,
+            IndexedItem.embedding_state == EmbeddingState.EMBEDDED,
+        )
+        .exists()
+    )
+
+
 async def _resume_embeddings(session: AsyncSession, event: events.Event) -> None:
     if event.workspace_id is None:
         return

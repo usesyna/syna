@@ -19,6 +19,7 @@ nothing here tells that a hidden fact exists.
 """
 
 import asyncio
+import enum
 import json
 import uuid
 from collections.abc import Collection, Sequence
@@ -57,7 +58,11 @@ from syna.memory.errors import ItemNotFound
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind, ReviewStatus
 from syna.memory.types import ReviewDecision
 from syna.permissions import Principal
-from syna.search.indexing import REQUEST_TIMEOUT_SECONDS, active_embedding_item
+from syna.search.indexing import (
+    REQUEST_TIMEOUT_SECONDS,
+    active_embedding_item,
+    embedded_as_it_reads,
+)
 from syna.search.models import MemoryChunk, Vector
 from syna.search.text import embedding_input
 from syna.workspaces.models import Project, Workspace
@@ -72,7 +77,7 @@ MAX_DISTANCE = 0.4
 DUPLICATES = 20
 MAX_REASON = 300
 MAX_CONTEXT = 800
-# A check that found its facts locked by a change runs again after this long.
+# A check that found its facts locked or edited by a change runs again after this long.
 BUSY_DELAY = timedelta(seconds=5)
 
 _SYSTEM = (
@@ -307,13 +312,23 @@ async def _sendable(
     }, ceiling
 
 
-async def _neighbours(fact_id: uuid.UUID, workspace_id: uuid.UUID) -> list[uuid.UUID]:
+@dataclass(frozen=True, slots=True)
+class _Neighbours:
+    """The facts found similar to a fact, each with the revision of the text found."""
+
+    revision: str
+    found: list[tuple[uuid.UUID, str]]
+
+
+async def _neighbours(fact_id: uuid.UUID, workspace_id: uuid.UUID) -> _Neighbours | None:
     """The nearest approved facts by embedding, within the ceiling, not yet paired."""
     async with SessionLocal() as session:
         facts, ceiling = await _sendable(session, workspace_id, [fact_id])
         fact = facts.get(fact_id)
         if fact is None:
-            return []
+            return None
+        # The fact is locked: the text embedded is the one of this revision.
+        revision = await session.scalar(select(text_revision()).where(MemoryItem.id == fact_id))
         async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
             embedded = await llm.embed(
                 [embedding_input(fact.title or "", fact.body)],
@@ -327,11 +342,14 @@ async def _neighbours(fact_id: uuid.UUID, workspace_id: uuid.UUID) -> list[uuid.
         )
         nearest = func.min(distance)
         stmt = (
-            select(MemoryItem.id)
+            select(MemoryItem.id, text_revision())
             .join(MemoryChunk, MemoryChunk.item_id == MemoryItem.id)
             .where(
                 *_peers(fact),
                 _unpaired(fact.id),
+                # A fact edited since its vectors were written is found once they are
+                # written again: its new text never passed the threshold.
+                embedded_as_it_reads(),
                 MemoryChunk.embedding.is_not(None),
                 MemoryChunk.embedding_model == embedded.model,
                 MemoryChunk.embedding_dimensions == dimensions,
@@ -343,9 +361,9 @@ async def _neighbours(fact_id: uuid.UUID, workspace_id: uuid.UUID) -> list[uuid.
         )
         if ceiling is not None:
             stmt = stmt.where(MemoryItem.level_rank <= ceiling)
-        found = list(await session.scalars(stmt))
+        found = [(row[0], row[1]) for row in await session.execute(stmt)]
         await session.commit()
-    return found
+    return _Neighbours(revision or "", found)
 
 
 def _record(item: MemoryItem) -> dict[str, str]:
@@ -416,14 +434,35 @@ async def _claim(session: AsyncSession, fact_id: uuid.UUID, other_id: uuid.UUID)
     return compared is None
 
 
-async def _compare(fact_id: uuid.UUID, other_id: uuid.UUID, workspace_id: uuid.UUID) -> bool:
-    """Compare two facts as they are now and record what differs. False once the fact
-    itself may no longer be sent: nothing more is compared with it."""
+class _Compared(enum.Enum):
+    DONE = enum.auto()
+    # The fact may no longer be sent: nothing more is compared with it.
+    STOP = enum.auto()
+    # A text changed since it was found similar: the neighbours are found again.
+    CHANGED = enum.auto()
+
+
+async def _compare(
+    fact_id: uuid.UUID,
+    other_id: uuid.UUID,
+    revisions: dict[uuid.UUID, str],
+    workspace_id: uuid.UUID,
+) -> _Compared:
+    """Compare two facts and record what differs, only as they read when they were
+    found similar (``revisions``): a text edited since never reaches the model."""
     async with SessionLocal() as session:
         facts, _ = await _sendable(session, workspace_id, [fact_id, other_id])
         fact, other = facts.get(fact_id), facts.get(other_id)
         if fact is None:
-            return False
+            return _Compared.STOP
+        # Both are locked: neither text changes before the comparison is recorded.
+        rows = await session.execute(
+            select(MemoryItem.id, text_revision()).where(MemoryItem.id.in_([fact_id, other_id]))
+        )
+        now = {row[0]: row[1] for row in rows}
+        if other is not None and now != revisions:
+            await session.commit()
+            return _Compared.STOP if now.get(fact_id) != revisions[fact_id] else _Compared.CHANGED
         if (
             other is not None
             and other.project_id == fact.project_id
@@ -434,7 +473,7 @@ async def _compare(fact_id: uuid.UUID, other_id: uuid.UUID, workspace_id: uuid.U
             if judged is not None:
                 await _store(session, fact, other, *judged)
         await session.commit()
-    return True
+    return _Compared.DONE
 
 
 async def _store(
@@ -478,15 +517,20 @@ async def check(fact_id: uuid.UUID) -> None:
         await _store_duplicates(session, fact_id)
         await session.commit()
 
+    again = False
     try:
         # Every provider request reads the facts and the ceiling again, just before it.
-        for other_id in await _neighbours(fact_id, workspace_id):
-            if not await _compare(fact_id, other_id, workspace_id):
+        neighbours = await _neighbours(fact_id, workspace_id)
+        for other_id, revision in neighbours.found if neighbours else ():
+            compared = await _compare(
+                fact_id, other_id, {fact_id: neighbours.revision, other_id: revision}, workspace_id
+            )
+            if compared is _Compared.STOP:
+                # An edited fact is checked again by its edit.
                 return
+            again = again or compared is _Compared.CHANGED
     except _Busy:
-        async with SessionLocal() as session:
-            await enqueue(session, fact_id, delay=BUSY_DELAY)
-            await session.commit()
+        again = True
     except TimeoutError:
         raise llm.ProviderError("The provider did not answer in time", retryable=True) from None
     except llm.ProviderError as exc:
@@ -495,6 +539,10 @@ async def check(fact_id: uuid.UUID) -> None:
     except llm.LlmError:
         # No model, or the budget or the ceiling refused: duplicates only.
         return
+    if again:
+        async with SessionLocal() as session:
+            await enqueue(session, fact_id, delay=BUSY_DELAY)
+            await session.commit()
 
 
 # --- Reading ------------------------------------------------------------------

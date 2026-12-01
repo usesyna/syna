@@ -2,6 +2,7 @@
 
 import json
 import re
+import uuid
 from collections.abc import Callable
 
 import pytest
@@ -615,4 +616,51 @@ async def test_a_duplicate_is_bound_to_the_texts_found_equal(
     monkeypatch.setattr(permissions, "lock_active_tenancy", edit_meanwhile)
     await run_jobs()
     # The edited text is not the same as the other: no duplicate names it.
+    assert await listed(world.owner) == []
+
+
+async def test_a_fact_edited_once_found_similar_is_not_sent(
+    world: World, fake: FakeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    older = await fact(world.owner, world.general, THIRTY)
+    await run_jobs()
+    newer = await fact(world.owner, world.general, SIXTY)
+    async with SessionLocal() as session:
+        await session.execute(
+            text("DELETE FROM procrastinate_jobs WHERE task_name = :task AND status = 'todo'"),
+            {"task": service.CHECK_TASK},
+        )
+        await session.commit()
+    find = service._neighbours
+    edited: list[int] = []
+
+    async def edit_once_found(fact_id, workspace_id):
+        neighbours = await find(fact_id, workspace_id)
+        if getattr(neighbours, "found", neighbours) and not edited:
+            # The similar fact is edited before it is compared: its new text never
+            # passed the similarity threshold.
+            response = await world.owner.client.patch(
+                f"/memory/items/{older['id']}", json={"body": OFFICE}
+            )
+            edited.append(response.status_code)
+        return neighbours
+
+    monkeypatch.setattr(service, "_neighbours", edit_once_found)
+    await service.check(uuid.UUID(newer["id"]))
+    assert edited == [200]
+    assert comparisons(fake) == []
+    # The neighbours of the new fact are found again a moment later.
+    async with SessionLocal() as session:
+        again = await session.scalar(
+            text(
+                "SELECT count(*) FROM procrastinate_jobs WHERE task_name = :task "
+                "AND status = 'todo' AND args->>'fact_id' = :fact AND scheduled_at > now()"
+            ),
+            {"task": service.CHECK_TASK, "fact": newer["id"]},
+        )
+    assert again == 1
+    # Until its vectors are written again, the edited fact is found by none.
+    await service.check(uuid.UUID(newer["id"]))
+    await run_jobs()
+    assert not any(OFFICE in json.dumps(call) for call in comparisons(fake))
     assert await listed(world.owner) == []
