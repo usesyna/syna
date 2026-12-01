@@ -114,7 +114,7 @@ it('says so when progress cannot be read, and restores it on retry', async () =>
     expect(await screen.findByText("We couldn't check your progress.")).toBeVisible()
     fail = false
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByText('1 of 4 done')).toBeVisible()
+    expect(await screen.findByText('1 of 6 done')).toBeVisible()
     expect(screen.queryByRole('alert')).toBeNull()
   } finally {
     unmount()
@@ -360,10 +360,35 @@ it('completes the content step from a readable item when the page tree cannot be
     url.pathname.endsWith('/pages') ? Response.json({}, { status: 500 }) : quiet(url),
   )
   try {
-    expect(await screen.findByText('2 of 4 done')).toBeVisible()
+    expect(await screen.findByText('2 of 6 done')).toBeVisible()
     expect(screen.queryByText("We couldn't check your progress.")).toBeNull()
   } finally {
     unmount()
+  }
+})
+
+const withAgents = (url: URL) =>
+  url.pathname.endsWith('/instance')
+    ? Response.json({ capabilities: ['mcp'], services: {} })
+    : quiet(url)
+
+it('counts seven steps for an owner and four for someone using Syna alone', async () => {
+  await i18n.changeLanguage('en')
+  const owner = mount(withAgents)
+  try {
+    expect(await screen.findByText('2 of 7 done')).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Connect an agent' })).toBeInTheDocument()
+  } finally {
+    owner()
+  }
+  const alone = mount(withAgents, { ...workspace, kind: 'personal' } as Workspace)
+  try {
+    // The ready model stays listed and counted; no source is offered.
+    expect(await screen.findByText('2 of 4 done')).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Prepare Ask' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Connect a source' })).toBeNull()
+  } finally {
+    alone()
   }
 })
 
@@ -526,7 +551,7 @@ it('leaves a new editor to write their own page in a populated workspace', async
   const unmount = mount((url) => quiet(url), editor)
   try {
     expect(await screen.findByRole('button', { name: /Write a page/ })).toBeVisible()
-    expect(screen.getByText('0 of 2 done')).toBeVisible()
+    expect(screen.getByText('0 of 3 done')).toBeVisible()
   } finally {
     unmount()
   }
@@ -537,7 +562,7 @@ it('counts a page a teammate wrote for an owner but not for an editor', async ()
   memory = [{ id: 'i1', level_rank: 0, connection_id: null, author_user_id: 'grace' }]
   const owner = mount(quiet)
   try {
-    expect(await screen.findByText('2 of 4 done')).toBeVisible()
+    expect(await screen.findByText('2 of 6 done')).toBeVisible()
     expect(screen.queryByRole('button', { name: /Write a page/ })).toBeNull()
   } finally {
     owner()

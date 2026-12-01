@@ -132,12 +132,13 @@ export function buildChecklist(input: ChecklistInput): Step[] {
       done: content === undefined ? undefined : input.opened === true,
     })
   }
-  // Alone, the model step only shows while there is none; with a team it stays as proof.
-  if (admin && (company || input.modelConfigured !== true)) {
+  // The model stays listed once ready: it is a step of the guide, ticked.
+  if (admin) {
     steps.push({ id: 'model', optional: false, done: input.modelConfigured })
   }
   steps.push({ id: 'answer', optional: false, done: input.answered, wait: answerWait })
-  if (audience !== 'reader') {
+  // Someone using Syna alone is not offered sources: the guide is four steps, not five.
+  if (audience === 'editor' || (admin && company)) {
     steps.push({
       id: 'source',
       optional: true,

@@ -57,11 +57,31 @@ describe('buildChecklist', () => {
     expect(steps).not.toContain('project')
   })
 
-  it('asks a personal workspace for a model only while there is none', () => {
+  it('has seven steps for an owner and four for someone using Syna alone', () => {
+    expect(ids(buildChecklist(base))).toEqual([
+      'project',
+      'content',
+      'model',
+      'answer',
+      'source',
+      'invite',
+      'agent',
+    ])
     const personal = { ...base, kind: 'personal' as const }
-    expect(ids(buildChecklist(personal))).toContain('model')
-    expect(ids(buildChecklist({ ...personal, modelConfigured: true }))).not.toContain('model')
-    expect(done({ modelConfigured: true }, 'model')).toBe(true)
+    expect(ids(buildChecklist(personal))).toEqual(['content', 'model', 'answer', 'agent'])
+  })
+
+  it('keeps the model step listed, ticked, once a model is ready', () => {
+    const personal = { ...base, kind: 'personal' as const, modelConfigured: true }
+    expect(ids(buildChecklist(personal))).toEqual(['content', 'model', 'answer', 'agent'])
+    expect(done({ ...personal }, 'model')).toBe(true)
+  })
+
+  it('does not offer a source to someone using Syna alone, with or without agents', () => {
+    for (const agentsAvailable of [true, false]) {
+      const personal = { ...base, kind: 'personal' as const, agentsAvailable }
+      expect(ids(buildChecklist(personal))).not.toContain('source')
+    }
   })
 
   it('reflects a project, a page or a ready source, a model, a teammate or an invitation', () => {

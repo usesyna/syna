@@ -175,7 +175,8 @@ export function SetupChecklist({
   const optional = steps.filter((step) => step.optional)
   const settled = isSettled(steps)
   const finished = steps.find((step) => step.id === 'answer')?.done === true
-  const done = core.filter((step) => step.done).length
+  // The meter counts the approved rows of the guide, the optional ones and a source offered above included.
+  const done = all.filter((step) => step.done).length
   // A verified answer ends the guide at once, whatever optional request is still loading or failed.
   const shown = !hidden && Boolean(me) && answered !== true && (!settled || !finished)
 
@@ -376,7 +377,7 @@ export function SetupChecklist({
         <p className="text-fg-muted">{t('checklist.lead')}</p>
         <div className="flex items-center gap-3 text-sm text-fg-subtle tabular-nums">
           <span aria-hidden className="flex gap-1">
-            {core.map((step) => (
+            {all.map((step) => (
               <i
                 key={step.id}
                 className={cn(
@@ -386,7 +387,7 @@ export function SetupChecklist({
               />
             ))}
           </span>
-          {t('checklist.progress', { done, total: core.length })}
+          {t('checklist.progress', { done, total: all.length })}
         </div>
       </header>
       <ol>{core.map((step) => row(step as Step & { done: boolean }, step === next))}</ol>
