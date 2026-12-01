@@ -184,6 +184,11 @@ async def _level_plan(session, principal, source, source_access, destination, sc
         .where(Page.project_id == source.id)
     )
     required.update(await session.scalars(revisions.distinct()))
+    # The floor an imported file keeps is mapped with the move, even when nothing else uses it.
+    floors = select(ImportAsset.level_floor).where(
+        ImportAsset.attachment_id.in_(_ids(source.id)), ImportAsset.level_floor.is_not(None)
+    )
+    required.update(await session.scalars(floors.distinct()))
     provenance = select(ContentDependency.provenance).where(
         ContentDependency.target_id.in_(_ids(source.id))
     )

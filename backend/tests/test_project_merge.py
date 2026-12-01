@@ -947,6 +947,68 @@ async def test_cross_workspace_move(
         assert (str(memo.id) in search.text) == found
 
 
+async def test_cross_workspace_move_maps_a_floor_only_an_imported_file_keeps(
+    world: World, db: AsyncSession
+) -> None:
+    owner = world.owner
+    level = await owner.client.post(
+        f"/workspaces/{world.acme}/levels",
+        json={"rank": 15, "name": "Team only", "color": "#135790"},
+    )
+    assert level.is_success, level.text
+    source = await owner.client.post(
+        f"/workspaces/{world.acme}/projects", json={"name": "Archive", "default_level_rank": 30}
+    )
+    assert source.is_success, source.text
+    source_id = source.json()["id"]
+    root = await create_page(owner, source_id, "Archive notes", level_rank=30)
+    attachment = await owner.client.post(
+        f"/projects/{source_id}/attachments",
+        data={"level_rank": "30"},
+        files={"file": ("notes.txt", b"Archive notes")},
+    )
+    assert attachment.is_success, attachment.text
+    attachment_id = uuid.UUID(attachment.json()["id"])
+    # The file rose above the level it was imported at: nothing else uses that level.
+    run = Import(
+        workspace_id=uuid.UUID(world.acme),
+        project_id=uuid.UUID(source_id),
+        format=ImportFormat.NOTION,
+        file_name="export.zip",
+        size_bytes=1,
+        sha256="0" * 64,
+        level_rank=30,
+        state=ImportState.DONE,
+        analysis={},
+    )
+    db.add(run)
+    await db.flush()
+    db.add(
+        ImportAsset(
+            import_id=run.id,
+            workspace_id=run.workspace_id,
+            page_id=uuid.UUID(root["id"]),
+            attachment_id=attachment_id,
+            level_floor=15,
+        )
+    )
+    await db.commit()
+
+    params = {"target_workspace_id": world.other}
+    preview = await owner.client.get(f"{route(source_id)}/preview", params=params)
+    assert preview.is_success, preview.text
+    assert preview.json()["blockers"] == []
+    moved = await owner.client.post(route(source_id), json={**params, "confirm_name": "Archive"})
+    assert moved.is_success, moved.text
+    asset = await db.scalar(
+        select(ImportAsset)
+        .where(ImportAsset.attachment_id == attachment_id)
+        .execution_options(populate_existing=True)
+    )
+    assert asset is not None
+    assert (asset.workspace_id, asset.level_floor) == (uuid.UUID(world.other), 20)
+
+
 async def test_cross_workspace_move_deduplicates_receipts_at_the_mapped_level(
     world: World, db: AsyncSession
 ) -> None:
