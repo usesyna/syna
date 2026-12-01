@@ -2,7 +2,7 @@
 
 import uuid
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import Select, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,10 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import permissions
 from syna.config import get_settings
 from syna.errors import ApiError
+from syna.files.library import _credential_holds
+from syna.pages import document
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageReference, ReferenceTarget
+from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
 from syna.permissions import Principal
-from syna.sharing.service import has_public_link
+from syna.sharing.service import has_public_link, lock_audience
 from syna.sites.models import PublicSite
 from syna.synced_blocks.models import MAX_LINE, MAX_LINES, SyncedBlock, SyncedBlockRevision
 from syna.workspaces.models import Role
@@ -77,6 +80,15 @@ async def find(
 
 def _editable(found: Found) -> None:
     permissions.ensure_role(found.source.access, Role.EDITOR)
+
+
+def _version_conflict(block: SyncedBlock) -> ApiError:
+    return ApiError(
+        409,
+        "synced_block.version_conflict",
+        "The synced block changed. Read it again before writing.",
+        params={"current_version": block.version},
+    )
 
 
 def _moved() -> ApiError:
@@ -180,12 +192,7 @@ async def _write(
     """Write the content over the version the caller read, or 409 when it changed since."""
     block = found.block
     if base_version != block.version:
-        raise ApiError(
-            409,
-            "synced_block.version_conflict",
-            "The synced block changed. Read it again before writing.",
-            params={"current_version": block.version},
-        )
+        raise _version_conflict(block)
     title, lines = title.strip(), clean_lines(lines)
     if title == block.title and lines == block.lines:
         return found
@@ -374,3 +381,61 @@ async def detach_refusal(
     found = await find(session, principal, block_id)
     host = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
     return await _refusal(session, principal, found.source.page, host.page)
+
+
+async def detach(
+    session: AsyncSession,
+    principal: Principal,
+    block_id: uuid.UUID,
+    *,
+    page_id: uuid.UUID,
+    container_id: str,
+    base_version: int,
+) -> int:
+    """Make the content of the block ordinary text of a page that shows it, in place of the
+    block ``container_id`` of the page, as one change of the page; returns its version.
+
+    Written through the page's room, so people who have it open receive it as an ordinary
+    edit, and checked right before the change, under the locks it holds until it commits:
+    the caller's credential and grants, their right to edit the page and to read the block,
+    the block still at ``base_version`` (the content they saw) and still shown there, and
+    the rule of :func:`_refusal`, publication of the page included.
+    """
+    found = await find(session, principal, block_id)
+    host = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
+
+    async def write(locked: AsyncSession, draft: Any) -> None:
+        if not await _credential_holds(locked, principal):
+            raise ApiError(401, "auth.required", "Not authenticated")
+        await _lock_source(locked, principal, found.source.page)
+        fresh_host = await pages.lock_for_content(locked, host)
+        await lock_audience(locked, fresh_host.page.id, publishing=False)
+        fresh = await find(locked, principal, block_id, lock=True)
+        if fresh.source.page.project_id != found.source.page.project_id:
+            raise _moved()
+        if fresh.block.version != base_version:
+            raise _version_conflict(fresh.block)
+        refusal = await _refusal(locked, principal, fresh.source.page, fresh_host.page)
+        if refusal is not None:
+            raise ApiError(
+                409,
+                "synced_block.detach_refused",
+                "The content of the synced block may not become text of this page",
+                params={"reason": refusal},
+            )
+        blocks = document.synced_text_blocks(fresh.block.title, list(fresh.block.lines))
+        if not document.detach_synced_block(draft, container_id, block_id, blocks):
+            raise ApiError(
+                409,
+                "synced_block.placement_missing",
+                "The page no longer shows the synced block there",
+            )
+
+    try:
+        return await rooms.write(
+            host.page.id, None, editor_id=host.access.user_id, draft_change=write
+        )
+    except DocumentTooLarge as exc:
+        raise ApiError(413, "page.too_large", f"The page would be too large: {exc}") from exc
+    except PageGone as exc:
+        raise ApiError(404, "page.not_found", "Page not found") from exc

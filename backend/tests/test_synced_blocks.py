@@ -417,3 +417,71 @@ async def test_detaching_looks_at_what_is_really_published(world: World, enabled
     await share(world.editor, origin["id"])
     assert await check(origin) == {"allowed": False, "reason": "public"}
     public_limiter.clear()
+
+
+async def stored_json(db: AsyncSession, page_id: str) -> dict:
+    page = await db.scalar(
+        select(Page).where(Page.id == page_id).execution_options(populate_existing=True)
+    )
+    await db.refresh(page, ["content_json"])
+    return page.content_json
+
+
+async def test_detaching_writes_the_text_in_place_and_keeps_where_it_came_from(
+    world: World, db: AsyncSession, enabled: None
+) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=10)
+    block = await make(world.editor, origin["id"], lines=["Owner: Sara"])
+    host = await create(world.editor, world.general, "Plan", level_rank=10)
+    await settle(host["id"], block["id"], nested("Written on the host"))
+    url = f"/synced-blocks/{block['id']}/detach"
+    body = {"page_id": host["id"], "container_id": "synced", "base_version": 1}
+    changed = await world.editor.client.put(
+        f"/synced-blocks/{block['id']}",
+        json={"title": "Status", "lines": ["Owner: Sara", SECRET], "base_version": 1},
+    )
+    assert changed.status_code == 200, changed.text
+
+    # What the caller saw is what may be written: a newer content refuses it.
+    stale = await world.editor.client.post(url, json=body)
+    assert (stale.status_code, stale.json()["code"]) == (409, "synced_block.version_conflict")
+    elsewhere = await world.editor.client.post(
+        url, json={**body, "base_version": 2, "container_id": "child"}
+    )
+    assert elsewhere.status_code == 409
+    assert elsewhere.json()["code"] == "synced_block.placement_missing"
+    assert document.embedded_synced_blocks(await stored_json(db, host["id"])) == [
+        uuid.UUID(block["id"])
+    ]
+
+    done = await world.editor.client.post(url, json={**body, "base_version": 2})
+    assert done.status_code == 200, done.text
+    blocks = document.top_level_nodes(await stored_json(db, host["id"]))
+    assert [node["content"][0]["type"] for node in blocks] == [
+        "paragraph",
+        "bulletListItem",
+        "bulletListItem",
+    ]
+    assert blocks[0]["content"][0]["content"] == [
+        {"type": "text", "text": "Status", "marks": [{"type": "bold"}]}
+    ]
+    assert blocks[1]["content"][0]["content"][0]["text"] == "Owner:"
+    # What the host wrote under the synced block stays, after the text and in order.
+    assert "Written on the host" in str(blocks[2]["content"][1])
+    assert SECRET in str(blocks[2]["content"][0])
+
+
+async def test_detaching_rechecks_who_reads_the_page_at_the_change(
+    world: World, enabled: None
+) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=10)
+    block = await make(world.editor, origin["id"])
+    host = await create(world.editor, world.general, "Everyone", level_rank=0)
+    await settle(host["id"], block["id"])
+    refused = await world.editor.client.post(
+        f"/synced-blocks/{block['id']}/detach",
+        json={"page_id": host["id"], "container_id": "synced", "base_version": 1},
+    )
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "synced_block.detach_refused"
+    assert refused.json()["params"] == {"reason": "audience"}

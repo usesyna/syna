@@ -899,3 +899,73 @@ def _placeholder() -> Json:
         "content": [{"type": "text", "text": LIVING_PLACEHOLDER}],
     }
     return {"type": "blockContainer", "attrs": {"id": str(uuid.uuid4())}, "content": [paragraph]}
+
+
+# --- Synced blocks ----------------------------------------------------------
+
+
+def _container_of(doc: Doc, container_id: str) -> tuple[XmlElement | XmlFragment, int, XmlElement]:
+    """A ``blockContainer`` of the page, anywhere in it, with its parent and position."""
+    for parent, index, container in block_containers(_fragment(doc)):
+        if container.attributes.get("id") == container_id:
+            return parent, index, container
+    raise AnchorError("The block is not in the page")
+
+
+def _elements_of(container: XmlElement) -> list[XmlElement]:
+    return [child for child in container.children if isinstance(child, XmlElement)]
+
+
+def _text_block(kind: str, content: list[Json]) -> Json:
+    block: Json = {"type": kind, "attrs": dict(_PARAGRAPH_ATTRIBUTES)}
+    if content:
+        block["content"] = content
+    return {"type": "blockContainer", "attrs": {"id": str(uuid.uuid4())}, "content": [block]}
+
+
+def synced_text_blocks(title: str, lines: list[str]) -> list[Json]:
+    """The content of a synced block as ordinary blocks, as the editor shows it: the title
+    in bold, then one bullet per line, a leading "Label:" in bold."""
+    blocks = []
+    if title:
+        blocks.append(
+            _text_block("paragraph", [{"type": "text", "text": title, "marks": [{"type": "bold"}]}])
+        )
+    for line in lines:
+        at = line.find(":")
+        if at > 0:
+            content = [{"type": "text", "text": line[: at + 1], "marks": [{"type": "bold"}]}]
+            if line[at + 1 :]:
+                content.append({"type": "text", "text": line[at + 1 :]})
+        else:
+            content = [{"type": "text", "text": line}]
+        blocks.append(_text_block("bulletListItem", content))
+    return blocks or [_text_block("paragraph", [])]
+
+
+def detach_synced_block(
+    doc: Doc, container_id: str, block_id: uuid.UUID, blocks: list[Json]
+) -> bool:
+    """Put ordinary ``blocks`` (:func:`synced_text_blocks`) in place of the block of the
+    page that shows a synced block, as one change. The blocks nested under it stay, in
+    their order, under the last of them. False when that block of the page is gone or no
+    longer shows that synced block."""
+    try:
+        parent, index, container = _container_of(doc, container_id)
+    except AnchorError:
+        return False
+    elements = _elements_of(container)
+    if (
+        not elements
+        or elements[0].tag != SYNCED_BLOCK
+        or elements[0].attributes.get(SYNCED_BLOCK_ATTRIBUTE) != str(block_id)
+    ):
+        return False
+    nested = [node_json(child) for child in elements[1:] if child.tag == "blockGroup"]
+    replacement = [dict(block) for block in blocks]
+    replacement[-1]["content"] = [*replacement[-1]["content"], *nested]
+    with doc.transaction():
+        del parent.children[index]
+        for offset, node in enumerate(replacement):
+            insert_node(parent, index + offset, node)
+    return True

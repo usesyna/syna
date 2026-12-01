@@ -13,6 +13,7 @@ from syna.auth.models import User
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import responses
+from syna.mcp.content import BLOCK_ID_PATTERN
 from syna.permissions import Principal
 from syna.synced_blocks import service
 from syna.synced_blocks.models import MAX_LINE, MAX_LINES, MAX_TITLE
@@ -100,6 +101,18 @@ class SyncedBlockDetach(BaseModel):
         description="`audience`: some readers of the page cannot read the original; "
         "`public`: the page is published with a link or a site."
     )
+
+
+class SyncedBlockDetachRequest(BaseModel):
+    page_id: uuid.UUID = Field(description="The page showing the block, which the caller edits.")
+    container_id: str = Field(
+        pattern=BLOCK_ID_PATTERN, description="The block of the page that shows it."
+    )
+    base_version: int = Field(ge=1, description="The version of the content the caller saw.")
+
+
+class SyncedBlockDetached(BaseModel):
+    page_version: int = Field(description="The version of the page with the text in it.")
 
 
 async def _out(session: AsyncSession, principal: Principal, found: service.Found) -> SyncedBlockOut:
@@ -230,3 +243,27 @@ async def check_synced_block_detach(
     """Whether the content may become ordinary text of a page that shows it."""
     reason = await service.detach_refusal(session, principal, block_id, page_id)
     return SyncedBlockDetach(allowed=reason is None, reason=reason)
+
+
+@router.post("/synced-blocks/{block_id}/detach", responses=responses(401, 403, 404, 409, 413))
+async def detach_synced_block(
+    block_id: uuid.UUID,
+    payload: SyncedBlockDetachRequest,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> SyncedBlockDetached:
+    """Make the content ordinary text of a page that shows it, in place of the block that
+    shows it there, keeping what is nested under it. Everything is checked again right
+    before the change: 409 `synced_block.version_conflict` when the content changed since
+    `base_version`, `synced_block.detach_refused` (with the `reason` of the check) when it
+    may not become text of the page, `synced_block.placement_missing` when the page no
+    longer shows it there."""
+    version = await service.detach(
+        session,
+        principal,
+        block_id,
+        page_id=payload.page_id,
+        container_id=payload.container_id,
+        base_version=payload.base_version,
+    )
+    return SyncedBlockDetached(page_version=version)
