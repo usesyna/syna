@@ -38499,8 +38499,21 @@
         "title": "SyncedBlockChoice",
         "type": "object"
       },
-      "SyncedBlockContent": {
+      "SyncedBlockCreate": {
         "properties": {
+          "anchor_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The block of the page where it was asked for: it takes the place of that block when it is an empty paragraph, else comes right after it. Without it, the block goes at the end of the page.",
+            "title": "Anchor Id"
+          },
           "lines": {
             "description": "One entry per line, at most 1000 characters each.",
             "items": {
@@ -38510,13 +38523,41 @@
             "title": "Lines",
             "type": "array"
           },
+          "replace_ids": {
+            "description": "Blocks of text of the page, side by side, to make it from: it takes their text (a first heading or wholly bold block as the title, the others as lines) and their place. Leave `title` and `lines` empty with it.",
+            "items": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Replace Ids",
+            "type": "array"
+          },
           "title": {
             "maxLength": 200,
             "title": "Title",
             "type": "string"
           }
         },
-        "title": "SyncedBlockContent",
+        "title": "SyncedBlockCreate",
+        "type": "object"
+      },
+      "SyncedBlockCreated": {
+        "properties": {
+          "block": {
+            "$ref": "#/components/schemas/SyncedBlockOut"
+          },
+          "container_id": {
+            "description": "The block of the page that shows it.",
+            "title": "Container Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "block",
+          "container_id"
+        ],
+        "title": "SyncedBlockCreated",
         "type": "object"
       },
       "SyncedBlockDetach": {
@@ -38547,6 +38588,49 @@
           "reason"
         ],
         "title": "SyncedBlockDetach",
+        "type": "object"
+      },
+      "SyncedBlockDetachRequest": {
+        "properties": {
+          "base_version": {
+            "description": "The version of the content the caller saw.",
+            "minimum": 1.0,
+            "title": "Base Version",
+            "type": "integer"
+          },
+          "container_id": {
+            "description": "The block of the page that shows it.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Container Id",
+            "type": "string"
+          },
+          "page_id": {
+            "description": "The page showing the block, which the caller edits.",
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page_id",
+          "container_id",
+          "base_version"
+        ],
+        "title": "SyncedBlockDetachRequest",
+        "type": "object"
+      },
+      "SyncedBlockDetached": {
+        "properties": {
+          "page_version": {
+            "description": "The version of the page with the text in it.",
+            "title": "Page Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page_version"
+        ],
+        "title": "SyncedBlockDetached",
         "type": "object"
       },
       "SyncedBlockOut": {
@@ -38626,6 +38710,21 @@
         "title": "SyncedBlockPlacement",
         "type": "object"
       },
+      "SyncedBlockRestore": {
+        "properties": {
+          "base_version": {
+            "description": "The version of the block the caller saw.",
+            "minimum": 1.0,
+            "title": "Base Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "base_version"
+        ],
+        "title": "SyncedBlockRestore",
+        "type": "object"
+      },
       "SyncedBlockRevisionOut": {
         "properties": {
           "author_name": {
@@ -38659,10 +38758,16 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the block; 1 is the block as it was made.",
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
           "id",
+          "version",
           "title",
           "lines",
           "author_name",
@@ -78697,7 +78802,7 @@
     },
     "/api/v1/pages/{page_id}/synced-blocks": {
       "post": {
-        "description": "Make a synced block whose original is this page. The caller must edit the page.",
+        "description": "Make a synced block whose original is this page and show it there, in one change of\nthe page. The caller must edit the page. 409 `synced_block.blocks_missing` when the\npage no longer holds `anchor_id` or `replace_ids`: nothing is made.",
         "operationId": "create_synced_block",
         "parameters": [
           {
@@ -78715,7 +78820,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SyncedBlockContent"
+                "$ref": "#/components/schemas/SyncedBlockCreate"
               }
             }
           },
@@ -78726,7 +78831,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SyncedBlockOut"
+                  "$ref": "#/components/schemas/SyncedBlockCreated"
                 }
               }
             },
@@ -78771,6 +78876,16 @@
               }
             },
             "description": "The request conflicts with the current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
           },
           "422": {
             "content": {
@@ -85872,6 +85987,116 @@
         "tags": [
           "synced-blocks"
         ]
+      },
+      "post": {
+        "description": "Make the content ordinary text of a page that shows it, in place of the block that\nshows it there, keeping what is nested under it. Everything is checked again right\nbefore the change: 409 `synced_block.version_conflict` when the content changed since\n`base_version`, `synced_block.detach_refused` (with the `reason` of the check) when it\nmay not become text of the page, `synced_block.placement_missing` when the page no\nlonger shows it there.",
+        "operationId": "detach_synced_block",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "block_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Block Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncedBlockDetachRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncedBlockDetached"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Detach Synced Block",
+        "tags": [
+          "synced-blocks"
+        ]
       }
     },
     "/api/v1/synced-blocks/{block_id}/revisions": {
@@ -85952,7 +86177,7 @@
     },
     "/api/v1/synced-blocks/{block_id}/revisions/{revision_id}/restore": {
       "post": {
-        "description": "Write the content of a revision again, as a new change seen on every page.",
+        "description": "Write the content of a revision again, as a new change seen on every page. 409 when\nthe block is no longer at ``base_version``.",
         "operationId": "restore_synced_block_revision",
         "parameters": [
           {
@@ -85976,6 +86201,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncedBlockRestore"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

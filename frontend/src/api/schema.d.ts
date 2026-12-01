@@ -7205,7 +7205,9 @@ export interface paths {
     put?: never
     /**
      * Create Synced Block
-     * @description Make a synced block whose original is this page. The caller must edit the page.
+     * @description Make a synced block whose original is this page and show it there, in one change of
+     *     the page. The caller must edit the page. 409 `synced_block.blocks_missing` when the
+     *     page no longer holds `anchor_id` or `replace_ids`: nothing is made.
      */
     post: operations['create_synced_block']
     delete?: never
@@ -8411,7 +8413,16 @@ export interface paths {
      */
     get: operations['check_synced_block_detach']
     put?: never
-    post?: never
+    /**
+     * Detach Synced Block
+     * @description Make the content ordinary text of a page that shows it, in place of the block that
+     *     shows it there, keeping what is nested under it. Everything is checked again right
+     *     before the change: 409 `synced_block.version_conflict` when the content changed since
+     *     `base_version`, `synced_block.detach_refused` (with the `reason` of the check) when it
+     *     may not become text of the page, `synced_block.placement_missing` when the page no
+     *     longer shows it there.
+     */
+    post: operations['detach_synced_block']
     delete?: never
     options?: never
     head?: never
@@ -8449,7 +8460,8 @@ export interface paths {
     put?: never
     /**
      * Restore Synced Block Revision
-     * @description Write the content of a revision again, as a new change seen on every page.
+     * @description Write the content of a revision again, as a new change seen on every page. 409 when
+     *     the block is no longer at ``base_version``.
      */
     post: operations['restore_synced_block_revision']
     delete?: never
@@ -26053,15 +26065,34 @@ export interface components {
       /** Title */
       title: string
     }
-    /** SyncedBlockContent */
-    SyncedBlockContent: {
+    /** SyncedBlockCreate */
+    SyncedBlockCreate: {
+      /**
+       * Anchor Id
+       * @description The block of the page where it was asked for: it takes the place of that block when it is an empty paragraph, else comes right after it. Without it, the block goes at the end of the page.
+       */
+      anchor_id?: string | null
       /**
        * Lines
        * @description One entry per line, at most 1000 characters each.
        */
       lines?: string[]
+      /**
+       * Replace Ids
+       * @description Blocks of text of the page, side by side, to make it from: it takes their text (a first heading or wholly bold block as the title, the others as lines) and their place. Leave `title` and `lines` empty with it.
+       */
+      replace_ids?: string[]
       /** Title */
       title?: string
+    }
+    /** SyncedBlockCreated */
+    SyncedBlockCreated: {
+      block: components['schemas']['SyncedBlockOut']
+      /**
+       * Container Id
+       * @description The block of the page that shows it.
+       */
+      container_id: string
     }
     /** SyncedBlockDetach */
     SyncedBlockDetach: {
@@ -26072,6 +26103,33 @@ export interface components {
        * @description `audience`: some readers of the page cannot read the original; `public`: the page is published with a link or a site.
        */
       reason: ('audience' | 'public') | null
+    }
+    /** SyncedBlockDetachRequest */
+    SyncedBlockDetachRequest: {
+      /**
+       * Base Version
+       * @description The version of the content the caller saw.
+       */
+      base_version: number
+      /**
+       * Container Id
+       * @description The block of the page that shows it.
+       */
+      container_id: string
+      /**
+       * Page Id
+       * Format: uuid
+       * @description The page showing the block, which the caller edits.
+       */
+      page_id: string
+    }
+    /** SyncedBlockDetached */
+    SyncedBlockDetached: {
+      /**
+       * Page Version
+       * @description The version of the page with the text in it.
+       */
+      page_version: number
     }
     /** SyncedBlockOut */
     SyncedBlockOut: {
@@ -26114,6 +26172,14 @@ export interface components {
       /** Title */
       title: string
     }
+    /** SyncedBlockRestore */
+    SyncedBlockRestore: {
+      /**
+       * Base Version
+       * @description The version of the block the caller saw.
+       */
+      base_version: number
+    }
     /** SyncedBlockRevisionOut */
     SyncedBlockRevisionOut: {
       /** Author Name */
@@ -26132,6 +26198,11 @@ export interface components {
       lines: string[]
       /** Title */
       title: string
+      /**
+       * Version
+       * @description The version of the block; 1 is the block as it was made.
+       */
+      version: number
     }
     /** SyncedBlockSource */
     SyncedBlockSource: {
@@ -51346,7 +51417,7 @@ export interface operations {
     }
     requestBody: {
       content: {
-        'application/json': components['schemas']['SyncedBlockContent']
+        'application/json': components['schemas']['SyncedBlockCreate']
       }
     }
     responses: {
@@ -51356,7 +51427,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['SyncedBlockOut']
+          'application/json': components['schemas']['SyncedBlockCreated']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -51388,6 +51459,15 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
         headers: {
           [name: string]: unknown
         }
@@ -55866,6 +55946,86 @@ export interface operations {
       }
     }
   }
+  detach_synced_block: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        block_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SyncedBlockDetachRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SyncedBlockDetached']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_synced_block_revisions: {
     parameters: {
       query?: never
@@ -55925,7 +56085,11 @@ export interface operations {
       }
       cookie?: never
     }
-    requestBody?: never
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SyncedBlockRestore']
+      }
+    }
     responses: {
       /** @description Successful Response */
       200: {
