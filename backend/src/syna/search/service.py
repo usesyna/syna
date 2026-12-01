@@ -377,7 +377,11 @@ def _filtered(stmt: Select, filters: SearchFilters) -> Select:
         rows = select(Page.id).where(
             Page.parent_id == filters.database_id, Page.kind == PageKind.ROW
         )
-        stmt = stmt.where(MemoryItem.kind == MemoryKind.PAGE, _external_uuid().in_(rows))
+        stmt = stmt.where(
+            MemoryItem.kind == MemoryKind.PAGE,
+            MemoryItem.source_type != WHITEBOARD_SOURCE_TYPE,
+            _external_uuid().in_(rows),
+        )
     if filters.level_rank is not None:
         stmt = stmt.where(MemoryItem.level_rank == filters.level_rank)
     if filters.min_level_rank is not None:
