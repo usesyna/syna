@@ -468,7 +468,17 @@ class Writer:
         What the source restricts never leaves the workspace of the connection through a
         rule: it waits there for a person.
         """
-        pinned = held is not None and not held.awaiting_parent
+        pinned = (
+            held is not None
+            and not held.awaiting_parent
+            # Held back in the connection's workspace while its rule could not file: the
+            # rule goes on once it is saved again.
+            and not (
+                held.rule_id is not None
+                and held.rule_id == decision.rule_id
+                and held.workspace_id == self.workspace_id
+            )
+        )
         if isinstance(decision, Destination):
             if held is not None and not restricted and _below(decision, held):
                 return Hold(held.workspace_id, held.rule_id)

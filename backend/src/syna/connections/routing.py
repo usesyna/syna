@@ -19,7 +19,9 @@ level of the connection, checked when the rule is saved
 (``syna.connections.rules``) and here in every transaction that writes. An author
 who lost that access pauses the rule with the reason. What a pending or paused
 rule takes waits as unrouted instead of falling through to a later rule, so it
-never reaches people the rule did not mean.
+never reaches people the rule did not mean: a pending rule's in the workspace it files
+into, for its admins to see before they accept it; a paused rule's in the workspace of
+the connection, released to the rule only once it is saved again.
 """
 
 import uuid
@@ -29,7 +31,7 @@ from typing import Annotated, Any, Self
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
-from sqlalchemy import exists, select
+from sqlalchemy import exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -331,11 +333,23 @@ async def audit(
 async def pause_rule(
     session: AsyncSession, connection: Connection, rule: RoutingRule, sentence: Sentence
 ) -> None:
-    """Stop a rule from filing: what it takes waits as unrouted until someone fixes it."""
+    """Stop a rule from filing: what it takes waits as unrouted until someone fixes it.
+
+    What it held in another workspace goes back to the connection's: nobody there files
+    what the rule may no longer send, until someone who manages the connection saves it
+    again."""
     rule.state = RouteState.PAUSED
     rule.state_message = sentence.text
     rule.state_message_code = sentence.code
     await session.flush()
+    await session.execute(
+        update(UnroutedItem)
+        .where(
+            UnroutedItem.rule_id == rule.id,
+            UnroutedItem.workspace_id != connection.workspace_id,
+        )
+        .values(workspace_id=connection.workspace_id)
+    )
     await audit(session, connection, rule, "pause", reason=sentence.code)
 
 
@@ -397,11 +411,14 @@ class Routes:
             except ValidationError:
                 matcher = None
             destination = None
-            if rule.state is RouteState.ACTIVE and matcher is not None:
+            if rule.state is not RouteState.PAUSED and matcher is not None:
+                # A pending rule is checked too: what it holds waits in its workspace.
                 problem = await rule_problem(session, rule, connection)
                 if problem is not None:
                     await pause_rule(session, connection, rule, problem)
-                elif await _project_active(session, rule.project_id):
+                elif rule.state is RouteState.ACTIVE and await _project_active(
+                    session, rule.project_id
+                ):
                     assert rule.project_id is not None
                     destination = Destination(
                         rule.workspace_id,
@@ -411,10 +428,15 @@ class Routes:
                         RouteVia.RULE,
                         rule.id,
                     )
+            # What a rule its author may still file with takes waits where it files; what
+            # any other takes waits in the workspace of the connection, until someone who
+            # manages the connection saves the rule again.
+            authorized = rule.state is not RouteState.PAUSED and matcher is not None
+            workspace_id = rule.workspace_id if authorized else connection.workspace_id
             hold = Hold(
-                rule.workspace_id,
+                workspace_id,
                 rule.id,
-                level_rank=rule.level_rank,
+                level_rank=rule.level_rank if workspace_id == rule.workspace_id else None,
                 private=rule.audience_id is not None,
             )
             loaded.append(_Loaded(rule.id, matcher, destination, hold))

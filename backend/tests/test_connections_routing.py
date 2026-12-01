@@ -1208,12 +1208,72 @@ async def test_a_rule_pauses_when_its_author_no_longer_manages_the_connection(
     await sync(connection_id)
 
     assert await items_of(db, connection_id) == {}
-    assert set(await held(db)) == {"1"}
     paused = await db.get(RoutingRule, uuid.UUID(rule["id"]), populate_existing=True)
     assert (paused.state, paused.state_message_code) == (
         RouteState.PAUSED,
         "connection.rule.author_cannot_manage",
     )
+    # It waits where the source is managed, out of reach of the admins of Other.
+    assert str((await held(db))["1"].workspace_id) == world.acme
+    other_admin = await api.join(
+        world.owner, world.other, "dest@example.com", role="admin", clearance_rank=30
+    )
+    listed = await other_admin.client.get(f"/workspaces/{world.other}/unrouted-items")
+    assert listed.json() == []
+
+    # Saved again by someone who manages the connection, the rule files it into Other.
+    response = await world.owner.client.patch(
+        f"/connections/{connection_id}/routing-rules/{rule['id']}", json={}
+    )
+    assert response.status_code == 200, response.text
+    await run_jobs()
+    assert str((await items_of(db, connection_id))["1"].workspace_id) == world.other
+    assert await held(db) == {}
+
+
+async def test_a_pending_rule_whose_author_lost_the_connection_pauses_and_holds_at_home(
+    db: AsyncSession, world: World, api, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.admin, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
+    )
+    # Pending in Other's eyes: what it takes waits there for its admins to look at.
+    await db.execute(
+        update(RoutingRule)
+        .where(RoutingRule.id == uuid.UUID(rule["id"]))
+        .values(
+            state=RouteState.PENDING,
+            workspace_id=uuid.UUID(world.other),
+            project_id=uuid.UUID(world.other_general),
+        )
+    )
+    await db.commit()
+    await api.add(world.owner, world.other, world.admin, role="admin", clearance_rank=30)
+    await sync(connection_id)
+    assert str((await held(db))["1"].workspace_id) == world.other
+
+    await db.execute(
+        update(WorkspaceMember)
+        .where(
+            WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+            WorkspaceMember.user_id == world.admin.id,
+        )
+        .values(role=Role.EDITOR)
+    )
+    await db.commit()
+    scenario.pages.append([item(2, labels=("ops",))])
+    await sync(connection_id)
+
+    # Paused, and what it held goes back home with what it takes now.
+    waiting = await held(db)
+    assert {key: str(row.workspace_id) for key, row in waiting.items()} == {
+        "1": world.acme,
+        "2": world.acme,
+    }
+    paused = await db.get(RoutingRule, uuid.UUID(rule["id"]), populate_existing=True)
+    assert paused.state is RouteState.PAUSED
 
 
 # --- Instance connections ---------------------------------------------------
