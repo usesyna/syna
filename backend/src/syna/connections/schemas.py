@@ -126,7 +126,11 @@ class ConnectionUpdate(BaseModel):
         default=None, description="Secret fields to set; null clears one. Others are kept."
     )
     project_id: uuid.UUID | None = Field(
-        default=None, description="New target: applies to what is imported from now on."
+        default=None,
+        description=(
+            "New target: applies to what is imported from now on. Null for an instance "
+            "connection: what no rule takes waits in its workspace to be sorted."
+        ),
     )
     level_rank: int | None = None
     private: bool | None = None

@@ -1621,6 +1621,31 @@ async def test_an_instance_connection_holds_what_no_rule_takes_in_its_workspace(
     assert set(await items_of(db, connection_id)) == {"1"}
 
 
+async def test_an_instance_connection_gains_and_loses_a_default_for_what_no_rule_takes(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    assert set(await held(db)) == {"1"}
+    url = f"/connections/{connection_id}"
+
+    # A default now: what waited for no rule goes there.
+    response = await world.owner.client.patch(url, json={"project_id": world.general})
+    assert response.status_code == 200, response.text
+    await run_jobs()
+    assert str((await items_of(db, connection_id))["1"].project_id) == world.general
+    assert await held(db) == {}
+
+    # No default again: what no rule takes waits to be sorted.
+    response = await world.owner.client.patch(url, json={"project_id": None})
+    assert response.status_code == 200, response.text
+    assert (response.json()["project_id"], response.json()["level_rank"]) == (None, None)
+    scenario.pages.append([item(2)])
+    await sync(connection_id)
+    assert set(await held(db)) == {"2"}
+
+
 async def test_purging_its_workspace_removes_an_instance_connection_without_a_project(
     db: AsyncSession, world: World
 ) -> None:

@@ -529,7 +529,9 @@ async def update_connection(
     """Change the name, interval, settings, secrets or target of a connection.
 
     Keys: ``name``, ``sync_interval_minutes``, ``config``, ``secrets`` (a map of
-    field to value, None clears), ``project_id``, ``level_rank``, ``private``.
+    field to value, None clears), ``project_id``, ``level_rank``, ``private``; for an
+    instance connection, an explicit None project leaves it without a default, so what
+    no rule takes waits to be sorted.
     New settings make the next sync a full one. A new target applies to what is
     imported from then on; it is audited with the audience before and after.
     Either stops a running sync before its next write: what it had not committed
@@ -567,9 +569,33 @@ async def update_connection(
     return connection
 
 
+async def _file_waiting(session: AsyncSession, connection: Connection) -> None:
+    """A new default target: what waits for no rule may go there now."""
+    await jobs.enqueue(
+        session,
+        tasks.file_waiting,
+        connection_id=connection.id,
+        idempotency_key=f"connection-file:{connection.id}",
+    )
+
+
 async def _retarget(
     session: AsyncSession, principal: Principal, connection: Connection, changes: Mapping
 ) -> None:
+    if connection.scope is ConnectionScope.INSTANCE and (
+        "project_id" in changes and changes["project_id"] is None
+    ):
+        # No default project any more: what no rule takes waits to be sorted.
+        if connection.project_id is None:
+            return
+        permissions.ensure_browser_session(principal)
+        before = {"project_id": connection.project_id, "level_rank": connection.level_rank}
+        connection.project_id = connection.level_rank = None
+        if engine.release_lease(connection) and connection.state is ConnectionState.ACTIVE:
+            await _schedule_now(session, connection, RunTrigger.MANUAL)
+        await session.flush()
+        await _emit(session, "retarget", connection, **{"from": before, "to": None})
+        return
     project_id = changes.get("project_id") or connection.project_id
     level_rank = changes.get("level_rank")
     if level_rank is None:
@@ -630,6 +656,7 @@ async def _retarget(
         await _schedule_now(session, connection, RunTrigger.MANUAL)
     await session.flush()
     await _emit(session, "retarget", connection, **metadata)
+    await _file_waiting(session, connection)
 
 
 async def move_project_connections(
