@@ -355,6 +355,8 @@ async def write(
     sentences: list[dict] = []
     failed = False
     for plan in await _plans(session, items):
+        if len(sentences) >= MAX_SENTENCES:
+            break  # The rest would be cut: no more calls.
         if not plan.items or plan.slot is None:
             continue
         try:

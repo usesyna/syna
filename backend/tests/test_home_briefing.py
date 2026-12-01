@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.home import briefing
 from syna.llm.models import LlmUsage
 from syna.pages.models import Page
 
@@ -138,6 +139,17 @@ async def test_a_sentence_goes_with_anything_its_call_saw(
     )
     await db.commit()
     assert await summary(world.owner) == {"state": "ready", "sentences": []}
+
+
+async def test_no_model_is_called_once_the_sentences_are_enough(
+    world: World, model: FakeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await page(world.admin, world.general, "Launch plan", level_rank=0)
+    await page(world.outsider, world.other_general, "Other plan", level_rank=0)
+    monkeypatch.setattr(briefing, "MAX_SENTENCES", 1)
+    written = await summary(world.owner, "POST")
+    assert len(written["sentences"]) == 1
+    assert len(model.requests) == 1
 
 
 async def test_due_rows_are_cited_as_tasks(world: World, model: FakeChat) -> None:
