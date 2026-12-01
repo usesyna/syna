@@ -39,8 +39,10 @@ from syna.google import accounts as google_accounts
 from syna.google import meet
 from syna.google.models import GoogleAccount
 from syna.messaging import messages
-from syna.messaging.access import ConversationAccess
+from syna.messaging.access import ConversationAccess, require_access
+from syna.messaging.conversations import ROW_LOCK
 from syna.messaging.models import Message
+from syna.permissions import Principal
 from syna.ratelimit import RateLimiter
 from syna.workspaces import settings as workspace_settings
 from syna.workspaces.models import Workspace
@@ -269,11 +271,14 @@ def _admit(limiter: RateLimiter, key: uuid.UUID) -> None:
 
 
 async def start_call(
-    session: AsyncSession, access: ConversationAccess, thread_root_id: uuid.UUID | None
+    session: AsyncSession,
+    principal: Principal,
+    access: ConversationAccess,
+    thread_root_id: uuid.UUID | None,
 ) -> Message:
     """Post a call message as the caller, who can post in the conversation: the posting
     rules of a message apply (an archived conversation refuses, a public channel is
-    joined)."""
+    joined). The caller holds their person lock (``syna.messaging.access.lock_person``)."""
     conversation = access.conversation
     workspace = await session.get_one(Workspace, conversation.workspace_id)
     settings = workspace_settings.get_settings(workspace)
@@ -307,6 +312,10 @@ async def start_call(
         link = fill(settings.call_link_template or "", room_name())
     _admit(by_person, access.user_id)
     _admit(by_conversation, conversation.id)
+    # Access read again under the conversation's lock, before Google is asked for anything:
+    # a removal from the channel either came first and is seen here, or waits for the call.
+    await session.refresh(conversation, with_for_update=ROW_LOCK)
+    access = await require_access(session, principal, conversation.id)
     await messages.admit_post(session, access, thread_root_id)
     if google_account is not None:
         # Only once the call and its message are admitted: each creates a meeting at Google.

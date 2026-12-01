@@ -15,7 +15,7 @@ import jwt
 import pytest
 from httpx import AsyncClient, Response
 from pydantic import SecretStr
-from sqlalchemy import func, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_google_common import GoogleAuthConfig, GoogleAuthSecrets
 
@@ -26,6 +26,7 @@ from syna.db import SessionLocal
 from syna.google import accounts, meet, oauth
 from syna.google.models import GoogleAccount, GoogleRevocation
 from syna.messaging import calls, throttle
+from syna.messaging.models import Conversation, ConversationMember
 from syna.ratelimit import RateLimiter
 
 from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
@@ -1212,6 +1213,36 @@ async def test_a_thread_deleted_while_google_creates_the_meeting_waits_for_the_c
     assert response.json()["thread_root_id"] == root["id"]
     assert (await removing).status_code == 204
     assert len(google.spaces) == 1
+
+
+async def test_a_removal_from_the_channel_before_the_call_locks_it_creates_no_meeting(
+    world: World, google: FakeGoogle
+) -> None:
+    await meet_calls(world)
+    private = await create_channel(world.editor, world.general, "reorg", is_private=True)
+    await connect(world.editor, google)
+    google.requests.clear()
+    async with SessionLocal() as removing:
+        # A removal holds the conversation and has taken the person out, not yet committed.
+        await removing.execute(
+            select(Conversation.id)
+            .where(Conversation.id == private["id"])
+            .with_for_update(key_share=True)
+        )
+        await removing.execute(
+            delete(ConversationMember).where(
+                ConversationMember.conversation_id == private["id"],
+                ConversationMember.user_id == world.editor.id,
+            )
+        )
+        call = asyncio.create_task(start(world.editor, private))
+        await wait_until_blocked(call)
+        assert not call.done()
+        await removing.commit()
+    response = await call
+    assert response.status_code == 404, response.text
+    # Google is not even asked for an access token.
+    assert google.requests == []
 
 
 async def test_meet_calls_stop_when_the_instance_loses_its_client(

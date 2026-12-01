@@ -63,11 +63,11 @@ async def start_call(
     `call.host_not_allowed` when the workspace does not allow the host of that link; 502
     `call.google_failed` when Google could not create the meeting."""
     # Like posting: a 404 for whoever cannot read it, then the person's lock, then access
-    # read again under it.
+    # read again under it (and once more under the conversation's lock).
     access = await require_access(session, principal, conversation_id)
     await lock_person(session, principal.user_id, access.conversation.workspace_id)
     access = await require_access(session, principal, conversation_id)
-    message = await calls.start_call(session, access, payload.thread_root_id)
+    message = await calls.start_call(session, principal, access, payload.thread_root_id)
     await session.commit()
     return await messages.serialize_one(session, message, principal)
 
