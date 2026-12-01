@@ -418,15 +418,23 @@ type DetachRefusal = Literal["audience", "public", "original"]
 async def _published(session: AsyncSession, page: Page) -> bool:
     """Whether people outside the workspace read the page: through a link of its own (even
     suspended) or of an ancestor that serves it, or the published site of its project when
-    the site serves it."""
+    the site serves it now, as it opens for its public (``syna.sites.scope.open_site``)."""
+    from syna.sites.scope import open_site
+
     if await has_public_link(session, page.id):
         return True
-    confirmed = await session.scalar(
-        select(PublicSite.confirmed).where(
+    slug = await session.scalar(
+        select(PublicSite.slug).where(
             PublicSite.project_id == page.project_id, PublicSite.published_at.is_not(None)
         )
     )
-    return confirmed is not None and str(page.id) in (confirmed.get("nodes") or {})
+    if slug is None:
+        return False
+    try:
+        site = await open_site(session, slug)
+    except ApiError:
+        return False
+    return page.id in site.entries
 
 
 async def _refusal(

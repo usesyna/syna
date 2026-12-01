@@ -429,9 +429,15 @@ async def test_detaching_looks_at_what_is_really_published(world: World, enabled
     # A site of the project serves its root and what is under it, not the rest.
     home = await create(world.editor, world.general, "Home", level_rank=0)
     beside = await create(world.editor, world.general, "Beside", level_rank=0)
+    under = await create(world.editor, world.general, "Under", level_rank=0, parent_id=home["id"])
     await publish_site(world, root_id=home["id"])
     assert await check(home) == {"allowed": False, "reason": "public"}
+    assert await check(under) == {"allowed": False, "reason": "public"}
     assert await check(beside) == {"allowed": True, "reason": None}
+    # Moved out from under the root since, the page is no longer served there.
+    moved = await world.editor.client.post(f"/pages/{under['id']}/move", json={"parent_id": None})
+    assert moved.status_code == 200, moved.text
+    assert await check(under) == {"allowed": True, "reason": None}
 
     public_limiter.clear()
 
