@@ -14,6 +14,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     text,
 )
@@ -158,6 +159,9 @@ class Project(UpdatedAtMixin, Base):
     trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     was_default_when_trashed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     trash_replacement_id: Mapped[uuid.UUID | None] = mapped_column()
+    # What the admins of the project tell the agents that work in it, as Markdown
+    # (``syna.agent_guides``): a setting, never indexed for search or the memory.
+    agent_guide: Mapped[str] = mapped_column(Text, server_default=text("''"))
 
 
 class ProjectMember(Base):

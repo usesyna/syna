@@ -9,10 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import domains, events, permissions
+from syna import agent_guides, domains, events, permissions
+from syna.agent_guides import AgentGuideOut, AgentGuideUpdate
 from syna.auth import service as auth_service
 from syna.auth import sso, two_step
-from syna.auth.principal import OptionalPrincipalDep
+from syna.auth.principal import OptionalPrincipalDep, PrincipalDep
 from syna.auth.providers import available_providers
 from syna.auth.router import reconfirm
 from syna.auth.schemas import (
@@ -164,6 +165,28 @@ async def update_instance_settings(
         await events.emit(session, "instance.change_settings", metadata={"changes": changes})
     await session.commit()
     return updated
+
+
+@router.get("/agent-guide")
+async def get_instance_agent_guide(_: PrincipalDep, session: SessionDep) -> AgentGuideOut:
+    """What the instance admins tell every agent: the MCP server sends it with its
+    instructions. Anyone signed in reads it."""
+    return agent_guides.guide_out(await agent_guides.instance_guide(session))
+
+
+@router.put("/agent-guide", responses=responses(422))
+async def update_instance_agent_guide(
+    payload: AgentGuideUpdate, _: InstanceAdmin, session: SessionDep
+) -> AgentGuideOut:
+    """Replace the guide of the instance; an empty one removes it."""
+    markdown = agent_guides.markdown_of(payload)
+    if markdown != await agent_guides.instance_guide(session):
+        await agent_guides.set_instance_guide(session, markdown)
+        await events.emit(
+            session, "instance.change_settings", metadata={"changes": {"agent_guide": True}}
+        )
+    await session.commit()
+    return agent_guides.guide_out(markdown)
 
 
 @router.get("/users")

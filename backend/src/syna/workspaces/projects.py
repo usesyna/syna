@@ -9,7 +9,8 @@ from pydantic import BaseModel
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import OperationalError
 
-from syna import permissions, realtime
+from syna import agent_guides, events, permissions, realtime
+from syna.agent_guides import AgentGuideOut, AgentGuideUpdate
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.connections import service as connections
 from syna.connections.models import Connection
@@ -298,6 +299,35 @@ async def update_project(
     else:
         await session.rollback()
     return updated
+
+
+@router.get("/projects/{project_id}/agent-guide")
+async def get_project_agent_guide(access: AsProjectMember, session: SessionDep) -> AgentGuideOut:
+    """What the admins of the project tell the agents that work in it. Whoever reaches the
+    project reads it."""
+    project = await session.get_one(Project, access.project_id)
+    return agent_guides.guide_out(project.agent_guide)
+
+
+@router.put("/projects/{project_id}/agent-guide", responses=responses(422))
+async def update_project_agent_guide(
+    payload: AgentGuideUpdate, access: AsProjectAdmin, session: SessionDep
+) -> AgentGuideOut:
+    """Replace the guide of the project; an empty one removes it."""
+    markdown = agent_guides.markdown_of(payload)
+    project = await session.get_one(Project, access.project_id, with_for_update=True)
+    if markdown != project.agent_guide:
+        project.agent_guide = markdown
+        await events.emit(
+            session,
+            "project.change_agent_guide",
+            workspace_id=access.workspace_id,
+            target_type="project",
+            target_id=project.id,
+            metadata={"name": project.name},
+        )
+    await session.commit()
+    return agent_guides.guide_out(markdown)
 
 
 @router.post("/projects/{project_id}/make-default", status_code=204, responses=responses(403, 404))
