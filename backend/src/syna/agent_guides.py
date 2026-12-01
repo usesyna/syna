@@ -25,6 +25,12 @@ from syna.pages.markdown import markdown_to_page_content, page_content_to_markdo
 # A guide is read by every agent that starts working: short enough to stay cheap.
 MAX_LENGTH = 8_000
 INSTANCE_KEY = "agent_guide"
+# What a replacement may hold before it is converted: Markdown, and the characters, nodes and
+# depth of a document of the editor (each block of a short guide carries its id and props).
+MAX_INPUT_LENGTH = 4 * MAX_LENGTH
+MAX_CONTENT_CHARACTERS = 64 * MAX_LENGTH
+MAX_CONTENT_NODES = 20_000
+MAX_CONTENT_DEPTH = 64
 
 
 class AgentGuideOut(BaseModel):
@@ -54,28 +60,87 @@ def guide_out(markdown: str) -> AgentGuideOut:
     return AgentGuideOut(markdown=markdown, content=markdown_to_page_content(markdown))
 
 
+def _invalid() -> ApiError:
+    return ApiError(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "agent_guide.invalid",
+        "The content is not a document of the page editor",
+    )
+
+
+def _too_long(length: int | None = None) -> ApiError:
+    params: dict[str, Any] = {"max_length": MAX_LENGTH}
+    if length is not None:
+        params["length"] = length
+    return ApiError(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "agent_guide.too_long",
+        f"A guide holds at most {MAX_LENGTH} characters of Markdown",
+        params=params,
+    )
+
+
+# The nodes that hold blocks, and what each holds: a document its groups, a group its blocks
+# and column lists, a column list its columns, a column its blocks.
+_HOLDS = {
+    "doc": ("blockGroup",),
+    "blockGroup": ("blockContainer", "columnList"),
+    "columnList": ("column",),
+    "column": ("blockContainer",),
+}
+
+
+def check_content(content: Any) -> None:
+    """Refuse a document that is not one of the page editor, or is too large to convert:
+    a block outside a group would read as nothing and clear the guide."""
+    nodes = characters = 0
+    stack: list[tuple[Any, str | None, int]] = [(content, None, 1)]
+    while stack:
+        node, parent, depth = stack.pop()
+        nodes += 1
+        if nodes > MAX_CONTENT_NODES or depth > MAX_CONTENT_DEPTH:
+            raise _too_long()
+        if not isinstance(node, dict) or not isinstance(node.get("type"), str):
+            raise _invalid()
+        kind = node["type"]
+        children = node.get("content", [])
+        attrs = node.get("attrs", {})
+        text = node.get("text", "")
+        if not isinstance(children, list) or not isinstance(attrs, dict | None):
+            raise _invalid()
+        if not isinstance(text, str):
+            raise _invalid()
+        characters += len(text) + sum(len(v) for v in (attrs or {}).values() if isinstance(v, str))
+        if characters > MAX_CONTENT_CHARACTERS:
+            raise _too_long()
+        if parent is None and kind != "doc":
+            raise _invalid()
+        if parent in _HOLDS and kind not in _HOLDS[parent]:
+            raise _invalid()
+        if kind == "blockContainer":
+            types = [child.get("type") if isinstance(child, dict) else None for child in children]
+            blocks = [each for each in types if each != "blockGroup"]
+            if len(blocks) != 1 or len(types) - len(blocks) > 1 or blocks[0] in _HOLDS:
+                raise _invalid()
+        stack.extend((child, kind, depth + 1) for child in children)
+
+
 def markdown_of(update: AgentGuideUpdate) -> str:
     """The Markdown to keep for ``update``, checked against :data:`MAX_LENGTH`."""
     if update.markdown is not None:
+        if len(update.markdown) > MAX_INPUT_LENGTH:
+            raise _too_long(len(update.markdown))
         # Read and written back, so it keeps only what a guide can hold.
         content = markdown_to_page_content(update.markdown)
     else:
+        check_content(update.content)
         content = update.content
     try:
         markdown = page_content_to_markdown(content, directives=True).strip()
     except (AttributeError, KeyError, TypeError, ValueError):
-        raise ApiError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "agent_guide.invalid",
-            "The content is not a document of the page editor",
-        ) from None
+        raise _invalid() from None
     if len(markdown) > MAX_LENGTH:
-        raise ApiError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "agent_guide.too_long",
-            f"A guide holds at most {MAX_LENGTH} characters of Markdown",
-            params={"max_length": MAX_LENGTH, "length": len(markdown)},
-        )
+        raise _too_long(len(markdown))
     return markdown
 
 

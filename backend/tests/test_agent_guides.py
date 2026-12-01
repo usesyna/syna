@@ -2,6 +2,7 @@
 
 import pytest
 
+from syna import agent_guides
 from syna.agent_guides import MAX_LENGTH
 from syna.mcp.guides import deliveries
 from syna.mcp.server import INSTRUCTIONS, rate_limit
@@ -89,6 +90,77 @@ async def test_a_guide_is_checked(world: World) -> None:
         "/instance/agent-guide", json={"content": {"type": "doc", "content": [1]}}
     )
     assert broken.status_code == 422
+
+
+async def test_a_malformed_replacement_keeps_the_guide(world: World) -> None:
+    await set_instance_guide(world, markdown=INSTANCE_GUIDE)
+    paragraph = {"type": "paragraph", "content": [{"type": "text", "text": "Lost"}]}
+    outside = {"type": "blockContainer", "content": [paragraph]}
+    for content in (
+        # A block outside a group reads as nothing: it would clear the guide.
+        {"type": "doc", "content": [paragraph]},
+        {"type": "doc", "content": [{"type": "blockGroup", "content": [paragraph]}]},
+        {
+            "type": "doc",
+            "content": [{"type": "blockGroup", "content": [{"type": "blockContainer"}]}],
+        },
+        {"type": "paragraph", "content": [outside]},
+        {"type": "doc", "content": [{"type": "blockGroup", "content": [outside]}], "attrs": []},
+    ):
+        refused = await world.owner.client.put("/instance/agent-guide", json={"content": content})
+        assert refused.status_code == 422, content
+        assert refused.json()["code"] == "agent_guide.invalid"
+    assert (await world.owner.client.get("/instance/agent-guide")).json()[
+        "markdown"
+    ] == INSTANCE_GUIDE
+
+
+async def test_a_large_replacement_is_refused_before_it_is_converted(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def never(*args, **kwargs):
+        raise AssertionError("converted")
+
+    monkeypatch.setattr(agent_guides, "markdown_to_page_content", never)
+    monkeypatch.setattr(agent_guides, "page_content_to_markdown", never)
+    huge = await world.owner.client.put(
+        "/instance/agent-guide", json={"markdown": "x" * (agent_guides.MAX_INPUT_LENGTH + 1)}
+    )
+    assert huge.status_code == 422
+    assert huge.json()["code"] == "agent_guide.too_long"
+
+    block = {
+        "type": "blockContainer",
+        "content": [{"type": "paragraph", "content": [{"type": "text", "text": "x"}]}],
+    }
+    many = {"type": "doc", "content": [{"type": "blockGroup", "content": [block] * 10_000}]}
+    deep: dict = {"type": "text", "text": "x"}
+    for _ in range(agent_guides.MAX_CONTENT_DEPTH):
+        deep = {"type": "paragraph", "content": [deep]}
+    long_text = {
+        **block,
+        "content": [
+            {
+                "type": "paragraph",
+                "content": [
+                    {"type": "text", "text": "x" * (agent_guides.MAX_CONTENT_CHARACTERS + 1)}
+                ],
+            }
+        ],
+    }
+    for content in (
+        many,
+        {
+            "type": "doc",
+            "content": [
+                {"type": "blockGroup", "content": [{"type": "blockContainer", "content": [deep]}]}
+            ],
+        },
+        {"type": "doc", "content": [{"type": "blockGroup", "content": [long_text]}]},
+    ):
+        refused = await world.owner.client.put("/instance/agent-guide", json={"content": content})
+        assert refused.status_code == 422
+        assert refused.json()["code"] == "agent_guide.too_long"
 
 
 async def test_the_project_guide_is_written_by_its_admins_and_read_by_its_members(
