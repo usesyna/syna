@@ -1,5 +1,4 @@
 import { filterSuggestionItems } from '@blocknote/core'
-import { en, it } from '@blocknote/core/locales'
 import { withCollaboration } from '@blocknote/core/yjs'
 import { useQueryClient } from '@tanstack/react-query'
 import { MessageCircle, Sparkles } from 'lucide-react'
@@ -12,7 +11,6 @@ import {
 } from '@blocknote/react'
 import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
-import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { identityFor } from '@/components/ui/Avatar'
 import { CommentsInEditor } from '@/features/comments/CommentsInEditor'
@@ -30,7 +28,8 @@ import { getSession, holdSession } from './realtimeSession'
 import type { RealtimeSession } from './realtimeSession'
 import { ReferenceMenu } from './ReferenceMenu'
 import { SelectionToolbar } from './SelectionToolbar'
-import { ColumnsInEditor, columnsDictionary, pageDropCursor } from './columns'
+import { ColumnsInEditor, pageDropCursor } from './columns'
+import { dictionaryFor } from './dictionary'
 import { pageExtensions, pageSchema } from './schema'
 import type { PageEditor } from './schema'
 import { SlashMenu } from './SlashMenu'
@@ -65,35 +64,6 @@ function cursorColor(name: string): string {
     .getPropertyValue(`--identity-${identityFor(name)}`)
     .trim()
   return value || 'currentColor'
-}
-
-/** "Numbered List" as the rest of the app writes it: "Numbered list", "Elenco numerato". */
-function sentenceCase(text: string): string {
-  return text.charAt(0) + text.slice(1).toLowerCase()
-}
-
-/** BlockNote's menu in sentence case, with one Italian name for the basic blocks. */
-function slashMenuInSentenceCase(menu: typeof it.slash_menu): typeof it.slash_menu {
-  return Object.fromEntries(
-    Object.entries(menu).map(([key, item]) => {
-      const group = sentenceCase(item.group)
-      return [
-        key,
-        {
-          ...item,
-          title: sentenceCase(item.title),
-          group: group === 'Blocchi base' ? 'Blocchi di base' : group,
-        },
-      ]
-    }),
-  ) as typeof it.slash_menu
-}
-
-/** The editor's strings in the language of the app, with those of columns. */
-function dictionaryFor(language: 'en' | 'it', t: TFunction<'pages'>) {
-  const words = language === 'it' ? it : en
-  const base = { ...words, slash_menu: slashMenuInSentenceCase(words.slash_menu) }
-  return { ...base, multi_column: columnsDictionary(t, base.slash_menu.paragraph.group) }
 }
 
 type View = NonNullable<PageEditor['prosemirrorView']>
