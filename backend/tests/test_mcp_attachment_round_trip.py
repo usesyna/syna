@@ -191,7 +191,7 @@ def test_the_default_port_is_this_instance(monkeypatch: pytest.MonkeyPatch) -> N
     readable, unreadable = uuid.uuid4(), uuid.uuid4()
     for host in ("syna.example:443", "SYNA.example", "syna.example."):
         assert site_attachment_id(f"https://{host}/api/v1/attachments/{readable}/content")
-    for host in ("syna.example:8443", "example.org"):
+    for host in ("syna.example:8443", "syna.example:0", "example.org"):
         assert not site_attachment_id(f"https://{host}/api/v1/attachments/{readable}/content")
     markdown = "\n\n".join(
         f"![x](https://syna.example:443/api/v1/attachments/{target}/content{suffix})"

@@ -284,7 +284,8 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 def _origin(parts: SplitResult, scheme: str) -> tuple[str, str, int | None]:
     """Scheme, host and effective port; raises ValueError for a port that is not one."""
     host = (parts.hostname or "").rstrip(".")
-    return scheme, host, parts.port or _DEFAULT_PORTS.get(scheme)
+    port = parts.port
+    return scheme, host, _DEFAULT_PORTS.get(scheme) if port is None else port
 
 
 def on_site(value: Any) -> bool:
