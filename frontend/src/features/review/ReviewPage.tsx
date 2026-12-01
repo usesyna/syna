@@ -60,6 +60,7 @@ import {
 } from './api'
 import type { Decision, ReviewEdit, ReviewEntry } from './api'
 import { highlight, keywords } from './highlight'
+import { ReviewNav } from './ReviewNav'
 
 // How long a decision can be taken back before it is sent.
 const UNDO_WINDOW = 6000
@@ -281,7 +282,8 @@ export function ReviewPage() {
 
   return (
     <div className="w-full max-w-280 px-4 pt-6 pb-24 sm:px-8">
-      <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
+      <ReviewNav />
+      <header className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1 basis-80">
           <h2 className="sr-only">{t('title')}</h2>
           {/* An empty queue says so below: no intro above it. */}
@@ -468,7 +470,7 @@ function CaughtUp({ reviewed }: { reviewed: number }) {
   )
 }
 
-function ReviewSkeleton() {
+export function ReviewSkeleton() {
   const { t } = useTranslation()
   return (
     <div aria-busy className="grid gap-6 lg:grid-cols-2">
@@ -696,7 +698,7 @@ function ActionButton({
 }
 
 /** One source of a fact, with the words it shares with the fact marked. */
-function Evidence({ evidence, words }: { evidence: RelatedItem; words: string[] }) {
+export function Evidence({ evidence, words }: { evidence: RelatedItem; words: string[] }) {
   const { t } = useTranslation('review')
   const sourceName = useSourceName()
   if (evidence.state !== 'available') {

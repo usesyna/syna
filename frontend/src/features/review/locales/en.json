@@ -84,5 +84,84 @@
     "move": "Next and previous",
     "open": "Open the original",
     "undo": "Undo the last decision"
+  },
+  "nav": {
+    "label": "Review",
+    "contradictions": "Contradictions",
+    "facts": "Facts and reports"
+  },
+  "contradictions": {
+    "title": "Contradictions",
+    "lead": "Approved facts that say different things about the same subject. Decide which one answers use, one pair at a time.",
+    "historyLead": "The decisions taken on facts that disagreed, newest first.",
+    "showDecisions": "See decisions",
+    "showOpen": "See open ones",
+    "earlier": "Earlier decisions",
+    "noDecisions": "No decisions yet",
+    "emptyBody": "When two approved facts disagree, they wait here side by side.",
+    "relation": {
+      "contradict": "Two facts disagree",
+      "update": "One fact may update the other",
+      "duplicate": "The same fact twice"
+    },
+    "reason": {
+      "contradict": "Both facts were approved and say different things about the same subject.",
+      "update": "The newer fact may replace the older one.",
+      "duplicate": "Both facts say exactly the same thing."
+    },
+    "recorded": "Decision recorded. The facts and their sources are below as they were compared.",
+    "decided": "Decided",
+    "fact": "Fact {{number}}",
+    "state": {
+      "chosen": "Chosen",
+      "set_aside": "Set aside",
+      "replaced": "Replaced"
+    },
+    "openFact": "Open the fact",
+    "resolveLabel": "Resolve the contradiction",
+    "choose": {
+      "keep": "Keep one fact",
+      "supersede": "Replace from a date",
+      "both": "Keep both",
+      "merge": "Merge the facts"
+    },
+    "help": {
+      "keep": "Answers will use the fact you choose. The other one is set aside and stays in its sources and in the history.",
+      "supersede": "The fact you choose applies from the date you give. The other stays in the history and in the pages that cite it.",
+      "both": "Say when each fact holds, so answers can tell the two cases apart. You can leave them empty when the facts are about different things.",
+      "merge": "Write the fact to keep. It keeps the sources of both, and the two original texts stay in the history."
+    },
+    "form": {
+      "winner": "Fact to use",
+      "date": "Applies from",
+      "context": "When fact {{number}} holds",
+      "merged": "Text of the new fact"
+    },
+    "audience": "The decision is shown to whoever can read both facts.",
+    "save": "Save decision",
+    "saved": "Decision saved",
+    "changed": "One of the facts changed since you opened it. Read them again before deciding.",
+    "editorsDecide": "The editors of the project decide.",
+    "detected": "Found on {{date}}, after an approval",
+    "decidedBy": "Decided by {{name}} on {{date}}",
+    "someone": "someone",
+    "outcome": {
+      "keep": "{{fact}} is the one answers use; the other is set aside.",
+      "supersede": "{{fact}} applies from {{date}}; the other stays in the history.",
+      "both": "Both facts hold, in different cases.",
+      "bothWith": "Both hold: the first when {{first}}, the second when {{second}}.",
+      "merge": "Both facts were merged into a new one."
+    },
+    "resolution": {
+      "keep": "kept one",
+      "supersede": "replaced",
+      "both": "both kept",
+      "merge": "merged"
+    },
+    "inbox": {
+      "title": "Contradictions to review",
+      "open": "Open the comparison",
+      "row": "{{first}} / {{second}}"
+    }
   }
 }

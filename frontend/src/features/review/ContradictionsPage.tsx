@@ -1,0 +1,549 @@
+import { useQueryClient } from '@tanstack/react-query'
+import {
+  ArrowLeftRight,
+  CalendarClock,
+  Check,
+  Clock,
+  FolderClosed,
+  GitCompareArrows,
+  Layers,
+  ShieldOff,
+} from 'lucide-react'
+import { useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useSearchParams } from 'react-router'
+import { ApiError } from '@/api/client'
+import { errorMessage } from '@/api/errors'
+import { useProjects } from '@/api/hooks'
+import { LoadError } from '@/components/LoadError'
+import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { iconSm } from '@/components/ui/icon'
+import { Input, Textarea } from '@/components/ui/Input'
+import { Kbd } from '@/components/ui/Kbd'
+import { memoryKeys, usePeopleNames, useWritableProjects } from '@/features/memories/api'
+import { useShortcuts } from '@/features/memories/keys'
+import { Markdown } from '@/features/memories/Markdown'
+import { ItemLevel } from '@/features/memories/marks'
+import { canEditIn } from '@/features/pages/roles'
+import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
+import { useCurrentWorkspace, useIsPersonal } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
+import { formatDate } from '@/lib/format'
+import { paths } from '@/lib/paths'
+import { useToast } from '@/lib/toast'
+import { keywords } from './highlight'
+import {
+  contradictionKeys,
+  resolveContradiction,
+  statement,
+  useContradictions,
+} from './contradictions'
+import type { Contradiction, ContradictionDecision, Resolution } from './contradictions'
+import { Evidence, ReviewSkeleton } from './ReviewPage'
+import { ReviewNav } from './ReviewNav'
+
+const choices: { key: Resolution; icon: typeof Check }[] = [
+  { key: 'keep', icon: Check },
+  { key: 'supersede', icon: CalendarClock },
+  { key: 'both', icon: ArrowLeftRight },
+  { key: 'merge', icon: Layers },
+]
+
+/** The review queue of facts that disagree, one pair at a time, and the decisions taken. */
+export function ContradictionsPage() {
+  const { t } = useTranslation('review')
+  const workspace = useCurrentWorkspace()
+  const scope = useProjectScope()
+  const writable = useWritableProjects(workspace)
+  const projectsLoaded = useProjects(workspace.id).isSuccess
+  const reviews = scope ? canEditIn(scope) : writable.length > 0
+  const [params, setParams] = useSearchParams()
+  const history = params.get('view') === 'decisions'
+  const queue = useContradictions(workspace.id, scope?.id, history ? 'resolved' : 'open')
+  useScopedTitle(t('title'), t('contradictions.title'))
+
+  const all = useMemo(() => queue.data?.pages.flatMap((page) => page.items) ?? [], [queue.data])
+  const current = all.find((item) => item.id === params.get('case')) ?? all[0]
+  const position = current ? all.indexOf(current) : -1
+
+  function pick(id: string | null, view = history) {
+    const next = new URLSearchParams()
+    if (view) next.set('view', 'decisions')
+    if (id) next.set('case', id)
+    setParams(next, { replace: true })
+  }
+
+  useShortcuts(
+    {
+      j: () => all[position + 1] && pick(all[position + 1]!.id),
+      k: () => all[position - 1] && pick(all[position - 1]!.id),
+    },
+    Boolean(current),
+  )
+
+  const others = all.filter((item) => item !== current)
+
+  return (
+    <div className="w-full max-w-280 px-4 pt-6 pb-24 sm:px-8">
+      <header className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <ReviewNav />
+        <div className="ml-auto flex items-center gap-2">
+          {!history && current ? (
+            <span className="text-sm font-semibold text-fg tabular-nums" aria-live="polite">
+              {queue.hasNextPage
+                ? t('leftMore', { count: all.length })
+                : t('left', { count: all.length })}
+            </span>
+          ) : null}
+          <Button size="sm" variant="ghost" onClick={() => pick(null, !history)}>
+            <Clock aria-hidden />
+            {history ? t('contradictions.showOpen') : t('contradictions.showDecisions')}
+          </Button>
+        </div>
+      </header>
+      <p className="mt-4 max-w-(--measure) text-sm text-fg-muted">
+        {history ? t('contradictions.historyLead') : t('contradictions.lead')}
+      </p>
+
+      <div className="mt-6">
+        {queue.isPending ? (
+          <ReviewSkeleton />
+        ) : queue.isError ? (
+          <LoadError error={queue.error} onRetry={() => void queue.refetch()} />
+        ) : current ? (
+          <>
+            <CaseView
+              key={current.id}
+              pair={current}
+              onResolved={() => pick(others[position]?.id ?? others[0]?.id ?? null)}
+            />
+            {others.length ? (
+              <section aria-labelledby="pair-list" className="mt-10">
+                <h3 id="pair-list" className="mb-1 text-xs font-semibold text-fg-subtle">
+                  {history ? t('contradictions.earlier') : t('upNext')}
+                </h3>
+                <ul className="border-t border-border">
+                  {others.slice(0, 20).map((pair) => (
+                    <li key={pair.id} className="border-b border-border">
+                      <PairRow pair={pair} onPick={() => pick(pair.id)} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+            {queue.hasNextPage ? (
+              <div className="py-6 text-center">
+                <Button
+                  loading={queue.isFetchingNextPage}
+                  onClick={() => void queue.fetchNextPage()}
+                >
+                  {t('loadMore')}
+                </Button>
+              </div>
+            ) : null}
+          </>
+        ) : projectsLoaded && !reviews ? (
+          <EmptyState
+            icon={ShieldOff}
+            titleAs="h3"
+            title={t('noAccess.title')}
+            description={scope ? t('noAccess.bodyProject') : t('noAccess.body')}
+            className="py-6"
+          />
+        ) : (
+          <EmptyState
+            titleAs="h3"
+            title={history ? t('contradictions.noDecisions') : t('caughtUp.title')}
+            description={t('contradictions.emptyBody')}
+            className="py-10"
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
+function PairRow({ pair, onPick }: { pair: Contradiction; onPick: () => void }) {
+  const { t, i18n } = useTranslation('review')
+  const workspace = useCurrentWorkspace()
+  const project = useProjects(workspace.id).data?.find((item) => item.id === pair.project_id)
+  const day = pair.decided_at ?? pair.created_at
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      className="flex min-h-9 w-full cursor-pointer items-center gap-2.5 px-1 py-1.5 text-left text-sm text-fg-muted transition-colors duration-(--duration-fast) hover:bg-subtle hover:text-fg"
+    >
+      {pair.status === 'resolved' ? (
+        <Check aria-hidden className={cn(iconSm, 'text-secondary-text')} />
+      ) : (
+        <GitCompareArrows aria-hidden className={cn(iconSm, 'text-warning-text')} />
+      )}
+      <span className="min-w-0 flex-1 truncate">{statement(pair.facts[0]!)}</span>
+      <span className="shrink-0 text-xs text-fg-subtle">
+        {[project?.name, formatDate(day, i18n.language)].filter(Boolean).join(' · ')}
+        {pair.resolution ? ` · ${t(`contradictions.resolution.${pair.resolution}`)}` : ''}
+      </span>
+    </button>
+  )
+}
+
+function CaseView({ pair, onResolved }: { pair: Contradiction; onResolved: () => void }) {
+  const { t, i18n } = useTranslation('review')
+  const workspace = useCurrentWorkspace()
+  const isPersonal = useIsPersonal()
+  const names = usePeopleNames(workspace)
+  const project = useProjects(workspace.id).data?.find((item) => item.id === pair.project_id)
+  const [action, setAction] = useState<Resolution | null>(null)
+  const open = pair.status === 'open'
+  const decidedBy = pair.decided_by_id ? names.get(pair.decided_by_id) : undefined
+
+  return (
+    <section aria-labelledby="case-title" className="grid gap-5">
+      <header>
+        <p className="flex flex-wrap items-center gap-1.5 text-xs text-fg-subtle">
+          <FolderClosed aria-hidden className={iconSm} />
+          {project?.name}
+          {isPersonal ? null : <ItemLevel rank={pair.level_rank} />}
+        </p>
+        <h2
+          id="case-title"
+          tabIndex={-1}
+          className="mt-2 font-display text-2xl leading-snug font-semibold tracking-heading text-balance"
+        >
+          {t(`contradictions.relation.${pair.relation}`)}
+        </h2>
+        <p className="mt-1 max-w-(--measure) text-sm text-fg-muted">
+          {open
+            ? pair.reason || t(`contradictions.reason.${pair.relation}`)
+            : t('contradictions.recorded')}
+        </p>
+      </header>
+
+      {pair.resolution ? (
+        <Callout tone="decision" icon={<Check aria-hidden />} label={t('contradictions.decided')}>
+          <Outcome pair={pair} />
+        </Callout>
+      ) : null}
+
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        {pair.facts.map((fact, index) => (
+          <FactColumn key={fact.item.id} pair={pair} index={index} />
+        ))}
+      </div>
+
+      {open && pair.can_resolve ? (
+        action ? (
+          <DecisionForm
+            pair={pair}
+            action={action}
+            onCancel={() => setAction(null)}
+            onDone={onResolved}
+          />
+        ) : (
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label={t('contradictions.resolveLabel')}
+          >
+            {choices.map(({ key, icon: Icon }) => (
+              <Button key={key} size="sm" onClick={() => setAction(key)}>
+                <Icon aria-hidden />
+                {t(`contradictions.choose.${key}`)}
+              </Button>
+            ))}
+          </div>
+        )
+      ) : open ? (
+        <p className="text-sm text-fg-subtle">{t('contradictions.editorsDecide')}</p>
+      ) : null}
+
+      <footer className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-fg-subtle">
+        <Clock aria-hidden className={iconSm} />
+        {pair.decided_at
+          ? t('contradictions.decidedBy', {
+              name: decidedBy ?? t('contradictions.someone'),
+              date: formatDate(pair.decided_at, i18n.language),
+            })
+          : t('contradictions.detected', { date: formatDate(pair.created_at, i18n.language) })}
+      </footer>
+    </section>
+  )
+}
+
+function FactColumn({ pair, index }: { pair: Contradiction; index: number }) {
+  const { t, i18n } = useTranslation('review')
+  const workspace = useCurrentWorkspace()
+  const isPersonal = useIsPersonal()
+  const names = usePeopleNames(workspace)
+  const fact = pair.facts[index]!
+  const item = fact.item
+  const words = useMemo(() => keywords(`${item.title ?? ''} ${fact.body}`), [item.title, fact.body])
+  const title = statement(fact)
+  const author = (item.author?.user_id && names.get(item.author.user_id)) || item.author?.name
+  const state =
+    pair.winner_id === item.id
+      ? 'chosen'
+      : item.review_status === 'rejected'
+        ? 'set_aside'
+        : pair.resolution === 'supersede'
+          ? 'replaced'
+          : null
+  return (
+    <section
+      aria-label={t('contradictions.fact', { number: index + 1 })}
+      className="rounded-lg border border-border-strong bg-surface shadow-control"
+    >
+      <div className="px-5 pt-4 pb-5">
+        <p className="flex flex-wrap items-center gap-1.5 text-xs text-fg-subtle">
+          <span className="font-semibold text-fg-muted">
+            {t('contradictions.fact', { number: index + 1 })}
+          </span>
+          {isPersonal ? null : <ItemLevel rank={item.level_rank} />}
+          {state ? (
+            <span className="font-semibold text-secondary-text">
+              · {t(`contradictions.state.${state}`)}
+            </span>
+          ) : null}
+        </p>
+        <h3 className="mt-2 font-display text-lg leading-snug font-semibold text-balance">
+          {title}
+        </h3>
+        {title !== fact.body.trim() ? (
+          <div className="mt-2 text-sm">
+            <Markdown>{fact.body}</Markdown>
+          </div>
+        ) : null}
+        <p className="mt-2 text-xs text-fg-subtle">
+          {[author, formatDate(item.created_at, i18n.language)].filter(Boolean).join(' · ')}
+        </p>
+      </div>
+      <div className="grid gap-2 border-t border-border px-5 py-4">
+        <h4 className="text-xs font-semibold text-fg-subtle">{t('evidence')}</h4>
+        {fact.evidence.length ? (
+          <ul className="grid gap-2">
+            {fact.evidence.map((evidence, position) => (
+              <li key={evidence.id ?? `${evidence.state}-${position}`}>
+                <Evidence evidence={evidence} words={words} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-fg-subtle">{t('noEvidence')}</p>
+        )}
+        <Link
+          to={paths.memory(workspace.slug, item.id)}
+          className="text-xs font-semibold text-secondary-text hover:underline"
+        >
+          {t('contradictions.openFact')}
+        </Link>
+      </div>
+    </section>
+  )
+}
+
+function Outcome({ pair }: { pair: Contradiction }) {
+  const { t, i18n } = useTranslation('review')
+  const index = pair.facts.findIndex((fact) => fact.item.id === pair.winner_id)
+  const winner = index >= 0 ? t('contradictions.fact', { number: index + 1 }) : ''
+  switch (pair.resolution) {
+    case 'keep':
+      return t('contradictions.outcome.keep', { fact: winner })
+    case 'supersede':
+      return t('contradictions.outcome.supersede', {
+        fact: winner,
+        date: pair.effective_on ? formatDate(`${pair.effective_on}T12:00:00`, i18n.language) : '',
+      })
+    case 'both':
+      return [pair.first_context, pair.second_context].some(Boolean)
+        ? t('contradictions.outcome.bothWith', {
+            first: pair.first_context ?? '…',
+            second: pair.second_context ?? '…',
+          })
+        : t('contradictions.outcome.both')
+    case 'merge':
+      return t('contradictions.outcome.merge')
+    default:
+      return null
+  }
+}
+
+function DecisionForm({
+  pair,
+  action,
+  onCancel,
+  onDone,
+}: {
+  pair: Contradiction
+  action: Resolution
+  onCancel: () => void
+  onDone: () => void
+}) {
+  const { t } = useTranslation('review')
+  const queryClient = useQueryClient()
+  const notify = useToast()
+  const [winner, setWinner] = useState(pair.facts[1]!.item.id)
+  const [date, setDate] = useState('')
+  const [contexts, setContexts] = useState(['', ''])
+  const [merged, setMerged] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [revisions] = useState(() => pair.facts.map((fact) => fact.item.review_revision ?? ''))
+
+  const ready =
+    action === 'supersede' ? Boolean(date) : action === 'merge' ? Boolean(merged.trim()) : true
+
+  async function submit(event?: FormEvent) {
+    event?.preventDefault()
+    if (!ready || pending) return
+    const decision: ContradictionDecision = { resolution: action, revisions }
+    if (action === 'keep' || action === 'supersede') decision.winner_id = winner
+    if (action === 'supersede') decision.effective_on = date
+    if (action === 'both') {
+      decision.first_context = contexts[0]!.trim() || null
+      decision.second_context = contexts[1]!.trim() || null
+    }
+    if (action === 'merge') decision.merged_text = merged.trim()
+    setPending(true)
+    setError(null)
+    try {
+      await resolveContradiction(pair.id, decision)
+      notify({ title: t('contradictions.saved') })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: contradictionKeys.all }),
+        queryClient.invalidateQueries({ queryKey: memoryKeys.all }),
+      ])
+      onDone()
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError && caught.code === 'contradiction.changed'
+          ? t('contradictions.changed')
+          : errorMessage(caught),
+      )
+      if (caught instanceof ApiError && caught.status === 409)
+        void queryClient.invalidateQueries({ queryKey: contradictionKeys.all })
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const winnerField = (
+    <fieldset className="grid gap-1.5">
+      <legend className="mb-1 text-xs font-semibold text-fg-muted">
+        {t('contradictions.form.winner')}
+      </legend>
+      {pair.facts.map((fact, index) => (
+        <label
+          key={fact.item.id}
+          className={cn(
+            'flex cursor-pointer items-center gap-2 rounded-sm border border-border px-3 py-2 text-sm has-[:focus-visible]:shadow-focus',
+            winner === fact.item.id && 'border-secondary bg-secondary-soft',
+          )}
+        >
+          <input
+            type="radio"
+            name="winner"
+            value={fact.item.id}
+            checked={winner === fact.item.id}
+            onChange={() => setWinner(fact.item.id)}
+            className="accent-(--color-secondary)"
+          />
+          <span className="font-semibold">{t('contradictions.fact', { number: index + 1 })}</span>
+          <span className="min-w-0 truncate text-fg-muted">{statement(fact)}</span>
+        </label>
+      ))}
+    </fieldset>
+  )
+
+  return (
+    <form
+      onSubmit={submit}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          onCancel()
+        }
+        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault()
+          void submit()
+        }
+      }}
+      className="grid gap-4 rounded-lg border border-border-strong bg-surface px-5 py-4 shadow-control"
+    >
+      <div>
+        <h3 className="font-display text-lg font-semibold">
+          {t(`contradictions.choose.${action}`)}
+        </h3>
+        <p className="mt-1 max-w-(--measure) text-sm text-fg-muted">
+          {t(`contradictions.help.${action}`)}
+        </p>
+      </div>
+      {action === 'keep' ? winnerField : null}
+      {action === 'supersede' ? (
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+          {winnerField}
+          <label className="grid content-start gap-1.5 text-xs font-semibold text-fg-muted">
+            {t('contradictions.form.date')}
+            <Input type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
+        </div>
+      ) : null}
+      {action === 'both' ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {pair.facts.map((fact, index) => (
+            <label
+              key={fact.item.id}
+              className="grid content-start gap-1.5 text-xs font-semibold text-fg-muted"
+            >
+              {t('contradictions.form.context', { number: index + 1 })}
+              <Textarea
+                rows={2}
+                maxLength={800}
+                value={contexts[index]}
+                onChange={(event) =>
+                  setContexts((values) =>
+                    values.map((value, at) => (at === index ? event.target.value : value)),
+                  )
+                }
+              />
+            </label>
+          ))}
+        </div>
+      ) : null}
+      {action === 'merge' ? (
+        <label className="grid gap-1.5 text-xs font-semibold text-fg-muted">
+          {t('contradictions.form.merged')}
+          <Textarea
+            rows={3}
+            required
+            autoFocus
+            value={merged}
+            onChange={(event) => setMerged(event.target.value)}
+          />
+        </label>
+      ) : null}
+      <p className="text-xs text-fg-subtle">{t('contradictions.audience')}</p>
+      {error ? (
+        <p role="alert" className="text-sm text-danger-text">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" size="sm" variant="primary" disabled={!ready} loading={pending}>
+          <Check aria-hidden />
+          {t('contradictions.save')}
+          <Kbd tone="inverse" className="ml-0.5 hidden sm:inline-flex">
+            ⌘↵
+          </Kbd>
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          {t('cancelEdit')}
+          <Kbd className="ml-0.5 hidden sm:inline-flex">esc</Kbd>
+        </Button>
+      </div>
+    </form>
+  )
+}

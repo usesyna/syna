@@ -84,5 +84,84 @@
     "move": "Successivo e precedente",
     "open": "Apri l'originale",
     "undo": "Annulla l'ultima decisione"
+  },
+  "nav": {
+    "label": "Revisione",
+    "contradictions": "Contrasti",
+    "facts": "Fatti e segnalazioni"
+  },
+  "contradictions": {
+    "title": "Contrasti",
+    "lead": "Fatti approvati che dicono cose diverse sullo stesso argomento. Decidi quale usare nelle risposte, una coppia alla volta.",
+    "historyLead": "Le decisioni prese sui fatti in contrasto, dalle più recenti.",
+    "showDecisions": "Vedi le decisioni",
+    "showOpen": "Vedi quelli aperti",
+    "earlier": "Decisioni precedenti",
+    "noDecisions": "Ancora nessuna decisione",
+    "emptyBody": "Quando due fatti approvati non vanno d’accordo, li trovi qui uno accanto all’altro.",
+    "relation": {
+      "contradict": "Due fatti in contrasto",
+      "update": "Un fatto potrebbe aggiornare l’altro",
+      "duplicate": "Lo stesso fatto due volte"
+    },
+    "reason": {
+      "contradict": "Entrambi i fatti sono approvati e dicono cose diverse sullo stesso argomento.",
+      "update": "Il fatto più recente potrebbe sostituire quello precedente.",
+      "duplicate": "I due fatti dicono esattamente la stessa cosa."
+    },
+    "recorded": "Decisione registrata. Qui sotto trovi i fatti e le fonti come sono stati confrontati.",
+    "decided": "Deciso",
+    "fact": "Fatto {{number}}",
+    "state": {
+      "chosen": "Scelto",
+      "set_aside": "Scartato",
+      "replaced": "Sostituito"
+    },
+    "openFact": "Apri il fatto",
+    "resolveLabel": "Risolvi il contrasto",
+    "choose": {
+      "keep": "Mantieni un fatto",
+      "supersede": "Sostituisci con data",
+      "both": "Mantieni entrambi",
+      "merge": "Unisci i fatti"
+    },
+    "help": {
+      "keep": "Il fatto scelto sarà quello usato nelle risposte. L’altro resterà nelle fonti e nello storico come scartato da questa revisione.",
+      "supersede": "Il fatto scelto varrà dalla data indicata. L’altro rimarrà nello storico e nelle pagine che lo citano.",
+      "both": "Indica quando vale ciascun fatto, così le risposte distinguono i due casi. Puoi lasciarli vuoti se i fatti parlano di cose diverse.",
+      "merge": "Scrivi il fatto da tenere. Conserverà le fonti di entrambi e i due testi originali resteranno nello storico."
+    },
+    "form": {
+      "winner": "Fatto da usare",
+      "date": "Valido dal",
+      "context": "Quando vale il fatto {{number}}",
+      "merged": "Testo del nuovo fatto"
+    },
+    "audience": "La decisione è visibile a chi può leggere entrambi i fatti.",
+    "save": "Salva decisione",
+    "saved": "Decisione salvata",
+    "changed": "Uno dei fatti è cambiato da quando l’hai aperto. Rileggili prima di decidere.",
+    "editorsDecide": "La decisione spetta a chi modifica il progetto.",
+    "detected": "Rilevato il {{date}}, dopo un’approvazione",
+    "decidedBy": "Decisione di {{name}} il {{date}}",
+    "someone": "qualcuno",
+    "outcome": {
+      "keep": "Le risposte usano il {{fact}}; l’altro è scartato.",
+      "supersede": "Il {{fact}} vale dal {{date}}; l’altro resta nello storico.",
+      "both": "Entrambi i fatti valgono, in casi diversi.",
+      "bothWith": "Valgono entrambi: il primo quando {{first}}, il secondo quando {{second}}.",
+      "merge": "I due fatti sono stati uniti in uno nuovo."
+    },
+    "resolution": {
+      "keep": "uno mantenuto",
+      "supersede": "sostituito",
+      "both": "entrambi mantenuti",
+      "merge": "uniti"
+    },
+    "inbox": {
+      "title": "Contrasti da rivedere",
+      "open": "Apri il confronto",
+      "row": "{{first}} / {{second}}"
+    }
   }
 }

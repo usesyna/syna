@@ -1,0 +1,121 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { Workspace } from '@/api/hooks'
+import { TooltipProvider } from '@/components/ui/Tooltip'
+import { ShellPageContext } from '@/features/shell/WorkspaceContext'
+import i18n from '@/i18n'
+import { ContradictionsPage } from './ContradictionsPage'
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+function fact(id: string, body: string, revision: string) {
+  return {
+    item: {
+      id,
+      project_id: 'project',
+      kind: 'fact',
+      source_type: 'manual',
+      title: null,
+      level_rank: 10,
+      review_status: 'approved',
+      review_revision: revision,
+      created_at: '2026-11-20T10:00:00Z',
+      author: { name: 'Giulia Bianchi', user_id: null, external_id: null },
+    },
+    body,
+    evidence: [],
+  }
+}
+
+const pair = {
+  id: 'pair',
+  workspace_id: 'workspace',
+  project_id: 'project',
+  relation: 'contradict',
+  reason: 'The payment terms differ.',
+  status: 'open',
+  level_rank: 10,
+  facts: [
+    fact('thirty', 'Farmacie Riunite pays at 30 days.', 'r30'),
+    fact('sixty', 'Farmacie Riunite pays at 60 days.', 'r60'),
+  ],
+  created_at: '2026-11-20T10:00:00Z',
+  resolution: null,
+  winner_id: null,
+  effective_on: null,
+  first_context: null,
+  second_context: null,
+  merged_id: null,
+  decided_by_id: null,
+  decided_at: null,
+  can_resolve: true,
+}
+
+it('shows both facts side by side and saves a supersession with its date', async () => {
+  await i18n.changeLanguage('en')
+  const decisions: unknown[] = []
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const { pathname } = new URL(request.url)
+    if (pathname === '/api/v1/workspaces/workspace/projects') {
+      return Response.json([{ id: 'project', name: 'Sales', role: 'editor' }])
+    }
+    if (pathname === '/api/v1/workspaces/workspace/members') return Response.json([])
+    if (pathname === '/api/v1/memory/contradictions/count') {
+      return Response.json({ count: decisions.length ? 0 : 1 })
+    }
+    if (pathname === '/api/v1/memory/contradictions') {
+      return Response.json({ items: decisions.length ? [] : [pair], next_cursor: null })
+    }
+    if (pathname === '/api/v1/memory/contradictions/pair/resolve') {
+      decisions.push(await request.json())
+      return Response.json({ ...pair, status: 'resolved', resolution: 'supersede' })
+    }
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  const workspace = { id: 'workspace', slug: 'workspace', kind: 'personal' } as Workspace
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <ShellPageContext.Provider
+          value={{
+            workspace,
+            setTitle: () => {},
+            topBarSlots: { level: null, presence: null, actions: null },
+          }}
+        >
+          <TooltipProvider>
+            <ContradictionsPage />
+          </TooltipProvider>
+        </ShellPageContext.Provider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+
+  expect(await screen.findByRole('heading', { name: 'Two facts disagree' })).toBeVisible()
+  expect(screen.getByText('The payment terms differ.')).toBeVisible()
+  const first = screen.getByRole('region', { name: 'Fact 1' })
+  const second = screen.getByRole('region', { name: 'Fact 2' })
+  expect(within(first).getByText('Farmacie Riunite pays at 30 days.')).toBeVisible()
+  expect(within(second).getByText('Farmacie Riunite pays at 60 days.')).toBeVisible()
+
+  fireEvent.click(screen.getByRole('button', { name: /replace from a date/i }))
+  const save = screen.getByRole('button', { name: /save decision/i })
+  expect(save).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Applies from'), { target: { value: '2026-12-01' } })
+  fireEvent.click(save)
+
+  expect(await screen.findByRole('heading', { name: "You're all caught up" })).toBeVisible()
+  expect(decisions).toEqual([
+    {
+      resolution: 'supersede',
+      revisions: ['r30', 'r60'],
+      winner_id: 'sixty',
+      effective_on: '2026-12-01',
+    },
+  ])
+})
