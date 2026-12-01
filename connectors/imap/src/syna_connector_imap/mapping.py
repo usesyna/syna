@@ -22,6 +22,7 @@ class Mail:
     text: str
     attachments: list[str]
     received: datetime | None
+    truncated: bool = False
 
     @property
     def date(self) -> datetime | None:
@@ -46,7 +47,7 @@ def identifiers(headers: EmailMessage) -> tuple[str, tuple[str, ...]]:
     return own[0] if own else "", tuple(parents)
 
 
-def thread_item(messages: list[Mail], config: ImapConfig) -> Item:
+def thread_item(messages: list[Mail], config: ImapConfig, partial: bool = False) -> Item:
     candidates: set[str] = set()
     children: set[str] = set()
     unique: dict[str, Mail] = {}
@@ -99,10 +100,13 @@ def thread_item(messages: list[Mail], config: ImapConfig) -> Item:
                 participants.setdefault(address, f"{person} <{address}>" if person else address)
     body = "\n\n-----\n\n".join(blocks)
     content = "full"
+    note = "\n\n[Truncated. Open the conversation in your mailbox to read the rest.]"
     if len(body) > MAX_CHARS:
         content = "truncated"
-        note = "\n\n[Truncated. Open the conversation in your mailbox to read the rest.]"
         body = body[: MAX_CHARS - len(note)].rstrip() + note
+    elif partial or any(m.truncated for m in unique.values()):
+        content = "truncated"
+        body += note
     return Item(
         external_id=root
         if len(root) <= 255

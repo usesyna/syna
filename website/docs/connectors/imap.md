@@ -29,7 +29,7 @@ The default selection is `INBOX`. To share only project mail, create a folder su
 
 A reply updates the conversation it belongs to, including when it arrives in another selected folder. Syna follows the message identifiers in mail headers. Unrelated messages can share a subject and still appear as separate items.
 
-Each item shows the subject, participants, dates and readable text, with quoted replies trimmed. HTML-only mail becomes plain text. Attachment names are listed without fetching file contents. Inline images are skipped. A notice appears when a conversation exceeds the 200,000-character body limit.
+Each item shows the subject, participants, dates and readable text, with quoted replies trimmed. HTML-only mail becomes plain text. Attachment names are listed without fetching file contents. Inline images are skipped. A notice appears when a conversation exceeds the 200,000-character body limit, when one message text is larger than 1 MiB, or when a conversation has more than 100 messages.
 
 Use **Authors** or the `sender` field to route by the first sender. Use **Labels** to match any folder represented in the conversation. The `folder` field identifies the first message's folder, with alphabetical order breaking ties between copies. The `mailbox` field is the login followed by `@` and the hostname. For example, a rule can match the label `Projects/Acme` and the sender `ada@example.org` together.
 

@@ -25,7 +25,7 @@ Discovery excludes non-selectable folders. Trash, junk, spam and drafts folders 
 
 The root message's Message-ID identifies each conversation across folders and UID changes. A long identifier is hashed. References and In-Reply-To link messages even if the original is outside the selection. Messages without reply links remain separate regardless of subject. For a message missing its own ID, a fingerprint of its headers and text substitutes for the ID.
 
-Each message contributes its From, To, Cc, date, attachment names and readable text. Plain text is preferred. HTML-only mail is converted to text, and quoted history and signatures are trimmed. The connector treats mail as source data. It reads MIME structure and part headers to locate the body. Attachment payloads stay on the server, and inline images are skipped. The conversation body is limited to 200,000 characters, including the truncation notice.
+Each message contributes its From, To, Cc, date, attachment names and readable text. Plain text is preferred. HTML-only mail is converted to text, and quoted history and signatures are trimmed. The connector treats mail as source data. It reads MIME structure and part headers to locate the body. Attachment payloads stay on the server, and inline images are skipped. The conversation body is limited to 200,000 characters, including the truncation notice. At most 1 MiB of each text part and 100 messages of one conversation are read, and a conversation cut that way is marked as truncated.
 
 | Routing condition | Value |
 | --- | --- |
@@ -39,7 +39,7 @@ The metadata also records the participants, message count, attachment names and 
 
 ## Syncs and limitations
 
-A sync takes an upper UID bound for each selected folder and searches for eligible UIDs above its saved position. For each changed conversation it follows Message-ID, References and In-Reply-To with IMAP header searches in all selected folders, then reads the matching messages again. A new reply therefore updates the original item with the full conversation. Copies carrying the same Message-ID contribute their folder labels and count as one message.
+A sync takes an upper UID bound for each selected folder and searches for eligible UIDs above its saved position. For each changed conversation it follows Message-ID, References and In-Reply-To with IMAP header searches in all selected folders (after 25 searches in a folder, one pass over its headers builds an index that answers the rest), then reads the matching messages again. A new reply therefore updates the original item with the full conversation. Copies carrying the same Message-ID contribute their folder labels and count as one message.
 
 Progress is checkpointed every 50 candidate messages and at folder completion. Each folder keeps its UIDVALIDITY and last UID. A partial age-limited first import also remembers its original date and upper bound until that folder's first listing finishes. A UIDVALIDITY change restarts the listing for that folder. There is no persistent thread index or list of previously seen message UIDs.
 

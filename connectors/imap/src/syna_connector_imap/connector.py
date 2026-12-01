@@ -35,6 +35,10 @@ from .version import __version__
 from .wire import examine, folders, protocol_error, quote, selected, session, values
 
 BATCH_SIZE = 50
+MAX_PART_BYTES = 1_048_576  # Largest text part read from the server.
+MAX_THREAD_MESSAGES = 100  # Messages read to build one conversation.
+INDEX_CHUNK = 500  # UIDs per header fetch when indexing a folder.
+SEARCH_LIMIT = 25  # Header searches per folder before its headers are indexed instead.
 type ImapContext = Context[ImapConfig, ImapSecrets]
 type Location = tuple[str, int]
 
@@ -75,6 +79,8 @@ class _Walk:
         self.state = {}
         self.upper = {}
         self.pending = {}
+        self.index: dict[str, dict[str, set[int]]] = {}
+        self.searches: dict[str, int] = {}
         self.done: set[Location] = set()
         for folder, wire in self.names.items():
             validity, next_uid = examine(client, wire)
@@ -162,19 +168,29 @@ class _Walk:
         bodies = [part for part in leaves if not part.headers.get_filename()]
         plain = [part for part in bodies if part.headers.get_content_type() == "text/plain"]
         text = []
+        truncated = False
         for part in plain or bodies:
-            raw = _literal(_fetch(self.client, uid, f"BODY.PEEK[{part.section}]"))
+            # Ask for one byte more than the cap to tell a cut part from one that just fits.
+            query = f"BODY.PEEK[{part.section}]<0.{MAX_PART_BYTES + 1}>"
+            raw = _literal(_fetch(self.client, uid, query))
             if raw is None:
                 return None
+            if len(raw) > MAX_PART_BYTES:
+                raw, truncated = raw[:MAX_PART_BYTES], True
             body = part.decode(raw)
             text.append(body if plain else html_to_text(body))
-        return Mail(head, folder, trim_reply("\n\n".join(text)), files, received)
+        return Mail(head, folder, trim_reply("\n\n".join(text)), files, received, truncated)
 
     def related(self, identifier: str) -> Iterator[Location]:
-        token = quote(identifier)
         for folder, upper in self.upper.items():
-            if upper:
-                self.select(folder)
+            if not upper:
+                continue
+            self.select(folder)
+            if folder in self.index or self.searches.get(folder, 0) >= SEARCH_LIMIT:
+                uids = sorted(self.indexed(folder).get(identifier, ()))
+            else:
+                self.searches[folder] = self.searches.get(folder, 0) + 1
+                token = quote(identifier)
                 uids = _search(
                     self.client,
                     "UID",
@@ -191,7 +207,38 @@ class _Walk:
                     "In-Reply-To",
                     token,
                 )
-                yield from ((folder, uid) for uid in uids)
+            yield from ((folder, uid) for uid in uids)
+
+    def indexed(self, folder: str) -> dict[str, set[int]]:
+        """Map each identifier to the UIDs naming it, from one pass over the folder's headers.
+
+        Header searches scan the whole folder on the server. After a few of them, one pass
+        over the headers is cheaper and answers every later lookup of the sync.
+        """
+        if folder not in self.index:
+            found: dict[str, set[int]] = {}
+            fields = "(FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID REFERENCES IN-REPLY-TO)])"
+            for start in range(1, self.upper[folder] + 1, INDEX_CHUNK):
+                end = min(start + INDEX_CHUNK - 1, self.upper[folder])
+                status, rows = self.client.uid("FETCH", f"{start}:{end}", fields)
+                if status != "OK":
+                    raise protocol_error()
+                for position, row in enumerate(rows):
+                    if not isinstance(row, tuple):
+                        continue
+                    # FLAGS may follow the literal in the response.
+                    tail = rows[position + 1] if position + 1 < len(rows) else b""
+                    info = row[0] + (tail if isinstance(tail, bytes) else b"")
+                    uid = re.search(rb"UID (\d+)", info)
+                    if not uid or re.search(rb"\\(?:Deleted|Draft)\b", info, re.I):
+                        continue
+                    own, parents = identifiers(
+                        BytesHeaderParser(policy=policy.default).parsebytes(row[1])
+                    )
+                    for name in {own, *parents} - {""}:
+                        found.setdefault(name, set()).add(int(uid[1]))
+            self.index[folder] = found
+        return self.index[folder]
 
     def thread(self, seed: Location) -> Item | None:
         """Follow both ends of each header edge, including siblings with an absent parent."""
@@ -199,10 +246,16 @@ class _Walk:
         visited: set[Location] = set()
         searched: set[str] = set()
         messages = []
+        partial = False
         while todo:
             location, match = todo.pop()
             if location in visited:
                 continue
+            if len(visited) >= MAX_THREAD_MESSAGES:
+                # Leave the rest of a huge conversation unread, and do not replay it as a seed.
+                partial = True
+                self.done.update([location, *(hit for hit, _ in todo)])
+                break
             result = self.headers(location)
             if result is None:
                 continue
@@ -222,7 +275,7 @@ class _Walk:
                     (hit, identifier) for hit in self.related(identifier) if hit not in visited
                 )
         self.done.update(visited)
-        return thread_item(messages, self.config) if messages else None
+        return thread_item(messages, self.config, partial) if messages else None
 
     def batches(self) -> Iterator[list[Event]]:
         for folder, pending in self.pending.items():

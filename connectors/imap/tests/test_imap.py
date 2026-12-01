@@ -72,7 +72,7 @@ async def test_pull_and_replies(mailbox, monkeypatch):
     assert set(fetches) == {
         "INTERNALDATE BODY.PEEK[HEADER]",
         "BODYSTRUCTURE",
-        "BODY.PEEK[1]",
+        f"BODY.PEEK[1]<0.{connector.MAX_PART_BYTES + 1}>",
         "BODY.PEEK[1.MIME]",
         "BODY.PEEK[2.MIME]",
         "BODY.PEEK[3.MIME]",
@@ -151,7 +151,10 @@ async def test_tls_failure(mailbox, security):
     assert failed.fix
 
 
-async def test_siblings_linked_by_absent_parent_and_copies(mailbox):
+@pytest.mark.parametrize("limit", [25, 0])
+async def test_siblings_linked_by_absent_parent_and_copies(mailbox, monkeypatch, limit):
+    # With no header searches allowed, the folder headers are indexed instead.
+    monkeypatch.setattr(connector, "SEARCH_LIMIT", limit)
     one = mail("first")
     one["References"] = "<absent@example.org>"
     two = mail("second", "absent")
@@ -177,3 +180,27 @@ async def test_non_ascii_credentials_are_not_reported_as_wrong(mailbox):
     assert not failed.ok
     assert "ASCII" in failed.message
     run.assert_no_secret_leaked(failed)
+
+
+async def test_large_part_is_read_up_to_the_cap(mailbox, monkeypatch):
+    monkeypatch.setattr(connector, "MAX_PART_BYTES", 200)
+    big = mail("big")
+    big.set_content("x" * 5000)
+    mailbox.append(big)
+    mailbox.append(mail("small"))
+    result = await mailbox.tester().pull()
+    items = {i.external_id: i for i in result.upserts}
+    assert items["<big@example.org>"].metadata["content"] == "truncated"
+    assert 100 < items["<big@example.org>"].body.count("x") <= 200
+    assert items["<small@example.org>"].metadata["content"] == "full"
+
+
+async def test_long_thread_stops_at_the_message_cap(mailbox, monkeypatch):
+    monkeypatch.setattr(connector, "MAX_THREAD_MESSAGES", 3)
+    mailbox.append(mail("m0"))
+    for number in range(1, 6):
+        mailbox.append(mail(f"m{number}", f"m{number - 1}"))
+    result = await mailbox.tester().pull()
+    thread = result.upserts[0]
+    assert thread.metadata["messages"] == 3
+    assert thread.metadata["content"] == "truncated"
