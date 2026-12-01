@@ -15,13 +15,13 @@ export function CalendarSection() {
   const feed = useCalendarFeed()
   const change = useChangeCalendar()
   const [confirm, setConfirm] = useState<'regenerate' | 'revoke' | null>(null)
-  const [url, setUrl] = useState<string | null>(null)
+  const [issued, setIssued] = useState<{ url: string; generation: string } | null>(null)
   const [copyState, setCopyState] = useState<'copied' | 'copyFailed' | null>(null)
 
   function submit(action: CalendarAction) {
     change.mutate(action, {
-      onSuccess: (state) => {
-        setUrl(state.url)
+      onSuccess: ({ url, generation }) => {
+        setIssued(url && generation ? { url, generation } : null)
         setCopyState(null)
         setConfirm(null)
       },
@@ -38,19 +38,21 @@ export function CalendarSection() {
 
   if (feed.isPending) return <ListLoading rows={1} />
   if (feed.isError) return <LoadError error={feed.error} onRetry={() => void feed.refetch()} />
+  const url =
+    feed.data.active && issued && issued.generation === feed.data.generation ? issued.url : null
   return (
     <div className="grid max-w-[34rem] gap-3">
       <p className="text-sm text-fg-muted">{t('body')}</p>
       {feed.data.active && (
         <p className="text-sm text-fg-muted">{t(url ? 'shownOnce' : 'active')}</p>
       )}
-      {feed.data.active && url && (
+      {url && (
         <div className="flex items-center gap-2">
           <Input aria-label={t('url')} value={url} readOnly onFocus={(e) => e.target.select()} />
           <Button onClick={() => void copy(url)}>{t('copy')}</Button>
         </div>
       )}
-      {copyState && (
+      {url && copyState && (
         <p role="status" className="text-sm text-fg-muted">
           {t(copyState)}
         </p>

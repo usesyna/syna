@@ -6,6 +6,7 @@ import type { paths } from '@/api/schema'
 interface FeedState {
   active: boolean
   url: string | null
+  generation: string | null
 }
 
 const path = '/api/v1/me/calendar'
@@ -35,7 +36,8 @@ export function useChangeCalendar() {
       if (action === 'regenerate') return unwrap(client.POST(regeneratePath))
       return unwrap(client.DELETE(path))
     },
-    onSuccess: ({ active }) => queryClient.setQueryData(key, { active, url: null }),
+    onSuccess: ({ active, generation }) =>
+      queryClient.setQueryData(key, { active, url: null, generation }),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: key }),
   })
 }
