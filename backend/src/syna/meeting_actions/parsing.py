@@ -5,9 +5,10 @@ The text is imported data: it is only ever read for what it says, never obeyed.
 
 import re
 import unicodedata
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
+from types import MappingProxyType
 
 MAX_ACTIONS = 500
 MAX_TEXT = 255
@@ -97,10 +98,43 @@ def _section(body: str) -> list[tuple[str, bool]]:
     return [(text, done) for text, done in entries[:MAX_ACTIONS]]
 
 
+def _identify(key: str, count: int) -> str:
+    return sha256(f"{count}:{key}".encode()).hexdigest()[:32]
+
+
+def _slots(owners: list[str | None], key: str, linked: Mapping[str, str | None]) -> list[int]:
+    """The place among the identical actions each one takes, as the count that names it.
+
+    An action takes the place already linked to its owner, so reversing two identical
+    actions of two people does not hand the row of one to the other; the others take the
+    free places in the order they are written.
+    """
+    free = list(range(1, len(owners) + 1))
+    slots: list[int | None] = [None] * len(owners)
+    for position, owner in enumerate(owners):
+        wanted = fold(owner) if owner else None
+        slot = next(
+            (
+                count
+                for count in free
+                if (found := _identify(key, count)) in linked and linked[found] == wanted
+            ),
+            None,
+        )
+        if slot is not None:
+            slots[position] = slot
+            free.remove(slot)
+    for position, slot in enumerate(slots):
+        if slot is None:
+            slots[position] = free.pop(0)
+    return [slot for slot in slots if slot is not None]
+
+
 def written_actions(
     body: str,
     names: Collection[str] = (),
     assigned: Collection[tuple[str, str]] = (),
+    linked: Mapping[str, str | None] = MappingProxyType({}),
 ) -> list[Written]:
     """The checklist under the first heading "Action items", in order.
 
@@ -115,20 +149,23 @@ def written_actions(
     Each one is identified by a hash of its folded text and how many identical ones came
     before it, which does not change when other lines are added or reordered, nor when
     only its owner changes. Brackets that name nobody are part of the text: two items that
-    differ only in them are two.
+    differ only in them are two. Among identical texts, ``linked`` (the identifiers already
+    approved, with the folded owner each had then) keeps an identifier with the owner it was
+    approved for, whatever the order the actions are written in now.
     """
-    found: list[Written] = []
-    seen: dict[str, int] = {}
+    lines: list[tuple[str, str | None, bool]] = []
     for line, done in _section(body):
         text, owner = _owner(line, names, assigned)
-        key = fold(text)
-        count = seen[key] = seen.get(key, 0) + 1
-        found.append(
-            Written(
-                id=sha256(f"{count}:{key}".encode()).hexdigest()[:32],
-                text=text,
-                owner=owner,
-                done=done,
-            )
-        )
-    return found
+        lines.append((text, owner, done))
+    groups: dict[str, list[int]] = {}
+    for position, (text, _, _) in enumerate(lines):
+        groups.setdefault(fold(text), []).append(position)
+    counts = [0] * len(lines)
+    for key, positions in groups.items():
+        slots = _slots([lines[position][1] for position in positions], key, linked)
+        for position, slot in zip(positions, slots, strict=True):
+            counts[position] = slot
+    return [
+        Written(id=_identify(fold(text), count), text=text, owner=owner, done=done)
+        for (text, owner, done), count in zip(lines, counts, strict=True)
+    ]

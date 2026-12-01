@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base
@@ -23,6 +23,9 @@ class MeetingActionRow(Base):
         ForeignKey("memory_items.id", ondelete="CASCADE"), index=True
     )
     fingerprint: Mapped[str] = mapped_column(String(64))
+    # Whom the action was given to, folded, when it was approved: of identical actions, the
+    # one given to that person keeps this link when the meeting is read again in another order.
+    owner: Mapped[str | None] = mapped_column(Text)
     row_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("pages.id", ondelete="CASCADE"), index=True
     )

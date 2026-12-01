@@ -78,14 +78,16 @@ async def _members(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, 
     return names
 
 
-async def _links(session: AsyncSession, item_id: uuid.UUID) -> dict[str, uuid.UUID]:
-    """The rows created from a meeting, by action item.
+async def _links(
+    session: AsyncSession, item_id: uuid.UUID
+) -> tuple[dict[str, uuid.UUID], dict[str, str | None]]:
+    """The rows created from a meeting, by action item, and whom each one was given to.
 
     A row in the trash still holds its action item: restoring it must not leave a second row
     for the same action, so the action is created again only once its row is deleted for good.
     """
     found = await session.execute(
-        select(MeetingActionRow.fingerprint, MeetingActionRow.row_id)
+        select(MeetingActionRow.fingerprint, MeetingActionRow.row_id, MeetingActionRow.owner)
         .join(Page, Page.id == MeetingActionRow.row_id)
         .where(MeetingActionRow.item_id == item_id)
         .order_by(
@@ -93,7 +95,12 @@ async def _links(session: AsyncSession, item_id: uuid.UUID) -> dict[str, uuid.UU
         )
     )
     # The one shown comes last: a row that is not in the trash, the oldest first.
-    return dict(found.all())
+    rows: dict[str, uuid.UUID] = {}
+    owners: dict[str, str | None] = {}
+    for fingerprint, row_id, owner in found:
+        rows[fingerprint] = row_id
+        owners[fingerprint] = owner
+    return rows, owners
 
 
 def _key(properties: list[dict[str, Any]], number: int | None) -> str | None:
@@ -284,10 +291,10 @@ async def _read(
     folded_names = set(members)
     if isinstance(participants, list):
         folded_names |= {fold(name) for name in participants if isinstance(name, str)}
-    links = await _links(session, item.id)
+    links, owners = await _links(session, item.id)
     shown = await _readable_rows(session, principal, list(links.values()))
     proposals = []
-    for action in written_actions(item.body, folded_names, _assigned(item)):
+    for action in written_actions(item.body, folded_names, _assigned(item), owners):
         owner = action.owner
         ids = members.get(fold(owner), []) if owner else []
         linked = links.get(action.id)
@@ -434,6 +441,7 @@ async def approve(
             MeetingActionRow(
                 item_id=item.id,
                 fingerprint=approval.id,
+                owner=fold(owner) if (owner := wanted[approval.id].owner_name) else None,
                 row_id=row_id,
                 created_by_id=principal.user_id,
             )

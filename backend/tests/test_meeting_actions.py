@@ -610,3 +610,59 @@ async def test_an_assignee_with_brackets_of_its_own_is_still_the_owner() -> None
     [contract, room] = written_actions(body, set(), {("send the contract", "sam (vendor)")})
     assert (contract.text, contract.owner) == ("Send the contract", "Sam (Vendor)")
     assert (room.text, room.owner) == ("Book the room (Annex)", None)
+
+
+async def test_identical_actions_keep_their_links_when_their_order_changes(
+    world: World, db
+) -> None:
+    tracker = await make_preset(world.owner, world.general, "issue-tracker")
+    body = (
+        "## Action items\n- [ ] Review the export (Elena Villa)"
+        "\n- [ ] Review the export (Olivia Owner)"
+    )
+    item_id = await meeting(db, world.general, body=body, external_id="sync-2")
+    [elena, _] = (await proposals(world.editor, item_id))["items"]
+    assert elena["owner_name"] == "Elena Villa"
+    created = await approve(
+        world.editor, item_id, tracker["id"], [{"id": elena["id"], "title": "A"}]
+    )
+    assert created.status_code == 201, created.text
+
+    # The next synchronization lists the same two actions the other way round.
+    lines = body.splitlines()
+    swapped = "\n".join([lines[0], lines[2], lines[1]])
+    assert await meeting(db, world.general, body=swapped, external_id="sync-2") == item_id
+    [olivia, elena_again] = (await proposals(world.editor, item_id))["items"]
+    assert (olivia["owner_name"], olivia["created"]) == ("Olivia Owner", False)
+    assert elena_again["id"] == elena["id"]
+    assert elena_again["created"]
+    assert elena_again["row"]["id"] == created.json()["rows"][0]["id"]
+
+    again = await approve(world.editor, item_id, tracker["id"], [{"id": elena["id"], "title": "B"}])
+    assert again.status_code == 409
+    other = await approve(
+        world.editor, item_id, tracker["id"], [{"id": olivia["id"], "title": "C"}]
+    )
+    assert other.status_code == 201, other.text
+
+
+async def test_identical_actions_take_the_free_places_in_order() -> None:
+    body = "## Action items\n- [ ] Review (Elena Villa)\n- [ ] Review (Olivia Owner)"
+    names = {"elena villa", "olivia owner"}
+    first, second = written_actions(body, names)
+    assert first.id != second.id
+    # Nothing linked yet for the second: it takes the place left, whoever it is given to.
+    reversed_ = written_actions(
+        "## Action items\n- [ ] Review (Olivia Owner)\n- [ ] Review (Elena Villa)",
+        names,
+        linked={first.id: "elena villa"},
+    )
+    assert [(a.owner, a.id) for a in reversed_] == [
+        ("Olivia Owner", second.id),
+        ("Elena Villa", first.id),
+    ]
+    # A reassigned action keeps the place it was approved at.
+    [only] = written_actions(
+        "## Action items\n- [ ] Review (Olivia Owner)", names, linked={first.id: "elena villa"}
+    )
+    assert only.id == first.id
