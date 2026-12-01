@@ -448,6 +448,27 @@ def test_file_and_image_directives_take_only_what_the_resolver_accepts() -> None
     assert "previewWidth" not in image["content"][0]["content"][0]["content"][0]["attrs"]
 
 
+URL = "https://example.org/a.png"
+IMAGE = {"backgroundColor": "default", "textAlignment": "left", "url": URL, "name": "a.png"}
+
+
+def media_round_trip(media: dict) -> str:
+    """Write a file or an image block as a directive and read it back: nothing changes."""
+    written = page_content_to_markdown(page(container(media)), directives=True)
+    again = markdown_to_page_content(written)["content"][0]["content"]
+    assert [without_ids(c["content"]) for c in again] == [[media]]
+    return written
+
+
+def test_any_stored_preview_width_survives() -> None:
+    for width in (1, 99_999, 100_000, 2_500_000, 0.5):
+        image = {**IMAGE, "caption": "", "showPreview": True, "previewWidth": width}
+        assert f"width={width}" in media_round_trip({"type": "image", "attrs": image})
+    for width in ("0", "-5", "inf", "nan", "1e400"):
+        image = markdown_to_page_content(f":::image width={width}\n![a]({URL})\n:::")
+        assert "previewWidth" not in image["content"][0]["content"][0]["content"][0]["attrs"]
+
+
 def test_the_export_keeps_files_and_images_as_lines() -> None:
     image = {"url": "/a.png", "name": "a.png", "caption": "Cap", "showPreview": False}
     content = page(

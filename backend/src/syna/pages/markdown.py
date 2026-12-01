@@ -605,7 +605,7 @@ def _preview_width(value: Any) -> int | float | None:
         width = float(value)
     except (TypeError, ValueError):
         return None
-    if not 0 < width < 100_000:
+    if not 0 < width < float("inf"):
         return None
     return int(width) if width.is_integer() else width
 
