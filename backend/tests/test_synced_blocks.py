@@ -600,3 +600,30 @@ async def test_blocks_of_text_become_a_synced_block_in_their_place(
     refused = await world.editor.client.post(url, json={"replace_ids": ["one", "image"]})
     assert (refused.status_code, refused.json()["code"]) == (422, "synced_block.not_text")
     assert await count_blocks(db) == before
+
+
+async def test_a_change_refuses_when_the_original_moved_while_it_waited(
+    world: World, api: Api, enabled: None
+) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=10)
+    block = await make(world.editor, origin["id"])
+    url = f"/synced-blocks/{block['id']}"
+    elsewhere = (await api.create_project(world.owner, world.acme, "Elsewhere"))["id"]
+    async with SessionLocal() as other:
+        await other.execute(
+            select(Project.id).where(Project.id == world.general).with_for_update(key_share=True)
+        )
+        await other.execute(
+            update(Page).where(Page.id == origin["id"]).values(project_id=elsewhere)
+        )
+        save = asyncio.create_task(
+            world.editor.client.put(
+                url, json={"title": "Status", "lines": ["Late"], "base_version": 1}
+            )
+        )
+        await asyncio.sleep(0.5)
+        assert not save.done()
+        await other.commit()
+    response = await save
+    assert (response.status_code, response.json()["code"]) == (409, "synced_block.source_moved")
+    assert (await world.editor.client.get(url)).json()["lines"] == [SECRET]

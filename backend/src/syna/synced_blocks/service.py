@@ -123,10 +123,12 @@ async def _for_change(session: AsyncSession, principal: Principal, block_id: uui
     the check and the commit of the change."""
     found = await find(session, principal, block_id)
     _editable(found)
+    # Read before the wait: the page read again after it is the same object, refreshed.
+    project_id = found.source.page.project_id
     await _lock_source(session, principal, found.source.page)
     fresh = await find(session, principal, block_id, lock=True)
     _editable(fresh)
-    if fresh.source.page.project_id != found.source.page.project_id:
+    if fresh.source.page.project_id != project_id:
         raise _moved()
     return fresh
 
