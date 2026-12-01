@@ -1,10 +1,11 @@
 """Moving pages to another project carries the files they show, with sources and facts."""
 
+import asyncio
 import uuid
 from pathlib import Path
 
 import pytest
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import change_history
@@ -18,7 +19,7 @@ from syna.pages import dependencies, document, service
 from syna.pages.models import Page, PageReference
 from syna.storage.models import Attachment, AttachmentPurpose
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 from .database_support import add_property, create_database, create_row
 from .mcp_support import connect, ok
 from .test_pages import create
@@ -512,6 +513,38 @@ async def test_undo_is_refused_once_a_file_the_move_brought_changed(
     assert undone.status_code == 409, undone.text
     assert undone.json()["code"] == "page.move_history_changed"
     assert (await where(db, ours["attachment_id"]))[0] == lab
+
+
+async def test_undo_is_refused_when_a_file_it_takes_back_changes_while_it_waits(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [ours] = await upload(world.owner.client, world.general, ("ours.txt", b"o"), level_rank="0")
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(ours["attachment_id"]))
+    moved = await move(world.owner, plan["id"], lab, remember=True)
+
+    async with SessionLocal() as other:
+        # Another transaction trashes the file and holds it while the undo checks its receipt.
+        await other.execute(
+            update(Attachment)
+            .where(Attachment.id == uuid.UUID(ours["attachment_id"]))
+            .values(trashed_at=func.now())
+        )
+        undoing = asyncio.create_task(
+            world.owner.client.post(
+                f"/pages/{plan['id']}/move",
+                json={"parent_id": None, "undo_token": moved["undo_token"]},
+            )
+        )
+        await wait_until_blocked(undoing)
+        await other.commit()
+    undone = await undoing
+
+    assert undone.status_code == 409, undone.text
+    assert undone.json()["code"] == "page.move_history_changed"
+    assert (await where(db, ours["attachment_id"]))[0] == lab
+    assert str((await item(db, ours["item"]["id"])).project_id) == lab
 
 
 async def imported(db: AsyncSession, world: World, page_id: str, attachment_id: str) -> None:

@@ -13,6 +13,8 @@ from syna import change_history, permissions
 from syna.auth.principal import Principal
 from syna.crypto import DecryptionError, decrypt, encrypt
 from syna.errors import ApiError
+from syna.files.models import MemoryFile
+from syna.memory.models import MemoryItem
 from syna.pages.models import Page
 from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
@@ -184,6 +186,8 @@ class MoveHistory:
         # kept with its checkpoint: the undo takes back only these.
         self.undo_files: list[uuid.UUID] | None = None
         self.undo_items: list[uuid.UUID] | None = None
+        # The revisions of those files the receipt was checked against.
+        self.undo_file_state: change_history.Sequences = {}
 
     async def carry(
         self, session: AsyncSession, files: list[uuid.UUID], items: list[uuid.UUID]
@@ -197,6 +201,31 @@ class MoveHistory:
                     session, change_history.revisions(Attachment, Attachment.id.in_(files))
                 )
             )
+
+    async def confirm_files(self, session: AsyncSession) -> None:
+        """On an undo, read the files it takes back again once they are locked, their items
+        first as their own changes lock them: a change that held a file while the receipt was
+        checked, and committed since, refuses the undo before anything changes."""
+        if self.receipt is None or not self.undo_files:
+            return
+        await session.execute(
+            select(MemoryItem.id)
+            .join(MemoryFile, MemoryFile.item_id == MemoryItem.id)
+            .where(MemoryFile.attachment_id.in_(self.undo_files))
+            .order_by(MemoryItem.id)
+            .with_for_update(of=MemoryItem)
+        )
+        await session.execute(
+            select(Attachment.id)
+            .where(Attachment.id.in_(self.undo_files))
+            .order_by(Attachment.id)
+            .with_for_update()
+        )
+        now = await change_history.snapshot(
+            session, change_history.revisions(Attachment, Attachment.id.in_(self.undo_files))
+        )
+        if now.sequences != self.undo_file_state:
+            raise changed()
 
     async def check(
         self, session: AsyncSession, node: Node, destination: Location
@@ -217,6 +246,10 @@ class MoveHistory:
         state, order = await _state(
             session, node, destination, self.principal, self.undo_files or ()
         )
+        files = {f"{Attachment.__tablename__}:{id_}" for id_ in self.undo_files or ()}
+        self.undo_file_state = {
+            key: sequence for key, sequence in state.sequences.items() if key in files
+        }
         original = None
         before_id = destination.before_id
         if self.receipt is not None:

@@ -1485,6 +1485,8 @@ async def move_page(
                 only=history.undo_files if history is not None else None,
                 only_items=history.undo_items if history is not None else None,
             )
+            if history is not None:
+                await history.confirm_files(session)
         going = {**placed, **carried.files, **carried.items}
         # Everything that goes has its inputs readable where it goes, judging the inputs
         # that go too (the mirrors of the pages with them) where they will be.
