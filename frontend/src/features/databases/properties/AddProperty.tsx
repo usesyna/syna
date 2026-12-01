@@ -2,7 +2,7 @@ import { Command } from 'cmdk'
 import { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TypeIcon } from '../components/look'
-import { useDatabaseContext } from '../context'
+import { useCanEditView, useDatabaseContext } from '../context'
 import { PICKABLE_TYPES } from '../model/types'
 import type { Property, PropertyType } from '../model/types'
 import { ViewControlsContext } from '../viewContext'
@@ -11,9 +11,11 @@ import { NEEDS_SETUP } from './PropertyDialog'
 /** Where a property new in the database goes in a view that keeps its own order. */
 export function usePlaceInView() {
   const { actions } = useDatabaseContext()
+  const canEditView = useCanEditView()
   const controls = useContext(ViewControlsContext)
   return (prop: Property, viewBeforeId: string | null) => {
-    if (!controls) return
+    // A view its reader cannot change shows the property where the database puts it.
+    if (!controls || !canEditView) return
     void actions.updateView(controls.view.id, {
       set_property_visibility: { property_id: prop.id, visible: true, before_id: viewBeforeId },
     })

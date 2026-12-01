@@ -9,7 +9,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useAnnounce } from '../components/Announcer'
-import { useDatabaseContext } from '../context'
+import { useCanEditView, useDatabaseContext } from '../context'
 import {
   addDays,
   addMonths,
@@ -38,6 +38,7 @@ export function CalendarView() {
   const { t, i18n } = useTranslation('databases')
   const locale = i18n.language
   const { canEdit, actions, openRow } = useDatabaseContext()
+  const canEditView = useCanEditView()
   const { saveConfig, saved } = useViewControls()
   const announce = useAnnounce()
   const newRow = useNewRow()
@@ -236,7 +237,7 @@ export function CalendarView() {
           }
         />
       </div>
-      {!saved.date_property && canEdit ? (
+      {!saved.date_property && canEditView ? (
         <p className="mb-2 text-xs text-fg-subtle">
           {t('calendar.usingProperty', { name: prop.name })}{' '}
           <button

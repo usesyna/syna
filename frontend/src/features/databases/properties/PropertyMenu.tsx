@@ -26,7 +26,7 @@ import {
 } from '@/components/ui/DropdownMenu'
 import { cn } from '@/lib/cn'
 import { TypeIcon } from '../components/look'
-import { useDatabaseContext } from '../context'
+import { useCanEditView, useDatabaseContext } from '../context'
 import { columnWrapLimit, GROUPABLE_TYPES, NOT_SORTABLE, WRAP_LIMITS } from '../model/types'
 import type { Property, PropertyType } from '../model/types'
 import { useViewControls } from '../viewContext'
@@ -65,6 +65,8 @@ export function PropertyMenu({
 }: PropertyMenuProps) {
   const { t } = useTranslation('databases')
   const { canEdit, actions } = useDatabaseContext()
+  // Wrapping, hiding and moving a column change the view shown, the rest the database.
+  const canEditView = useCanEditView()
   const controls = useViewControls()
   const { config, visible } = controls
   const [name, setName] = useState(prop.name)
@@ -97,7 +99,7 @@ export function PropertyMenu({
       align={align}
       className={cn(
         'max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto',
-        canEdit && wrapLimit !== undefined ? 'w-72' : 'w-60',
+        canEditView && wrapLimit !== undefined ? 'w-72' : 'w-60',
       )}
       onCloseAutoFocus={(event) => event.preventDefault()}
     >
@@ -190,7 +192,7 @@ export function PropertyMenu({
           {t('group.byProperty')}
         </DropdownMenuItem>
       ) : null}
-      {canEdit && wrapLimit !== undefined ? (
+      {canEditView && wrapLimit !== undefined ? (
         <>
           <DropdownMenuSeparator />
           <div className="px-2 py-1">
@@ -226,7 +228,7 @@ export function PropertyMenu({
           </div>
         </>
       ) : null}
-      {canEdit && !isTitle ? (
+      {canEditView && !isTitle ? (
         <>
           <DropdownMenuSeparator />
           <DropdownMenuItem

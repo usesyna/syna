@@ -16,7 +16,7 @@ import { cn } from '@/lib/cn'
 import { useCalculations } from '../api'
 import { CalculationValue } from '../components/CalculationCell'
 import { TypeIcon } from '../components/look'
-import { useDatabaseContext } from '../context'
+import { useCanEditView, useDatabaseContext } from '../context'
 import { calculationsFor, groupResults, usableCalculations } from '../model/calculations'
 import type { CalculationFunction } from '../model/calculations'
 import type { Property } from '../model/types'
@@ -55,7 +55,7 @@ export function useBoardCalculation() {
 /** The calculation line under the name of a column: the function, its property and the value. */
 export function BoardCalculationLine({ groupKey }: { groupKey: string | null }) {
   const { t } = useTranslation('databases')
-  const { canEdit } = useDatabaseContext()
+  const canEdit = useCanEditView()
   const { prop, fn, query } = useBoardCalculation()
   if (!prop || !fn) return null
   const result = groupResults(query.data, groupKey)?.find(

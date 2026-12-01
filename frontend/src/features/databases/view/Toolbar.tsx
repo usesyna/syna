@@ -506,7 +506,7 @@ function PropertiesMenu() {
 
 function SettingsMenu() {
   const { t } = useTranslation('databases')
-  const { database, actions } = useDatabaseContext()
+  const { database, actions, canEdit: canEditDatabase } = useDatabaseContext()
   const canEdit = useCanEditView()
   const controls = useViewControls()
   const { view, saved } = controls
@@ -584,7 +584,8 @@ function SettingsMenu() {
           </div>
           <p className="mt-1.5 text-xs text-fg-subtle">{t('settings.rowOpenNote')}</p>
         </fieldset>
-        <TaskSettings />
+        {/* Task settings belong to the database, not to the view shown. */}
+        {canEditDatabase ? <TaskSettings /> : null}
         {view.layout === 'calendar' || view.layout === 'timeline' ? (
           <label className="grid gap-1 text-sm">
             <span className="text-xs font-semibold text-fg-subtle">

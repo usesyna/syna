@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { CalculationCell } from '../components/CalculationCell'
-import { useDatabaseContext } from '../context'
+import { useCanEditView } from '../context'
 import { usableCalculations, withCalculation } from '../model/calculations'
 import type { CalculationResult } from '../model/calculations'
 import type { Property } from '../model/types'
@@ -33,7 +33,8 @@ export function CalculationsRow({
   gutter: number
 }) {
   const { t } = useTranslation('databases')
-  const { canEdit } = useDatabaseContext()
+  // The calculations are settings of the view shown.
+  const canEdit = useCanEditView()
   const controls = useViewControls()
   const saved = controls.saved.calculations
   const chosen = useMemo(

@@ -72,7 +72,7 @@ import {
 import { useVirtualRows } from '../components/useVirtualRows'
 import { TypeIcon } from '../components/look'
 import { useAnnounce } from '../components/Announcer'
-import { useDatabaseContext } from '../context'
+import { useCanEditView, useDatabaseContext } from '../context'
 import { valuesForFilter, quickFilter } from '../model/filters'
 import { inRange, keyAction, pasteTargets } from '../model/grid'
 import {
@@ -170,6 +170,8 @@ export function TableView({
   const { t } = useTranslation('databases')
   const context = useDatabaseContext()
   const { database, canEdit, actions, cells, me, learnUsers } = context
+  // Widths and the order of columns are settings of the view shown.
+  const canEditView = useCanEditView()
   const controls = useViewControls()
   const { config, visible, spec, saved } = controls
   const announce = useAnnounce()
@@ -1222,7 +1224,7 @@ export function TableView({
     const onUp = async () => {
       stop()
       try {
-        if (width !== startWidth && canEdit) {
+        if (width !== startWidth && canEditView) {
           await actions.updateView(controls.view.id, {
             set_property_width: { property_id: prop.id, width },
           })
@@ -1254,7 +1256,7 @@ export function TableView({
   }
 
   function columnDropTarget(event: DragEvent, prop: Property) {
-    if (!canEdit || !dragColumn || prop.type === 'title' || prop.id === dragColumn) return
+    if (!canEditView || !dragColumn || prop.type === 'title' || prop.id === dragColumn) return
     const source = order.indexOf(dragColumn)
     if (source === -1) return
     const box = event.currentTarget.getBoundingClientRect()
@@ -1426,7 +1428,7 @@ export function TableView({
                     (sort) => sort.property === column.prop.id,
                   )
                   const sorted = sortIndex === -1 ? undefined : config.sorts[sortIndex]!.direction
-                  const canReorder = canEdit && column.prop.type !== 'title'
+                  const canReorder = canEditView && column.prop.type !== 'title'
                   const dragging = dragColumn === column.prop.id
                   return (
                     <div
@@ -1549,7 +1551,7 @@ export function TableView({
                           </PopoverContent>
                         </Popover>
                       ) : null}
-                      {canEdit ? (
+                      {canEditView ? (
                         <span
                           role="separator"
                           aria-orientation="vertical"

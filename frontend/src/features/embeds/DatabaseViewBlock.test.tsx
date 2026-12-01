@@ -342,6 +342,25 @@ it('shows the own view of the block alone and lets the editors of the page chang
   expect(onViewChange).toHaveBeenCalledExactlyOnceWith('view')
 })
 
+it('lets the editors of the page arrange its own view, and only them', async () => {
+  const table = { ...ownView, layout: 'table' as const }
+  // An editor of the page who only reads the database: the view's settings, not the database's.
+  const { unmount } = setup(true, 'table', false, false, { own: table, role: 'viewer' })
+  await screen.findByText('Row 1')
+  expect(screen.getByRole('separator', { name: 'Resize Stage' })).toBeInTheDocument()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'View settings' }))
+  expect(await screen.findByText('Rows shown')).toBeInTheDocument()
+  expect(screen.queryByText('My tasks settings')).toBeNull()
+  unmount()
+
+  // An editor of the database who only reads the page changes neither.
+  setup(true, 'table', false, false, { own: table, role: 'editor', canEditPage: false })
+  await screen.findByText('Row 1')
+  expect(screen.queryByRole('separator', { name: 'Resize Stage' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'View settings' })).toBeNull()
+})
+
 it('makes a view of the block alone from a view of the database', async () => {
   const onViewChange = vi.fn()
   setup(true, 'list', false, false, { onViewChange, canEditPage: true })

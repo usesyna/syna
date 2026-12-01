@@ -21,7 +21,7 @@ import { flattenRows, groupValue, relocateRow, useRows } from '../api'
 import { useAnnounce } from '../components/Announcer'
 import { GroupLabel, groupName } from '../components/GroupLabel'
 import { RowCard } from '../components/RowCard'
-import { useDatabaseContext } from '../context'
+import { useCanEditView, useDatabaseContext } from '../context'
 import { ListView } from '../list/ListView'
 import { BOARD_COLUMN_WIDTHS } from '../model/layout'
 import { GROUPABLE_TYPES } from '../model/types'
@@ -53,6 +53,7 @@ interface Dragging {
 export function BoardView({ scroller = null }: { scroller?: HTMLElement | null }) {
   const { t } = useTranslation('databases')
   const { database, canEdit, actions, cells, openRow } = useDatabaseContext()
+  const canEditView = useCanEditView()
   const controls = useViewControls()
   const { config, spec, saved } = controls
   const queryClient = useQueryClient()
@@ -60,7 +61,7 @@ export function BoardView({ scroller = null }: { scroller?: HTMLElement | null }
   const groupProp = database.properties.find((prop) => prop.id === config.group_by)
   const usable = groupProp && GROUPABLE_TYPES.has(groupProp.type)
   const canArrangeGroups =
-    canEdit && (groupProp?.type !== 'relation' || config.group_by === saved.group_by)
+    canEditView && (groupProp?.type !== 'relation' || config.group_by === saved.group_by)
   const groupsQuery = useRows(database.id, spec, { pageSize: 1, enabled: Boolean(usable) })
   const groups = useMemo(
     () => orderGroups(groupsQuery.data?.pages[0]?.groups ?? [], config),
@@ -517,6 +518,7 @@ const BoardColumn = memo(function BoardColumn({
 }: ColumnProps) {
   const { t } = useTranslation('databases')
   const { database, canEdit, actions, cells, learnUsers, openRow } = useDatabaseContext()
+  const canEditView = useCanEditView()
   const name = groupName(groupProp, group, cells.userName, t)
   const titleProperty = database.properties.find((prop) => prop.type === 'title')
   const { spec } = useViewControls()
@@ -573,7 +575,7 @@ const BoardColumn = memo(function BoardColumn({
         <GroupLabel prop={groupProp} group={group} />
         <span className="text-xs font-medium text-fg-subtle tabular-nums">{group.count}</span>
         <span className="flex-1" />
-        {canEdit ? (
+        {canEditView ? (
           <>
             <BoardCalculationButton />
             {canArrangeGroups ? (
@@ -754,7 +756,8 @@ function NameCard({ row, onDone }: { row: Row; onDone: (title: string) => void }
 /** A board needs a property to make its columns from. */
 function BoardSetup() {
   const { t } = useTranslation('databases')
-  const { database, canEdit } = useDatabaseContext()
+  const { database } = useDatabaseContext()
+  const canEdit = useCanEditView()
   const controls = useViewControls()
   const options = database.properties.filter((prop) => GROUPABLE_TYPES.has(prop.type))
   return (
