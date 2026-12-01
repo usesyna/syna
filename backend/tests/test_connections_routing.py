@@ -1,6 +1,7 @@
 """Routing rules: where the new items of a connection go, and who may decide it."""
 
 import secrets
+import time
 import uuid
 
 import pytest
@@ -20,7 +21,7 @@ from syna.connections.models import (
     RoutingRule,
     UnroutedItem,
 )
-from syna.connections.routing import Matcher, RouteConditions
+from syna.connections.routing import Glob, Matcher, RouteConditions
 from syna.memory.content import Author, SourceItem
 from syna.workspaces.models import Role, WorkspaceMember
 
@@ -67,6 +68,33 @@ def test_every_condition_must_hold_and_any_of_its_values_will_do(
         },
     )
     assert Matcher.of(conditions).matches(source) is matched
+
+
+@pytest.mark.parametrize(
+    ("pattern", "text", "matched"),
+    [
+        ("syna", "syna", True),
+        ("syna", "synapse", False),
+        ("syna-*", "syna-", True),
+        ("syna-*", "syna-web", True),
+        ("*-web", "syna-web", True),
+        ("a*a", "a", False),
+        ("a*a", "aa", True),
+        ("*a*b*", "xxaxxbxx", True),
+        ("*a*b*", "xxbxxaxx", False),
+        ("a**b", "ab", True),
+        ("*", "", True),
+    ],
+)
+def test_a_wildcard_stands_for_any_text(pattern: str, text: str, matched: bool) -> None:
+    assert Glob.of(pattern).fullmatch(text) is matched
+
+
+def test_a_wildcard_pattern_never_backtracks() -> None:
+    glob = Glob.of("*a" * 99 + "*b")
+    started = time.perf_counter()
+    assert not glob.fullmatch("a" * 100_000)
+    assert time.perf_counter() - started < 1
 
 
 def test_conditions_refuse_what_they_do_not_know() -> None:

@@ -19,7 +19,6 @@ as unrouted instead of falling through to a later rule, so it never reaches
 people the rule did not mean.
 """
 
-import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -87,10 +86,37 @@ class RouteConditions(BaseModel):
     )
 
 
-def _glob(pattern: str) -> re.Pattern[str]:
-    return re.compile(
-        ".*".join(re.escape(part) for part in pattern.casefold().split("*")), re.DOTALL
-    )
+@dataclass(frozen=True, slots=True)
+class Glob:
+    """A value with ``*`` for any text, matched without backtracking.
+
+    The literal parts are found left to right, each at its first place after the one
+    before, which is enough when ``*`` is the only wildcard: a match takes time linear
+    in the parts times the text, whatever the pattern.
+    """
+
+    parts: tuple[str, ...]
+
+    @classmethod
+    def of(cls, pattern: str) -> Self:
+        return cls(tuple(pattern.casefold().split("*")))
+
+    def fullmatch(self, text: str) -> bool:
+        if len(self.parts) == 1:
+            return text == self.parts[0]
+        first, *middle, last = self.parts
+        if len(text) < len(first) + len(last) or not text.startswith(first):
+            return False
+        end = len(text) - len(last)
+        if not text.endswith(last):
+            return False
+        position = len(first)
+        for part in middle:
+            found = text.find(part, position, end)
+            if found < 0:
+                return False
+            position = found + len(part)
+        return True
 
 
 def _texts(value: Any) -> list[str]:
@@ -109,7 +135,7 @@ def _texts(value: Any) -> list[str]:
     return []
 
 
-def _any(patterns: tuple[re.Pattern[str], ...], texts: list[str]) -> bool:
+def _any(patterns: tuple[Glob, ...], texts: list[str]) -> bool:
     return any(pattern.fullmatch(text) for pattern in patterns for text in texts)
 
 
@@ -117,10 +143,10 @@ def _any(patterns: tuple[re.Pattern[str], ...], texts: list[str]) -> bool:
 class Matcher:
     """The conditions of a rule, compiled once per run."""
 
-    labels: tuple[re.Pattern[str], ...]
-    item_types: tuple[re.Pattern[str], ...]
-    authors: tuple[re.Pattern[str], ...]
-    fields: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...]
+    labels: tuple[Glob, ...]
+    item_types: tuple[Glob, ...]
+    authors: tuple[Glob, ...]
+    fields: tuple[tuple[str, tuple[Glob, ...]], ...]
     text: str | None
 
     @classmethod
@@ -129,8 +155,8 @@ class Matcher:
         if not isinstance(conditions, RouteConditions):
             conditions = RouteConditions.model_validate(conditions)
 
-        def compiled(values: list[str]) -> tuple[re.Pattern[str], ...]:
-            return tuple(_glob(value) for value in values)
+        def compiled(values: list[str]) -> tuple[Glob, ...]:
+            return tuple(Glob.of(value) for value in values)
 
         return cls(
             labels=compiled(conditions.labels),
