@@ -51,7 +51,7 @@ from syna.connections.models import (
 from syna.memory.content import SourceItem
 from syna.memory.models import MemoryItem
 from syna.permissions import Role
-from syna.workspaces.models import ConfidentialityLevel, Project
+from syna.workspaces.models import ConfidentialityLevel
 
 #: Values one condition may list, and fields one rule may test.
 MAX_VALUES = 50
@@ -420,7 +420,7 @@ class Routes:
                 if problem is not None:
                     await pause_rule(session, connection, rule, problem)
                 elif rule.state is RouteState.ACTIVE and await _project_active(
-                    session, rule.project_id
+                    session, rule.workspace_id, rule.project_id
                 ):
                     assert rule.project_id is not None
                     destination = Destination(
@@ -559,11 +559,11 @@ def _private(place: Destination | Hold) -> bool:
     return place.audience_id is not None
 
 
-async def _project_active(session: AsyncSession, project_id: uuid.UUID | None) -> bool:
-    """Whether the project and its workspace are out of the trash."""
+async def _project_active(
+    session: AsyncSession, workspace_id: uuid.UUID, project_id: uuid.UUID | None
+) -> bool:
+    """Whether the project and its workspace are out of the trash, locked so that neither
+    goes there before what is filed into it now is committed."""
     if project_id is None:
         return False
-    found = await session.scalar(
-        select(Project.id).where(Project.id == project_id, permissions.active_project(Project.id))
-    )
-    return found is not None
+    return await permissions.lock_active_tenancy(session, workspace_id, project_id)

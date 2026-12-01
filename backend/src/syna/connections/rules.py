@@ -591,11 +591,19 @@ async def file_waiting_item(
     """
     permissions.ensure_browser_session(principal)
     not_found = HTTPException(status.HTTP_404_NOT_FOUND, "Item not found")
-    connection_id = await session.scalar(
-        select(UnroutedItem.connection_id).where(UnroutedItem.id == waiting_id)
-    )
-    if connection_id is None:
+    found = (
+        await session.execute(
+            select(UnroutedItem.connection_id, UnroutedItem.workspace_id).where(
+                UnroutedItem.id == waiting_id
+            )
+        )
+    ).one_or_none()
+    if found is None:
         raise not_found
+    connection_id, workspace_id = found
+    # The caller's grants there stay as they are until this is committed: taken before the
+    # connection, as a change of grants takes them before the connections it concerns.
+    await permissions.lock_membership(session, principal, workspace_id)
     # Like a delivery: a change of the connection's target or rules waits for this.
     connection = await session.scalar(
         select(Connection)
@@ -609,10 +617,13 @@ async def file_waiting_item(
     # The rules are checked, and paused if need be, before the item is taken.
     await writer.prepare(session)
     row = await writer.lock_waiting(session, waiting_id)
-    found = await _floors(session, principal, [(row, connection)] if row is not None else [])
-    if not found:
+    if row is not None and row.workspace_id != workspace_id:
+        # Moved meanwhile, back to where its connection keeps it.
+        await permissions.lock_membership(session, principal, row.workspace_id)
+    seen = await _floors(session, principal, [(row, connection)] if row is not None else [])
+    if not seen:
         raise not_found
-    waiting = found[0]
+    waiting = seen[0]
     if connection.state is ConnectionState.DISABLED:
         raise HTTPException(status.HTTP_409_CONFLICT, "This connection is being removed")
     workspace_id = waiting.item.workspace_id
@@ -634,6 +645,9 @@ async def file_waiting_item(
         raise _invalid("This item cannot be filed below the level of its connection")
     await ensure_level_exists(session, workspace_id, level_rank)
     permissions.ensure_can_assign_level(access, level_rank)
+    # Neither the project nor its workspace goes to the trash before this is committed.
+    if not await permissions.lock_active_tenancy(session, workspace_id, project_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
     audience_id = None
     if waiting.private:
         audience_id = await _owner_audience(session, connection, waiting.item, workspace_id)

@@ -2138,6 +2138,40 @@ async def test_an_older_version_than_a_withheld_restriction_never_lifts_it(
     assert state is RestrictionState.RESTRICTED
 
 
+async def test_filing_what_waits_waits_for_a_change_of_the_grants_of_who_files_it(
+    db: AsyncSession, world: World, api, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1)]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    top = await api.join(
+        world.owner, world.acme, "top@example.com", role="admin", clearance_rank=30
+    )
+    [waiting] = (await top.client.get(f"/workspaces/{world.acme}/unrouted-items")).json()
+
+    async with engine.SessionLocal() as change:
+        # Demoted, not committed yet.
+        await change.execute(
+            update(WorkspaceMember)
+            .where(
+                WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+                WorkspaceMember.user_id == top.id,
+            )
+            .values(role=Role.EDITOR)
+        )
+        task = asyncio.create_task(
+            top.client.post(
+                f"/unrouted-items/{waiting['id']}/file", json={"project_id": world.general}
+            )
+        )
+        await wait_for_waiters(1)
+        await change.commit()
+    response = await task
+
+    assert response.status_code == 404, response.text
+    assert await items_of(db, connection_id) == {}
+
+
 async def test_a_child_starting_to_wait_takes_turns_with_a_writer_of_its_parent(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
