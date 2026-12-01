@@ -6,6 +6,7 @@ import type { Schemas } from '@/api/client'
 import { uploadAttachment } from '@/features/pages/page/upload'
 import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
+import { deferred } from '@/test-utils'
 import { databaseKeys } from '../api'
 import { DatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
@@ -60,14 +61,6 @@ function row(id: string, points: number): Row {
 }
 
 const emptyResult: Schemas['SpreadsheetResult'] = { updated: [], created: [], skipped: [] }
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
-}
 
 function rowPage(rows: Row[]): QueryResult {
   return {

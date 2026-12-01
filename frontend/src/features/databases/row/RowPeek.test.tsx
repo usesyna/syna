@@ -14,6 +14,7 @@ import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
 import { pageKeys } from '@/features/pages/api'
 import type { PageNode, PageOut } from '@/features/pages/api'
+import { deferred } from '@/test-utils'
 import { DatabaseContext } from '../context'
 import type { DatabaseContextValue } from '../context'
 import { databaseKeys, useRows } from '../api'
@@ -117,14 +118,6 @@ function saved(
     skipped: [],
     created: [],
   }
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
 }
 
 function ok<T>(data: T) {
