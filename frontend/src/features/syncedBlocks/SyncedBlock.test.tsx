@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ReferencesContext } from '@/features/pages/editor/references'
+import type { ReferencesValue } from '@/features/pages/editor/references'
 import type { PageEditor } from '@/features/pages/editor/schema'
 import { queryKeys } from '@/api/hooks'
 import { clearSessionData } from '@/api/session'
@@ -430,18 +432,37 @@ it("shows a read-only reference in a past version of the page, without today's t
   expect(requests.filter((request) => request.path.includes('synced-blocks'))).toEqual([])
 })
 
-it('copies a link that names the block, and brings the block into view from it', async () => {
+it('copies a link to the place of the block on the page, and brings that place into view', async () => {
   const writeText = vi.fn(async () => {})
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
-  const scrollIntoView = vi.fn()
-  Element.prototype.scrollIntoView = scrollIntoView
-  show(() => Response.json(block), block, Date.now(), '/pages/host#synced-block')
-  expect(scrollIntoView).toHaveBeenCalledTimes(1)
-  fireEvent.pointerDown(await screen.findByRole('button', { name: 'Synced block options' }), {
-    button: 0,
-    ctrlKey: false,
-  })
+  const scrolled: string[] = []
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this.id)
+  }
+  vi.stubGlobal('fetch', async (request: Request) =>
+    new URL(request.url).pathname === '/api/v1/auth/me'
+      ? Response.json(ME)
+      : Response.json(new URL(request.url).pathname.includes('synced') ? block : []),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(queryKeys.me, ME)
+  const references = { pageId: 'host', workspace: { id: 'acme' }, canEdit: true }
+  const editor = { isEditable: true } as unknown as PageEditor
+  // The page shows the same block twice: each place has its own address.
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/pages/host#synced-second']}>
+        <ReferencesContext.Provider value={references as unknown as ReferencesValue}>
+          <SyncedBlockView blockId="first" id="block" editor={editor} />
+          <SyncedBlockView blockId="second" id="block" editor={editor} />
+        </ReferencesContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  expect(scrolled).toEqual(['synced-second'])
+  const [, second] = await screen.findAllByRole('button', { name: 'Synced block options' })
+  fireEvent.pointerDown(second!, { button: 0, ctrlKey: false })
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy link to block' }))
   await waitFor(() => expect(writeText).toHaveBeenCalled())
-  expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/pages/origin#synced-block`)
+  expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/pages/host#synced-second`)
 })

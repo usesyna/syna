@@ -139,15 +139,16 @@ export function SyncedNote({
   )
 }
 
-/** The address of a synced block in a page: `/pages/<page>#synced-<block>`. */
-export function syncedAnchor(id: string): string {
-  return `synced-${id}`
+/** The address of a synced block where a page shows it: `/pages/<page>#synced-<block of the
+ * page>`. The block of the page, not the synced block: a page may show one twice. */
+export function syncedAnchor(containerId: string): string {
+  return `synced-${containerId}`
 }
 
 // The navigations already brought to their block: a block drawn again does not scroll again.
 const reached = new Set<string>()
 
-/** Brings a block into view when the address of the page names it. */
+/** Brings a block of the page into view when the address of the page names it. */
 function useReachedFromLink(id: string) {
   const location = useLocation()
   useEffect(() => {
@@ -177,7 +178,7 @@ export function SyncedBlockView({
   const place: SyncedPlace = { session, hostId: pageId, containerId: blockId, blockId: id }
   const [ui, setUi] = useSyncedUi(place)
   useEffect(() => forSession(session), [session])
-  useReachedFromLink(id)
+  useReachedFromLink(blockId)
 
   let body: React.ReactNode
   if (!id || failureOf(synced.error) === 'hidden') {
@@ -220,7 +221,7 @@ export function SyncedBlockView({
     return (
       <div
         ref={ref}
-        id={syncedAnchor(id)}
+        id={syncedAnchor(blockId)}
         data-synced-block=""
         className="my-2 w-full"
         contentEditable={false}
@@ -236,7 +237,7 @@ export function SyncedBlockView({
   return (
     <section
       ref={ref}
-      id={syncedAnchor(id)}
+      id={syncedAnchor(blockId)}
       data-synced-block=""
       aria-label={t('label')}
       contentEditable={false}
@@ -364,18 +365,20 @@ function SyncedMenu({
             {t('menu.goToOriginal')}
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem
-          icon={<Link2 aria-hidden />}
-          onSelect={() =>
-            void navigator.clipboard
-              ?.writeText(
-                `${window.location.origin}/pages/${pageId || block.source.page_id}#${syncedAnchor(block.id)}`,
-              )
-              .then(() => notify({ tone: 'success', title: t('menu.copied') }))
-          }
-        >
-          {t('menu.copyLink')}
-        </DropdownMenuItem>
+        {pageId ? (
+          <DropdownMenuItem
+            icon={<Link2 aria-hidden />}
+            onSelect={() =>
+              void navigator.clipboard
+                ?.writeText(
+                  `${window.location.origin}/pages/${pageId}#${syncedAnchor(shown.containerId)}`,
+                )
+                .then(() => notify({ tone: 'success', title: t('menu.copied') }))
+            }
+          >
+            {t('menu.copyLink')}
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem
           icon={<History aria-hidden />}
           onSelect={() => setUi({ dialog: 'versions' })}
