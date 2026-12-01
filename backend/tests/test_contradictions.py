@@ -7,7 +7,7 @@ from collections.abc import Callable
 import pytest
 from sqlalchemy import select, text, update
 
-from syna import llm
+from syna import llm, permissions
 from syna.contradictions import service
 from syna.db import SessionLocal
 from syna.memory.models import MemoryItem
@@ -591,3 +591,28 @@ async def test_ask_tells_a_duplicate_and_an_update_from_a_contradiction(
     for new, old in updates:
         assert numbered[new] == SIXTY
         assert numbered[old].lower().strip() == THIRTY.lower()
+
+
+async def test_a_duplicate_is_bound_to_the_texts_found_equal(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_embeddings(monkeypatch)
+    await fact(world.owner, world.general, THIRTY)
+    await run_jobs()
+    copy = await fact(world.owner, world.general, THIRTY)
+    lock = permissions.lock_active_tenancy
+
+    async def edit_meanwhile(session, *args, **kwargs):
+        locked = await lock(session, *args, **kwargs)
+        # The copy is edited once the check has read it, before duplicates are found.
+        async with SessionLocal() as change:
+            await change.execute(
+                update(MemoryItem).where(MemoryItem.id == copy["id"]).values(body=SIXTY)
+            )
+            await change.commit()
+        return locked
+
+    monkeypatch.setattr(permissions, "lock_active_tenancy", edit_meanwhile)
+    await run_jobs()
+    # The edited text is not the same as the other: no duplicate names it.
+    assert await listed(world.owner) == []

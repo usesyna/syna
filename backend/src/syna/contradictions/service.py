@@ -32,6 +32,7 @@ from sqlalchemy import (
     Select,
     Text,
     and_,
+    case,
     cast,
     func,
     literal,
@@ -196,16 +197,50 @@ def _normalized(title: ColumnElement, body: ColumnElement) -> ColumnElement[str]
     return func.lower(func.btrim(func.regexp_replace(joined, r"\s+", " ", "g")))
 
 
-async def _duplicates(session: AsyncSession, fact: MemoryItem) -> list[MemoryItem]:
-    same = _normalized(MemoryItem.title, MemoryItem.body) == _normalized(
-        literal(fact.title), literal(fact.body)
+async def _store_duplicates(session: AsyncSession, fact_id: uuid.UUID) -> None:
+    """Record the exact duplicates of a fact. The texts are compared and the revision
+    of each is kept in one statement: an edit meanwhile is never recorded as the
+    revision of a duplicate."""
+    fact = aliased(MemoryItem, name="fact")
+    ordered = fact.id < MemoryItem.id
+    duplicates = (
+        select(
+            func.least(fact.id, MemoryItem.id),
+            func.greatest(fact.id, MemoryItem.id),
+            case((ordered, text_revision(fact)), else_=text_revision()),
+            case((ordered, text_revision()), else_=text_revision(fact)),
+            literal(Relation.DUPLICATE.value),
+        )
+        .select_from(fact)
+        .join(
+            MemoryItem,
+            and_(
+                MemoryItem.project_id == fact.project_id,
+                MemoryItem.kind == MemoryKind.FACT,
+                MemoryItem.review_status == ReviewStatus.APPROVED,
+                MemoryItem.trashed_at.is_(None),
+                MemoryItem.id != fact.id,
+            ),
+        )
+        .where(
+            fact.id == fact_id,
+            fact.kind == MemoryKind.FACT,
+            fact.review_status == ReviewStatus.APPROVED,
+            fact.trashed_at.is_(None),
+            _normalized(MemoryItem.title, MemoryItem.body) == _normalized(fact.title, fact.body),
+            _unpaired(fact_id),
+        )
+        .order_by(MemoryItem.created_at, MemoryItem.id)
+        .limit(DUPLICATES)
     )
-    return list(
-        await session.scalars(
-            select(MemoryItem)
-            .where(*_peers(fact), same, _unpaired(fact.id))
-            .order_by(MemoryItem.created_at, MemoryItem.id)
-            .limit(DUPLICATES)
+    await session.execute(
+        insert(FactContradiction)
+        .from_select(
+            ["first_id", "second_id", "first_revision", "second_revision", "relation"],
+            duplicates,
+        )
+        .on_conflict_do_nothing(
+            index_elements=["first_id", "second_id", "first_revision", "second_revision"]
         )
     )
 
@@ -440,8 +475,7 @@ async def check(fact_id: uuid.UUID) -> None:
         workspace_id = fact.workspace_id
         if not await permissions.lock_active_tenancy(session, workspace_id, fact.project_id):
             return
-        for other in await _duplicates(session, fact):
-            await _store(session, fact, other, Relation.DUPLICATE, None)
+        await _store_duplicates(session, fact_id)
         await session.commit()
 
     try:
