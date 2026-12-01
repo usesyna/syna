@@ -3210,6 +3210,19 @@
             "description": "What the rule would write is what is there already: nothing would change.",
             "title": "Unchanged",
             "type": "boolean"
+          },
+          "webhook_payload": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The body a webhook would receive, without its delivery id.",
+            "title": "Webhook Payload"
           }
         },
         "required": [
@@ -3222,6 +3235,7 @@
           "labels",
           "recipient_ids",
           "connection_inputs",
+          "webhook_payload",
           "statements",
           "model_calls",
           "rows"
@@ -3705,7 +3719,8 @@
                 "extract_facts": "#/components/schemas/RuleExtractFactsAction",
                 "living_block": "#/components/schemas/RuleLivingBlockAction",
                 "notify": "#/components/schemas/RuleNotifyAction",
-                "summarise": "#/components/schemas/RuleSummariseAction"
+                "summarise": "#/components/schemas/RuleSummariseAction",
+                "webhook": "#/components/schemas/RuleWebhookAction"
               },
               "propertyName": "type"
             },
@@ -3733,6 +3748,9 @@
               },
               {
                 "$ref": "#/components/schemas/RuleDatabaseAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleWebhookAction"
               }
             ],
             "title": "Action"
@@ -3827,7 +3845,8 @@
                 "extract_facts": "#/components/schemas/RuleExtractFactsAction",
                 "living_block": "#/components/schemas/RuleLivingBlockAction",
                 "notify": "#/components/schemas/RuleNotifyAction",
-                "summarise": "#/components/schemas/RuleSummariseAction"
+                "summarise": "#/components/schemas/RuleSummariseAction",
+                "webhook": "#/components/schemas/RuleWebhookAction"
               },
               "propertyName": "type"
             },
@@ -3855,6 +3874,9 @@
               },
               {
                 "$ref": "#/components/schemas/RuleDatabaseAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleWebhookAction"
               }
             ],
             "title": "Action"
@@ -3937,7 +3959,8 @@
                 "extract_facts": "#/components/schemas/RuleExtractFactsAction",
                 "living_block": "#/components/schemas/RuleLivingBlockAction",
                 "notify": "#/components/schemas/RuleNotifyAction",
-                "summarise": "#/components/schemas/RuleSummariseAction"
+                "summarise": "#/components/schemas/RuleSummariseAction",
+                "webhook": "#/components/schemas/RuleWebhookAction"
               },
               "propertyName": "type"
             },
@@ -3965,6 +3988,9 @@
               },
               {
                 "$ref": "#/components/schemas/RuleDatabaseAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleWebhookAction"
               }
             ],
             "title": "Action"
@@ -4060,7 +4086,8 @@
                 "extract_facts": "#/components/schemas/RuleExtractFactsActionOut",
                 "living_block": "#/components/schemas/RuleLivingBlockActionOut",
                 "notify": "#/components/schemas/RuleNotifyActionOut",
-                "summarise": "#/components/schemas/RuleSummariseActionOut"
+                "summarise": "#/components/schemas/RuleSummariseActionOut",
+                "webhook": "#/components/schemas/RuleWebhookActionOut"
               },
               "propertyName": "type"
             },
@@ -4088,6 +4115,9 @@
               },
               {
                 "$ref": "#/components/schemas/RuleDatabaseActionOut"
+              },
+              {
+                "$ref": "#/components/schemas/RuleWebhookActionOut"
               }
             ],
             "title": "Action"
@@ -4314,7 +4344,8 @@
                     "extract_facts": "#/components/schemas/RuleExtractFactsAction",
                     "living_block": "#/components/schemas/RuleLivingBlockAction",
                     "notify": "#/components/schemas/RuleNotifyAction",
-                    "summarise": "#/components/schemas/RuleSummariseAction"
+                    "summarise": "#/components/schemas/RuleSummariseAction",
+                    "webhook": "#/components/schemas/RuleWebhookAction"
                   },
                   "propertyName": "type"
                 },
@@ -4342,6 +4373,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/RuleDatabaseAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleWebhookAction"
                   }
                 ]
               },
@@ -4513,7 +4547,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "Reason to count: confidentiality (above the external processing ceiling, or not readable by every reader of the target channel), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable, channel_unavailable, connection_paused.",
+            "description": "Reason to count: confidentiality (above the external processing ceiling, or not readable by every reader of the target channel), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable, channel_unavailable, connection_paused, webhook_paused.",
             "title": "Skipped",
             "type": "object"
           },
@@ -4635,6 +4669,353 @@
           "queued"
         ],
         "title": "AutomationRunQueued",
+        "type": "object"
+      },
+      "AutomationWebhookCreate": {
+        "properties": {
+          "level_rank": {
+            "description": "The most confidential level whose content it may carry.",
+            "minimum": 0.0,
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only content of this project; null: of any project.",
+            "title": "Project Id"
+          },
+          "url": {
+            "description": "An https address on a public host, unless the operator allows the host in `SYNA_CONNECTOR_ALLOWED_HOSTS`.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "url",
+          "level_rank"
+        ],
+        "title": "AutomationWebhookCreate",
+        "type": "object"
+      },
+      "AutomationWebhookDeliveryOut": {
+        "description": "A request sent to a webhook: its status only, never its content.",
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "delivered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Attempt At"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At"
+          },
+          "response_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Status"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Id"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "delivered",
+              "failed",
+              "dropped"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rule_id",
+          "event_type",
+          "status",
+          "attempts",
+          "response_status",
+          "error",
+          "created_at",
+          "last_attempt_at",
+          "next_attempt_at",
+          "delivered_at"
+        ],
+        "title": "AutomationWebhookDeliveryOut",
+        "type": "object"
+      },
+      "AutomationWebhookOut": {
+        "properties": {
+          "active": {
+            "description": "False while paused after repeated failures.",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
+          },
+          "failing_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failing Since"
+          },
+          "failure_count": {
+            "title": "Failure Count",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pause_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause Reason"
+          },
+          "paused_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused At"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "rule_count": {
+            "description": "How many rules send to it.",
+            "title": "Rule Count",
+            "type": "integer"
+          },
+          "secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The signing secret: only when created and when rotated.",
+            "title": "Secret"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "project_id",
+          "name",
+          "url",
+          "level_rank",
+          "active",
+          "paused_at",
+          "pause_reason",
+          "failing_since",
+          "failure_count",
+          "rule_count",
+          "created_by_id",
+          "created_at",
+          "updated_at",
+          "secret"
+        ],
+        "title": "AutomationWebhookOut",
+        "type": "object"
+      },
+      "AutomationWebhookUpdate": {
+        "description": "Fields to change; the others keep their value. The project stays.",
+        "properties": {
+          "level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Rank"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "title": "AutomationWebhookUpdate",
         "type": "object"
       },
       "AvatarOut": {
@@ -32207,6 +32588,109 @@
         "title": "RowValueOut",
         "type": "object"
       },
+      "RowWebhookStep": {
+        "additionalProperties": false,
+        "description": "A webhook step of a row rule: also the values of these properties of the row.",
+        "properties": {
+          "fields": {
+            "items": {
+              "enum": [
+                "title",
+                "url",
+                "source_type",
+                "item_type",
+                "author_name",
+                "occurred_at",
+                "labels",
+                "summary",
+                "body"
+              ],
+              "type": "string"
+            },
+            "maxItems": 9,
+            "title": "Fields",
+            "type": "array"
+          },
+          "properties": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Properties",
+            "type": "array"
+          },
+          "type": {
+            "const": "webhook",
+            "title": "Type",
+            "type": "string"
+          },
+          "webhook_id": {
+            "format": "uuid",
+            "title": "Webhook Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "webhook_id"
+        ],
+        "title": "RowWebhookStep",
+        "type": "object"
+      },
+      "RowWebhookStepOut": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "enum": [
+                "title",
+                "url",
+                "source_type",
+                "item_type",
+                "author_name",
+                "occurred_at",
+                "labels",
+                "summary",
+                "body"
+              ],
+              "type": "string"
+            },
+            "maxItems": 9,
+            "title": "Fields",
+            "type": "array"
+          },
+          "properties": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Properties",
+            "type": "array"
+          },
+          "type": {
+            "const": "webhook",
+            "default": "webhook",
+            "title": "Type",
+            "type": "string"
+          },
+          "webhook_id": {
+            "format": "uuid",
+            "title": "Webhook Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "webhook_id",
+          "fields",
+          "properties"
+        ],
+        "title": "RowWebhookStepOut",
+        "type": "object"
+      },
       "RuleApproval": {
         "additionalProperties": false,
         "description": "What the rule prepares waits for this person to approve it, at most ``valid_hours``.",
@@ -32736,7 +33220,8 @@
                   "duplicate_row": "#/components/schemas/RowDuplicateStep",
                   "fill_property": "#/components/schemas/RowModelStep",
                   "notify": "#/components/schemas/RowNotifyStep",
-                  "set_properties": "#/components/schemas/RowSetStep"
+                  "set_properties": "#/components/schemas/RowSetStep",
+                  "webhook": "#/components/schemas/RowWebhookStep"
                 },
                 "propertyName": "type"
               },
@@ -32758,6 +33243,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/RowConnectionStep"
+                },
+                {
+                  "$ref": "#/components/schemas/RowWebhookStep"
                 }
               ]
             },
@@ -32851,7 +33339,8 @@
                   "duplicate_row": "#/components/schemas/RowDuplicateStep",
                   "fill_property": "#/components/schemas/RowModelStep",
                   "notify": "#/components/schemas/RowNotifyStepOut",
-                  "set_properties": "#/components/schemas/RowSetStepOut"
+                  "set_properties": "#/components/schemas/RowSetStepOut",
+                  "webhook": "#/components/schemas/RowWebhookStepOut"
                 },
                 "propertyName": "type"
               },
@@ -32873,6 +33362,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/RowConnectionStepOut"
+                },
+                {
+                  "$ref": "#/components/schemas/RowWebhookStepOut"
                 }
               ]
             },
@@ -33950,6 +34442,88 @@
           "max_words"
         ],
         "title": "RuleSummariseActionOut",
+        "type": "object"
+      },
+      "RuleWebhookAction": {
+        "additionalProperties": false,
+        "description": "Send a signed request to a webhook of the workspace (``/automation-webhooks``) with\nthe ids of the item and the rule, and only the fields chosen here.\n\nNothing is sent of an item above the webhook's level, outside its project or of a\nprivate audience. Only admins create and change these rules.",
+        "properties": {
+          "fields": {
+            "items": {
+              "enum": [
+                "title",
+                "url",
+                "source_type",
+                "item_type",
+                "author_name",
+                "occurred_at",
+                "labels",
+                "summary",
+                "body"
+              ],
+              "type": "string"
+            },
+            "maxItems": 9,
+            "title": "Fields",
+            "type": "array"
+          },
+          "type": {
+            "const": "webhook",
+            "title": "Type",
+            "type": "string"
+          },
+          "webhook_id": {
+            "format": "uuid",
+            "title": "Webhook Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "webhook_id"
+        ],
+        "title": "RuleWebhookAction",
+        "type": "object"
+      },
+      "RuleWebhookActionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "enum": [
+                "title",
+                "url",
+                "source_type",
+                "item_type",
+                "author_name",
+                "occurred_at",
+                "labels",
+                "summary",
+                "body"
+              ],
+              "type": "string"
+            },
+            "maxItems": 9,
+            "title": "Fields",
+            "type": "array"
+          },
+          "type": {
+            "const": "webhook",
+            "default": "webhook",
+            "title": "Type",
+            "type": "string"
+          },
+          "webhook_id": {
+            "format": "uuid",
+            "title": "Webhook Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "webhook_id",
+          "fields"
+        ],
+        "title": "RuleWebhookActionOut",
         "type": "object"
       },
       "RunProblem": {
@@ -46636,6 +47210,535 @@
           }
         ],
         "summary": "Take Automation Rule Ownership",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automation-webhooks/{webhook_id}": {
+      "delete": {
+        "description": "Delete a webhook no rule sends to (409 `automation_webhook.in_use` otherwise).",
+        "operationId": "delete_automation_webhook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Delete Automation Webhook",
+        "tags": [
+          "automations"
+        ]
+      },
+      "patch": {
+        "description": "Rename a webhook, change its address or its level. A new address or a lower level\ndrops the requests still waiting; changing either needs a browser session and a recent\nsecond step.",
+        "operationId": "update_automation_webhook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationWebhookUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationWebhookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Automation Webhook",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automation-webhooks/{webhook_id}/deliveries": {
+      "get": {
+        "description": "The latest requests sent to the webhook, newest first: status, attempts, last answer\ncode and error. Never their content.",
+        "operationId": "list_automation_webhook_deliveries",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AutomationWebhookDeliveryOut"
+                  },
+                  "title": "Response List Automation Webhook Deliveries",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Automation Webhook Deliveries",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automation-webhooks/{webhook_id}/resume": {
+      "post": {
+        "description": "Send again after an automatic pause. What happened meanwhile is not sent.",
+        "operationId": "resume_automation_webhook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationWebhookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Resume Automation Webhook",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automation-webhooks/{webhook_id}/secret": {
+      "post": {
+        "description": "A new signing secret, shown once: requests are signed with it from now on.",
+        "operationId": "rotate_automation_webhook_secret",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationWebhookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Rotate Automation Webhook Secret",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automation-webhooks/{webhook_id}/test": {
+      "post": {
+        "description": "Send a `ping` now (`{\"type\": \"ping\", \"workspace_id\", \"webhook_id\"}`), also while\npaused, and tell how it went.",
+        "operationId": "send_automation_webhook_test",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationWebhookDeliveryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Send Automation Webhook Test",
         "tags": [
           "automations"
         ]
@@ -86768,6 +87871,192 @@
           }
         ],
         "summary": "Matches Of Unsaved Automation Rule",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/automation-webhooks": {
+      "get": {
+        "description": "The webhooks rules can send to: admins only.",
+        "operationId": "list_automation_webhooks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AutomationWebhookOut"
+                  },
+                  "title": "Response List Automation Webhooks",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Automation Webhooks",
+        "tags": [
+          "automations"
+        ]
+      },
+      "post": {
+        "description": "An address outside Syna that rules send signed requests to: admins only.\n\nIt carries only content of its project (or of any project when none is given), at\nor below `level_rank` (at most the caller's clearance), never content of a private\naudience. The answer carries the signing secret, shown once. Requests carry\n`X-Syna-Delivery`, `X-Syna-Event`, `X-Syna-Timestamp` and `X-Syna-Signature`\n(`sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>` keyed with the secret).\n\nNeeds a browser session and, with two-step verification on, a recent second step.\nAudited with what it may send.",
+        "operationId": "create_automation_webhook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationWebhookCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationWebhookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Automation Webhook",
         "tags": [
           "automations"
         ]

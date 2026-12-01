@@ -1200,6 +1200,114 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/automation-webhooks/{webhook_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Delete Automation Webhook
+     * @description Delete a webhook no rule sends to (409 `automation_webhook.in_use` otherwise).
+     */
+    delete: operations['delete_automation_webhook']
+    options?: never
+    head?: never
+    /**
+     * Update Automation Webhook
+     * @description Rename a webhook, change its address or its level. A new address or a lower level
+     *     drops the requests still waiting; changing either needs a browser session and a recent
+     *     second step.
+     */
+    patch: operations['update_automation_webhook']
+    trace?: never
+  }
+  '/api/v1/automation-webhooks/{webhook_id}/deliveries': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Automation Webhook Deliveries
+     * @description The latest requests sent to the webhook, newest first: status, attempts, last answer
+     *     code and error. Never their content.
+     */
+    get: operations['list_automation_webhook_deliveries']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/automation-webhooks/{webhook_id}/resume': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Resume Automation Webhook
+     * @description Send again after an automatic pause. What happened meanwhile is not sent.
+     */
+    post: operations['resume_automation_webhook']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/automation-webhooks/{webhook_id}/secret': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Rotate Automation Webhook Secret
+     * @description A new signing secret, shown once: requests are signed with it from now on.
+     */
+    post: operations['rotate_automation_webhook_secret']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/automation-webhooks/{webhook_id}/test': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Send Automation Webhook Test
+     * @description Send a `ping` now (`{"type": "ping", "workspace_id", "webhook_id"}`), also while
+     *     paused, and tell how it went.
+     */
+    post: operations['send_automation_webhook_test']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/bots/me': {
     parameters: {
       query?: never
@@ -8847,6 +8955,39 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/automation-webhooks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Automation Webhooks
+     * @description The webhooks rules can send to: admins only.
+     */
+    get: operations['list_automation_webhooks']
+    put?: never
+    /**
+     * Create Automation Webhook
+     * @description An address outside Syna that rules send signed requests to: admins only.
+     *
+     *     It carries only content of its project (or of any project when none is given), at
+     *     or below `level_rank` (at most the caller's clearance), never content of a private
+     *     audience. The answer carries the signing secret, shown once. Requests carry
+     *     `X-Syna-Delivery`, `X-Syna-Event`, `X-Syna-Timestamp` and `X-Syna-Signature`
+     *     (`sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>` keyed with the secret).
+     *
+     *     Needs a browser session and, with two-step verification on, a recent second step.
+     *     Audited with what it may send.
+     */
+    post: operations['create_automation_webhook']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/bots': {
     parameters: {
       query?: never
@@ -11341,6 +11482,13 @@ export interface components {
        * @default false
        */
       unchanged: boolean
+      /**
+       * Webhook Payload
+       * @description The body a webhook would receive, without its delivery id.
+       */
+      webhook_payload: {
+        [key: string]: unknown
+      } | null
     }
     /** AutomationDryRunFact */
     AutomationDryRunFact: {
@@ -11528,6 +11676,7 @@ export interface components {
         | components['schemas']['RuleConnectionAction']
         | components['schemas']['RuleLivingBlockAction']
         | components['schemas']['RuleDatabaseAction']
+        | components['schemas']['RuleWebhookAction']
       conditions?: components['schemas']['RuleConditions']
       /** Enabled */
       enabled?: boolean
@@ -11564,6 +11713,7 @@ export interface components {
         | components['schemas']['RuleConnectionAction']
         | components['schemas']['RuleLivingBlockAction']
         | components['schemas']['RuleDatabaseAction']
+        | components['schemas']['RuleWebhookAction']
       conditions?: components['schemas']['RuleConditions']
       /**
        * Project Id
@@ -11593,6 +11743,7 @@ export interface components {
         | components['schemas']['RuleConnectionAction']
         | components['schemas']['RuleLivingBlockAction']
         | components['schemas']['RuleDatabaseAction']
+        | components['schemas']['RuleWebhookAction']
       conditions?: components['schemas']['RuleConditions']
       /**
        * Item Id
@@ -11627,6 +11778,7 @@ export interface components {
         | components['schemas']['RuleConnectionActionOut']
         | components['schemas']['RuleLivingBlockActionOut']
         | components['schemas']['RuleDatabaseActionOut']
+        | components['schemas']['RuleWebhookActionOut']
       /**
        * Can Edit
        * @description Whether the caller may change this rule.
@@ -11717,6 +11869,7 @@ export interface components {
             | components['schemas']['RuleConnectionAction']
             | components['schemas']['RuleLivingBlockAction']
             | components['schemas']['RuleDatabaseAction']
+            | components['schemas']['RuleWebhookAction']
           )
         | null
       conditions?: components['schemas']['RuleConditions'] | null
@@ -11773,7 +11926,7 @@ export interface components {
       rule_id: string
       /**
        * Skipped
-       * @description Reason to count: confidentiality (above the external processing ceiling, or not readable by every reader of the target channel), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable, channel_unavailable, connection_paused.
+       * @description Reason to count: confidentiality (above the external processing ceiling, or not readable by every reader of the target channel), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable, channel_unavailable, connection_paused, webhook_paused.
        */
       skipped: {
         [key: string]: number
@@ -11819,6 +11972,131 @@ export interface components {
        * Format: uuid
        */
       rule_id: string
+    }
+    /** AutomationWebhookCreate */
+    AutomationWebhookCreate: {
+      /**
+       * Level Rank
+       * @description The most confidential level whose content it may carry.
+       */
+      level_rank: number
+      /** Name */
+      name: string
+      /**
+       * Project Id
+       * @description Only content of this project; null: of any project.
+       */
+      project_id?: string | null
+      /**
+       * Url
+       * @description An https address on a public host, unless the operator allows the host in `SYNA_CONNECTOR_ALLOWED_HOSTS`.
+       */
+      url: string
+    }
+    /**
+     * AutomationWebhookDeliveryOut
+     * @description A request sent to a webhook: its status only, never its content.
+     */
+    AutomationWebhookDeliveryOut: {
+      /** Attempts */
+      attempts: number
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Delivered At */
+      delivered_at: string | null
+      /** Error */
+      error: string | null
+      /** Event Type */
+      event_type: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Last Attempt At */
+      last_attempt_at: string | null
+      /** Next Attempt At */
+      next_attempt_at: string | null
+      /** Response Status */
+      response_status: number | null
+      /** Rule Id */
+      rule_id: string | null
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'pending' | 'delivered' | 'failed' | 'dropped'
+    }
+    /** AutomationWebhookOut */
+    AutomationWebhookOut: {
+      /**
+       * Active
+       * @description False while paused after repeated failures.
+       */
+      active: boolean
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /** Failing Since */
+      failing_since: string | null
+      /** Failure Count */
+      failure_count: number
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Level Rank */
+      level_rank: number
+      /** Name */
+      name: string
+      /** Pause Reason */
+      pause_reason: string | null
+      /** Paused At */
+      paused_at: string | null
+      /** Project Id */
+      project_id: string | null
+      /**
+       * Rule Count
+       * @description How many rules send to it.
+       */
+      rule_count: number
+      /**
+       * Secret
+       * @description The signing secret: only when created and when rotated.
+       */
+      secret: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /** Url */
+      url: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * AutomationWebhookUpdate
+     * @description Fields to change; the others keep their value. The project stays.
+     */
+    AutomationWebhookUpdate: {
+      /** Level Rank */
+      level_rank?: number | null
+      /** Name */
+      name?: string | null
+      /** Url */
+      url?: string | null
     }
     /** AvatarOut */
     AvatarOut: {
@@ -23137,6 +23415,63 @@ export interface components {
       value: unknown
     }
     /**
+     * RowWebhookStep
+     * @description A webhook step of a row rule: also the values of these properties of the row.
+     */
+    RowWebhookStep: {
+      /** Fields */
+      fields?: (
+        | 'title'
+        | 'url'
+        | 'source_type'
+        | 'item_type'
+        | 'author_name'
+        | 'occurred_at'
+        | 'labels'
+        | 'summary'
+        | 'body'
+      )[]
+      /** Properties */
+      properties?: string[]
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'webhook'
+      /**
+       * Webhook Id
+       * Format: uuid
+       */
+      webhook_id: string
+    }
+    /** RowWebhookStepOut */
+    RowWebhookStepOut: {
+      /** Fields */
+      fields: (
+        | 'title'
+        | 'url'
+        | 'source_type'
+        | 'item_type'
+        | 'author_name'
+        | 'occurred_at'
+        | 'labels'
+        | 'summary'
+        | 'body'
+      )[]
+      /** Properties */
+      properties: string[]
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'webhook'
+      /**
+       * Webhook Id
+       * Format: uuid
+       */
+      webhook_id: string
+    }
+    /**
      * RuleApproval
      * @description What the rule prepares waits for this person to approve it, at most ``valid_hours``.
      */
@@ -23357,6 +23692,7 @@ export interface components {
         | components['schemas']['RowNotifyStep']
         | components['schemas']['RowModelStep']
         | components['schemas']['RowConnectionStep']
+        | components['schemas']['RowWebhookStep']
       )[]
       /**
        * @description discriminator enum property added by openapi-typescript
@@ -23399,6 +23735,7 @@ export interface components {
         | components['schemas']['RowNotifyStepOut']
         | components['schemas']['RowModelStep']
         | components['schemas']['RowConnectionStepOut']
+        | components['schemas']['RowWebhookStepOut']
       )[]
       /**
        * @description discriminator enum property added by openapi-typescript
@@ -23909,6 +24246,63 @@ export interface components {
        * @enum {string}
        */
       type: 'summarise'
+    }
+    /**
+     * RuleWebhookAction
+     * @description Send a signed request to a webhook of the workspace (``/automation-webhooks``) with
+     *     the ids of the item and the rule, and only the fields chosen here.
+     *
+     *     Nothing is sent of an item above the webhook's level, outside its project or of a
+     *     private audience. Only admins create and change these rules.
+     */
+    RuleWebhookAction: {
+      /** Fields */
+      fields?: (
+        | 'title'
+        | 'url'
+        | 'source_type'
+        | 'item_type'
+        | 'author_name'
+        | 'occurred_at'
+        | 'labels'
+        | 'summary'
+        | 'body'
+      )[]
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'webhook'
+      /**
+       * Webhook Id
+       * Format: uuid
+       */
+      webhook_id: string
+    }
+    /** RuleWebhookActionOut */
+    RuleWebhookActionOut: {
+      /** Fields */
+      fields: (
+        | 'title'
+        | 'url'
+        | 'source_type'
+        | 'item_type'
+        | 'author_name'
+        | 'occurred_at'
+        | 'labels'
+        | 'summary'
+        | 'body'
+      )[]
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'webhook'
+      /**
+       * Webhook Id
+       * Format: uuid
+       */
+      webhook_id: string
     }
     /** RunProblem */
     RunProblem: {
@@ -30750,6 +31144,376 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['AutomationRuleOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  delete_automation_webhook: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        webhook_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_automation_webhook: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        webhook_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AutomationWebhookUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationWebhookOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_automation_webhook_deliveries: {
+    parameters: {
+      query?: {
+        limit?: number
+      }
+      header?: never
+      path: {
+        webhook_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationWebhookDeliveryOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  resume_automation_webhook: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        webhook_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationWebhookOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  rotate_automation_webhook_secret: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        webhook_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationWebhookOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  send_automation_webhook_test: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        webhook_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationWebhookDeliveryOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -56187,6 +56951,135 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['AutomationMatches']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_automation_webhooks: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationWebhookOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_automation_webhook: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AutomationWebhookCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationWebhookOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
