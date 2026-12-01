@@ -21,6 +21,7 @@ const change: Schemas['ContentMoveChange'] = {
     { id: 'a1', name: 'shared.pdf' },
     { id: 'a2', name: null },
   ],
+  site_offline: null,
 }
 
 vi.mock('@/api/hooks', () => ({
@@ -68,6 +69,11 @@ describe('MoveDialog', () => {
 
     const note = await screen.findByText(/2 files stay in General/)
     expect(note).toHaveTextContent('shared.pdf, a private file')
+    // Only the list of destinations scrolls: what the move brings stays in view below it.
+    const list = screen.getByRole('radiogroup', { name: 'Destination' })
+    expect(list).toHaveClass('overflow-y-auto')
+    expect(list.parentElement).not.toHaveClass('overflow-y-auto')
+    expect(list).not.toContainElement(note)
   })
 
   it('says nothing about files within the same project', async () => {

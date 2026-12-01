@@ -107,7 +107,8 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-120 flex-col">
         <DialogHeader title={t('move.title', { title })} />
-        <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
+        {/* The list scrolls on its own, so what a choice brings stays in view below it. */}
+        <DialogBody className="flex min-h-0 flex-col gap-4 overflow-hidden">
           <DialogDescription>{t('move.lead')}</DialogDescription>
           {move.isError && refused === null ? (
             <FormAlert>{errorMessage(move.error)}</FormAlert>
@@ -119,7 +120,7 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
               aria-label={t('move.destination')}
               value={choice ? JSON.stringify(choice) : ''}
               onValueChange={(value) => setChoice(JSON.parse(value) as Destination)}
-              className="grid gap-3"
+              className="-mx-1 grid min-h-24 shrink content-start gap-3 overflow-y-auto px-1"
             >
               {targets.map((target) => {
                 const top: Destination = {
@@ -158,27 +159,29 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
               })}
             </RadioGroup.Root>
           )}
-          {crossing ? (
-            <MoveAudience
-              workspaceId={workspace.id}
-              change={change}
-              what={tCommon(
-                isBoard
-                  ? 'widening.thisBoard'
-                  : page.has_children
-                    ? 'widening.thesePages'
-                    : 'widening.thisPage',
-              )}
-              loading={preview.isPending}
-              error={preview.error}
-            />
-          ) : null}
-          {crossing ? <FilesStaying workspaceId={workspace.id} change={change} /> : null}
-          {raisedTo ? (
-            <Callout tone="warning">
-              {t('move.raised', { level: levelName(raisedTo, tCommon) })}
-            </Callout>
-          ) : null}
+          <div className="max-h-[45%] shrink-0 space-y-4 overflow-y-auto empty:hidden">
+            {crossing ? (
+              <MoveAudience
+                workspaceId={workspace.id}
+                change={change}
+                what={tCommon(
+                  isBoard
+                    ? 'widening.thisBoard'
+                    : page.has_children
+                      ? 'widening.thesePages'
+                      : 'widening.thisPage',
+                )}
+                loading={preview.isPending}
+                error={preview.error}
+              />
+            ) : null}
+            {crossing ? <FilesStaying workspaceId={workspace.id} change={change} /> : null}
+              {raisedTo ? (
+              <Callout tone="warning">
+                {t('move.raised', { level: levelName(raisedTo, tCommon) })}
+              </Callout>
+            ) : null}
+          </div>
         </DialogBody>
         <DialogFooter>
           <DialogClose asChild>
