@@ -315,3 +315,37 @@ async def test_both_gives_ask_the_context_of_each_fact(world: World, fake: FakeC
     [prompt] = fake.prompts(CHAT_MODEL)
     assert '"invoices issued from December"' in prompt
     assert "both hold, in different cases" in prompt
+
+
+async def test_the_audit_log_names_a_decision_to_who_reads_both_facts(
+    api: Api, world: World, fake: FakeChat
+) -> None:
+    async def decided(actor: Actor) -> list[str]:
+        return [
+            event["target_id"]
+            for event in await api.audit(actor, world.acme)
+            if event["action"] == "fact_contradiction.resolve"
+        ]
+
+    hidden = await pair(world, level_rank=30)
+    [secret] = await listed(world.owner)
+    await resolve(
+        world.owner,
+        secret["id"],
+        resolution="keep",
+        winner_id=hidden[1]["id"],
+        revisions=[entry["item"]["review_revision"] for entry in secret["facts"]],
+    )
+    shown = await pair(world, OFFICE, f"{OFFICE} On Saturdays too.", level_rank=0)
+    [open_pair] = await listed(world.owner)
+    await resolve(
+        world.owner,
+        open_pair["id"],
+        resolution="keep",
+        winner_id=shown[1]["id"],
+        revisions=[entry["item"]["review_revision"] for entry in open_pair["facts"]],
+    )
+
+    assert set(await decided(world.owner)) == {secret["id"], open_pair["id"]}
+    # The admin (clearance 20) reads neither fact of the first pair.
+    assert await decided(world.admin) == [open_pair["id"]]

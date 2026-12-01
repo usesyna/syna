@@ -22,12 +22,14 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
-from sqlalchemy import ColumnElement, Float, Select, and_, cast, func, literal, or_, select
+from sqlalchemy import ColumnElement, Float, Select, Text, and_, cast, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import events, jobs, llm, permissions
+from syna.audit import router as audit
+from syna.audit.models import AuditEvent
 from syna.contradictions.models import FactContradiction, Relation, Resolution, Status
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -422,6 +424,17 @@ async def get_pair(session: AsyncSession, principal: Principal, pair_id: uuid.UU
     if row is None:
         raise ApiError(404, "contradiction.not_found", "Contradiction not found")
     return Pair(row[0], row[1], row[2], bool(row.can_resolve))
+
+
+async def _audited_pair(
+    _session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, _include_deleted: bool
+) -> ColumnElement[bool]:
+    """The events of a pair are listed to an admin who can read both its facts now."""
+    stmt, _, _, _ = _visible(principal, workspace_id=workspace_id)
+    return AuditEvent.target_id.in_(stmt.with_only_columns(cast(FactContradiction.id, Text)))
+
+
+audit.restrict_to_readers("fact_contradiction", _audited_pair)
 
 
 # --- Resolving ----------------------------------------------------------------
