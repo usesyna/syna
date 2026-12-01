@@ -1,0 +1,371 @@
+"""Routing rules: where the new items of a connection go.
+
+The rules of a connection are tried by position and the first whose conditions
+match an item decides its workspace, project, level and audience. What no rule
+takes goes to the connection's own target, or waits as an unrouted item in the
+connection's workspace when it has none (an instance connection). A connection
+without rules writes exactly as before.
+
+Routing only places new items: an item already imported keeps its place, and an
+item whose parent was imported goes where its parent went, at least at its level,
+so parents and children share a project.
+
+A rule files with the access of its author: they must administer the target
+project and be cleared for its level, never below the level of the connection,
+checked when the rule is saved
+(``syna.connections.rules``) and here on every run. An author who lost that
+access pauses the rule with the reason. What a pending or paused rule takes waits
+as unrouted instead of falling through to a later rule, so it never reaches
+people the rule did not mean.
+"""
+
+import re
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Annotated, Any, Self
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, permissions
+from syna.auth.models import User
+from syna.auth.principal import principal_of_user
+from syna.connections.errors import Sentence
+from syna.connections.models import (
+    Connection,
+    RouteState,
+    RouteVia,
+    RoutingRule,
+    UnroutedItem,
+)
+from syna.memory.content import SourceItem
+from syna.memory.models import MemoryItem
+from syna.permissions import Role
+from syna.workspaces.models import Project
+
+#: Values one condition may list, and fields one rule may test.
+MAX_VALUES = 50
+MAX_FIELDS = 20
+
+Pattern = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+FieldName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+Values = Annotated[list[Pattern], Field(max_length=MAX_VALUES)]
+
+
+class RouteConditions(BaseModel):
+    """What an item must have for a rule to take it.
+
+    Every condition given must hold; within one, any of its values will do. Values
+    ignore case and ``*`` stands for any text (``syna-*``). A rule without conditions
+    takes every item that reaches it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    labels: Values = Field(default_factory=list, description="Any of these labels.")
+    item_types: Values = Field(
+        default_factory=list, description="Any of these item types, such as issue or comment."
+    )
+    authors: Values = Field(
+        default_factory=list,
+        description=(
+            "The name or id of the author in the source: who opened an issue, who sent a mail."
+        ),
+    )
+    fields: dict[FieldName, Values] = Field(
+        default_factory=dict,
+        max_length=MAX_FIELDS,
+        description=(
+            "A field the source describes the item with (repository, channel, mailbox, "
+            "project...) and the values it may have."
+        ),
+    )
+    text_contains: Pattern | None = Field(
+        default=None, description="In the title or the text, ignoring case; no wildcard."
+    )
+
+
+def _glob(pattern: str) -> re.Pattern[str]:
+    return re.compile(
+        ".*".join(re.escape(part) for part in pattern.casefold().split("*")), re.DOTALL
+    )
+
+
+def _texts(value: Any) -> list[str]:
+    """What a field of the source holds, as the texts a condition compares."""
+    if isinstance(value, bool):
+        return ["true" if value else "false"]
+    if isinstance(value, str | int | float):
+        return [str(value).casefold()]
+    if isinstance(value, list):
+        return [
+            text
+            for element in value
+            if not isinstance(element, list | dict)
+            for text in _texts(element)
+        ]
+    return []
+
+
+def _any(patterns: tuple[re.Pattern[str], ...], texts: list[str]) -> bool:
+    return any(pattern.fullmatch(text) for pattern in patterns for text in texts)
+
+
+@dataclass(frozen=True, slots=True)
+class Matcher:
+    """The conditions of a rule, compiled once per run."""
+
+    labels: tuple[re.Pattern[str], ...]
+    item_types: tuple[re.Pattern[str], ...]
+    authors: tuple[re.Pattern[str], ...]
+    fields: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...]
+    text: str | None
+
+    @classmethod
+    def of(cls, conditions: RouteConditions | Mapping[str, Any]) -> Self:
+        """Raises ``ValidationError`` for conditions that cannot be read."""
+        if not isinstance(conditions, RouteConditions):
+            conditions = RouteConditions.model_validate(conditions)
+
+        def compiled(values: list[str]) -> tuple[re.Pattern[str], ...]:
+            return tuple(_glob(value) for value in values)
+
+        return cls(
+            labels=compiled(conditions.labels),
+            item_types=compiled(conditions.item_types),
+            authors=compiled(conditions.authors),
+            fields=tuple((name, compiled(values)) for name, values in conditions.fields.items()),
+            text=conditions.text_contains.casefold() if conditions.text_contains else None,
+        )
+
+    def matches(self, item: SourceItem) -> bool:
+        if self.labels and not _any(self.labels, [label.casefold() for label in item.labels]):
+            return False
+        if self.item_types and not _any(self.item_types, [item.type.casefold()]):
+            return False
+        if self.authors:
+            author = item.author
+            names = (
+                [value for value in (author.name, author.external_id) if value] if author else []
+            )
+            if not _any(self.authors, [name.casefold() for name in names]):
+                return False
+        for name, patterns in self.fields:
+            if not _any(patterns, _texts(item.metadata.get(name))):
+                return False
+        text = f"{item.title or ''}\n{item.body}"
+        return self.text is None or self.text in text.casefold()
+
+
+# --- Destinations -----------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Destination:
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    level_rank: int
+    audience_id: uuid.UUID | None
+    via: RouteVia
+    rule_id: uuid.UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Hold:
+    """No destination yet: the item waits, unrouted, in this workspace."""
+
+    workspace_id: uuid.UUID
+    rule_id: uuid.UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _Loaded:
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    # None when its conditions cannot be read: it takes every item, and holds them.
+    matcher: Matcher | None
+    # None while it cannot file: pending, paused, or its project is in the trash.
+    destination: Destination | None
+
+
+async def rule_problem(
+    session: AsyncSession, rule: RoutingRule, connection: Connection
+) -> Sentence | None:
+    """Why the rule can no longer file what it takes, or None."""
+    if rule.project_id is None:
+        return Sentence(
+            "connection.rule.project_gone", "Paused because its project no longer exists."
+        )
+    if connection.level_rank is not None and rule.level_rank < connection.level_rank:
+        # The connection went up a level since the rule was saved.
+        return Sentence(
+            "connection.rule.below_connection_level",
+            "Paused because it files below the level of the connection.",
+        )
+    active = rule.created_by_id is not None and await session.scalar(
+        select(User.is_active).where(User.id == rule.created_by_id)
+    )
+    access = None
+    if active:
+        assert rule.created_by_id is not None
+        access = await permissions.get_project_access(
+            session, await principal_of_user(session, rule.created_by_id), rule.project_id
+        )
+    if (
+        access is None
+        or not access.role.at_least(Role.ADMIN)
+        or access.clearance_rank < rule.level_rank
+    ):
+        return Sentence(
+            "connection.rule.author_cannot_file",
+            "Paused because its author can no longer file into the target project at this level.",
+        )
+    return None
+
+
+async def audit(
+    session: AsyncSession,
+    connection: Connection,
+    rule: RoutingRule,
+    verb: str,
+    **metadata: Any,
+) -> None:
+    """Record a change of a rule in the workspace of the connection and in the one it targets."""
+    for workspace_id in dict.fromkeys((connection.workspace_id, rule.workspace_id)):
+        await events.emit(
+            session,
+            f"connection.rule_{verb}",
+            workspace_id=workspace_id,
+            target_type="connection",
+            target_id=connection.id,
+            metadata={
+                "rule_id": rule.id,
+                "connector": connection.connector_key,
+                "project_id": rule.project_id,
+                "level_rank": rule.level_rank,
+                **metadata,
+            },
+        )
+
+
+async def pause_rule(
+    session: AsyncSession, connection: Connection, rule: RoutingRule, sentence: Sentence
+) -> None:
+    """Stop a rule from filing: what it takes waits as unrouted until someone fixes it."""
+    rule.state = RouteState.PAUSED
+    rule.state_message = sentence.text
+    rule.state_message_code = sentence.code
+    await session.flush()
+    await audit(session, connection, rule, "pause", reason=sentence.code)
+
+
+def default_destination(connection: Connection) -> Destination | None:
+    if connection.project_id is None or connection.level_rank is None:
+        return None
+    return Destination(
+        connection.workspace_id,
+        connection.project_id,
+        connection.level_rank,
+        connection.audience_id,
+        RouteVia.DEFAULT,
+    )
+
+
+class Routes:
+    """The rules of one connection as a run applies them."""
+
+    def __init__(self, connection: Connection, rules: list[_Loaded]) -> None:
+        self.connection_id = connection.id
+        self.workspace_id = connection.workspace_id
+        self.default = default_destination(connection)
+        self.rules = rules
+
+    @classmethod
+    async def load(cls, session: AsyncSession, connection: Connection) -> "Routes | None":
+        """The rules, with their authors checked; None when the connection has none and
+        writes everything to its own target, as connections always did."""
+        rules = list(
+            await session.scalars(
+                select(RoutingRule)
+                .where(RoutingRule.connection_id == connection.id)
+                .order_by(RoutingRule.position, RoutingRule.created_at, RoutingRule.id)
+            )
+        )
+        if not rules and connection.project_id is not None:
+            return None
+        loaded = []
+        for rule in rules:
+            try:
+                matcher: Matcher | None = Matcher.of(rule.conditions)
+            except ValidationError:
+                matcher = None
+            destination = None
+            if rule.state is RouteState.ACTIVE and matcher is not None:
+                problem = await rule_problem(session, rule, connection)
+                if problem is not None:
+                    await pause_rule(session, connection, rule, problem)
+                elif await _project_active(session, rule.project_id):
+                    assert rule.project_id is not None
+                    destination = Destination(
+                        rule.workspace_id,
+                        rule.project_id,
+                        rule.level_rank,
+                        rule.audience_id,
+                        RouteVia.RULE,
+                        rule.id,
+                    )
+            loaded.append(_Loaded(rule.id, rule.workspace_id, matcher, destination))
+        return cls(connection, loaded)
+
+    async def decide(self, session: AsyncSession, item: SourceItem) -> Destination | Hold:
+        """Where a new item goes."""
+        if item.parent_external_id is not None:
+            parent = await self._parent(session, item.parent_external_id)
+            if parent is not None:
+                return parent
+        for rule in self.rules:
+            if rule.matcher is None or rule.matcher.matches(item):
+                return rule.destination or Hold(rule.workspace_id, rule.id)
+        return self.default or Hold(self.workspace_id)
+
+    async def _parent(self, session: AsyncSession, external_id: str) -> Destination | Hold | None:
+        row = (
+            await session.execute(
+                select(
+                    MemoryItem.workspace_id,
+                    MemoryItem.project_id,
+                    MemoryItem.level_rank,
+                    MemoryItem.audience_id,
+                ).where(
+                    MemoryItem.connection_id == self.connection_id,
+                    MemoryItem.external_id == external_id,
+                )
+            )
+        ).one_or_none()
+        if row is not None:
+            return Destination(
+                row.workspace_id, row.project_id, row.level_rank, row.audience_id, RouteVia.PARENT
+            )
+        held = (
+            await session.execute(
+                select(UnroutedItem.workspace_id, UnroutedItem.rule_id).where(
+                    UnroutedItem.connection_id == self.connection_id,
+                    UnroutedItem.external_id == external_id,
+                )
+            )
+        ).one_or_none()
+        if held is not None:
+            return Hold(held.workspace_id, held.rule_id)
+        return None
+
+
+async def _project_active(session: AsyncSession, project_id: uuid.UUID | None) -> bool:
+    """Whether the project and its workspace are out of the trash."""
+    if project_id is None:
+        return False
+    found = await session.scalar(
+        select(Project.id).where(Project.id == project_id, permissions.active_project(Project.id))
+    )
+    return found is not None

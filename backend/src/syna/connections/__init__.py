@@ -35,6 +35,20 @@ Webhooks arrive on ``POST /api/v1/hooks/{hook_id}``: the connector
 authenticates the raw body, the delivery id drops replays, and a job writes
 the items through the same path as a sync.
 
+Routing (``syna.connections.routing``, saved through ``syna.connections.rules``)
+------------------------------------------------------------------------------
+Ordered rules choose the workspace, project, level and audience of new items
+from what the source says about them (labels, type, author, fields such as the
+repository, channel or mailbox, text); the first that matches wins and what none
+takes goes to the connection's own target, so a connection without rules works
+as it always did. A rule files with the access of its author (administer the
+project, cleared for the level, never below the connection's level), checked
+when saved and on every run; one into a workspace its author does not administer
+waits for an owner or admin there to accept it. An instance connection, managed
+by instance admins, may have no project: what no rule takes, and what a pending
+or paused rule takes, waits as an unrouted item outside the memory. Each routed
+item is logged with the rule that placed it.
+
 For other domains
 -----------------
 * ``service.list_connections(session, principal, workspace_id=None)``: the
@@ -51,7 +65,10 @@ For other domains
 Events: ``connection.create``, ``update``, ``retarget`` (target before and
 after with the audience sizes), ``activate``, ``request_sync``, ``pause``,
 ``resume``, ``retry``, ``delete``, ``purge``, ``sync`` (one per run, with its
-totals), ``run_action``, ``accept_unrestricted``, ``keep_restricted``.
+totals), ``run_action``, ``accept_unrestricted``, ``keep_restricted``,
+``rule_create``, ``rule_update``, ``rule_delete``, ``rule_accept``, ``rule_pause``
+(in the workspace of the connection and in the one the rule files into) and
+``rule_reorder``.
 """
 
 CAPABILITIES = ("connections",)

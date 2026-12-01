@@ -2,8 +2,9 @@
 
 Everything a connection imports, from a pull or from a webhook, goes through
 :class:`Writer`, so both follow the same rules: the project, level and audience
-of the connection, the top level for items the source restricts, and a flag for
-a person when the source stops restricting one.
+of the connection, or of the routing rule that takes a new item (see
+``syna.connections.routing``), the top level for items the source restricts,
+and a flag for a person when the source stops restricting one.
 
 A run (:func:`run_sync`) holds a lease on its connection so only one runs at a
 time. Items are written in the transaction that persists the next checkpoint,
@@ -24,7 +25,7 @@ from typing import Any
 
 import httpx
 from pydantic import ValidationError
-from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import (
@@ -66,10 +67,14 @@ from syna.connections.models import (
     DeliveryStatus,
     RestrictedItem,
     RestrictionState,
+    RoutedItem,
+    RoutingRule,
     RunStatus,
     RunTrigger,
+    UnroutedItem,
     WebhookDelivery,
 )
+from syna.connections.routing import Destination, Hold, Routes
 from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.content import SourceItem
@@ -245,9 +250,19 @@ class Writer:
     now restricts it. Any other failure raises :class:`NotStored`, so the caller
     rolls back what it has not committed and tries it all again later: nothing
     is skipped for good. The caller owns the transaction.
+
+    With ``routes``, a new item goes where they decide, and one they cannot place yet
+    waits as an unrouted item (counted as skipped); an item already imported keeps its
+    place either way.
     """
 
-    def __init__(self, connection: Connection, top_rank: int, seen_at: datetime) -> None:
+    def __init__(
+        self,
+        connection: Connection,
+        top_rank: int,
+        seen_at: datetime,
+        routes: Routes | None = None,
+    ) -> None:
         self.connection_id = connection.id
         self.workspace_id = connection.workspace_id
         self.project_id = connection.project_id
@@ -256,8 +271,19 @@ class Writer:
         self.source_type = connection.connector_key
         self.top_rank = top_rank
         self.seen_at = seen_at
+        self.routes = routes
         self.counts = Counts()
         self._has_restrictions: bool | None = None
+
+    @classmethod
+    async def of(cls, session: AsyncSession, connection: Connection, seen_at: datetime) -> "Writer":
+        """A writer with the routing rules of the connection, their authors checked."""
+        top_rank = await top_level_rank(session, connection.workspace_id)
+        return cls(connection, top_rank, seen_at, await Routes.load(session, connection))
+
+    async def _top(self, session: AsyncSession, workspace_id: uuid.UUID | None = None) -> int:
+        """The top level now: one added while the import runs is above the one it began with."""
+        return await top_level_rank(session, workspace_id or self.workspace_id)
 
     async def apply(self, session: AsyncSession, event: ItemEvent) -> None:
         self.counts.seen += 1
@@ -287,29 +313,50 @@ class Writer:
         The stored version stays and counts as seen; when the source now restricts the
         item, it goes up at once, so it is never more readable than the source says.
         """
-        item_id = await session.scalar(
-            update(MemoryItem)
-            .where(
-                MemoryItem.connection_id == self.connection_id,
-                MemoryItem.external_id == item.external_id,
+        stored = (
+            await session.execute(
+                update(MemoryItem)
+                .where(
+                    MemoryItem.connection_id == self.connection_id,
+                    MemoryItem.external_id == item.external_id,
+                )
+                .values(last_seen_at=self.seen_at, updated_at=MemoryItem.updated_at)
+                .returning(MemoryItem.id, MemoryItem.workspace_id)
             )
-            .values(last_seen_at=self.seen_at, updated_at=MemoryItem.updated_at)
-            .returning(MemoryItem.id)
-        )
-        if item_id is not None and item.restricted:
-            await self._restrict(session, item_id)
+        ).one_or_none()
+        if stored is not None and item.restricted:
+            await self._restrict(session, stored.id, await self._top(session, stored.workspace_id))
+        if self.routes is not None:
+            await session.execute(
+                update(UnroutedItem)
+                .where(
+                    UnroutedItem.connection_id == self.connection_id,
+                    UnroutedItem.external_id == item.external_id,
+                )
+                .values(
+                    last_seen_at=self.seen_at,
+                    restricted=UnroutedItem.restricted | item.restricted,
+                )
+            )
 
     async def _upsert(self, session: AsyncSession, item: Item, source: SourceItem) -> None:
-        result = await memory.upsert_source_item(
-            session,
-            connection_id=self.connection_id,
-            project_id=self.project_id,
-            level_rank=await self._top(session) if item.restricted else self.level_rank,
-            source_type=self.source_type,
-            item=source,
-            seen_at=self.seen_at,
-            audience_id=self.audience_id,
-        )
+        if self.routes is None:
+            top_rank = await self._top(session)
+            result = await memory.upsert_source_item(
+                session,
+                connection_id=self.connection_id,
+                project_id=self.project_id,
+                level_rank=top_rank if item.restricted else self.level_rank,
+                source_type=self.source_type,
+                item=source,
+                seen_at=self.seen_at,
+                audience_id=self.audience_id,
+            )
+        else:
+            routed = await self._routed(session, self.routes, item, source)
+            if routed is None:
+                return
+            result, top_rank = routed
         if result.outcome is UpsertOutcome.CREATED:
             self.counts.created += 1
         elif result.outcome is UpsertOutcome.UPDATED:
@@ -317,14 +364,107 @@ class Writer:
         else:
             self.counts.skipped += 1
         if item.restricted:
-            await self._restrict(session, result.item.id)
+            await self._restrict(session, result.item.id, top_rank)
         elif await self._any_restriction(session):
             await self._flag_lifted(session, result.item.id)
+
+    async def _routed(
+        self, session: AsyncSession, routes: Routes, item: Item, source: SourceItem
+    ) -> tuple[memory.UpsertResult, int] | None:
+        """Write the item where it is or where the rules send it; None when it waits."""
+        stored = (
+            await session.execute(
+                select(
+                    MemoryItem.workspace_id,
+                    MemoryItem.project_id,
+                    MemoryItem.level_rank,
+                    MemoryItem.audience_id,
+                ).where(
+                    MemoryItem.connection_id == self.connection_id,
+                    MemoryItem.external_id == item.external_id,
+                )
+            )
+        ).one_or_none()
+        if stored is not None:
+            # Imported already: it keeps its place, its level and its audience.
+            result = await memory.upsert_source_item(
+                session,
+                connection_id=self.connection_id,
+                project_id=stored.project_id,
+                level_rank=stored.level_rank,
+                source_type=self.source_type,
+                item=source,
+                seen_at=self.seen_at,
+                audience_id=stored.audience_id,
+            )
+            return result, await self._top(session, stored.workspace_id)
+        decision = await routes.decide(session, source)
+        if isinstance(decision, Hold):
+            await self._hold(session, item, source, decision)
+            return None
+        return await self._create(session, item, source, decision)
+
+    async def _create(
+        self, session: AsyncSession, item: Item, source: SourceItem, destination: Destination
+    ) -> tuple[memory.UpsertResult, int]:
+        top_rank = await self._top(session, destination.workspace_id)
+        result = await memory.upsert_source_item(
+            session,
+            connection_id=self.connection_id,
+            project_id=destination.project_id,
+            level_rank=top_rank if item.restricted else destination.level_rank,
+            source_type=self.source_type,
+            item=source,
+            seen_at=self.seen_at,
+            audience_id=destination.audience_id,
+        )
+        if result.outcome is UpsertOutcome.CREATED:
+            session.add(
+                RoutedItem(
+                    item_id=result.item.id,
+                    connection_id=self.connection_id,
+                    rule_id=destination.rule_id,
+                    via=destination.via,
+                    level_rank=destination.level_rank,
+                )
+            )
+            await session.execute(
+                delete(UnroutedItem).where(
+                    UnroutedItem.connection_id == self.connection_id,
+                    UnroutedItem.external_id == item.external_id,
+                )
+            )
+            await session.flush()
+        return result, top_rank
+
+    async def _hold(
+        self, session: AsyncSession, item: Item, source: SourceItem, hold: Hold
+    ) -> None:
+        """Keep the item out of the memory until a person or a rule files it."""
+        values = {
+            "workspace_id": hold.workspace_id,
+            "rule_id": hold.rule_id,
+            "parent_external_id": source.parent_external_id,
+            "item": source.model_dump(mode="json"),
+            "restricted": item.restricted,
+            "last_seen_at": self.seen_at,
+        }
+        await session.execute(
+            insert(UnroutedItem)
+            .values(connection_id=self.connection_id, external_id=item.external_id, **values)
+            .on_conflict_do_update(
+                index_elements=[UnroutedItem.connection_id, UnroutedItem.external_id],
+                set_={**values, "updated_at": func.now()},
+            )
+        )
+        self.counts.skipped += 1
 
     async def _delete(self, session: AsyncSession, external_id: str, *, prefix: bool) -> None:
         removed = await memory.delete_source_item(
             session, connection_id=self.connection_id, external_id=external_id, prefix=prefix
         )
+        if self.routes is not None:
+            removed += await _drop_unrouted(session, self.connection_id, external_id, prefix=prefix)
         if removed:
             self.counts.deleted += 1
         else:
@@ -337,13 +477,9 @@ class Writer:
             )
         return self._has_restrictions
 
-    async def _top(self, session: AsyncSession) -> int:
-        """The top level now: one added while the import runs is above the one it began with."""
-        return await top_level_rank(session, self.workspace_id)
-
-    async def _restrict(self, session: AsyncSession, item_id: uuid.UUID) -> None:
-        """Keep the item at the top level, whatever level it had before."""
-        await memory.restrict_source_item(session, item_id, await self._top(session))
+    async def _restrict(self, session: AsyncSession, item_id: uuid.UUID, top_rank: int) -> None:
+        """Keep the item at the top level of its workspace, whatever level it had before."""
+        await memory.restrict_source_item(session, item_id, top_rank)
         await session.execute(
             insert(RestrictedItem)
             .values(
@@ -368,6 +504,24 @@ class Writer:
             )
             .values(state=RestrictionState.LIFTED, lifted_at=func.now())
         )
+
+
+async def _drop_unrouted(
+    session: AsyncSession, connection_id: uuid.UUID, external_id: str, *, prefix: bool
+) -> int:
+    """The source deleted an item: what waits of it, and of its children, goes too."""
+    if prefix:
+        own = UnroutedItem.external_id.startswith(external_id, autoescape=True)
+        parent = UnroutedItem.parent_external_id.startswith(external_id, autoescape=True)
+    else:
+        own = UnroutedItem.external_id == external_id
+        parent = UnroutedItem.parent_external_id == external_id
+    dropped = await session.scalars(
+        delete(UnroutedItem)
+        .where(UnroutedItem.connection_id == connection_id, or_(own, parent))
+        .returning(UnroutedItem.id)
+    )
+    return len(dropped.all())
 
 
 def _limit(column: Any) -> int:
@@ -522,7 +676,7 @@ async def pause_unfit_owners(
     async with SessionLocal() as session:
         stmt = select(Connection).where(
             Connection.workspace_id == workspace_id,
-            permissions.active_project(Connection.project_id),
+            permissions.active_tenancy(Connection.workspace_id, Connection.project_id),
             Connection.owner_id.is_not(None),
             Connection.state.in_((ConnectionState.ACTIVE, ConnectionState.ERROR)),
         )
@@ -544,7 +698,7 @@ async def _start(connection_id: uuid.UUID, trigger: RunTrigger, force: bool) -> 
         conditions = [
             Connection.id == connection_id,
             Connection.state == ConnectionState.ACTIVE,
-            permissions.active_project(Connection.project_id),
+            permissions.active_tenancy(Connection.workspace_id, Connection.project_id),
             or_(Connection.lease_until.is_(None), Connection.lease_until < func.now()),
         ]
         if not force:
@@ -703,9 +857,8 @@ async def run_sync(
         return None
     committed = Counts()
     async with SessionLocal() as session:
-        top_rank = await top_level_rank(session, run.connection.workspace_id)
+        writer = await Writer.of(session, run.connection, run.started_at)
         await session.commit()
-        writer = Writer(run.connection, top_rank, run.started_at)
         cursor = run.cursor
         outcome: Problem | _Stop | None = None
         try:
@@ -756,6 +909,12 @@ async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) ->
                     session,
                     connection_id=connection.id,
                     seen_before=connection.full_sync_started_at,
+                )
+                await session.execute(
+                    delete(UnroutedItem).where(
+                        UnroutedItem.connection_id == connection.id,
+                        UnroutedItem.last_seen_at < connection.full_sync_started_at,
+                    )
                 )
                 connection.full_sync_started_at = None
             message = summary_sentence(values)
@@ -925,7 +1084,7 @@ async def due_connections(session: AsyncSession, *, limit: int = 500) -> list[uu
         select(Connection.id, Connection.connector_key)
         .where(
             Connection.state == ConnectionState.ACTIVE,
-            permissions.active_project(Connection.project_id),
+            permissions.active_tenancy(Connection.workspace_id, Connection.project_id),
             Connection.next_sync_at <= func.now(),
             or_(Connection.lease_until.is_(None), Connection.lease_until < func.now()),
         )
@@ -1113,7 +1272,7 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
             delivery.message_code = "connection.delivery.dropped"
             await session.commit()
             return
-        writer = Writer(connection, await top_level_rank(session, connection.workspace_id), _now())
+        writer = await Writer.of(session, connection, _now())
         try:
             async with session.begin_nested():
                 for raw in delivery.events or []:
@@ -1152,7 +1311,7 @@ async def pending_deliveries(session: AsyncSession, older_than: timedelta) -> li
         select(WebhookDelivery.id)
         .join(Connection, Connection.id == WebhookDelivery.connection_id)
         .where(
-            permissions.active_project(Connection.project_id),
+            permissions.active_tenancy(Connection.workspace_id, Connection.project_id),
             WebhookDelivery.status == DeliveryStatus.PENDING,
             WebhookDelivery.created_at < func.now() - older_than,
         )
@@ -1178,10 +1337,16 @@ async def remove_connection(connection_id: uuid.UUID) -> bool:
             return False
         purged = await memory.purge_connection_items(session, connection.id)
         audience_id, workspace_id = connection.audience_id, connection.workspace_id
+        # Audiences of its owner in the other workspaces its rules filed into.
+        audiences = {audience_id} | set(
+            await session.scalars(
+                select(RoutingRule.audience_id).where(RoutingRule.connection_id == connection.id)
+            )
+        )
         await session.delete(connection)
         await session.flush()
-        if audience_id is not None:
-            await delete_audience(session, audience_id)
+        for audience in audiences - {None}:
+            await delete_audience(session, audience)
         await events.emit(
             session,
             "connection.purge",
@@ -1198,7 +1363,7 @@ async def removals_due(session: AsyncSession, older_than: timedelta) -> list[uui
     rows = await session.scalars(
         select(Connection.id).where(
             Connection.remove_requested_at < func.now() - older_than,
-            permissions.active_project(Connection.project_id),
+            permissions.active_tenancy(Connection.workspace_id, Connection.project_id),
         )
     )
     return list(rows)
@@ -1207,7 +1372,7 @@ async def removals_due(session: AsyncSession, older_than: timedelta) -> list[uui
 async def _resume(session: AsyncSession, event: events.Event) -> None:
     connections = select(Connection.id).where(
         Connection.workspace_id == event.workspace_id,
-        permissions.active_project(Connection.project_id),
+        permissions.active_tenancy(Connection.workspace_id, Connection.project_id),
     )
     if event.action == "project.restore":
         connections = connections.where(Connection.project_id == event.target_id)

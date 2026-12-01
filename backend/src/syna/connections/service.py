@@ -51,6 +51,7 @@ from syna.connections.models import (
     ConnectionState,
     RestrictedItem,
     RestrictionState,
+    RoutedItem,
     RunStatus,
     RunTrigger,
 )
@@ -229,7 +230,8 @@ async def get_connection(
         with_for_update={"key_share": True} if lock else None,
         populate_existing=lock,
     )
-    if connection is None:
+    # Instance connections without a project of their own are managed by instance admins.
+    if connection is None or connection.project_id is None:
         raise _not_found()
     workspace = await permissions.get_workspace_access(session, principal, connection.workspace_id)
     if workspace is None:
@@ -418,6 +420,8 @@ async def create_connection(
     project defaults to the default project of the workspace and the level to
     the project's; the caller must edit the project and be cleared for the level.
     """
+    if scope is ConnectionScope.INSTANCE:
+        raise _invalid("Instance connections are created by instance admins")
     minimum = Role.ADMIN if scope is ConnectionScope.SHARED else Role.EDITOR
     await permissions.require_workspace_access(session, principal, workspace_id, minimum)
     connector = _connector(connector_key)
@@ -1239,12 +1243,17 @@ async def _lifted(
 async def accept_unrestricted(
     session: AsyncSession, principal: Principal, connection_id: uuid.UUID, item_id: uuid.UUID
 ) -> MemoryItem:
-    """Lower the item to the level of the connection, through the audited lowering."""
+    """Lower the item to the level it was given, through the audited lowering: the one of
+    the routing rule that filed it, otherwise the one of the connection."""
     permissions.ensure_browser_session(principal)
     connection, restriction = await _lifted(session, principal, connection_id, item_id)
     item, _ = await memory_access.get_manageable(session, principal, item_id)
-    if item.level_rank > connection.level_rank:
-        await memory.lower_level(session, principal, item_id, connection.level_rank)
+    routed = await session.scalar(
+        select(RoutedItem.level_rank).where(RoutedItem.item_id == item_id)
+    )
+    level_rank = connection.level_rank if routed is None else routed
+    if level_rank is not None and item.level_rank > level_rank:
+        await memory.lower_level(session, principal, item_id, level_rank)
     await session.delete(restriction)
     await session.flush()
     await _emit(session, "accept_unrestricted", connection, item_id=item_id)
