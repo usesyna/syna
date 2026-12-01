@@ -106,3 +106,17 @@ it('warns about posting to a channel for every matching imported item', () => {
   expect(within(warning).getByText('For every item imported into Homelab.')).toBeVisible()
   expect(within(warning).getByText('Each run can post to #updates.')).toBeVisible()
 })
+
+it('keeps an existing page as the digest destination while its page is picked', async () => {
+  const user = userEvent.setup()
+  editRule({ type: 'manual' }, defaultAction('digest'))
+  await user.click(screen.getByRole('button', { name: /^Then: .* Change$/ }))
+  const approval = screen.getByRole('switch', { name: 'Wait for approval before publishing' })
+  expect(approval).toBeDisabled()
+
+  await user.click(screen.getByRole('radio', { name: /A page that exists/ }))
+
+  expect(screen.getByRole('radio', { name: /A page that exists/ })).toBeChecked()
+  expect(screen.getByRole('searchbox', { name: 'Find a page by title' })).toBeVisible()
+  expect(approval).toBeEnabled()
+})

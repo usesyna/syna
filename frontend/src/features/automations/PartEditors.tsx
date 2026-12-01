@@ -1009,12 +1009,14 @@ function DigestSettings({ draft, onChange, workspace }: PartEditorProps) {
   const action = draft.action as Extract<Action, { type: 'digest' }>
   const set = (next: typeof action) => onChange({ ...draft, action: next })
   const { channels } = usePostableChannels(workspace, draft.project_id)
+  // An existing page is the choice while its page is being picked, before it has one.
+  const [pickingPage, setPickingPage] = useState(false)
   const where =
     action.target === 'channel'
       ? 'channel'
       : action.per_project
         ? 'perProject'
-        : action.page_id
+        : action.page_id || pickingPage
           ? 'page'
           : 'new'
   return (
@@ -1022,7 +1024,8 @@ function DigestSettings({ draft, onChange, workspace }: PartEditorProps) {
       <OptionList<'new' | 'page' | 'perProject' | 'channel'>
         label={t('editor.digest.where')}
         value={where}
-        onChange={(next) =>
+        onChange={(next) => {
+          setPickingPage(next === 'page')
           set(
             next === 'channel'
               ? {
@@ -1041,7 +1044,7 @@ function DigestSettings({ draft, onChange, workspace }: PartEditorProps) {
                   approval: next === 'page' ? action.approval : null,
                 },
           )
-        }
+        }}
         options={[
           {
             value: 'new',
