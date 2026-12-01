@@ -47,15 +47,30 @@ describe('viewForCopiedBlock', () => {
     expect(client.getQueryData(databaseKeys.blockView('copy'))).toMatchObject({ page_id: 'page' })
   })
 
-  it('keeps a view of the database, or a view there is no longer', async () => {
+  it('keeps a view of the database', async () => {
     const client = new QueryClient()
     fetchMock.mockResolvedValueOnce(json(view('shared', null)))
     expect(await viewForCopiedBlock(client, 'db', 'shared', 'page')).toBe('shared')
-    fetchMock.mockResolvedValueOnce(json({ detail: 'View not found' }, 404))
-    expect(await viewForCopiedBlock(client, 'db', 'gone', 'page')).toBe('gone')
     expect(await viewForCopiedBlock(client, 'db', '', 'page')).toBe('')
+    // Known among the database's views: not even read.
+    client.setQueryData(databaseKeys.detail('db'), { id: 'db', views: [view('listed', null)] })
+    expect(await viewForCopiedBlock(client, 'db', 'listed', 'page')).toBe('listed')
     // Only reads: nothing was created.
-    expect(fetchMock.mock.calls.map(([request]) => request.method)).toEqual(['GET', 'GET'])
+    expect(fetchMock.mock.calls.map(([request]) => request.method)).toEqual(['GET'])
+  })
+
+  it('shares no view it cannot read with the copy', async () => {
+    const client = new QueryClient()
+    // Missing, or the own view of a block the person cannot read: the copy shows the first view.
+    fetchMock.mockResolvedValueOnce(json({ detail: 'View not found' }, 404))
+    expect(await viewForCopiedBlock(client, 'db', 'unknown', 'page')).toBe('')
+    // The own view of a block, of another database than the block shows.
+    client.setQueryData(databaseKeys.blockView('other'), {
+      ...view('other', 'page'),
+      database_id: 'x',
+    })
+    expect(await viewForCopiedBlock(client, 'db', 'other', 'page')).toBe('')
+    expect(fetchMock.mock.calls.map(([request]) => request.method)).toEqual(['GET'])
   })
 
   it('fails rather than sharing the view when reading it fails otherwise', async () => {
