@@ -114,13 +114,16 @@ export function useUpdateSyncedBlock(id: string) {
   })
 }
 
+/** Restores a revision over `baseVersion`, the newest version the person saw: 409 when the
+ * block changed since, so a stale dialog never overwrites what was saved meanwhile. */
 export function useRestoreSyncedBlock(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (revisionId: string) =>
+    mutationFn: ({ revisionId, baseVersion }: { revisionId: string; baseVersion: number }) =>
       unwrap(
         api.POST('/api/v1/synced-blocks/{block_id}/revisions/{revision_id}/restore', {
           params: { path: { block_id: id, revision_id: revisionId } },
+          body: { base_version: baseVersion },
         }),
       ),
     onSuccess: (block) => {

@@ -1,6 +1,7 @@
 import { ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { Button } from '@/components/ui/Button'
 import {
@@ -214,6 +215,12 @@ function RemoveDialog({ onClose, onRemove }: { onClose: () => void; onRemove: ()
 
 function VersionsDialog({ block, onClose }: { block: SyncedBlock; onClose: () => void }) {
   const { t, i18n } = useTranslation('syncedBlocks')
+  const restoreFailure = (error: unknown) =>
+    isApiError(error, 409) && error.code === 'synced_block.version_conflict'
+      ? t('versions.conflict')
+      : isApiError(error, 409) && error.code === 'synced_block.revision_level'
+        ? t('versions.revisionLevel')
+        : errorMessage(error)
   const revisions = useSyncedBlockRevisions(block.id)
   const restore = useRestoreSyncedBlock(block.id)
   const notify = useToast()
@@ -281,18 +288,21 @@ function VersionsDialog({ block, onClose }: { block: SyncedBlock; onClose: () =>
                       size="sm"
                       loading={restore.isPending}
                       onClick={() =>
-                        restore.mutate(current.id, {
-                          onSuccess: () => {
-                            setChosen(0)
-                            notify({ tone: 'success', title: t('versions.restored') })
+                        restore.mutate(
+                          { revisionId: current.id, baseVersion: list[0]!.version },
+                          {
+                            onSuccess: () => {
+                              setChosen(0)
+                              notify({ tone: 'success', title: t('versions.restored') })
+                            },
+                            onError: (error) =>
+                              notify({
+                                tone: 'error',
+                                title: t('versions.restoreFailed'),
+                                description: restoreFailure(error),
+                              }),
                           },
-                          onError: (error) =>
-                            notify({
-                              tone: 'error',
-                              title: t('versions.restoreFailed'),
-                              description: errorMessage(error),
-                            }),
-                        })
+                        )
                       }
                     >
                       {t('versions.restore')}

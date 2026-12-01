@@ -93,6 +93,8 @@
     "restored": "Testo condiviso ripristinato",
     "restoreFailed": "Impossibile ripristinare il testo",
     "failed": "Impossibile caricare le versioni.",
-    "unknownAuthor": "Qualcuno"
+    "unknownAuthor": "Qualcuno",
+    "conflict": "Il blocco è cambiato da quando hai aperto le versioni. Chiudile e riaprile.",
+    "revisionLevel": "Alza il livello di riservatezza della pagina originale per ripristinare questa versione."
   }
 }

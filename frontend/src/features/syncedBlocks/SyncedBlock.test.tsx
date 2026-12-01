@@ -160,3 +160,34 @@ it('turns the content into ordinary blocks and compares revisions line by line',
     changedLines({ title: 'T', lines: ['a', 'c'] }, { title: 'T', lines: ['a', 'b'] }),
   ).toEqual({ removed: ['b'], added: ['c'] })
 })
+
+const revision = (version: number, lines: string[]) => ({
+  id: `revision-${version}`,
+  version,
+  title: block.title,
+  lines,
+  author_name: 'Sara',
+  created_at: '2026-11-20T10:42:00Z',
+})
+
+it('restores an older text over the newest version shown', async () => {
+  const revisions = [revision(3, ['C']), revision(2, ['B']), revision(1, ['A'])]
+  show(
+    (path, method) =>
+      path.endsWith('/revisions')
+        ? Response.json(revisions)
+        : Response.json(method === 'POST' ? { ...block, version: 4 } : block),
+    block,
+  )
+  setSyncedUi('container', { dialog: 'versions' })
+  const versions = await screen.findAllByRole('button', { pressed: false })
+  fireEvent.click(versions[0]!)
+  fireEvent.click(screen.getByRole('button', { name: 'Restore this text' }))
+  await waitFor(() => expect(requests.some((request) => request.method === 'POST')).toBe(true))
+  expect(requests.find((request) => request.method === 'POST')).toEqual({
+    method: 'POST',
+    path: '/api/v1/synced-blocks/block/revisions/revision-2/restore',
+    body: { base_version: 3 },
+  })
+  setSyncedUi('container', { dialog: null })
+})

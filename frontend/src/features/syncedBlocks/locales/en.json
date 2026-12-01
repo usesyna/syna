@@ -93,6 +93,8 @@
     "restored": "Shared text restored",
     "restoreFailed": "The text couldn't be restored",
     "failed": "Couldn't load the versions.",
-    "unknownAuthor": "Someone"
+    "unknownAuthor": "Someone",
+    "conflict": "The block changed since you opened its versions. Close them and open them again.",
+    "revisionLevel": "Raise the confidentiality level of the original page to restore this version."
   }
 }
