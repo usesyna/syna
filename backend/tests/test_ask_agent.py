@@ -579,13 +579,10 @@ async def test_project_starters_send_no_page_data_to_models(
 async def _left_out(agent: ScriptedAgent, actor: Actor, workspace_id: str, call: Call) -> dict:
     """Ask, with a model that calls ``call`` and is given nothing back."""
 
-    def left_out(body: dict) -> Reply:
-        [result] = tool_results(body)
-        assert ask_agent.LEFT_OUT in result
-        return "[NOT_COVERED]"
-
-    agent.script = [("", [call]), left_out]
+    agent.script = [("", [call]), "[NOT_COVERED]"]
     events = await ask_stream(actor.client, "What is in the database?", workspace_id=workspace_id)
+    [given] = tool_results(agent.requests[1])
+    assert ask_agent.LEFT_OUT in given
     assert _events(events, "source") == []
     result = _result(events)
     assert (result["outcome"], result["ceiling_limited"]) == ("not_covered", True)
