@@ -156,20 +156,23 @@ async def _targets(
     if item.audience_id is not None:
         return []
     candidates = await databases.list_databases(session, principal, item.workspace_id)
-    schemas = dict(
-        (
+    schemas = {
+        database_id: (properties, settings)
+        for database_id, properties, settings in (
             await session.execute(
-                select(Database.id, Database.properties).where(
+                select(Database.id, Database.properties, Database.task_settings).where(
                     Database.id.in_([page.id for page in candidates])
                 )
             )
         ).all()
-    )
+    }
     editable: dict[uuid.UUID, bool] = {}
+    placed: dict[tuple[uuid.UUID, int], bool] = {}
     targets = []
     for page in candidates:
-        active = Schema(schemas.get(page.id, [])).active
-        assignee = _first(active, T.PERSON)
+        properties, settings = schemas.get(page.id, ([], {}))
+        active = Schema(properties).active
+        assignee = _assignee(active, settings)
         if assignee is None or _first(active, T.STATUS) is None:
             continue
         if page.project_id not in editable:
@@ -178,11 +181,14 @@ async def _targets(
         if not editable[page.project_id]:
             continue
         level = max(page.level_rank, item.level_rank)
-        if not await _may_receive(session, principal, item, page, level):
+        if (page.project_id, level) not in placed:
+            placed[page.project_id, level] = await _may_receive(
+                session, principal, item, page, level
+            )
+        if not placed[page.project_id, level]:
             continue
-        try:
-            await get_database(session, principal, page.id, Role.EDITOR)
-        except ApiError:
+        found = await pages.find_page(session, principal, page.id)
+        if found is None or not found.access.role.at_least(Role.EDITOR):
             continue
         kind = next(
             (
@@ -214,6 +220,16 @@ async def _targets(
 
 def _first(properties: list[Property], kind: T) -> Property | None:
     return next((prop for prop in properties if prop.type is kind), None)
+
+
+def _assignee(properties: list[Property], settings: dict[str, Any]) -> Property | None:
+    """The person property the database assigns by (the one its tasks are listed from), or
+    else the first one."""
+    people = [prop for prop in properties if prop.type is T.PERSON]
+    configured = settings.get("assigned_property")
+    return next((prop for prop in people if prop.id == configured), None) or (
+        people[0] if people else None
+    )
 
 
 async def _read(

@@ -35,6 +35,37 @@ def fold(name: str) -> str:
     return " ".join(plain.casefold().split())
 
 
+def _section(body: str) -> list[tuple[str, bool]]:
+    """The items of the first level two section "Action items" as ``(text, done)``.
+
+    A line that continues an item (not blank, not another item or a heading) belongs to
+    it: the connector writes the text of an action as the provider gave it.
+    """
+    entries: list[list] = []
+    inside = continuing = False
+    for line in body.splitlines():
+        if heading := _HEADING.match(line):
+            if len(heading.group(1)) > 2:
+                continuing = False
+                continue
+            title = heading.group(2).casefold()
+            # What follows the transcript heading was said, not written by the provider.
+            if inside or title == _TRANSCRIPT:
+                break
+            inside, continuing = title == _ACTIONS, False
+            continue
+        if not inside:
+            continue
+        if match := _LINE.match(line):
+            entries.append([match.group(2), match.group(1) != " "])
+            continuing = True
+        elif continuing and line.strip():
+            entries[-1][0] += " " + line.strip()
+        else:
+            continuing = False
+    return [(text, done) for text, done in entries[:MAX_ACTIONS]]
+
+
 def written_actions(body: str) -> list[Written]:
     """The checklist under the first heading "Action items", in order.
 
@@ -46,23 +77,10 @@ def written_actions(body: str) -> list[Written]:
     """
     found: list[Written] = []
     seen: dict[str, int] = {}
-    inside = False
-    for line in body.splitlines():
-        if heading := _HEADING.match(line):
-            if len(heading.group(1)) > 2:
-                continue
-            title = heading.group(2).casefold()
-            # What follows the transcript heading was said, not written by the provider.
-            if inside or title == _TRANSCRIPT:
-                break
-            inside = title == _ACTIONS
-            continue
-        match = _LINE.match(line) if inside else None
-        if match is None:
-            continue
-        text, bracketed = match.group(2), None
+    for line, done in _section(body):
+        text, bracketed = line, None
         # Told apart by the whole line: two items that differ only in brackets are two.
-        key = fold(text)
+        key = fold(line)
         if named := _TRAILING_NAME.match(text):
             text, bracketed = named.group(1), named.group(2).strip()
         count = seen[key] = seen.get(key, 0) + 1
@@ -71,9 +89,7 @@ def written_actions(body: str) -> list[Written]:
                 id=sha256(f"{count}:{key}".encode()).hexdigest()[:32],
                 text=text,
                 bracketed=bracketed,
-                done=match.group(1) != " ",
+                done=done,
             )
         )
-        if len(found) == MAX_ACTIONS:
-            break
     return found

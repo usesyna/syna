@@ -11,7 +11,7 @@ from syna.memory.content import SourceItem
 from syna.pages.models import ContentDependency
 
 from .conftest import World
-from .database_support import create_database
+from .database_support import add_property, create_database
 from .test_templates import make_preset
 
 BODY = """Meeting on 2026-11-23 at 09:00 UTC, 28 minutes.
@@ -303,3 +303,28 @@ async def test_a_long_action_can_be_approved_under_a_shorter_title(world: World,
         world.editor, item_id, tracker["id"], [{"id": item["id"], "title": item["text"]}]
     )
     assert too_long.status_code == 422
+
+
+async def test_an_action_written_on_several_lines_is_one_item() -> None:
+    written = written_actions(
+        "## Action items\n- [ ] Send the file\n  with the new header (Olivia Owner)\n\n- [ ] Next"
+    )
+    assert [(a.text, a.bracketed) for a in written] == [
+        ("Send the file with the new header", "Olivia Owner"),
+        ("Next", None),
+    ]
+
+
+async def test_the_person_property_a_tracker_assigns_by_is_the_one_filled(world: World, db) -> None:
+    tracker = await create_database(world.owner, world.general, "Plan")
+    reviewer = await add_property(world.owner, tracker, "Reviewer", "person")
+    owner = await add_property(world.owner, tracker, "Owner", "person")
+    await add_property(world.owner, tracker, "State", "status")
+    configured = await world.owner.client.patch(
+        f"/databases/{tracker['id']}", json={"task_settings": {"assigned_property": owner["id"]}}
+    )
+    assert configured.status_code == 200, configured.text
+    item_id = await meeting(db, world.general)
+
+    [target] = (await proposals(world.editor, item_id))["targets"]
+    assert target["assignee_property_id"] == owner["id"] != reviewer["id"]
