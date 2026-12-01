@@ -914,6 +914,8 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
             "page.trash",
             "database_row.bulk_trash",
             "memory_item.trash",
+            # Content changes project, the projects people reach stay the same.
+            "project.moved_imported_items",
         },
     )
 
