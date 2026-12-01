@@ -289,6 +289,12 @@ def upgrade() -> None:
         "(project_id IS NULL) = (level_rank IS NULL) "
         "AND (project_id IS NOT NULL OR scope = 'instance')",
     )
+    op.add_column("connection_deliveries", sa.Column("replay_key", sa.String(length=255)))
+    op.create_unique_constraint(
+        op.f("uq_connection_deliveries_connection_id_replay_key"),
+        "connection_deliveries",
+        ["connection_id", "replay_key"],
+    )
     for table in ("connection_runs", "connection_deliveries"):
         op.add_column(table, sa.Column("reach", postgresql.JSONB(astext_type=sa.Text())))
         op.execute(
@@ -333,6 +339,12 @@ def downgrade() -> None:
         """
     )
     op.drop_column("connection_deliveries", "reach")
+    op.drop_constraint(
+        op.f("uq_connection_deliveries_connection_id_replay_key"),
+        "connection_deliveries",
+        type_="unique",
+    )
+    op.drop_column("connection_deliveries", "replay_key")
     op.drop_column("connection_runs", "reach")
     op.drop_constraint(op.f("ck_connections_default_target"), "connections", type_="check")
     op.drop_constraint(op.f("ck_connections_scope"), "connections", type_="check")

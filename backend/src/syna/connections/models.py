@@ -226,6 +226,7 @@ class WebhookDelivery(Base):
     __tablename__ = "connection_deliveries"
     __table_args__ = (
         UniqueConstraint("connection_id", "delivery_id"),
+        UniqueConstraint("connection_id", "replay_key"),
         Index(None, "connection_id", "created_at"),
         Index(None, "created_at"),
         Index(
@@ -240,6 +241,8 @@ class WebhookDelivery(Base):
     )
     # Identifier given by the source, used to drop a delivery seen before.
     delivery_id: Mapped[str | None] = mapped_column(String(255))
+    # What the source signed, such as a hash of the body: dropped when seen again too.
+    replay_key: Mapped[str | None] = mapped_column(String(255))
     status: Mapped[DeliveryStatus] = mapped_column(string_enum(DeliveryStatus, "status"))
     events: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     event_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))

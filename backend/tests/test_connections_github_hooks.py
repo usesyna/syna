@@ -6,14 +6,19 @@ import uuid
 from typing import Any
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk.testing import MockSource, webhook_request
 
 from syna import net
 from syna.config import get_settings
 from syna.connections import engine
-from syna.connections.models import Connection, ConnectionState
+from syna.connections.models import (
+    Connection,
+    ConnectionState,
+    DeliveryStatus,
+    WebhookDelivery,
+)
 
 from .conftest import World
 from .connection_fakes import items_of, load
@@ -230,3 +235,41 @@ async def test_a_push_reaches_github_enterprise_only_where_the_operator_allows(
     assert allowed.status_code == 202, allowed.text
     await apply_pending(db)
     assert set(await items_of(db, connection["id"])) == {f"{REPO_ID}:file:README.md"}
+
+
+async def test_a_github_delivery_seen_before_is_dropped_before_github_is_asked(
+    world: World, db: AsyncSession, anonymous, guarded: list[MockSource]
+) -> None:
+    guarded.append(github_api("https://api.github.com"))
+    connection = await personal_github(world, db)
+    push = {"ref": "refs/heads/main", "before": C1, "after": C2, "deleted": False}
+    # Received before the replay key was kept: only its GitHub delivery id is recorded.
+    db.add(
+        WebhookDelivery(
+            connection_id=uuid.UUID(connection["id"]),
+            delivery_id="d-1",
+            status=DeliveryStatus.PROCESSED,
+            reach=[],
+        )
+    )
+    await db.commit()
+
+    redelivered = await deliver(anonymous, connection, "push", push, "d-1")
+    assert redelivered.json() == {"status": "duplicate"}
+    assert guarded[-1].requests == []
+
+    # A new push is applied; its signed body under another delivery id is a replay.
+    again = {**push, "pusher": {"name": "octo"}}
+    first = await deliver(anonymous, connection, "push", again, "d-2")
+    assert first.status_code == 202, first.text
+    asked = len(guarded[-1].requests)
+    assert asked
+    replayed = await deliver(anonymous, connection, "push", again, "d-3")
+    assert replayed.json() == {"status": "duplicate"}
+    assert len(guarded[-1].requests) == asked
+    statuses = await db.scalars(
+        select(WebhookDelivery.status)
+        .where(WebhookDelivery.connection_id == uuid.UUID(connection["id"]))
+        .order_by(WebhookDelivery.created_at, WebhookDelivery.id)
+    )
+    assert list(statuses).count(DeliveryStatus.DUPLICATE) == 2

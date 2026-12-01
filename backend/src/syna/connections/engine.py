@@ -19,7 +19,7 @@ import random
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import aclosing, asynccontextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -1501,6 +1501,7 @@ def _delivery_values(result: WebhookResult) -> dict[str, Any]:
         "status": DeliveryStatus.PENDING if pending else DeliveryStatus.PROCESSED,
         "events": [_encode(event) for event in result.events] if pending else None,
         "event_count": len(result.events),
+        "replay_key": result.replay_key[:255] if result.replay_key else None,
         "processed_at": None if pending else func.now(),
         "message": None if pending else "Nothing to import.",
         "message_code": None if pending else "connection.delivery.nothing_to_import",
@@ -1513,12 +1514,33 @@ async def receive_webhook(
     """Authenticate a request with the connector and queue what it carries.
 
     Raises ``WebhookRejectedError`` (and other connector errors) after recording
-    the rejected delivery; the caller commits in every case.
+    the rejected delivery; the caller commits in every case. A delivery whose
+    identifier or replay key was received before is recorded as a duplicate, and the
+    connector may ask whether it is one before doing work for it.
     """
+
+    async def received(delivery_id: str | None, replay_key: str | None) -> bool:
+        keys = [
+            column == key[:255]
+            for column, key in (
+                (WebhookDelivery.delivery_id, delivery_id),
+                (WebhookDelivery.replay_key, replay_key),
+            )
+            if key
+        ]
+        return bool(keys) and bool(
+            await session.scalar(
+                select(exists().where(WebhookDelivery.connection_id == connection.id, or_(*keys)))
+            )
+        )
+
+    request = replace(request, received=received)
+
     delivery = (
         insert(WebhookDelivery)
         .values(connection_id=connection.id, reach=[])
-        .on_conflict_do_nothing(index_elements=["connection_id", "delivery_id"])
+        # Either the identifier or the replay key seen before.
+        .on_conflict_do_nothing()
         .returning(WebhookDelivery.id)
     )
     stored = None
@@ -1541,6 +1563,8 @@ async def receive_webhook(
                         )
                         return await _duplicate_delivery(session, connection.id, count or 0)
                     result = await connector.handle_webhook(ctx, request)
+                    if await received(None, result.replay_key):
+                        return await _duplicate_delivery(session, connection.id, 0)
                     await session.execute(
                         update(WebhookDelivery)
                         .where(WebhookDelivery.id == stored)
