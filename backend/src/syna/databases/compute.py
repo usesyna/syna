@@ -292,10 +292,12 @@ class Used:
 
     def take(self, computer: "Computer") -> None:
         """What the computer used: the rows whose cells or values it gave, those related and
-        rolled up, those filtered on, and the files it named; not what it only preloaded."""
+        rolled up, those filtered on, the page owning the view it ran, and the files it named;
+        not what it only preloaded."""
         for row in computer.consumed.values():
             self.rows[row.id] = (row.project_id, row.level_rank)
         self.rows.update(computer.consumed_subpages)
+        self.rows.update(computer.consumed_pages)
         self.files.update(computer.consumed_files)
 
     async def count(self, session: AsyncSession, matching: Select) -> None:
@@ -327,6 +329,8 @@ class Computer:
         # whose cells or values were given, related or rolled up, and the files named.
         self.consumed: dict[uuid.UUID, RowData] = {}
         self.consumed_subpages: dict[uuid.UUID, tuple[uuid.UUID, int]] = {}
+        # Other pages a result was made from: the page whose block owns the view queried.
+        self.consumed_pages: dict[uuid.UUID, tuple[uuid.UUID, int]] = {}
         self.consumed_files: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = {}
         self.results: dict[tuple[uuid.UUID, str], tuple[bool, Any]] = {}
         # How many related values each rollup cell left out for being of the wrong type.

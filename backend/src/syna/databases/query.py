@@ -1070,22 +1070,25 @@ async def plan_for_reader(
     config: dict[str, Any] = {}
     layout = None
     filter_revision = None
+    owner = None
     if spec.view_id is not None:
         view = await session.get(DatabaseView, spec.view_id)
         if view is None or view.database_id != database.id or view.deleted_at is not None:
             raise not_found("View")
-        # The view of a block in a page is read only by those who read that page.
-        if view.page_id is not None and not await session.scalar(
-            select(
-                exists().where(
+        if view.page_id is not None:
+            # The view of a block in a page is read only by those who read that page, and
+            # what it answers is made from that page too: loaded as a row of the session,
+            # it is in the checks and the provenance of what the call returns.
+            owner = await session.scalar(
+                select(Page).where(
                     Page.id == view.page_id,
                     reader.page_visible(
                         Page.id, Page.project_id, Page.level_rank, Page.audience_id
                     ),
                 )
             )
-        ):
-            raise not_found("View")
+            if owner is None:
+                raise not_found("View")
         layout = view.layout
         config = view.active_config
         filter_revision = view.filter_revision
@@ -1121,6 +1124,8 @@ async def plan_for_reader(
     moment = now or datetime.now(UTC)
     computer = Computer(session, reader, now=moment)
     computer.use_schema(database.id, schema)
+    if owner is not None:
+        computer.consumed_pages[owner.id] = (owner.project_id, owner.level_rank)
     base = rows_select().where(
         Page.parent_id == database.id,
         Page.trashed_at.is_(None),

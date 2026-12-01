@@ -188,6 +188,35 @@ async def test_a_reader_of_the_database_alone_cannot_run_the_view_of_a_hidden_pa
             assert "Ship" not in result.text
 
 
+async def test_what_the_view_of_a_block_answers_is_made_from_its_page_too(
+    world: World, db: AsyncSession
+) -> None:
+    from syna.databases import query
+    from syna.databases.access import get_database
+    from syna.databases.compute import Used
+    from syna.mcp.authorization import Authorization
+    from syna.pages.models import Page
+
+    host = await page(world.editor, world.general, "Host", level_rank=0)
+    tasks = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    await create_row(world.editor, tasks, "Ship")
+    own = await block_view(world.editor, tasks, host["id"])
+    await store(host["id"], view_block(tasks["id"], own["id"]))
+
+    auth = Authorization()
+    auth.track_reads(db)
+    found = await get_database(db, world.editor.principal, uuid.UUID(tasks["id"]))
+    used = Used()
+    result = await query.query(
+        db, world.editor.principal, found, query.QuerySpec(view_id=uuid.UUID(own["id"])), used=used
+    )
+    assert [row["title"] for row in result.rows] == ["Ship"]
+    host_id = uuid.UUID(host["id"])
+    # The page is among the rows the final check reads again, and what the answer is held at.
+    assert (Page, (host_id,)) in auth.loaded
+    assert used.rows[host_id] == (uuid.UUID(world.general), 0)
+
+
 async def test_the_view_leaves_with_its_block_and_comes_back_with_it(
     world: World, db: AsyncSession
 ) -> None:
