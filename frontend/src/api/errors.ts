@@ -76,6 +76,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'models.endpoint_blocked': 'endpointBlocked',
   'auth.cross_site_request': 'crossSite',
   'connection.action_target_not_found': 'actionTargetNotFound',
+  'connection.purge_needs_access': 'purgeNeedsAccess',
   'auth.invalid_code': 'invalidCode',
   'auth.two_step_challenge_invalid': 'challengeExpired',
   'auth.two_step_confirmation_required': 'confirmationRequired',
@@ -183,6 +184,7 @@ type ErrorKey =
   | 'tooLarge'
   | 'endpointBlocked'
   | 'actionTargetNotFound'
+  | 'purgeNeedsAccess'
   | 'invalidCode'
   | 'challengeExpired'
   | 'confirmationRequired'

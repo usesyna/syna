@@ -231,6 +231,7 @@
     "tooLargeLimit": "Questo file è troppo grande per essere caricato: il limite è {{limit}} MB.",
     "endpointBlocked": "Syna non può collegarsi a questo indirizzo. Usa un indirizzo https pubblico, oppure chiedi a un amministratore dell'istanza di consentirlo.",
     "actionTargetNotFound": "Questo elemento non è tra quelli che la fonte ha importato per te. Controlla cosa hai scritto, oppure scegli qualcosa che puoi aprire in Syna.",
+    "purgeNeedsAccess": "Una parte di ciò che questa fonte ha importato è stata spostata in progetti che non puoi modificare. Mantieni gli elementi importati, oppure chiedi a chi modifica quei progetti di rimuovere la connessione.",
     "invalidCode": "Il codice non è corretto. Usa il codice attuale della tua app di autenticazione, oppure un codice di recupero non ancora usato.",
     "challengeExpired": "L'accesso ha impiegato troppo tempo ed è scaduto. Inserisci di nuovo email e password.",
     "confirmationRequired": "Questa modifica richiede un codice aggiornato della tua app di autenticazione.",

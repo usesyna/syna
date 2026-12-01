@@ -231,6 +231,7 @@
     "tooLargeLimit": "This file is too large to upload: the limit is {{limit}} MB.",
     "endpointBlocked": "Syna can't connect to this address. Use a public https address, or ask an instance admin to allow it.",
     "actionTargetNotFound": "This item isn't among what this source imported for you. Check what you typed, or pick something you can open in Syna.",
+    "purgeNeedsAccess": "Some of what this source imported was moved to projects you can't edit. Keep the imported items, or ask someone who edits those projects to remove the connection.",
     "invalidCode": "That code isn't right. Use the current code from your authenticator app, or a recovery code you haven't used yet.",
     "challengeExpired": "This sign-in took too long and has expired. Enter your email and password again.",
     "confirmationRequired": "This change needs a fresh code from your authenticator app.",

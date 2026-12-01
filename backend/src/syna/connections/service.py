@@ -986,6 +986,27 @@ async def retry_connection(
     return connection
 
 
+async def _ensure_can_purge(
+    session: AsyncSession, principal: Principal, connection: Connection
+) -> None:
+    """Its imports may have been moved to projects the caller does not edit: a purge would
+    delete what they cannot manage."""
+    projects = await session.scalars(
+        select(MemoryItem.project_id)
+        .where(MemoryItem.connection_id == connection.id)
+        .distinct()
+        .order_by(MemoryItem.project_id)
+    )
+    for project_id in projects:
+        access = await permissions.get_project_access(session, principal, project_id)
+        if access is None or not access.role.at_least(Role.EDITOR):
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN,
+                "connection.purge_needs_access",
+                "Some imports of this connection are in projects you cannot edit: keep them",
+            )
+
+
 async def delete_connection(
     session: AsyncSession,
     principal: Principal,
@@ -1004,6 +1025,8 @@ async def delete_connection(
         raise _conflict("This connection is already being removed")
     if _running(connection):
         raise _conflict("An import of this connection is running: pause it first")
+    if items == "purge":
+        await _ensure_can_purge(session, principal, connection)
     await _emit(session, "delete", connection, items=items)
     if items == "keep":
         await session.delete(connection)
