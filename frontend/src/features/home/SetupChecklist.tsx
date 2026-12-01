@@ -41,6 +41,7 @@ import { useToast } from '@/lib/toast'
 import { audienceOf, buildChecklist, isSettled, indexingSources } from './checklist'
 import type { Step, StepId } from './checklist'
 import { useReadableItems, useVerifiedAnswer, useWroteContent } from './api'
+import { useFirstPage } from './firstPage'
 import { useChecklistDismissed } from './dismissal'
 import { useProgress } from './progress'
 
@@ -105,6 +106,7 @@ export function SetupChecklist({
   const memberChat = rules.data?.models.find((slot) => slot.slot === 'chat')
   const readable = useReadableItems(workspace.id, ceiling)
   const wrote = useWroteContent(workspace.id, userId, audience !== 'reader')
+  const [firstProject, rememberFirstPage] = useFirstPage(userId, workspace.id)
   const browsed = useProgress(userId, workspace.id, 'browsed')
   const opened = useProgress(userId, workspace.id, 'opened')
   const indexing =
@@ -121,8 +123,8 @@ export function SetupChecklist({
   // With a single destination there is nothing to choose; with several, the picker asks.
   const only = eligible.length === 1 ? eligible[0] : undefined
   const createPage = useCreatePage(only?.id ?? '')
-  // The project holding what the person wrote, if any.
-  const contributed = projects.data?.find((project) => project.id === wrote.data?.projectId)
+  // The project of the page the person wrote from here, if any, as the guide itself saw it created.
+  const contributed = projects.data?.find((project) => project.id === firstProject)
   const all = buildChecklist({
     kind: workspace.kind,
     audience,
@@ -138,8 +140,7 @@ export function SetupChecklist({
         : instance.data?.services?.chat_model,
     sourceCount: connections.data?.length,
     readableItems: readable.data,
-    wroteContent:
-      audience === 'editor' && wrote.data !== undefined ? wrote.data !== null : undefined,
+    wroteContent: audience === 'editor' ? wrote.data : undefined,
     browsed,
     opened,
     indexingSources: indexing,
@@ -248,10 +249,12 @@ export function SetupChecklist({
     createPage.mutate(
       { parent_id: null, title: '', kind: 'doc', private: false },
       {
-        onSuccess: (page) =>
+        onSuccess: (page) => {
+          rememberFirstPage(page.project_id)
           void navigate(pagePaths.page(workspace.slug, only.slug, page.id), {
             state: { created: true },
-          }),
+          })
+        },
         onError: (error) =>
           notify({
             tone: 'error',
@@ -412,6 +415,7 @@ export function SetupChecklist({
           userId={userId}
           current={workspace}
           onClose={() => setChoosing(false)}
+          onPageCreated={rememberFirstPage}
         />
       ) : null}
       {creatingProject ? (

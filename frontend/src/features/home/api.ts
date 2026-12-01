@@ -96,9 +96,8 @@ export function useReadableItems(workspaceId: string, ceiling: number | null | u
 }
 
 /**
- * What the person wrote in the workspace, if anything: a note, a page or a whiteboard is
- * mirrored in the memory with its author. `null` when nothing, else the project it belongs to.
- * Undefined while unknown or when not asked.
+ * Whether the person wrote something in the workspace: a note, a page or a whiteboard is
+ * mirrored in the memory with its author. Undefined while unknown or when not asked.
  */
 export function useWroteContent(workspaceId: string, userId: string, enabled: boolean) {
   return useQuery({
@@ -111,8 +110,7 @@ export function useWroteContent(workspaceId: string, userId: string, enabled: bo
           signal,
         }),
       )
-      const item = result.items[0]
-      return item ? { projectId: item.project_id ?? null } : null
+      return result.items.length > 0
     },
   })
 }

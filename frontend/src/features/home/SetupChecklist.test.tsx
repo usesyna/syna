@@ -63,7 +63,11 @@ function mount(fetcher: (url: URL) => Response, who: Workspace = workspace) {
     const url = new URL(request.url)
     if (request.method === 'POST' && url.pathname.endsWith('/pages')) {
       posted.push(url.pathname)
-      return Response.json({ ...page, project_id: 'notes', parent_id: null })
+      return Response.json({
+        ...page,
+        project_id: url.pathname.split('/')[4],
+        parent_id: null,
+      })
     }
     if (!url.pathname.endsWith('/memory/items')) return fetcher(url)
     const author = url.searchParams.get('author_user_id')
@@ -182,38 +186,75 @@ it('asks across the workspace and takes an editor model from the workspace rules
   }
 })
 
-it('opens Ask in the project of the page the person wrote, else in the workspace', async () => {
+const editorProjects = (url: URL) =>
+  url.pathname.endsWith('/projects')
+    ? Response.json([
+        { ...project, role: 'editor' },
+        { ...notes, role: 'editor' },
+      ])
+    : url.pathname.endsWith('/levels')
+      ? Response.json([{ rank: 0, name: 'Public', slug: 'public' }])
+      : quiet(url)
+
+it('opens Ask in the project of the page written from the guide, kept for next time', async () => {
   await i18n.changeLanguage('en')
-  memory = [
-    { id: 'i1', level_rank: 0, connection_id: null, author_user_id: 'ada', project_id: 'notes' },
-  ]
-  const writer = mount((url) => {
-    if (url.pathname.endsWith('/projects')) return Response.json([project, notes])
-    return quiet(url)
-  })
+  memory = [{ id: 'i1', level_rank: 0, connection_id: null, author_user_id: 'grace' }]
+  const writer = mount(editorProjects, editor)
+  try {
+    // A page written elsewhere, or none, leaves the question on the whole workspace.
+    expect(await screen.findByRole('link', { name: /Open Ask/ })).toHaveAttribute(
+      'href',
+      '/w/studio/ask',
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Write a page/ }))
+    fireEvent.click(await screen.findByRole('radio', { name: /Notes/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Create page' }))
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: /Open Ask/ })).toHaveAttribute(
+        'href',
+        '/w/studio/ask?project=notes',
+      ),
+    )
+  } finally {
+    writer()
+  }
+  const later = mount(editorProjects, editor)
   try {
     expect(await screen.findByRole('link', { name: /Open Ask/ })).toHaveAttribute(
       'href',
       '/w/studio/ask?project=notes',
     )
   } finally {
-    writer()
+    later()
   }
-  memory = [
-    { id: 'i2', level_rank: 0, connection_id: null, author_user_id: 'grace', project_id: 'notes' },
-  ]
-  const other = mount((url) => {
-    if (url.pathname.endsWith('/projects')) return Response.json([project, notes])
-    return quiet(url)
-  })
+})
+
+it('keeps the project of a page started at once, and not for another person', async () => {
+  await i18n.changeLanguage('en')
+  memory = [{ id: 'i1', level_rank: 0, connection_id: null, author_user_id: 'grace' }]
+  // Only one project takes pages from this editor: the page starts there without asking.
+  const only = (url: URL) =>
+    url.pathname.endsWith('/projects')
+      ? Response.json([
+          { ...notes, role: 'editor', default_level_rank: 3 },
+          { ...project, role: 'editor' },
+        ])
+      : quiet(url)
+  const writer = mount(only, editor)
   try {
-    expect(await screen.findByRole('link', { name: /Open Ask/ })).toHaveAttribute(
-      'href',
-      '/w/studio/ask',
+    fireEvent.click(await screen.findByRole('button', { name: /Write a page/ }))
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: /Open Ask/ })).toHaveAttribute(
+        'href',
+        '/w/studio/ask?project=general',
+      ),
     )
   } finally {
-    other()
+    writer()
   }
+  expect(localStorage.getItem('syna.setup-first-page.ada.studio')).toBe('general')
+  expect(localStorage.getItem('syna.setup-first-page.grace.studio')).toBeNull()
+  expect(localStorage.getItem('syna.setup-first-page.ada.other')).toBeNull()
 })
 
 const turn = (sources: { state: string }[]) => ({

@@ -50,6 +50,7 @@ export function CreateDestination({
   userId,
   current,
   onClose,
+  onPageCreated,
 }: {
   initial: CreateKind
   workspaces: Workspace[]
@@ -57,6 +58,8 @@ export function CreateDestination({
   userId: string
   current: Workspace
   onClose: () => void
+  /** A page was created: the project it went to. */
+  onPageCreated?: (projectId: string) => void
 }) {
   const { t } = useTranslation('sidebar')
   const navigate = useNavigate()
@@ -130,6 +133,7 @@ export function CreateDestination({
         {
           onSuccess: (result) => {
             remember(project.id)
+            onPageCreated?.(result.project_id)
             onClose()
             void navigate(pagePaths.page(ws.slug, project.slug, result.id), {
               state: { created: true },
