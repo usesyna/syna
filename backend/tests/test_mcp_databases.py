@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 import uuid
+from collections.abc import Sequence
 
 import pytest
 from sqlalchemy import select
@@ -1814,9 +1815,10 @@ async def test_the_related_rows_a_view_names_are_held_and_checked_again(
     assert read.error is None, read.error and read.error.message
     assert read.computed[(Page, (internal,))]["level_rank"] == 10
 
-    async def raise_row(call: tools.Call, outcome: tools.Outcome) -> None:
+    async def raise_row(call: tools.Call, outcome: tools.Outcome) -> Sequence[content.Guide]:
         raised = await world.owner.client.put(f"/pages/{internal}/level", json={"level_rank": 20})
         assert raised.status_code == 200, raised.text
+        return ()
 
     refused = await invoke(principal, tools.MCP, "get_database", arguments, after=raise_row)
     assert refused.outcome is None
@@ -1857,13 +1859,15 @@ async def test_the_pages_a_page_cell_names_are_checked_again_before_the_answer_l
         assert read.error is None, read.error and read.error.message
         assert handbook["id"] in json.dumps(read.outcome.data, default=str)
 
-    async def raise_page(call: tools.Call, outcome: tools.Outcome) -> None:
+    async def raise_page(call: tools.Call, outcome: tools.Outcome) -> Sequence[content.Guide]:
         raised = await owner.client.put(f"/pages/{handbook['id']}/level", json={"level_rank": 20})
         assert raised.status_code == 200, raised.text
+        return ()
 
-    async def trash_page(call: tools.Call, outcome: tools.Outcome) -> None:
+    async def trash_page(call: tools.Call, outcome: tools.Outcome) -> Sequence[content.Guide]:
         trashed = await owner.client.delete(f"/pages/{handbook['id']}")
         assert trashed.status_code == 204, trashed.text
+        return ()
 
     lowered = {"level_rank": 0, "confirm_lowering": True}
     for change, restore in ((raise_page, lowered), (trash_page, None)):
