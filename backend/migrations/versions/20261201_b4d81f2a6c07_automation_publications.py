@@ -1,7 +1,7 @@
 """Keep the digests a rule prepares until their approver approves them.
 
 Revision ID: b4d81f2a6c07
-Revises: 7c2e4b9a1d35
+Revises: 482b5b0efb85
 """
 
 from collections.abc import Sequence
