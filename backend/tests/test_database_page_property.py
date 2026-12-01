@@ -672,3 +672,39 @@ async def test_a_copy_takes_every_stored_link_past_what_one_chooses_at_a_time(
     assert copied.status_code in (200, 201), copied.text
     copy = await get_row(owner, {"id": copied.json()["id"]})
     assert [item["id"] for item in copy["values"][key]] == stored
+
+
+async def test_a_csv_preview_counts_a_cell_the_import_would_refuse(world: World) -> None:
+    owner = world.owner
+    source = await create_database(owner, world.general, "Tasks", level_rank=0)
+    target = await create_database(owner, world.general, "Copy", level_rank=0)
+    key = (await add_property(owner, source, "Docs", "page"))["id"]
+    copied_key = (await add_property(owner, target, "Docs", "page"))["id"]
+    named = [
+        (await page(owner, world.general, f"Note {index}", level_rank=20 if index < 100 else 0))[
+            "id"
+        ]
+        for index in range(101)
+    ]
+    full = await create_row(owner, source, "Full")
+    await update_row(owner, full, {key: named[:100]})
+    await update_row(owner, await create_row(owner, source, "One"), {key: named[:1]})
+    # More pages than one chooses at a time: the editor adds one to those hidden from it.
+    await update_row(world.editor, full, {key: named[100:]})
+    exported = (await owner.client.get(f"/databases/{source['id']}/export")).text
+
+    preview = await owner.client.post(
+        f"/databases/{target['id']}/import", json={"csv": exported, "dry_run": True}
+    )
+    assert preview.status_code == 200, preview.text
+    column = next(item for item in preview.json()["columns"] if item["name"] == "Docs")
+    assert column["invalid"] == 1
+    done = await owner.client.post(
+        f"/databases/{target['id']}/import", json={"csv": exported, "dry_run": False}
+    )
+    assert done.status_code == 200, done.text
+    cells = {
+        row["title"]: [item["id"] for item in row["values"][copied_key]]
+        for row in (await run_query(owner, target))["rows"]
+    }
+    assert cells == {"Full": [], "One": named[:1]}

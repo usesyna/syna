@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,6 +40,7 @@ from syna.databases.properties import (
     Property,
     PropertyType,
     Schema,
+    clean_value,
     invalid,
     parse_text,
 )
@@ -288,6 +290,22 @@ async def _page_lookup(
     return lambda label: lookup.get(label.casefold())
 
 
+def _read_cell(
+    prop: Property, text: str, lookup: Callable[[str], str | None] | None
+) -> tuple[Any, bool]:
+    """A cell read as the import writes it: a value the property takes from no one (more
+    pages than one chooses at a time, a title too long) is not read, in the preview as in
+    the import, instead of failing the whole import."""
+    value, ok = parse_text(prop, text, lookup)
+    if not ok:
+        return value, False
+    try:
+        clean_value(prop, value)
+    except HTTPException:
+        return None, False
+    return value, True
+
+
 def _option_names(prop: Property, cells: list[str]) -> list[str]:
     """Names in the cells that are not options of the property yet."""
     known = {option["name"].casefold() for option in prop.options}
@@ -373,7 +391,7 @@ async def import_csv(
             lookups[column.name] = await _page_lookup(session, principal, found.page.project_id)
         for cell in cells:
             try:
-                _, valid = parse_text(prop, cell, lookups.get(column.name))
+                _, valid = _read_cell(prop, cell, lookups.get(column.name))
             except AmbiguousPerson as error:
                 if not dry_run:
                     raise
@@ -419,7 +437,7 @@ async def import_csv(
             if column.action == "skip":
                 continue
             prop = schema.require(column.property_id or "")
-            value, ok = parse_text(prop, record[index], lookups.get(column.name))
+            value, ok = _read_cell(prop, record[index], lookups.get(column.name))
             if not ok:
                 continue
             if prop.type is T.TITLE:
