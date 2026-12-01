@@ -80,6 +80,35 @@ def _editable(found: Found) -> None:
     permissions.ensure_role(found.source.access, Role.EDITOR)
 
 
+def _moved() -> ApiError:
+    return ApiError(
+        409, "synced_block.source_moved", "The original page was moved in the meantime: try again"
+    )
+
+
+async def _lock_source(session: AsyncSession, principal: Principal, source: Page) -> None:
+    """Hold the locks a move, a trash or a level change of the original and a change of the
+    caller's grants take, until the transaction ends: the caller's grants first, then the
+    original's project, as every content write does (``pages.lock_for_content``)."""
+    await permissions.lock_membership(session, principal, source.workspace_id)
+    if not await permissions.lock_active_tenancy(session, source.workspace_id, source.project_id):
+        raise _not_found()
+
+
+async def _for_change(session: AsyncSession, principal: Principal, block_id: uuid.UUID) -> Found:
+    """The block to change, checked again once its original is locked (:func:`_lock_source`),
+    the block row last: nothing that would take the original from the caller runs between
+    the check and the commit of the change."""
+    found = await find(session, principal, block_id)
+    _editable(found)
+    await _lock_source(session, principal, found.source.page)
+    fresh = await find(session, principal, block_id, lock=True)
+    _editable(fresh)
+    if fresh.source.page.project_id != found.source.page.project_id:
+        raise _moved()
+    return fresh
+
+
 async def _record(
     session: AsyncSession, block: SyncedBlock, source: Page, author_id: uuid.UUID
 ) -> None:
@@ -101,6 +130,11 @@ async def create(
     """A synced block whose original is the page, which the caller must be able to edit."""
     require_enabled()
     source = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
+    await _lock_source(session, principal, source.page)
+    fresh = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
+    if fresh.page.project_id != source.page.project_id:
+        raise _moved()
+    source = fresh
     if source.page.kind is not PageKind.DOC:
         raise ApiError(
             409, "synced_block.not_a_document", "Synced blocks are made on document pages"
@@ -130,8 +164,7 @@ async def update(
     base_version: int,
 ) -> Found:
     """Change the content everywhere it is shown; the caller must be able to edit the original."""
-    found = await find(session, principal, block_id, lock=True)
-    _editable(found)
+    found = await _for_change(session, principal, block_id)
     return await _write(session, principal, found, title, lines, base_version)
 
 
@@ -176,8 +209,7 @@ async def restore(
 ) -> Found:
     """Write the content of an earlier revision as a new change over ``base_version``, the
     version the caller saw: 409 when the block changed since."""
-    found = await find(session, principal, block_id, lock=True)
-    _editable(found)
+    found = await _for_change(session, principal, block_id)
     revision = await session.scalar(
         _readable_revisions(principal, found).where(SyncedBlockRevision.id == revision_id)
     )

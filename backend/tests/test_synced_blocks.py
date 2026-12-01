@@ -1,18 +1,21 @@
 """Synced blocks: read through their original page, never copied into the pages showing them."""
 
+import asyncio
 import uuid
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
+from syna.db import SessionLocal
 from syna.mcp import content as mcp_content
 from syna.pages import document
 from syna.pages.markdown import page_content_to_markdown
 from syna.pages.models import Page
 from syna.sharing.limits import public_limiter
+from syna.workspaces.models import Project
 
 from .conftest import Actor, Api, World
 from .test_exports import build, download, request
@@ -268,3 +271,33 @@ async def test_revisions_keep_the_level_they_were_written_at(world: World, enabl
         f"{url}/revisions/{revisions[1]['id']}/restore", json={"base_version": 2}
     )
     assert hidden.status_code in (403, 404)
+
+
+async def test_a_change_waits_for_a_move_or_trash_of_the_original_and_sees_it(
+    world: World, enabled: None
+) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=10)
+    block = await make(world.editor, origin["id"])
+    url = f"/synced-blocks/{block['id']}"
+    async with SessionLocal() as other:
+        # What a trash of the page holds while it commits: the lock of its project's tree.
+        await other.execute(
+            select(Project.id).where(Project.id == world.general).with_for_update(key_share=True)
+        )
+        await other.execute(
+            update(Page).where(Page.id == origin["id"]).values(trashed_at=func.now())
+        )
+        save = asyncio.create_task(
+            world.editor.client.put(
+                url, json={"title": "Status", "lines": ["Late"], "base_version": 1}
+            )
+        )
+        await asyncio.sleep(0.5)
+        assert not save.done()
+        await other.commit()
+    response = await save
+    assert response.status_code == 404
+    async with SessionLocal() as session:
+        await session.execute(update(Page).where(Page.id == origin["id"]).values(trashed_at=None))
+        await session.commit()
+    assert (await world.editor.client.get(url)).json()["lines"] == [SECRET]
