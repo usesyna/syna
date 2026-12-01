@@ -572,7 +572,7 @@
   },
   "restricted": {
     "title": "No longer restricted at the source",
-    "lead": "The source stopped restricting these items. Syna keeps them at {{top}} until you decide: lower them to {{level}} like the rest, or keep them where they are.",
+    "lead": "The source stopped restricting these items. Syna keeps them at the top level of their workspace until you decide: lower each to the level it was given where it is, or keep it as it is.",
     "empty": "Nothing to decide.",
     "untitled": "Untitled item",
     "lifted": "Restriction lifted",
@@ -582,7 +582,9 @@
     "done": {
       "accept": "“{{title}}” lowered",
       "keep": "“{{title}}” stays restricted"
-    }
+    },
+    "in": "In",
+    "reviewed": "Mark as reviewed"
   },
   "actions": {
     "title": "Actions",

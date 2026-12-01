@@ -5,7 +5,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
-import { useProjects } from '@/api/hooks'
+import { useLevels, useProjects, useWorkspaces } from '@/api/hooks'
 import type { Level, Project } from '@/api/hooks'
 import { ChoiceList } from '@/components/ChoiceList'
 import { FormAlert } from '@/components/FormAlert'
@@ -54,6 +54,7 @@ import { sourcePaths } from './paths'
 import { SchemaForm, SecretForm, secretPayload } from './SchemaForm'
 import { fieldsOf, initialValues, stableJson, toPayload, validate } from './formModel'
 import type { FieldError, FormValues } from './formModel'
+import { Destination } from './Routing'
 import { IntervalSelect } from './SetupSteps'
 import { AudiencePanel, TargetFields, assignableLevels } from './target'
 import type { Target } from './target'
@@ -282,20 +283,14 @@ export function DeliveriesSection({
 
 export function RestrictedSection({
   connection,
-  levels,
   items,
 }: {
   connection: Connection
-  levels: Level[]
   items: UnrestrictedItem[]
 }) {
   const { t } = useTranslation('sources')
-  const { t: tCommon } = useTranslation()
   const queryClient = useQueryClient()
   const notify = useToast()
-  const now = useNow()
-  const target = levels.find((level) => level.rank === connection.level_rank)
-  const top = levels.at(-1)
   const decide = useMutation({
     mutationFn: ({ item, decision }: { item: UnrestrictedItem; decision: 'accept' | 'keep' }) =>
       decideUnrestricted(connection.id, item.item_id, decision),
@@ -313,11 +308,9 @@ export function RestrictedSection({
       notify({ tone: 'error', title: t('restricted.failed'), description: errorMessage(error) })
     },
   })
-  const targetName = target ? levelName(target, tCommon) : String(connection.level_rank ?? '')
-  const topName = top ? levelName(top, tCommon) : ''
   return (
     <section aria-labelledby="restricted-title">
-      <SectionTitle lead={t('restricted.lead', { top: topName, level: targetName })}>
+      <SectionTitle lead={t('restricted.lead')}>
         <span id="restricted-title">{t('restricted.title')}</span>
       </SectionTitle>
       {items.length === 0 ? (
@@ -325,49 +318,74 @@ export function RestrictedSection({
       ) : (
         <ul className="border-t border-border">
           {items.map((item) => (
-            <li
+            <RestrictedRow
               key={item.item_id}
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-3"
-            >
-              <div className="grid min-w-0 flex-1 basis-60 gap-0.5">
-                {item.url ? (
-                  <a
-                    href={item.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline"
-                  >
-                    <span className="truncate">{item.title ?? t('restricted.untitled')}</span>
-                    <ExternalLink aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
-                  </a>
-                ) : (
-                  <span className="truncate font-medium">
-                    {item.title ?? t('restricted.untitled')}
-                  </span>
-                )}
-                {item.lifted_at ? (
-                  <span className="text-xs text-fg-subtle">
-                    {t('restricted.lifted')} <When value={item.lifted_at} now={now} />
-                  </span>
-                ) : null}
-              </div>
-              <div className="flex gap-2">
-                <Button size="sm" onClick={() => decide.mutate({ item, decision: 'keep' })}>
-                  {t('restricted.keep', { level: topName })}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => decide.mutate({ item, decision: 'accept' })}
-                >
-                  {t('restricted.accept', { level: targetName })}
-                </Button>
-              </div>
-            </li>
+              item={item}
+              onDecide={(decision) => decide.mutate({ item, decision })}
+            />
           ))}
         </ul>
       )}
     </section>
+  )
+}
+
+/** One item to decide on, with where it is and the level accepting lowers it to. */
+function RestrictedRow({
+  item,
+  onDecide,
+}: {
+  item: UnrestrictedItem
+  onDecide: (decision: 'accept' | 'keep') => void
+}) {
+  const { t } = useTranslation('sources')
+  const { t: tCommon } = useTranslation()
+  const now = useNow()
+  // Routing may have filed it in another workspace: its levels are that workspace's.
+  const known = useWorkspaces().some((workspace) => workspace.id === item.workspace_id)
+  const levels = useLevels(known ? item.workspace_id : undefined).data ?? []
+  const name = (rank: number) => {
+    const level = levels.find((entry) => entry.rank === rank)
+    return level ? levelName(level, tCommon) : String(rank)
+  }
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-3">
+      <div className="grid min-w-0 flex-1 basis-60 gap-0.5">
+        {item.url ? (
+          <a
+            href={item.url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline"
+          >
+            <span className="truncate">{item.title ?? t('restricted.untitled')}</span>
+            <ExternalLink aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
+          </a>
+        ) : (
+          <span className="truncate font-medium">{item.title ?? t('restricted.untitled')}</span>
+        )}
+        <span className="text-xs text-fg-subtle">
+          {t('restricted.in')}{' '}
+          <Destination workspaceId={item.workspace_id} projectId={item.project_id} />
+          {item.lifted_at ? (
+            <>
+              {' · '}
+              {t('restricted.lifted')} <When value={item.lifted_at} now={now} />
+            </>
+          ) : null}
+        </span>
+      </div>
+      <div className="flex gap-2">
+        <Button size="sm" onClick={() => onDecide('keep')}>
+          {t('restricted.keep', { level: name(item.level_rank) })}
+        </Button>
+        <Button size="sm" variant="primary" onClick={() => onDecide('accept')}>
+          {item.proposed_level_rank === null
+            ? t('restricted.reviewed')
+            : t('restricted.accept', { level: name(item.proposed_level_rank) })}
+        </Button>
+      </div>
+    </li>
   )
 }
 

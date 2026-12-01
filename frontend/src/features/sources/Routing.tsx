@@ -71,7 +71,7 @@ function useClauseText() {
 }
 
 /** Where a rule files: "Acme / Syna", or a workspace the person is not in. */
-function Destination({
+export function Destination({
   workspaceId,
   projectId,
 }: {

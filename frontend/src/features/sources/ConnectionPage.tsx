@@ -291,11 +291,7 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
           ) : null}
           {tabs.includes('review') ? (
             <TabsContent value="review" className="pt-6">
-              <RestrictedSection
-                connection={connection}
-                levels={levels}
-                items={unrestricted.data ?? []}
-              />
+              <RestrictedSection connection={connection} items={unrestricted.data ?? []} />
             </TabsContent>
           ) : null}
           {tabs.includes('actions') && connector ? (

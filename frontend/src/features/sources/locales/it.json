@@ -572,7 +572,7 @@
   },
   "restricted": {
     "title": "Non più riservati nella fonte",
-    "lead": "La fonte ha tolto la riservatezza a questi elementi. Syna li tiene a {{top}} finché non decidi: abbassarli a {{level}} come gli altri, oppure lasciarli dove sono.",
+    "lead": "La fonte ha tolto la riservatezza a questi elementi. Syna li tiene al livello più alto del loro spazio finché non decidi: abbassare ciascuno al livello che aveva dove si trova, oppure lasciarlo com'è.",
     "empty": "Niente da decidere.",
     "untitled": "Elemento senza titolo",
     "lifted": "Restrizione rimossa",
@@ -582,7 +582,9 @@
     "done": {
       "accept": "«{{title}}» abbassato",
       "keep": "«{{title}}» resta riservato"
-    }
+    },
+    "in": "In",
+    "reviewed": "Segna come visto"
   },
   "actions": {
     "title": "Azioni",
