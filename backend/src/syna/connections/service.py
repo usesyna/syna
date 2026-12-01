@@ -35,7 +35,7 @@ from syna import events, jobs, permissions
 from syna.audiences.preview import project_readers
 from syna.audiences.service import create_audience
 from syna.config import get_settings
-from syna.connections import engine, registry, tasks
+from syna.connections import engine, registry, routing, tasks
 from syna.connections.errors import (
     FROM_CONNECTOR,
     ConnectionFailure,
@@ -54,6 +54,8 @@ from syna.connections.models import (
     RestrictedItem,
     RestrictionState,
     RoutedItem,
+    RouteState,
+    RoutingRule,
     RunStatus,
     RunTrigger,
 )
@@ -597,6 +599,16 @@ async def _retarget(
     if private and not was_private:
         audience = await create_audience(session, connection.workspace_id, [connection.owner_id])
         connection.audience_id = audience.id
+        # Its rules that file for the project stop at once: what they take waits.
+        for rule in await session.scalars(
+            select(RoutingRule)
+            .where(RoutingRule.connection_id == connection.id, RoutingRule.audience_id.is_(None))
+            .order_by(RoutingRule.id)
+            .with_for_update()
+        ):
+            problem = routing.privacy_problem(rule, connection)
+            if problem is not None and rule.state is not RouteState.PAUSED:
+                await routing.pause_rule(session, connection, rule, problem)
     elif not private:
         connection.audience_id = None
     metadata = {

@@ -24,13 +24,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Self
 
+from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.auth.models import User
-from syna.auth.principal import principal_of_user
+from syna.auth.principal import Principal, principal_of_user
 from syna.connections.errors import Sentence
 from syna.connections.models import (
     Connection,
@@ -216,10 +217,25 @@ class _Loaded:
     destination: Destination | None
 
 
+def privacy_problem(rule: RoutingRule, connection: Connection) -> Sentence | None:
+    """A rule that would publish what a private personal connection keeps for its owner."""
+    if connection.audience_id is not None and rule.audience_id is None:
+        return Sentence(
+            "connection.rule.not_private",
+            "Paused because the connection keeps what it imports private and this rule "
+            "would share it with the project.",
+        )
+    return None
+
+
 async def rule_problem(
     session: AsyncSession, rule: RoutingRule, connection: Connection
 ) -> Sentence | None:
-    """Why the rule can no longer file what it takes, or None."""
+    """Why the rule can no longer file what it takes, or None.
+
+    Its author must still manage the connection the items come from, and still
+    administer the project they go to at the rule's level: losing either pauses it.
+    """
     if rule.project_id is None:
         return Sentence(
             "connection.rule.project_gone", "Paused because its project no longer exists."
@@ -230,25 +246,47 @@ async def rule_problem(
             "connection.rule.below_connection_level",
             "Paused because it files below the level of the connection.",
         )
+    problem = privacy_problem(rule, connection)
+    if problem is not None:
+        return problem
     active = rule.created_by_id is not None and await session.scalar(
         select(User.is_active).where(User.id == rule.created_by_id)
     )
-    access = None
-    if active:
-        assert rule.created_by_id is not None
-        access = await permissions.get_project_access(
-            session, await principal_of_user(session, rule.created_by_id), rule.project_id
+    if not active:
+        return _cannot_file()
+    assert rule.created_by_id is not None
+    author = await principal_of_user(session, rule.created_by_id)
+    if not await _manages(session, author, connection):
+        return Sentence(
+            "connection.rule.author_cannot_manage",
+            "Paused because its author no longer manages the connection.",
         )
+    access = await permissions.get_project_access(session, author, rule.project_id)
     if (
         access is None
         or not access.role.at_least(Role.ADMIN)
         or access.clearance_rank < rule.level_rank
     ):
-        return Sentence(
-            "connection.rule.author_cannot_file",
-            "Paused because its author can no longer file into the target project at this level.",
-        )
+        return _cannot_file()
     return None
+
+
+def _cannot_file() -> Sentence:
+    return Sentence(
+        "connection.rule.author_cannot_file",
+        "Paused because its author can no longer file into the target project at this level.",
+    )
+
+
+async def _manages(session: AsyncSession, author: Principal, connection: Connection) -> bool:
+    """Whether the author of a rule still manages the connection, as the service decides."""
+    from syna.connections import service  # The service imports the engine, which imports this.
+
+    try:
+        await service.get_connection(session, author, connection.id, manage=True)
+    except HTTPException:
+        return False
+    return True
 
 
 async def audit(

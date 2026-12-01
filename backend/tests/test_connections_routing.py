@@ -387,7 +387,8 @@ async def test_a_rule_whose_author_lost_access_pauses_and_holds_what_it_takes(
     assert waiting.item["title"] == "Item 1"
     paused = await db.get(RoutingRule, uuid.UUID(rule["id"]), populate_existing=True)
     assert paused.state is RouteState.PAUSED
-    assert paused.state_message_code == "connection.rule.author_cannot_file"
+    # No longer an admin of the workspace: it manages neither the connection nor General.
+    assert paused.state_message_code == "connection.rule.author_cannot_manage"
 
     # Saved again by someone who may: it files again, the waiting item first.
     response = await world.owner.client.patch(
@@ -564,6 +565,88 @@ async def test_a_change_of_a_rule_locks_its_connection_before_the_rule(
         await holder.rollback()
     response = await task
     assert response.status_code in (200, 204), response.text
+
+
+async def test_making_a_personal_connection_private_pauses_its_rules_that_share(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/connections",
+        json={
+            "connector": "fake",
+            "name": "Mine",
+            "scope": "personal",
+            "private": False,
+            "secrets": {"token": TOKEN},
+        },
+    )
+    assert response.status_code == 201, response.text
+    connection_id = uuid.UUID(response.json()["id"])
+    await service.activate(db, world.owner.principal, connection_id)
+    await db.commit()
+    url = f"/connections/{connection_id}/routing-rules"
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.secret
+    )
+    assert rule["private"] is False
+
+    response = await world.owner.client.patch(
+        f"/connections/{connection_id}", json={"private": True}
+    )
+    assert response.status_code == 200, response.text
+    listed = (await world.owner.client.get(url)).json()
+    assert [(found["state"], found["state_message_code"]) for found in listed] == [
+        ("paused", "connection.rule.not_private")
+    ]
+
+    await sync(connection_id)
+
+    # Not published to the project, and not sent on to the private default either.
+    assert await items_of(db, connection_id) == {}
+    assert str((await held(db))["1"].rule_id) == rule["id"]
+
+    # Saved again, it files for the owner alone.
+    response = await world.owner.client.patch(f"{url}/{rule['id']}", json={})
+    assert response.status_code == 200, response.text
+    assert (response.json()["state"], response.json()["private"]) == ("active", True)
+    scenario.pages.append([item(1, labels=("ops",), title="Again")])
+    await sync(connection_id)
+    stored = (await items_of(db, connection_id))["1"]
+    assert stored.audience_id is not None
+
+
+async def test_a_rule_pauses_when_its_author_no_longer_manages_the_connection(
+    db: AsyncSession, world: World, api, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+    both = await api.join(world.owner, world.acme, "both@example.com", role="admin")
+    await api.add(world.owner, world.other, both, role="admin")
+    rule = await add_rule(
+        both, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    assert rule["state"] == "active"
+    # No longer an admin where the items come from, still one where they go.
+    await db.execute(
+        update(WorkspaceMember)
+        .where(
+            WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+            WorkspaceMember.user_id == both.id,
+        )
+        .values(role=Role.EDITOR)
+    )
+    await db.commit()
+
+    await sync(connection_id)
+
+    assert await items_of(db, connection_id) == {}
+    assert set(await held(db)) == {"1"}
+    paused = await db.get(RoutingRule, uuid.UUID(rule["id"]), populate_existing=True)
+    assert (paused.state, paused.state_message_code) == (
+        RouteState.PAUSED,
+        "connection.rule.author_cannot_manage",
+    )
 
 
 # --- Instance connections ---------------------------------------------------

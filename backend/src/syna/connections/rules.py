@@ -266,7 +266,8 @@ async def update_rule(
         level_rank = rule.level_rank
     private = changes.get("private")
     if private is None and project_id == rule.project_id:
-        private = rule.audience_id is not None
+        # A connection made private since keeps its rules private when they are saved again.
+        private = rule.audience_id is not None or connection.audience_id is not None
     before = {"project_id": rule.project_id, "level_rank": rule.level_rank}
     await _target(session, principal, connection, rule, project_id, level_rank, private)
     await session.flush()
