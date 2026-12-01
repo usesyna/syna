@@ -24,6 +24,15 @@
     "createHelp": "Create the original here, to show it on other pages",
     "createFailed": "The synced block couldn't be created"
   },
+  "selection": {
+    "sync": "Sync these blocks",
+    "syncHelp": "Create the original from the selected text",
+    "created": "Original created. Copy its link to reuse it on another page.",
+    "failed": "The blocks couldn't be synced",
+    "moved": "The selected blocks changed meanwhile. Select them again and retry.",
+    "notText": "Only text can be synced: leave images, tables and embeds out of the selection.",
+    "tooLong": "Too much text for one synced block: select fewer blocks."
+  },
   "picker": {
     "title": "Insert synced block",
     "lead": "Search by title or page.",

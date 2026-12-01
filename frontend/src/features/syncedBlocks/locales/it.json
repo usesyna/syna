@@ -24,6 +24,15 @@
     "createHelp": "Crea qui l’originale, da mostrare in altre pagine",
     "createFailed": "Impossibile creare il blocco sincronizzato"
   },
+  "selection": {
+    "sync": "Sincronizza questi blocchi",
+    "syncHelp": "Crea l’originale dal testo selezionato",
+    "created": "Originale creato. Copia il link per riusarlo in un’altra pagina.",
+    "failed": "Impossibile sincronizzare i blocchi",
+    "moved": "I blocchi selezionati sono cambiati nel frattempo. Selezionali di nuovo e riprova.",
+    "notText": "Si può sincronizzare solo il testo: lascia fuori dalla selezione immagini, tabelle e contenuti incorporati.",
+    "tooLong": "Troppo testo per un solo blocco sincronizzato: seleziona meno blocchi."
+  },
   "picker": {
     "title": "Inserisci blocco sincronizzato",
     "lead": "Cerca per titolo o pagina.",

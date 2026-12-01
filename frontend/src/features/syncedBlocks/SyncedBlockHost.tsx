@@ -33,23 +33,24 @@ export function SyncedBlockHost() {
     handled.current = request
     requestSynced(null)
     const { anchorId, hostId } = request
-    create.mutate(hostId, {
-      onSuccess: (block) => {
-        const blockId = place(editor, anchorId, {
-          type: 'syncedBlock',
-          props: { syncedBlockId: block.id },
-        })
-        if (blockId) {
+    // The server shows it in the page, through the page's room: it opens for writing there.
+    create.mutate(
+      { pageId: hostId, anchorId },
+      {
+        onSuccess: ({ block, container_id }) =>
           setSyncedUi(
-            { session, hostId, containerId: blockId, blockId: block.id },
+            { session, hostId, containerId: container_id, blockId: block.id },
             { draft: { title: '', lines: '', baseVersion: block.version } },
-          )
-        }
+          ),
+        onError: (error) =>
+          notify({
+            tone: 'error',
+            title: t('slash.createFailed'),
+            description: errorMessage(error),
+          }),
       },
-      onError: (error) =>
-        notify({ tone: 'error', title: t('slash.createFailed'), description: errorMessage(error) }),
-    })
-  }, [request, create, editor, notify, t, session])
+    )
+  }, [request, create, notify, t, session])
 
   if (request?.kind !== 'pick') return null
   const close = () => requestSynced(null)

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, unwrap } from '@/api/client'
+import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { hasCapability, useInstance } from '@/api/hooks'
 import { failureOf } from '@/features/embeds/parts'
@@ -83,17 +83,44 @@ export function useDetachCheck(id: string, pageId: string) {
   })
 }
 
+export interface SyncedBlockMaking {
+  pageId: string
+  /** The block where the slash menu was opened: the new block goes in its place or after it. */
+  anchorId?: string
+  /** Blocks of text of the page, side by side: the new block takes their text and place. */
+  replaceIds?: string[]
+}
+
+// The page's own edits reach the server through its room, apart from this request: a
+// block just written may not be there yet when it is asked for.
+const MISSING_RETRY_MS = 800
+
+function makeSyncedBlock({ pageId, anchorId, replaceIds }: SyncedBlockMaking) {
+  return unwrap(
+    api.POST('/api/v1/pages/{page_id}/synced-blocks', {
+      params: { path: { page_id: pageId } },
+      body: { anchor_id: anchorId ?? null, replace_ids: replaceIds ?? [] },
+    }),
+  )
+}
+
+/**
+ * Makes a synced block whose original is the page and shows it there, in one change of the
+ * page made by the server: nothing is made when the page cannot show it.
+ */
 export function useCreateSyncedBlock() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (pageId: string) =>
-      unwrap(
-        api.POST('/api/v1/pages/{page_id}/synced-blocks', {
-          params: { path: { page_id: pageId } },
-          body: { title: '', lines: [] },
-        }),
-      ),
-    onSuccess: (block) => queryClient.setQueryData(syncedBlockKeys.block(block.id), block),
+    mutationFn: async (making: SyncedBlockMaking) => {
+      try {
+        return await makeSyncedBlock(making)
+      } catch (error) {
+        if (!(isApiError(error, 409) && error.code === 'synced_block.blocks_missing')) throw error
+        await new Promise((resolve) => setTimeout(resolve, MISSING_RETRY_MS))
+        return makeSyncedBlock(making)
+      }
+    },
+    onSuccess: ({ block }) => queryClient.setQueryData(syncedBlockKeys.block(block.id), block),
   })
 }
 
