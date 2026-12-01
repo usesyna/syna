@@ -43,6 +43,7 @@ function show(
   answer: (path: string, method: string) => Response,
   data?: SyncedBlock,
   readAt = Date.now(),
+  at = '/pages/host',
 ) {
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
@@ -57,7 +58,7 @@ function show(
   const editor = { isEditable: true, replaceBlocks: vi.fn(), removeBlocks: vi.fn() }
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[at]}>
         <SyncedBlockView
           blockId="container"
           id={data?.id ?? 'block'}
@@ -337,4 +338,20 @@ it("shows a read-only reference in a past version of the page, without today's t
   expect(screen.queryByText('Status on 20 November')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Synced block options' })).toBeNull()
   expect(requests.filter((request) => request.path.includes('synced-blocks'))).toEqual([])
+})
+
+it('copies a link that names the block, and brings the block into view from it', async () => {
+  const writeText = vi.fn(async () => {})
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+  const scrollIntoView = vi.fn()
+  Element.prototype.scrollIntoView = scrollIntoView
+  show(() => Response.json(block), block, Date.now(), '/pages/host#synced-block')
+  expect(scrollIntoView).toHaveBeenCalledTimes(1)
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Synced block options' }), {
+    button: 0,
+    ctrlKey: false,
+  })
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy link to block' }))
+  await waitFor(() => expect(writeText).toHaveBeenCalled())
+  expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/pages/origin#synced-block`)
 })

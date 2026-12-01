@@ -14,7 +14,7 @@ import {
 import { useContext, useEffect, useId } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { isApiError } from '@/api/client'
 import { useMe } from '@/api/hooks'
 import { Button } from '@/components/ui/Button'
@@ -139,6 +139,26 @@ export function SyncedNote({
   )
 }
 
+/** The address of a synced block in a page: `/pages/<page>#synced-<block>`. */
+export function syncedAnchor(id: string): string {
+  return `synced-${id}`
+}
+
+// The navigations already brought to their block: a block drawn again does not scroll again.
+const reached = new Set<string>()
+
+/** Brings a block into view when the address of the page names it. */
+function useReachedFromLink(id: string) {
+  const location = useLocation()
+  useEffect(() => {
+    const anchor = syncedAnchor(id)
+    const visit = `${location.key} ${anchor}`
+    if (!id || location.hash !== `#${anchor}` || reached.has(visit)) return
+    reached.add(visit)
+    document.getElementById(anchor)?.scrollIntoView({ block: 'center' })
+  }, [id, location.hash, location.key])
+}
+
 export function SyncedBlockView({
   blockId,
   id,
@@ -157,6 +177,7 @@ export function SyncedBlockView({
   const place: SyncedPlace = { session, hostId: pageId, containerId: blockId, blockId: id }
   const [ui, setUi] = useSyncedUi(place)
   useEffect(() => forSession(session), [session])
+  useReachedFromLink(id)
 
   let body: React.ReactNode
   if (!id || failureOf(synced.error) === 'hidden') {
@@ -197,7 +218,13 @@ export function SyncedBlockView({
   }
   if (body) {
     return (
-      <div ref={ref} data-synced-block="" className="my-2 w-full" contentEditable={false}>
+      <div
+        ref={ref}
+        id={syncedAnchor(id)}
+        data-synced-block=""
+        className="my-2 w-full"
+        contentEditable={false}
+      >
         {body}
       </div>
     )
@@ -209,6 +236,7 @@ export function SyncedBlockView({
   return (
     <section
       ref={ref}
+      id={syncedAnchor(id)}
       data-synced-block=""
       aria-label={t('label')}
       contentEditable={false}
@@ -340,7 +368,9 @@ function SyncedMenu({
           icon={<Link2 aria-hidden />}
           onSelect={() =>
             void navigator.clipboard
-              ?.writeText(`${window.location.origin}/pages/${block.source.page_id}`)
+              ?.writeText(
+                `${window.location.origin}/pages/${pageId || block.source.page_id}#${syncedAnchor(block.id)}`,
+              )
               .then(() => notify({ tone: 'success', title: t('menu.copied') }))
           }
         >
