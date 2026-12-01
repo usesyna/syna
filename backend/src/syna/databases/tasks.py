@@ -1,0 +1,74 @@
+"""Notify people when one of their open assignments falls due."""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import jobs
+from syna.auth.models import User, UserKind
+from syna.auth.principal import principal_of_user
+from syna.databases.assigned import assigned_query, assignment_date
+from syna.notifications import registry
+from syna.notifications.models import Notification, NotificationSettings
+from syna.pages.models import Page
+from syna.permissions import access_scope_cte
+
+DUE_REMINDER = "assigned_row_due"
+
+
+async def remind_due_rows(session: AsyncSession, now: datetime) -> int:
+    people = await session.execute(
+        select(User.id, NotificationSettings.time_zone)
+        .outerjoin(NotificationSettings, NotificationSettings.user_id == User.id)
+        .where(User.is_active, User.kind == UserKind.PERSON)
+        .order_by(User.id)
+    )
+    notifications = []
+    for user_id, zone in people:
+        zone = zone or "UTC"
+        today = now.astimezone(ZoneInfo(zone)).date()
+        principal = await principal_of_user(session, user_id)
+        stmt = assigned_query(
+            principal,
+            access_scope_cte(principal),
+            zone=zone,
+            due_from=today - timedelta(days=1),
+            due_by=today,
+        ).with_only_columns(Page.id, Page.workspace_id, assignment_date()["start"].astext)
+        # Reuse the registry's unique (person, kind, target) across retries and workers.
+        due = {
+            uuid.uuid5(row_id, start): (row_id, workspace_id)
+            for row_id, workspace_id, start in await session.execute(stmt)
+        }
+        if not due:
+            continue
+        sent = set(
+            await session.scalars(
+                select(Notification.target_id).where(
+                    Notification.user_id == user_id,
+                    Notification.kind == DUE_REMINDER,
+                    Notification.target_id.in_(due),
+                )
+            )
+        )
+        for target_id, (row_id, workspace_id) in due.items():
+            if target_id in sent:
+                continue
+            notice = registry.Notice(
+                kind=DUE_REMINDER,
+                workspace_id=workspace_id,
+                user_ids=[user_id],
+                source=registry.Ref("page", row_id),
+                target=registry.Ref("assignment_due", target_id),
+            )
+            notifications.extend(await registry.create(session, notice))
+    await registry.publish(session, notifications)
+    return len(notifications)
+
+
+@jobs.sweeper("databases.remind_due_rows", cron="0 * * * *")
+async def sweep_due_rows(session: AsyncSession) -> int:
+    return await remind_due_rows(session, datetime.now(UTC))

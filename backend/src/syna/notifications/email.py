@@ -61,6 +61,7 @@ PHRASES = {
         "claude_code_tasks": "reported new tasks from Claude Code",
         "database_form_submission": "submitted a form",
         "page_verification_expired": "needs to be verified again",
+        "assigned_row_due": "is due",
     },
     "it": {
         "mention": "ti ha menzionato",
@@ -76,6 +77,7 @@ PHRASES = {
         "claude_code_tasks": "ha segnalato nuove attività da Claude Code",
         "database_form_submission": "ha inviato una risposta al modulo",
         "page_verification_expired": "va verificata di nuovo",
+        "assigned_row_due": "è in scadenza",
     },
 }
 
@@ -85,6 +87,9 @@ _TEXT = {
         "page_verification": "Page verification expired",
         "database_form_submission": "New form response",
         "the_page": "The page",
+        "the_task": "Your task",
+        "assigned_row_due": "Task due",
+        "task_due_named": "“{place}” is due",
         "default_phrase": "notified you",
         "in": " in {place}",
         "title_many": "{count} updates are waiting for you",
@@ -109,6 +114,9 @@ _TEXT = {
         "page_verification": "Verifica della pagina scaduta",
         "database_form_submission": "Nuova risposta al modulo",
         "the_page": "La pagina",
+        "the_task": "La tua attività",
+        "assigned_row_due": "Attività in scadenza",
+        "task_due_named": "“{place}” è in scadenza",
         "default_phrase": "ti ha notificato",
         "in": " in {place}",
         "title_many": "Ti aspettano {count} novità",
@@ -339,6 +347,8 @@ def headline(language: str, who: str | None, kind: str, place: str | None) -> st
     where = text["in"].format(place=place) if place else ""
     if kind == "page_verification_expired":
         return text["page_verification"] + where
+    if kind == "assigned_row_due":
+        return text["task_due_named"].format(place=place) if place else text[kind]
     if kind == "database_form_submission":
         return text[kind] + where
     return f"{who or text['someone']} {_phrase(language, kind)}{where}"
@@ -485,14 +495,15 @@ async def _send(
             if row.kind in _THREAD_KINDS
             else None
         )
+        if row.kind == "assigned_row_due":
+            who = text["the_task"]
+        elif row.kind == "page_verification_expired":
+            who = text["the_page"]
+        else:
+            who = names.get(row.actor_id, text["someone"])
         items.append(
             mail.Item(
-                mail.Person(
-                    text["the_page"]
-                    if row.kind == "page_verification_expired"
-                    else names.get(row.actor_id, text["someone"]),
-                    str(row.actor_id or ""),
-                ),
+                mail.Person(who, str(row.actor_id or "")),
                 _phrase(language, row.kind),
                 time=row.created_at.astimezone(zone).strftime("%H:%M"),
                 quote=shown[row.id].excerpt if full else None,

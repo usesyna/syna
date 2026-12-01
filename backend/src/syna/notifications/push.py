@@ -274,6 +274,8 @@ async def _push(
 
 async def schedule(session: AsyncSession, created: list[Notification]) -> None:
     """The delivery of ``syna.notifications.registry``: a push job per person."""
+    # Due-date reminders reach the bell and the notification e-mail digest.
+    created = [row for row in created if row.kind != "assigned_row_due"]
     if not created or not channels.push_available():
         return
     users = {row.user_id for row in created}

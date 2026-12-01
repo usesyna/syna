@@ -1,0 +1,169 @@
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import select, update
+
+from syna.auth.models import User
+from syna.databases.models import CalendarFeed
+from syna.databases.tasks import remind_due_rows
+from syna.notifications.models import Notification
+from syna.security import hash_token
+
+from .automation_support import waiting_jobs
+from .database_support import add_property, create_database, create_row, update_row
+from .test_mail import rita, send_due, smtp  # noqa: F401
+from .test_notifications import centre
+from .test_push import device, service, subscribe  # noqa: F401 - push service fixture
+
+MANAGE = "/me/calendar"
+NOW = datetime(2026, 12, 1, 23, 30, tzinfo=UTC)
+
+
+@pytest.fixture
+async def assignments(world):
+    table = await create_database(world.owner, world.general, level_rank=0)
+    person = await add_property(world.owner, table, "Assignee", "person")
+    due = await add_property(world.owner, table, "Due", "date")
+    status = await add_property(world.owner, table, "Status", "status")
+    done = next(o["id"] for o in status["config"]["options"] if o["group"] == "complete")
+
+    async def row(title, start=None, *, end=None, owner=None, level=0, complete=False):
+        values = {person["id"]: [str((owner or world.editor).id)]}
+        if start:
+            values[due["id"]] = {"start": start, "end": end}
+        values[status["id"]] = done if complete else status["config"]["options"][0]["id"]
+        return await create_row(world.owner, table, title, values=values, level_rank=level)
+
+    return row, due["id"]
+
+
+async def test_calendar_uses_current_access_and_valid_ical(world, anonymous, assignments):
+    row, _ = assignments
+    title = "À" * 50 + r", A; B\C" + "\nSecond line"
+    all_day = await row(title, "2026-12-01", end="2026-12-03")
+    timed = await row("Shift", "2026-12-01T10:30:00+01:00", end="2026-12-01T12:30:00+01:00")
+    await row("Undated")
+    await row("Someone else's", "2026-12-01", owner=world.admin)
+    await row("Confidential", "2026-12-01", level=20)
+    await row("Finished", "2026-12-01", complete=True)
+    created = await world.editor.client.post(MANAGE)
+    assert created.status_code == 201
+    url = created.json()["url"]
+    response = await anonymous.get(url)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/calendar")
+    assert response.headers["cache-control"] == "no-store"
+    physical = response.content.split(b"\r\n")
+    assert all(len(line) <= 75 and b"\n" not in line for line in physical)
+    body = response.text.replace("\r\n ", "")
+    assert body.count("BEGIN:VEVENT") == 2
+    assert body.count("X-SYNA-STATUS:") == 2
+    assert "DTSTART;VALUE=DATE:20261201\r\nDTEND;VALUE=DATE:20261204" in body
+    assert "DTSTART:20261201T093000Z\r\nDTEND:20261201T113000Z" in body
+    assert "SUMMARY:" + "À" * 50 + r"\, A\; B\\C\nSecond line" in body
+    for event in [all_day, timed]:
+        assert f"UID:{event['id']}@syna" in body
+        assert f"/pages/{event['id']}" in body
+
+    raised = await world.owner.client.put(f"/pages/{all_day['id']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+    refreshed = await anonymous.get(url)
+    assert refreshed.text.count("BEGIN:VEVENT") == 1
+    assert all_day["id"] not in refreshed.text
+    assert "À" not in refreshed.text
+    assert timed["id"] in refreshed.text
+
+
+async def test_only_a_browser_can_manage_its_secret(world, api, anonymous, db):
+    mine = world.editor.client
+    assert (await anonymous.get(MANAGE)).status_code == 401
+    token, _ = await api.token(world.editor, project_ids=[world.general])
+    assert (await token.post(MANAGE)).status_code == 403
+    assert (await mine.get(MANAGE)).json() == {"active": False, "url": None}
+    issued = await mine.post(MANAGE)
+    old = issued.json()["url"]
+    secret = old.rsplit("/", 1)[1].removesuffix(".ics")
+    assert await db.scalar(select(CalendarFeed.secret_hash)) == hash_token(secret)
+    assert (await mine.get(MANAGE)).json() == {"active": True, "url": None}
+    assert (await mine.post(MANAGE)).status_code == 409
+    assert (await world.viewer.client.delete(MANAGE)).status_code == 200
+    assert (await anonymous.get(old)).status_code == 200
+    rotated = await mine.post(MANAGE + "/regenerate")
+    new = rotated.json()["url"]
+    assert rotated.headers["cache-control"] == "no-store"
+    assert old != new
+    unknown = await anonymous.get("/public/calendar/unknown.ics")
+    assert unknown.status_code == 404
+    assert (await anonymous.get(old)).content == unknown.content
+    assert (await anonymous.get(new)).status_code == 200
+    await db.execute(update(User).where(User.id == world.editor.id).values(is_active=False))
+    await db.commit()
+    assert (await anonymous.get(new)).content == unknown.content
+    await db.execute(update(User).where(User.id == world.editor.id).values(is_active=True))
+    await db.commit()
+    assert (await mine.delete(MANAGE)).json() == {"active": False, "url": None}
+    assert (await anonymous.get(new)).status_code == 404
+
+
+async def test_due_reminders_follow_local_days_completion_and_access(world, db, assignments):
+    row, due = assignments
+    # In Rome it is already December 2. A timed deadline uses the same local-day boundary.
+    saved = await world.editor.client.patch(
+        "/notifications/settings", json={"time_zone": "Europe/Rome"}
+    )
+    assert saved.status_code == 200
+    catch_up = await row("Catch up", "2026-12-01")
+    today = await row("Today", "2026-12-02")
+    midnight = await row("Just before midnight", "2026-11-30T23:15:00Z")
+    await row("Old deadline", "2026-11-30")
+    await row("Tomorrow", "2026-12-02T23:00:00Z")
+    await row("No due date")
+    await row("Already done", "2026-12-02", complete=True)
+    await row("Hidden", "2026-12-02", level=20)
+    assert await remind_due_rows(db, NOW) == 3
+    await db.commit()
+    assert await remind_due_rows(db, NOW) == 0
+    await db.commit()
+    notices = (await centre(world.editor))["items"]
+    assert {item["source"]["id"] for item in notices} == {
+        r["id"] for r in (catch_up, today, midnight)
+    }
+    assert all(item["kind"] == "assigned_row_due" for item in notices)
+    assert all(item["path"].endswith("/pages/" + item["source"]["id"]) for item in notices)
+    await update_row(world.owner, today, {due: "2026-12-02T12:00:00Z"})
+    assert await remind_due_rows(db, NOW) == 1
+    await db.commit()
+    raised = await world.owner.client.put(f"/pages/{today['id']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200
+    assert all(item["place"] != "Today" for item in (await centre(world.editor))["items"])
+    ids = set(await db.scalars(select(Notification.target_id)))
+    assert len(ids) == 4
+
+
+@pytest.mark.usefixtures("service")
+async def test_reminder_mail_obeys_settings_and_rechecks_access(
+    world,
+    db,
+    assignments,
+    rita,  # noqa: F811 - shared mail fixture
+    smtp,  # noqa: F811 - shared mail fixtures
+):
+    row, _ = assignments
+    await subscribe(rita, device()[0])
+    first = await row("Send this", "2026-12-01", owner=rita)
+    hidden = await row("Withhold this", "2026-12-01", owner=rita)
+    assert await remind_due_rows(db, NOW) == 2
+    await db.commit()
+    raised = await world.owner.client.put(f"/pages/{hidden['id']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200
+    assert await waiting_jobs("notifications.send_push") == []
+    assert await send_due(db, rita, hidden["id"], source_type="page") == 0
+    assert await send_due(db, rita, first["id"], source_type="page") == 1
+    assert "Send this" in smtp.messages[-1]["Subject"]
+    await rita.client.patch("/notifications/settings", json={"email_enabled": False})
+    disabled = await row("Only in app", "2026-12-01", owner=rita)
+    assert await remind_due_rows(db, NOW) == 1
+    await db.commit()
+    assert await send_due(db, rita, disabled["id"], source_type="page") == 0
+    assert len(smtp.messages) == 1
+    assert "Only in app" in [item["place"] for item in (await centre(rita))["items"]]
