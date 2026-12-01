@@ -222,7 +222,11 @@ function CaseView({ pair, onResolved }: { pair: Contradiction; onResolved: () =>
   const names = usePeopleNames(workspace)
   const project = useProjects(workspace.id).data?.find((item) => item.id === pair.project_id)
   const [action, setAction] = useState<Resolution | null>(null)
+  // Why the last decision was refused once the pair was read again (a 409).
+  const [refused, setRefused] = useState<string | null>(null)
   const open = pair.status === 'open'
+  // A decision is bound to the facts as shown: when they change, an open form starts over.
+  const revisions = pair.facts.map((fact) => fact.item.review_revision ?? '')
   const decidedBy = pair.decided_by_id ? names.get(pair.decided_by_id) : undefined
 
   return (
@@ -262,23 +266,43 @@ function CaseView({ pair, onResolved }: { pair: Contradiction; onResolved: () =>
       {open && pair.can_resolve ? (
         action ? (
           <DecisionForm
+            key={revisions.join('|')}
             pair={pair}
+            revisions={revisions}
             action={action}
             onCancel={() => setAction(null)}
             onDone={onResolved}
+            onRefused={(message) => {
+              setAction(null)
+              setRefused(message)
+            }}
           />
         ) : (
-          <div
-            className="flex flex-wrap gap-2"
-            role="group"
-            aria-label={t('contradictions.resolveLabel')}
-          >
-            {choices.map(({ key, icon: Icon }) => (
-              <Button key={key} size="sm" onClick={() => setAction(key)}>
-                <Icon aria-hidden />
-                {t(`contradictions.choose.${key}`)}
-              </Button>
-            ))}
+          <div className="grid gap-2">
+            {refused ? (
+              <p role="alert" className="text-sm text-warning-text">
+                {refused}
+              </p>
+            ) : null}
+            <div
+              className="flex flex-wrap gap-2"
+              role="group"
+              aria-label={t('contradictions.resolveLabel')}
+            >
+              {choices.map(({ key, icon: Icon }) => (
+                <Button
+                  key={key}
+                  size="sm"
+                  onClick={() => {
+                    setRefused(null)
+                    setAction(key)
+                  }}
+                >
+                  <Icon aria-hidden />
+                  {t(`contradictions.choose.${key}`)}
+                </Button>
+              ))}
+            </div>
           </div>
         )
       ) : open ? (
@@ -397,14 +421,20 @@ function Outcome({ pair }: { pair: Contradiction }) {
 
 function DecisionForm({
   pair,
+  revisions,
   action,
   onCancel,
   onDone,
+  onRefused,
 }: {
   pair: Contradiction
+  /** The review revision of each fact as shown. */
+  revisions: string[]
   action: Resolution
   onCancel: () => void
   onDone: () => void
+  /** The pair changed or was decided meanwhile: it was read again, the form closes. */
+  onRefused: (message: string) => void
 }) {
   const { t } = useTranslation('review')
   const queryClient = useQueryClient()
@@ -415,7 +445,6 @@ function DecisionForm({
   const [merged, setMerged] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [revisions] = useState(() => pair.facts.map((fact) => fact.item.review_revision ?? ''))
 
   const ready =
     action === 'supersede'
@@ -448,13 +477,16 @@ function DecisionForm({
       ])
       onDone()
     } catch (caught) {
-      setError(
-        caught instanceof ApiError && caught.code === 'contradiction.changed'
-          ? t('contradictions.changed')
-          : errorMessage(caught),
-      )
-      if (caught instanceof ApiError && caught.status === 409)
-        void queryClient.invalidateQueries({ queryKey: contradictionKeys.all })
+      if (caught instanceof ApiError && caught.status === 409) {
+        await queryClient.invalidateQueries({ queryKey: contradictionKeys.all })
+        onRefused(
+          caught.code === 'contradiction.changed'
+            ? t('contradictions.changed')
+            : errorMessage(caught),
+        )
+        return
+      }
+      setError(errorMessage(caught))
     } finally {
       setPending(false)
     }

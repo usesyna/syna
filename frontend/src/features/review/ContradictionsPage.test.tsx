@@ -240,3 +240,51 @@ it('opens the pair a link names even beyond the loaded queue, never another one'
   fireEvent.click(screen.getByRole('button', { name: 'Back to the queue' }))
   expect(await screen.findByText('Farmacie Riunite pays at 30 days.')).toBeVisible()
 })
+
+it('reads the pair again after a refused decision and binds the next one to it', async () => {
+  await i18n.changeLanguage('en')
+  const decisions: { revisions: string[] }[] = []
+  let edited = false
+  const fresh = {
+    ...pair,
+    facts: [fact('thirty', 'Farmacie Riunite pays at 45 days.', 'r45'), pair.facts[1]!],
+  }
+  stubApi(async (request, pathname) => {
+    if (pathname === '/api/v1/memory/contradictions') {
+      return Response.json({
+        items: decisions.length > 1 ? [] : [edited ? fresh : pair],
+        next_cursor: null,
+      })
+    }
+    if (pathname === '/api/v1/memory/contradictions/pair/resolve') {
+      decisions.push(await request.json())
+      if (decisions.length === 1) {
+        edited = true
+        return Response.json(
+          { detail: 'One of the facts changed.', code: 'contradiction.changed' },
+          { status: 409 },
+        )
+      }
+      return Response.json({ ...fresh, status: 'resolved', resolution: 'keep' })
+    }
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  renderPage()
+
+  fireEvent.click(await screen.findByRole('button', { name: /keep one fact/i }))
+  fireEvent.click(screen.getByRole('button', { name: /save decision/i }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'One of the facts changed since you opened it.',
+  )
+  // The form closed on the facts as they read now.
+  expect(screen.getByText('Farmacie Riunite pays at 45 days.')).toBeVisible()
+  expect(screen.queryByRole('button', { name: /save decision/i })).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: /keep one fact/i }))
+  fireEvent.click(screen.getByRole('button', { name: /save decision/i }))
+  expect(await screen.findByRole('heading', { name: "You're all caught up" })).toBeVisible()
+  expect(decisions.map((decision) => decision.revisions)).toEqual([
+    ['r30', 'r60'],
+    ['r45', 'r60'],
+  ])
+})
