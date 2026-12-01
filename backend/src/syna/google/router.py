@@ -103,7 +103,7 @@ async def complete_google_connection(
 
     Lands on the path the connection started from, with `google=connected` or
     `google_error=<code>`: `google.invalid_state`, `google.denied`, `google.scope_denied`,
-    `google.refused`, `google.email_missing`, `google.unreachable` or
+    `google.scope_unexpected`, `google.refused`, `google.email_missing`, `google.unreachable` or
     `google.not_configured`.
     """
     flow = accounts.read_flow(request.cookies.get(accounts.FLOW_COOKIE))

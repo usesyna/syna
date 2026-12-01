@@ -15,8 +15,9 @@ Connecting (``syna.google.accounts``)
    verifier and the person it was started by travel in a short-lived, encrypted,
    http-only cookie.
 2. Google sends the browser back to ``/google/callback``: the state must be the cookie's
-   own and the session the same person's; the code is exchanged for tokens, every scope
-   asked for must have been granted, and the refresh token is stored encrypted with
+   own and the session the same person's; the code is exchanged for tokens, the scopes
+   granted must be exactly those asked for (``include_granted_scopes=false``: never
+   folded with earlier grants of the client), and the refresh token is stored encrypted with
    ``syna.crypto``, one Google account per person, with the granted scopes.
 3. ``DELETE /google/account`` revokes the token at Google and forgets it; deactivating
    the account does the same.

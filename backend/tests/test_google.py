@@ -52,6 +52,7 @@ class FakeGoogle:
         email: str = "nora@gmail.com",
         subject: str = "google-subject-1",
         drop: tuple[str, ...] = (),
+        extra: tuple[str, ...] = (),
     ) -> tuple[str, str]:
         """The person allows Syna at Google: the code and state sent back."""
         parts = urlsplit(location)
@@ -63,10 +64,11 @@ class FakeGoogle:
         assert query["code_challenge_method"] == "S256"
         assert query["access_type"] == "offline"
         assert query["prompt"] == "consent"
+        assert query["include_granted_scopes"] == "false"
         assert query["scope"].split() == ["openid", "email", meet.SCOPE]
         # Google answers ``email`` with its full address.
         asked = [EMAIL_SCOPE if scope == "email" else scope for scope in query["scope"].split()]
-        granted = [scope for scope in asked if scope not in drop]
+        granted = [*(scope for scope in asked if scope not in drop), *extra]
         code = secrets.token_urlsafe(12)
         self.grants[code] = {
             "challenge": query["code_challenge"],
@@ -313,6 +315,17 @@ async def test_every_scope_asked_for_must_be_granted(
     assert (await account_of(world.editor))["connected"] is False
     # What was granted is given back at once.
     assert len(google.revoked) == 1
+    assert google.refresh_tokens == {}
+
+
+async def test_a_grant_beyond_what_was_asked_for_is_not_kept(
+    world: World, google: FakeGoogle
+) -> None:
+    drive = "https://www.googleapis.com/auth/drive"
+    assert await connect(world.editor, google, extra=(drive,)) == {
+        "google_error": "google.scope_unexpected"
+    }
+    assert (await account_of(world.editor))["connected"] is False
     assert google.refresh_tokens == {}
 
 

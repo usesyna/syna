@@ -6,6 +6,7 @@
     "invalidState": "Il tentativo è scaduto o è partito da un altro browser. Riprova da qui.",
     "denied": "Google non ha completato il collegamento. Non è stato collegato nulla.",
     "scopeDenied": "Consenti tutto quello che Google chiede, altrimenti non si collega nulla.",
+    "scopeUnexpected": "Google ha concesso più accessi di quelli chiesti da Syna, quindi non è stato tenuto nulla. Riprova.",
     "refused": "Google ha rifiutato di collegare il tuo account. Riprova.",
     "emailMissing": "Google non ha condiviso l'indirizzo dell'account. Riprova.",
     "unreachable": "Google non ha risposto come previsto. Riprova tra poco.",

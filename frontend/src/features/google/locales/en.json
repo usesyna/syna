@@ -6,6 +6,7 @@
     "invalidState": "That attempt expired or was started in another browser. Try again from here.",
     "denied": "Google didn't finish connecting. Nothing was connected.",
     "scopeDenied": "Allow everything Google asks about, or nothing is connected.",
+    "scopeUnexpected": "Google gave more access than Syna asked for, so nothing was kept. Try again.",
     "refused": "Google refused to connect your account. Try again.",
     "emailMissing": "Google didn't share the account's address. Try again.",
     "unreachable": "Google didn't answer as expected. Try again in a moment.",

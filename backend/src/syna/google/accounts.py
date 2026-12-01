@@ -104,10 +104,17 @@ async def complete(
         code=code, redirect_uri=redirect_uri(), verifier=str(flow["verifier"])
     )
     requested = oauth.scope_set([*oauth.IDENTITY_SCOPES, *(flow.get("scopes") or ())])
-    if not requested <= oauth.scope_set(grant.scopes):
+    granted = oauth.scope_set(grant.scopes)
+    if not requested <= granted:
         await oauth.revoke(grant.refresh_token)
         raise GoogleError(
             "google.scope_denied", "Allow every permission Google asks about to connect"
+        )
+    if not granted <= requested:
+        # More than Syna asked for: it keeps no access beyond what it says it uses.
+        await oauth.revoke(grant.refresh_token)
+        raise GoogleError(
+            "google.scope_unexpected", "Google granted more than Syna asked for: try again"
         )
     previous = await get_account(session, user_id)
     if previous is not None and previous.subject != grant.subject:

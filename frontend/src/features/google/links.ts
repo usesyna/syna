@@ -12,6 +12,7 @@ const ERROR_KEYS = {
   'google.invalid_state': 'invalidState',
   'google.denied': 'denied',
   'google.scope_denied': 'scopeDenied',
+  'google.scope_unexpected': 'scopeUnexpected',
   'google.refused': 'refused',
   'google.email_missing': 'emailMissing',
   'google.unreachable': 'unreachable',

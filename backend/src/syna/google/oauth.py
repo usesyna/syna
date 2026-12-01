@@ -91,8 +91,8 @@ def authorization_url(*, redirect_uri: str, scopes: list[str], state: str, verif
             # A refresh token, sent only when the person consents: ask for consent each time.
             "access_type": "offline",
             "prompt": "consent",
-            # Scopes granted before for other features stay with the new grant.
-            "include_granted_scopes": "true",
+            # Never folded together with scopes granted before: the grant holds only these.
+            "include_granted_scopes": "false",
         }
     )
     return f"{AUTHORIZATION_URL}?{query}"
