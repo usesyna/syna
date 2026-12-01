@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampHeight, embedState } from './embedState'
+import { clampHeight, embedState, ownViewState } from './embedState'
 
 describe('embedState', () => {
   it('waits while nothing is known', () => {
@@ -45,5 +45,24 @@ describe('clampHeight', () => {
     expect(clampHeight(900, 160, 720)).toBe(720)
     expect(clampHeight(300.4, 160, 720)).toBe(300)
     expect(clampHeight(Number.NaN, 160, 720)).toBe(160)
+  })
+})
+
+describe('ownViewState', () => {
+  it('waits for the view, then shows it', () => {
+    expect(ownViewState({ pending: true, found: false, failure: null })).toBe('loading')
+    expect(ownViewState({ pending: false, found: true, failure: null })).toBe('ready')
+    // A refresh that failed keeps the view read before.
+    expect(ownViewState({ pending: false, found: true, failure: 'other' })).toBe('ready')
+  })
+
+  it('falls back to the first view only when the server says there is none', () => {
+    expect(ownViewState({ pending: false, found: false, failure: 'hidden' })).toBe('fallback')
+    // Read, but of another page or database.
+    expect(ownViewState({ pending: false, found: false, failure: null })).toBe('fallback')
+  })
+
+  it('offers to retry when reading it failed otherwise', () => {
+    expect(ownViewState({ pending: false, found: false, failure: 'other' })).toBe('error')
   })
 })

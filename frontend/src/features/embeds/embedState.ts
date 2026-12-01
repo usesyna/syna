@@ -28,6 +28,26 @@ export function embedState({ listed, target, failure }: EmbedInputs): EmbedState
   return 'loading'
 }
 
+/**
+ * The block's own view, as far as it was read: `fallback` only once the server said there
+ * is none for this reader (the block then shows the database's first view), `error` when
+ * reading it failed otherwise, so that no other view stands in for it.
+ */
+export function ownViewState({
+  pending,
+  found,
+  failure,
+}: {
+  pending: boolean
+  found: boolean
+  failure: 'hidden' | 'other' | null
+}): 'loading' | 'ready' | 'fallback' | 'error' {
+  if (found) return 'ready'
+  if (failure === 'other') return 'error'
+  if (failure === 'hidden') return 'fallback'
+  return pending ? 'loading' : 'fallback'
+}
+
 /** Keeps a height within what a page can show comfortably. */
 export function clampHeight(height: number, min: number, max: number): number {
   if (!Number.isFinite(height)) return min

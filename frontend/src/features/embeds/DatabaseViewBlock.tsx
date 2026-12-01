@@ -71,7 +71,7 @@ import { cn } from '@/lib/cn'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
 import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
-import { embedState } from './embedState'
+import { embedState, ownViewState } from './embedState'
 import { EmbeddedRowSurface } from './EmbeddedRowSurface'
 import { failureOf, LoadFailed, Removed, Restricted, useHost, useNear, useTarget } from './parts'
 import { useBlockUi } from './state'
@@ -167,20 +167,25 @@ function DatabaseEmbed(props: EmbedProps) {
     wantsOwn && ownQuery.data?.database_id === databaseId && ownQuery.data.page_id === pageId
       ? ownQuery.data
       : undefined
+  const own = wantsOwn
+    ? ownViewState({
+        pending: ownQuery.isPending,
+        found: ownView !== undefined,
+        failure: failureOf(ownQuery.error),
+      })
+    : 'fallback'
 
   let body
   // Not read before it comes near: many blocks on a page don't load all at once.
-  if (
-    !near ||
-    state === 'loading' ||
-    (state === 'available' && !project) ||
-    (wantsOwn && ownQuery.isLoading)
-  ) {
+  if (!near || state === 'loading' || (state === 'available' && !project) || own === 'loading') {
     body = <EmbedSkeleton />
   } else if (state === 'restricted') {
     body = <Restricted />
   } else if (state === 'error') {
     body = <LoadFailed onRetry={() => void database.refetch()} />
+  } else if (state === 'available' && own === 'error') {
+    // Not the database's first view instead: changes meant for the block's own would go there.
+    body = <LoadFailed onRetry={() => void ownQuery.refetch()} />
   } else if (state === 'removed') {
     const mayRestore = database.data !== undefined && roleCanEdit(database.data.role)
     body = (
