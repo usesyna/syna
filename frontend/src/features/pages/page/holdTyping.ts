@@ -66,9 +66,11 @@ export function useTitleFocus(active = true) {
   }, [active, cancel])
   useEffect(() => () => cancel(false), [cancel])
 
-  function requestFocus(title: HTMLTextAreaElement) {
+  /** `extra` is text already typed for the body, before Enter reached the title. */
+  function requestFocus(title: HTMLTextAreaElement, extra = '') {
     const previous = pending.current
-    const typed = previous?.title === title ? (previous.input?.value ?? previous.typed) : ''
+    const typed =
+      (previous?.title === title ? (previous.input?.value ?? previous.typed) : '') + extra
     cancel(false)
     const current = document.activeElement
     if (!title.isConnected || (current !== title && current !== document.body)) return

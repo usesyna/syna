@@ -14,6 +14,7 @@ import {
   useTrashPage,
 } from './api'
 import type { PageOut } from './api'
+import { dropEarlyTyping, holdEarlyTyping } from './page/earlyTyping'
 import { pagePaths } from './paths'
 
 /** The page open in the URL, if any. */
@@ -37,12 +38,16 @@ export function usePageActions(workspace: Workspace, project: Project) {
     navigate(pagePaths.page(workspace.slug, project.slug, pageId), { state })
 
   function createPage(parentId: string | null, privatePage = false, kind: 'doc' | 'html' = 'doc') {
+    // What is typed before the new title appears is for that title.
+    holdEarlyTyping()
     create.mutate(
       { parent_id: parentId, title: '', kind, private: privatePage },
       {
         onSuccess: (page) => void open(page.id, { created: true }),
-        onError: (error) =>
-          notify({ tone: 'error', title: t('create.failed'), description: errorMessage(error) }),
+        onError: (error) => {
+          dropEarlyTyping()
+          notify({ tone: 'error', title: t('create.failed'), description: errorMessage(error) })
+        },
       },
     )
   }

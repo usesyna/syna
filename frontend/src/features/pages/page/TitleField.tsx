@@ -5,6 +5,7 @@ import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { useUpdatePage } from '../api'
 import type { PageOut } from '../api'
+import { takeEarlyTyping } from './earlyTyping'
 import { TypingHistory } from './typingHistory'
 import type { FieldState } from './typingHistory'
 
@@ -16,8 +17,8 @@ interface TitleFieldProps {
   editable: boolean
   autoFocus?: boolean
   className?: string
-  /** Enter moves on to the text. */
-  onEnter: (title: HTMLTextAreaElement) => void
+  /** Enter moves on to the text, with what was already typed for it. */
+  onEnter: (title: HTMLTextAreaElement, typed?: string) => void
   /** Reports whether a change of title is waiting to be stored. */
   onPendingChange: (pending: boolean) => void
 }
@@ -93,6 +94,29 @@ export function TitleField({
     },
     [],
   )
+
+  // A new page's title takes focus once, with what was typed while the page was being created.
+  const focusedOnce = useRef(false)
+  const focusNew = useEffectEvent((element: HTMLTextAreaElement) => {
+    const early = takeEarlyTyping()
+    const value = `${element.value}${early.title}`.replace(/\n/g, ' ')
+    if (early.title) {
+      element.value = value
+      change(value)
+    }
+    element.focus()
+    element.setSelectionRange(value.length, value.length)
+    if (early.body !== null) {
+      save(value)
+      onEnter(element, early.body)
+    }
+  })
+  useLayoutEffect(() => {
+    const element = field.current
+    if (!autoFocus || !element || focusedOnce.current) return
+    focusedOnce.current = true
+    focusNew(element)
+  }, [autoFocus, editable])
 
   function change(value: string) {
     setDraft(value)
@@ -182,7 +206,6 @@ export function TitleField({
       <textarea
         ref={field}
         rows={1}
-        autoFocus={autoFocus}
         maxLength={255}
         aria-label={t('page.titleLabel')}
         placeholder={t('untitled')}
