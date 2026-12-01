@@ -25,6 +25,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
+from syna.ask.provenance import recorded_sources_readable
 from syna.auth.models import User
 from syna.automations.models import AutomationPublication, AutomationRule, PublicationState
 from syna.db import SessionLocal
@@ -333,6 +334,22 @@ async def _publish(publication_id: uuid.UUID, approver: Principal) -> Reason | N
         return reason
 
 
+async def readable_by(
+    session: AsyncSession, principal: Principal, draft: AutomationPublication
+) -> bool:
+    """Whether the person reads everything the draft was prepared from: each input as it
+    is now and as it was when it was read (a source lowered since keeps its old level)."""
+    needed = set(draft.input_ids) | {
+        uuid.UUID(item) for _, cited in draft.statements for item in cited
+    }
+    readable = await search.readable_now(
+        session, principal, needed, workspace_ids=[draft.workspace_id]
+    )
+    return readable.keys() == needed and await recorded_sources_readable(
+        session, principal, draft.provenance
+    )
+
+
 async def inbox_items(
     session: AsyncSession, principal: Principal, ids: list[uuid.UUID]
 ) -> list[InboxPublication]:
@@ -370,11 +387,7 @@ async def inbox_items(
             PublicationStatement(text=text, source_ids=[uuid.UUID(i) for i in cited])
             for text, cited in draft.statements
         ]
-        needed = set(draft.input_ids) | {i for s in statements for i in s.source_ids}
-        readable = await search.readable_now(
-            session, principal, needed, workspace_ids=[draft.workspace_id]
-        )
-        withheld = readable.keys() != needed
+        withheld = not await readable_by(session, principal, draft)
         result.append(
             InboxPublication(
                 id=draft.id,

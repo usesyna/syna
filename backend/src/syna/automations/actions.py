@@ -1937,8 +1937,14 @@ async def publish_draft(ctx: RunContext, draft: AutomationPublication) -> None:
 
     ``ctx.caller`` is the approver: what is published is read by them too.
     """
+    from syna.automations.publications import readable_by
+
     statements = [(text, [uuid.UUID(item) for item in cited]) for text, cited in draft.statements]
     inputs = list(draft.input_ids)
+    # What was read, as it was read: a source lowered since keeps the level it had.
+    for reader in (ctx.principal, ctx.caller):
+        if reader is not None and not await readable_by(ctx.session, reader, draft):
+            raise SourcesChanged()
     if draft.target == "channel":
         assert draft.conversation_id is not None
         if not await permissions.lock_active_tenancy(

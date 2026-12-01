@@ -272,6 +272,36 @@ async def test_a_draft_whose_source_was_raised_is_withheld_and_never_posted(
     assert await rule_messages(db, channel) == []
 
 
+async def test_a_draft_read_at_a_higher_level_than_its_source_has_now_stays_withheld(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor)
+    item = await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+    [draft] = await drafts(rule)
+    # The source was read at a level the approver does not reach, and lowered since.
+    read_then = [
+        {**source, "level_rank": 20} if source["id"] == str(item.id) else source
+        for source in draft.provenance
+    ]
+    async with SessionLocal() as session:
+        await session.execute(
+            update(AutomationPublication)
+            .where(AutomationPublication.id == draft.id)
+            .values(provenance=read_then)
+        )
+        await session.commit()
+
+    [card] = (await inbox(world.editor))["publications"]
+    assert card["withheld"]
+    assert card["statements"] == []
+    response = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert response.json() == {"state": "failed", "reason": "sources_changed"}
+    assert await rule_messages(db, channel) == []
+
+
 async def test_a_page_digest_is_written_only_once_approved(world: World, db: AsyncSession) -> None:
     await only_defaults(world.acme)
     page = await create(world.admin, world.general, "Customer page")
