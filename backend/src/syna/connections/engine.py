@@ -25,7 +25,7 @@ from typing import Any
 
 import httpx
 from pydantic import ValidationError
-from sqlalchemy import case, delete, exists, func, or_, select, update
+from sqlalchemy import case, delete, exists, func, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import (
@@ -1570,11 +1570,20 @@ async def pending_deliveries(session: AsyncSession, older_than: timedelta) -> li
 FILE_BATCH = 200
 
 
-async def file_waiting(connection_id: uuid.UUID) -> tuple[int, bool]:
+#: Where a pass over what waits goes on: the creation time and id of the last item seen.
+WaitingCursor = tuple[datetime, uuid.UUID]
+
+
+async def file_waiting(
+    connection_id: uuid.UUID, *, after: WaitingCursor | None = None
+) -> tuple[int, WaitingCursor | None]:
     """File what waits for a rule or for no rule and the rules may now place, from the
     content kept with it, after a rule was accepted, saved or reordered. What waits for
-    a parent waits for it, or for a person. Returns how many were filed and whether some
-    are left for another call.
+    a parent waits for it, or for a person.
+
+    Items are looked at in the order they started waiting, after ``after``. Returns how
+    many were filed and, when some are left, where the next call goes on: items that keep
+    waiting are never looked at twice in one pass.
     """
     async with SessionLocal() as session:
         connection = await session.scalar(
@@ -1585,22 +1594,29 @@ async def file_waiting(connection_id: uuid.UUID) -> tuple[int, bool]:
             or connection.state is ConnectionState.DISABLED
             or not await target_is_active(session, connection)
         ):
-            return 0, False
-        waiting = select(UnroutedItem.external_id).where(
+            return 0, None
+        waiting = select(UnroutedItem.external_id, UnroutedItem.created_at, UnroutedItem.id).where(
             UnroutedItem.connection_id == connection.id, ~UnroutedItem.awaiting_parent
         )
-        batch = list(
-            await session.scalars(
+        if after is not None:
+            waiting = waiting.where(
+                tuple_(UnroutedItem.created_at, UnroutedItem.id) > tuple_(*after)
+            )
+        batch = (
+            await session.execute(
                 waiting.order_by(UnroutedItem.created_at, UnroutedItem.id).limit(FILE_BATCH + 1)
             )
-        )
+        ).all()
         writer = await Writer.of(session, connection, _now())
         filed = 0
-        for external_id in batch[:FILE_BATCH]:
+        for row in batch[:FILE_BATCH]:
             async with session.begin_nested():
-                filed += await writer.file_waiting(session, external_id)
+                filed += await writer.file_waiting(session, row.external_id)
         await session.commit()
-        return filed, len(batch) > FILE_BATCH
+        if len(batch) <= FILE_BATCH:
+            return filed, None
+        last = batch[FILE_BATCH - 1]
+        return filed, (last.created_at, last.id)
 
 
 # --- Removal ----------------------------------------------------------------

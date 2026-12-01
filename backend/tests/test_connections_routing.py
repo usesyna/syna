@@ -894,6 +894,44 @@ async def test_accepting_a_rule_files_what_waits_for_it_without_a_new_event(
     assert set(await held(db)) == {"2"}
 
 
+async def test_filing_what_waits_goes_on_past_items_that_keep_waiting(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    # One page, so one transaction, per item: they start waiting in this order.
+    install(monkeypatch, Scenario(pages=[[item(1)], [item(2)], [item(3, labels=("ops",))]]))
+    monkeypatch.setattr(engine, "FILE_BATCH", 2)
+    connection_id = await instance_connection(db, world)
+    await sync(connection_id)
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
+    )
+    assert rule["state"] == "active"
+
+    # The first batch keeps waiting; the next call starts after it.
+    filed, cursor = await engine.file_waiting(connection_id)
+    assert (filed, cursor is not None) == (0, True)
+    filed, cursor = await engine.file_waiting(connection_id, after=cursor)
+    assert (filed, cursor) == (1, None)
+    assert set(await items_of(db, connection_id)) == {"3"}
+    assert set(await held(db)) == {"1", "2"}
+
+
+async def test_the_job_that_files_what_waits_goes_through_every_batch(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1)], [item(2)], [item(3, labels=("ops",))]]))
+    monkeypatch.setattr(engine, "FILE_BATCH", 1)
+    connection_id = await instance_connection(db, world)
+    await sync(connection_id)
+
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
+    )
+    await run_jobs()
+
+    assert set(await items_of(db, connection_id)) == {"3"}
+
+
 async def test_what_waits_is_forgotten_when_the_source_stops_sending_it(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:

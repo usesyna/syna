@@ -8,7 +8,7 @@ forgotten when the source has not sent them for ``UNROUTED_RETENTION``.
 """
 
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import delete, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,16 +44,24 @@ async def apply_delivery(delivery_id: str) -> None:
 
 
 @jobs.task("connections.file_waiting")
-async def file_waiting(connection_id: str) -> None:
-    """File what waits and the rules may now place, in batches."""
-    _, more = await engine.file_waiting(uuid.UUID(connection_id))
-    if more:
+async def file_waiting(
+    connection_id: str, after_created_at: str | None = None, after_id: str | None = None
+) -> None:
+    """File what waits and the rules may now place, in batches, each going on where the
+    one before stopped. A change of the rules meanwhile starts a pass of its own."""
+    after = None
+    if after_created_at is not None and after_id is not None:
+        after = (datetime.fromisoformat(after_created_at), uuid.UUID(after_id))
+    _, cursor = await engine.file_waiting(uuid.UUID(connection_id), after=after)
+    if cursor is not None:
         async with SessionLocal() as session:
             await jobs.enqueue(
                 session,
                 file_waiting,
                 connection_id=connection_id,
-                idempotency_key=f"connection-file:{connection_id}",
+                after_created_at=cursor[0].isoformat(),
+                after_id=str(cursor[1]),
+                idempotency_key=f"connection-file:{connection_id}:{cursor[1]}",
             )
             await session.commit()
 
