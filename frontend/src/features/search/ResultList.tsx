@@ -115,7 +115,17 @@ function ResultRow({
   const prefetch = usePrefetchItem()
   const personal =
     useWorkspaces().find((workspace) => workspace.id === hit.workspace_id)?.kind === 'personal'
-  const title = hit.title?.trim() || t('results.untitled')
+  // A fact is titled by its statement: the passage found in it reads as its title.
+  const statement = hit.kind === 'fact' && !hit.title?.trim() && hit.snippet.length > 0
+  const title =
+    hit.title?.trim() ||
+    (statement
+      ? hit.snippet
+          .map((part) => part.text)
+          .join('')
+          .trim()
+      : '') ||
+    t('results.untitled')
   const source = sourceName(hit.source_type)
 
   return (
@@ -149,16 +159,26 @@ function ResultRow({
           <ItemIcon item={hit} className="mt-0.5 shrink-0" />
         )}
         <div className="min-w-0">
-          <p
-            aria-hidden
-            className={cn(
-              'truncate text-md leading-snug font-semibold text-fg',
-              !hit.title && 'font-normal text-fg-muted',
-            )}
-          >
-            <HighlightedTitle title={title} words={words} />
-          </p>
-          <Snippet parts={hit.snippet} id={`result-${hit.item_id}`} className="mt-0.5" />
+          {statement ? (
+            <Snippet
+              parts={hit.snippet}
+              id={`result-${hit.item_id}`}
+              className="text-md leading-snug font-semibold text-fg"
+            />
+          ) : (
+            <>
+              <p
+                aria-hidden
+                className={cn(
+                  'truncate text-md leading-snug font-semibold text-fg',
+                  !hit.title && 'font-normal text-fg-muted',
+                )}
+              >
+                <HighlightedTitle title={title} words={words} />
+              </p>
+              <Snippet parts={hit.snippet} id={`result-${hit.item_id}`} className="mt-0.5" />
+            </>
+          )}
           <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-fg-subtle">
             {[
               `${showWorkspace ? `${hit.workspace_name} › ` : ''}${hit.project_name}`,

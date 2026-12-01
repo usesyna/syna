@@ -1,0 +1,69 @@
+import { render, screen } from '@testing-library/react'
+import { createRef } from 'react'
+import { MemoryRouter } from 'react-router'
+import { expect, it, vi } from 'vitest'
+import { TooltipProvider } from '@/components/ui/Tooltip'
+import i18n from '@/i18n'
+import type { SearchHit } from './api'
+import { ResultList } from './ResultList'
+
+vi.mock('@/api/hooks', async (original) => ({
+  ...(await original<typeof import('@/api/hooks')>()),
+  useWorkspaces: () => [{ id: 'w1', kind: 'company' }],
+  useLevels: () => ({ data: [] }),
+}))
+vi.mock('@/features/memories/api', () => ({ usePrefetchItem: () => () => {} }))
+vi.mock('@/features/shell/WorkspaceContext', () => ({
+  useCurrentWorkspace: () => ({ id: 'w1', kind: 'company' }),
+}))
+
+const fact = {
+  item_id: 'f1',
+  chunk_id: 'c1',
+  kind: 'fact',
+  workspace_id: 'w1',
+  workspace_name: 'Acme',
+  project_id: 'p1',
+  project_name: 'General',
+  title: null,
+  url: null,
+  page_id: null,
+  whiteboard_id: null,
+  source_type: 'manual',
+  item_type: 'fact',
+  level_rank: 0,
+  private: false,
+  author_name: null,
+  occurred_at: '2026-11-30T10:00:00Z',
+  origin: 'manual',
+  verified: true,
+  snippet: [
+    { text: 'The app works ', match: false },
+    { text: 'offline', match: true },
+  ],
+  score: 1,
+} as SearchHit
+
+it('titles a fact by its statement instead of calling it untitled', async () => {
+  await i18n.changeLanguage('en')
+  render(
+    <MemoryRouter>
+      <TooltipProvider>
+        <ResultList
+          hits={[fact]}
+          words={['offline']}
+          hrefFor={() => '/fact'}
+          selectedId={null}
+          showWorkspace={false}
+          onOpen={() => {}}
+          inputRef={createRef()}
+          listRef={createRef()}
+        />
+      </TooltipProvider>
+    </MemoryRouter>,
+  )
+  expect(screen.getByRole('link', { name: 'The app works offline' })).toBeInTheDocument()
+  expect(screen.queryByText('Untitled')).toBeNull()
+  // The statement shows once, with the searched word marked.
+  expect(screen.getAllByText('offline', { selector: 'mark' })).toHaveLength(1)
+})
