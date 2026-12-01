@@ -794,3 +794,17 @@ it('holds a question handed for a project still loading, and asks it there once 
     project_id: 'p3',
   })
 })
+
+it('asks the same words handed again for another workspace', async () => {
+  await i18n.changeLanguage('en')
+  vi.stubGlobal('fetch', async () => Response.json([]))
+  const { ask, answers } = answeredOnDemand()
+  const { router } = renderAsk('/w/north/ask?workspace=south&q=hello')
+  await waitFor(() => expect(ask).toHaveBeenCalledOnce())
+  expect(ask.mock.calls[0]![0]).toMatchObject({ question: 'hello', workspace_id: 'w2' })
+
+  await act(() => router.navigate('/w/north/ask?workspace=north&q=hello'))
+  await act(async () => answers[0]!(savedTurn('hello')))
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(2))
+  expect(ask.mock.calls[1]![0]).toMatchObject({ question: 'hello', workspace_id: 'w1' })
+})

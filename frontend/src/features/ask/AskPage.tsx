@@ -75,7 +75,7 @@ export function AskPage() {
   // The sidebar's view sets where a new question looks: every workspace, or the one it shows.
   const allByDefault = useContext(ShellPageContext)?.allWorkspaces === true
   const [params, setParams] = useSearchParams()
-  const { pathname } = useLocation()
+  const { pathname, key: locationKey } = useLocation()
   const destination = useNavigation().location?.pathname ?? pathname
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -396,8 +396,9 @@ export function AskPage() {
     if (!handed || scopeLoading) return
     // After mounting has settled, so that a remount does not stop the question.
     const timer = window.setTimeout(() => {
-      if (handledHanded.current === handed) return
-      handledHanded.current = handed
+      // Once for each navigation that hands it: the same words may be handed again, elsewhere.
+      if (handledHanded.current === locationKey) return
+      handledHanded.current = locationKey
       // A new question, never a retry of the last one: it goes where the address says.
       setPin(null)
       if (unresolved && conversationId) {
@@ -414,7 +415,7 @@ export function AskPage() {
     })
     return () => window.clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handed, scopeLoading, unresolved])
+  }, [handed, locationKey, scopeLoading, unresolved])
 
   // Handed again once Ask is free: after the answer was saved, refused, stopped or broken.
   useEffect(() => {
