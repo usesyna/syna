@@ -59,6 +59,8 @@ import { FactContradictions } from './FactContradictions'
 import { LevelDialog } from './LevelDialog'
 import { Markdown } from './Markdown'
 import { MeetingBody } from './MeetingBody'
+import { MeetingPrep } from './MeetingPrep'
+import { isCalendarEvent } from './prep'
 import { ItemIcon, ItemLevel, TrustMark, useSourceName, useTypeName } from './marks'
 import { NoteDialog } from './NoteDialog'
 import { ReportDialog } from './ReportDialog'
@@ -417,6 +419,9 @@ function DetailBody({
         {isFile ? <FileBlock itemId={item.id} canManage={can.edit} /> : null}
 
         <ItemResults workspace={workspace} item={item} />
+        {isCalendarEvent(item) && !trashed ? (
+          <MeetingPrep itemId={item.id} hrefFor={hrefFor} />
+        ) : null}
         {item.body.trim() ? (
           <>
             {isFile ? (

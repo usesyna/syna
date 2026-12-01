@@ -23,6 +23,7 @@
     "page": "Pagina",
     "file": "File",
     "transcript": "Trascrizione",
+    "event": "Evento",
     "fact": "Fatto",
     "commit": "Commit",
     "release": "Release",
@@ -172,6 +173,25 @@
       "holds": "Vale, accanto a un altro fatto, in un caso diverso.",
       "merged": "Unito a un altro fatto in uno nuovo."
     }
+  },
+  "prep": {
+    "title": "Preparazione della riunione",
+    "join": "Partecipa alla chiamata",
+    "people": "Chi partecipa",
+    "organizer": "organizza",
+    "response": {
+      "accepted": "ha accettato",
+      "tentative": "forse",
+      "declined": "ha rifiutato",
+      "needsAction": "non ha ancora risposto"
+    },
+    "nothingKnown": "Ancora niente nella tua memoria su questa persona.",
+    "openActions": "Azioni ancora aperte",
+    "from": "da {{meeting}}",
+    "previous": "Riunioni precedenti con loro",
+    "related": "Sull'argomento",
+    "scope": "Raccolto da ciò che puoi aprire, ogni voce dalla sua fonte. Gli altri vedono solo ciò che possono aprire.",
+    "empty": "Ancora niente nella tua memoria su questa riunione. Man mano che arrivano note, fatti e riunioni, compaiono qui."
   },
   "provenance": {
     "imported": "Importato da {{source}} tramite un collegamento, {{time}}.",

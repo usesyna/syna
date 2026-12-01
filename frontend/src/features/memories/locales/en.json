@@ -23,6 +23,7 @@
     "page": "Page",
     "file": "File",
     "transcript": "Transcript",
+    "event": "Event",
     "fact": "Fact",
     "commit": "Commit",
     "release": "Release",
@@ -172,6 +173,25 @@
       "holds": "Holds, beside another fact, in a different case.",
       "merged": "Merged with another fact into a new one."
     }
+  },
+  "prep": {
+    "title": "Meeting prep",
+    "join": "Join the call",
+    "people": "Who is coming",
+    "organizer": "organizer",
+    "response": {
+      "accepted": "accepted",
+      "tentative": "maybe",
+      "declined": "declined",
+      "needsAction": "no answer yet"
+    },
+    "nothingKnown": "Nothing in your memory about them yet.",
+    "openActions": "Action items still open",
+    "from": "from {{meeting}}",
+    "previous": "Previous meetings with them",
+    "related": "About the topic",
+    "scope": "Gathered from what you can open, each entry from its source. Others see only what they can open.",
+    "empty": "Nothing in your memory about this meeting yet. As notes, facts and meetings come in, they show up here."
   },
   "provenance": {
     "imported": "Imported from {{source}} by a connection, {{time}}.",

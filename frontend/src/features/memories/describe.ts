@@ -2,6 +2,7 @@
 import {
   BookOpen,
   Bot,
+  CalendarDays,
   Diamond,
   FileText,
   GitPullRequest,
@@ -46,6 +47,7 @@ const SOURCES: Record<string, SourceInfo> = {
   confluence: { brand: 'Confluence', icon: BookOpen, hue: 'jira' },
   linear: { brand: 'Linear', icon: ListTodo, hue: 'generic' },
   slack: { brand: 'Slack', icon: Hash, hue: 'slack' },
+  google_calendar: { brand: 'Google Calendar', icon: CalendarDays, hue: 'generic' },
   webhook: { brand: 'Webhook', icon: Webhook, hue: 'webhook' },
   transcripts: { key: 'transcripts', icon: Mic, hue: 'generic' },
   messaging: { key: 'conversations', icon: MessagesSquare, hue: 'generic' },
@@ -99,6 +101,7 @@ const ITEM_TYPES = new Set([
   'page',
   'file',
   'transcript',
+  'event',
   'fact',
   'commit',
   'release',
