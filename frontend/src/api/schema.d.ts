@@ -1699,6 +1699,34 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/capture/address': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Capture Address
+     * @description Your private capture address: mail you send or forward to it lands in your captures.
+     *
+     *     Only mail from the address of your account is kept.
+     */
+    get: operations['get_capture_address']
+    put?: never
+    /**
+     * Renew Capture Address
+     * @description Make your capture address, or replace it: the old one stops working at once.
+     *
+     *     409 `capture.mail_off` when capture by e-mail is not set up on the instance.
+     */
+    post: operations['renew_capture_address']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/capture/bookmarklet': {
     parameters: {
       query?: never
@@ -1730,6 +1758,51 @@ export interface paths {
     get: operations['list_capture_inbox']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/capture/mail/inbound': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Receive Mail
+     * @description Where a mail provider or relay posts each message it receives, as raw MIME.
+     *
+     *     Authenticated with the instance's inbound secret, as a Bearer token or the password
+     *     of basic authentication. The answer never says what became of the mail.
+     */
+    post: operations['receive_mail']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/capture/mail/resend': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Receive Resend Mail
+     * @description Where Resend sends its `email.received` events, signed with the webhook's secret.
+     *
+     *     The message is read from Resend in the background.
+     */
+    post: operations['receive_resend_mail']
     delete?: never
     options?: never
     head?: never
@@ -1833,9 +1906,30 @@ export interface paths {
      * @description File into a project as a memory note (the link as its source) or as a page.
      *
      *     Needs the editor role in the project and a level within your clearance;
+     *     the files of a mail join the files of the project at the same level, and
      *     the capture leaves the inbox.
      */
     post: operations['file_capture']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/capture/{capture_id}/files/{file_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Download Capture File
+     * @description A file of a mailed capture, downloaded; its owner alone reaches it.
+     */
+    get: operations['download_capture_file']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -2204,6 +2298,30 @@ export interface paths {
     get: operations['preview_connection_audience']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/connections/{connection_id}/capture-address': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Connection Capture Address
+     * @description The capture address of an e-mail connection, for who manages it.
+     */
+    get: operations['get_connection_capture_address']
+    put?: never
+    /**
+     * Renew Connection Capture Address
+     * @description Make the capture address of an e-mail connection, or replace it at once.
+     */
+    post: operations['renew_connection_capture_address']
     delete?: never
     options?: never
     head?: never
@@ -12830,6 +12948,21 @@ export interface components {
        */
       url: string
     }
+    /** CaptureAddressOut */
+    CaptureAddressOut: {
+      /**
+       * Address
+       * @description capture+<token>@<domain>; null until one is made.
+       */
+      address: string | null
+      /**
+       * Enabled
+       * @description Whether capture by e-mail is set up on this instance.
+       */
+      enabled: boolean
+      /** Last Used At */
+      last_used_at: string | null
+    }
     /** CaptureCreate */
     CaptureCreate: {
       /**
@@ -12865,6 +12998,11 @@ export interface components {
       excerpt: string
       fetch: components['schemas']['CaptureFetch']
       /**
+       * Files
+       * @description The files of a mail.
+       */
+      files: components['schemas']['CaptureFileOut'][]
+      /**
        * Id
        * Format: uuid
        */
@@ -12878,6 +13016,11 @@ export interface components {
       page_text: string | null
       /** Page Title */
       page_title: string | null
+      /**
+       * Sender
+       * @description Who sent it, when it came by e-mail.
+       */
+      sender: string | null
       /**
        * Text
        * @description The selected text.
@@ -12905,6 +13048,20 @@ export interface components {
       error: string | null
       /** @description Null: nothing to read. pending, done, or failed with `error`. */
       state: components['schemas']['FetchState'] | null
+    }
+    /** CaptureFileOut */
+    CaptureFileOut: {
+      /** Content Type */
+      content_type: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+      /** Size Bytes */
+      size_bytes: number
     }
     /** CaptureFileRequest */
     CaptureFileRequest: {
@@ -12960,6 +13117,11 @@ export interface components {
       excerpt: string
       fetch: components['schemas']['CaptureFetch']
       /**
+       * Files
+       * @description The files of a mail.
+       */
+      files: components['schemas']['CaptureFileOut'][]
+      /**
        * Id
        * Format: uuid
        */
@@ -12968,6 +13130,11 @@ export interface components {
       note: string | null
       /** Page Title */
       page_title: string | null
+      /**
+       * Sender
+       * @description Who sent it, when it came by e-mail.
+       */
+      sender: string | null
       /**
        * Text
        * @description The selected text.
@@ -17822,6 +17989,14 @@ export interface components {
       level_rank?: number | null
       /** Parent Page Id */
       parent_page_id?: string | null
+    }
+    /** InboundAck */
+    InboundAck: {
+      /**
+       * Status
+       * @description Always accepted: it never says what became of the mail.
+       */
+      status: string
     }
     /** InboxCount */
     InboxCount: {
@@ -33541,6 +33716,91 @@ export interface operations {
       }
     }
   }
+  get_capture_address: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CaptureAddressOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  renew_capture_address: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CaptureAddressOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   get_capture_bookmarklet: {
     parameters: {
       query?: never
@@ -33608,6 +33868,112 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  receive_mail: {
+    parameters: {
+      query?: {
+        /** @description Envelope recipients. */
+        to?: string[]
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['InboundAck']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  receive_resend_mail: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['InboundAck']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
         headers: {
           [name: string]: unknown
         }
@@ -34067,6 +34433,63 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  download_capture_file: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        capture_id: string
+        file_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -35342,6 +35765,131 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_connection_capture_address: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CaptureAddressOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  renew_connection_capture_address: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CaptureAddressOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

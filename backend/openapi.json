@@ -6176,6 +6176,46 @@
         "title": "CallOut",
         "type": "object"
       },
+      "CaptureAddressOut": {
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "capture+<token>@<domain>; null until one is made.",
+            "title": "Address"
+          },
+          "enabled": {
+            "description": "Whether capture by e-mail is set up on this instance.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          }
+        },
+        "required": [
+          "enabled",
+          "address",
+          "last_used_at"
+        ],
+        "title": "CaptureAddressOut",
+        "type": "object"
+      },
       "CaptureCreate": {
         "properties": {
           "client": {
@@ -6270,6 +6310,14 @@
           "fetch": {
             "$ref": "#/components/schemas/CaptureFetch"
           },
+          "files": {
+            "description": "The files of a mail.",
+            "items": {
+              "$ref": "#/components/schemas/CaptureFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -6308,6 +6356,18 @@
               }
             ],
             "title": "Page Title"
+          },
+          "sender": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who sent it, when it came by e-mail.",
+            "title": "Sender"
           },
           "text": {
             "anyOf": [
@@ -6360,6 +6420,8 @@
           "excerpt",
           "fetch",
           "client",
+          "sender",
+          "files",
           "created_at",
           "updated_at",
           "page_text"
@@ -6398,6 +6460,35 @@
           "error"
         ],
         "title": "CaptureFetch",
+        "type": "object"
+      },
+      "CaptureFileOut": {
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "content_type",
+          "size_bytes"
+        ],
+        "title": "CaptureFileOut",
         "type": "object"
       },
       "CaptureFileRequest": {
@@ -6515,6 +6606,14 @@
           "fetch": {
             "$ref": "#/components/schemas/CaptureFetch"
           },
+          "files": {
+            "description": "The files of a mail.",
+            "items": {
+              "$ref": "#/components/schemas/CaptureFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -6541,6 +6640,18 @@
               }
             ],
             "title": "Page Title"
+          },
+          "sender": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who sent it, when it came by e-mail.",
+            "title": "Sender"
           },
           "text": {
             "anyOf": [
@@ -6593,6 +6704,8 @@
           "excerpt",
           "fetch",
           "client",
+          "sender",
+          "files",
           "created_at",
           "updated_at"
         ],
@@ -18484,6 +18597,20 @@
           }
         },
         "title": "ImportTargetUpdate",
+        "type": "object"
+      },
+      "InboundAck": {
+        "properties": {
+          "status": {
+            "description": "Always accepted: it never says what became of the mail.",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "InboundAck",
         "type": "object"
       },
       "InboxCount": {
@@ -50524,6 +50651,114 @@
         ]
       }
     },
+    "/api/v1/capture/address": {
+      "get": {
+        "description": "Your private capture address: mail you send or forward to it lands in your captures.\n\nOnly mail from the address of your account is kept.",
+        "operationId": "get_capture_address",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureAddressOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Capture Address",
+        "tags": [
+          "capture"
+        ]
+      },
+      "post": {
+        "description": "Make your capture address, or replace it: the old one stops working at once.\n\n409 `capture.mail_off` when capture by e-mail is not set up on the instance.",
+        "operationId": "renew_capture_address",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureAddressOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Renew Capture Address",
+        "tags": [
+          "capture"
+        ]
+      }
+    },
     "/api/v1/capture/bookmarklet": {
       "get": {
         "operationId": "get_capture_bookmarklet",
@@ -50622,6 +50857,138 @@
           }
         ],
         "summary": "List Capture Inbox",
+        "tags": [
+          "capture"
+        ]
+      }
+    },
+    "/api/v1/capture/mail/inbound": {
+      "post": {
+        "description": "Where a mail provider or relay posts each message it receives, as raw MIME.\n\nAuthenticated with the instance's inbound secret, as a Bearer token or the password\nof basic authentication. The answer never says what became of the mail.",
+        "operationId": "receive_mail",
+        "parameters": [
+          {
+            "description": "Envelope recipients.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "default": [],
+              "description": "Envelope recipients.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "title": "To",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboundAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "summary": "Receive Mail",
+        "tags": [
+          "capture"
+        ]
+      }
+    },
+    "/api/v1/capture/mail/resend": {
+      "post": {
+        "description": "Where Resend sends its `email.received` events, signed with the webhook's secret.\n\nThe message is read from Resend in the background.",
+        "operationId": "receive_resend_mail",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboundAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          }
+        },
+        "summary": "Receive Resend Mail",
         "tags": [
           "capture"
         ]
@@ -51169,7 +51536,7 @@
     },
     "/api/v1/capture/{capture_id}/file": {
       "post": {
-        "description": "File into a project as a memory note (the link as its source) or as a page.\n\nNeeds the editor role in the project and a level within your clearance;\nthe capture leaves the inbox.",
+        "description": "File into a project as a memory note (the link as its source) or as a page.\n\nNeeds the editor role in the project and a level within your clearance;\nthe files of a mail join the files of the project at the same level, and\nthe capture leaves the inbox.",
         "operationId": "file_capture",
         "parameters": [
           {
@@ -51264,6 +51631,91 @@
           }
         ],
         "summary": "File Capture",
+        "tags": [
+          "capture"
+        ]
+      }
+    },
+    "/api/v1/capture/{capture_id}/files/{file_id}": {
+      "get": {
+        "description": "A file of a mailed capture, downloaded; its owner alone reaches it.",
+        "operationId": "download_capture_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "capture_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Capture Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Download Capture File",
         "tags": [
           "capture"
         ]
@@ -53307,6 +53759,178 @@
         "summary": "Preview Connection Audience",
         "tags": [
           "connections"
+        ]
+      }
+    },
+    "/api/v1/connections/{connection_id}/capture-address": {
+      "get": {
+        "description": "The capture address of an e-mail connection, for who manages it.",
+        "operationId": "get_connection_capture_address",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureAddressOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Connection Capture Address",
+        "tags": [
+          "capture"
+        ]
+      },
+      "post": {
+        "description": "Make the capture address of an e-mail connection, or replace it at once.",
+        "operationId": "renew_connection_capture_address",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureAddressOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Renew Connection Capture Address",
+        "tags": [
+          "capture"
         ]
       }
     },
