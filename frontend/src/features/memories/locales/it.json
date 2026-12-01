@@ -339,6 +339,7 @@
     "createdToast": "Issue {{name}} creata",
     "ambiguous": "più membri",
     "ambiguousHelp": "Più membri si chiamano {{name}}. Scegline uno.",
-    "titleLabel": "Titolo"
+    "titleLabel": "Titolo",
+    "trackerGone": "Questo tracker non è più disponibile. Scegline un altro."
   }
 }

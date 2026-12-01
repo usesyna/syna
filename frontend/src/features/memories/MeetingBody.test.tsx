@@ -57,8 +57,13 @@ const proposal = {
   created: false,
 }
 
+let queries: QueryClient
+let listed: unknown[]
+
 function show(items: unknown[], targets: unknown[] = [target]) {
   const posted: unknown[] = []
+  listed = targets
+  queries = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
     if (url.pathname.endsWith('/action-items')) {
@@ -79,7 +84,7 @@ function show(items: unknown[], targets: unknown[] = [target]) {
           { status: 201 },
         )
       }
-      return Response.json({ items, targets })
+      return Response.json({ items, targets: listed })
     }
     if (url.pathname.endsWith('/projects')) {
       return Response.json([{ id: 'project', slug: 'team', name: 'Team engineering' }])
@@ -96,9 +101,7 @@ function show(items: unknown[], targets: unknown[] = [target]) {
   const workspace = { id: 'workspace', slug: 'acme', kind: 'company' } as Workspace
   render(
     <MemoryRouter>
-      <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
+      <QueryClientProvider client={queries}>
         <ShellPageContext.Provider
           value={{
             workspace,
@@ -206,4 +209,19 @@ it('keeps a long action usable and tells an ambiguous name from a stranger', asy
   const dialog = await screen.findByRole('dialog')
   expect(within(dialog).getByText('Several members are called Sara. Choose one.')).toBeVisible()
   expect(within(dialog).getByLabelText('Title')).toHaveValue(long.slice(0, 255))
+})
+
+it('creates nothing when the chosen tracker leaves while the form is open', async () => {
+  await i18n.changeLanguage('en')
+  const user = userEvent.setup()
+  const posted = show([proposal])
+  await user.click(await screen.findByRole('button', { name: 'Create issue' }))
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByRole('combobox', { name: 'Tracker' })).toHaveValue('tracker')
+
+  listed = [{ ...target, id: 'other', title: 'Other' }]
+  await queries.invalidateQueries()
+  expect(await within(dialog).findByText(/no longer available/)).toBeVisible()
+  expect(within(dialog).getByRole('button', { name: 'Create issue' })).toBeDisabled()
+  expect(posted).toHaveLength(0)
 })

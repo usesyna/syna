@@ -55,19 +55,36 @@ const CHECKLIST = /^\s*[-*]\s+\[[ xX]\]\s/
 
 /**
  * The text of a meeting before and after its "Action items" section, the one the
- * server reads the proposals from: the list replaces the checklist lines, and what
- * else the section holds is kept. Null when there is none before the transcript.
+ * server reads the proposals from. The list replaces the first `count` items (the ones
+ * the server proposed, lines that continue them included); whatever else the section
+ * holds is kept. Null when there is no section before the transcript.
  */
-export function aroundActionItems(body: string): { before: string; after: string } | null {
+export function aroundActionItems(
+  body: string,
+  count: number,
+): { before: string; after: string } | null {
   const lines = body.split('\n')
   const transcript = lines.findIndex((line) => TRANSCRIPT.test(line))
   const start = lines.findIndex((line) => SECTION.test(line))
   if (start < 0 || (transcript >= 0 && transcript < start)) return null
   const next = lines.findIndex((line, index) => index > start && /^#{1,2}\s/.test(line))
   const end = next < 0 ? lines.length : next
-  const rest = lines.slice(start + 1, end).filter((line) => !CHECKLIST.test(line))
+  const kept: string[] = []
+  let replaced = 0
+  let continuing = false
+  for (const line of lines.slice(start + 1, end)) {
+    if (CHECKLIST.test(line) && replaced < count) {
+      replaced += 1
+      continuing = true
+    } else if (continuing && line.trim() && !/^#{3,}\s/.test(line) && !CHECKLIST.test(line)) {
+      // A line that goes on with the item before it.
+    } else {
+      continuing = false
+      kept.push(line)
+    }
+  }
   return {
     before: lines.slice(0, start).join('\n'),
-    after: [...rest, ...lines.slice(end)].join('\n'),
+    after: [...kept, ...lines.slice(end)].join('\n'),
   }
 }

@@ -16,7 +16,8 @@ export function MeetingBody({ item }: { item: MemoryDetail }) {
       <p className="text-md leading-relaxed whitespace-pre-wrap">{item.body}</p>
     )
   }
-  const parts = item.body_format === 'markdown' ? aroundActionItems(item.body) : null
+  const parts =
+    item.body_format === 'markdown' ? aroundActionItems(item.body, proposals.items.length) : null
   const list = <MeetingActions itemId={item.id} levelRank={item.level_rank} proposals={proposals} />
   if (!parts) {
     return (

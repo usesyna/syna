@@ -160,12 +160,14 @@ function CreateIssue({
   const [assignee, setAssignee] = useState(proposal.user_id ?? '')
   const [due, setDue] = useState('')
   const [type, setType] = useState<string | undefined>(undefined)
-  // The tracker may leave the list while the form is open: the first one takes its place.
-  const target = proposals.targets.find((entry) => entry.id === databaseId) ?? proposals.targets[0]!
-  const chosenType = type ?? target.type_options[0]?.id
+  // The tracker may leave the list while the form is open: nothing is created until the
+  // person chooses another.
+  const target = proposals.targets.find((entry) => entry.id === databaseId)
+  const chosenType = type ?? target?.type_options[0]?.id
 
   function submit(event: FormEvent) {
     event.preventDefault()
+    if (!target) return
     const values: Record<string, unknown> = {}
     if (assignee && target.assignee_property_id) values[target.assignee_property_id] = [assignee]
     if (due && target.due_property_id) values[target.due_property_id] = due
@@ -186,14 +188,18 @@ function CreateIssue({
       <DialogHeader title={t('actions.dialogTitle')} />
       <DialogBody className="space-y-4">
         {approve.isError ? <FormAlert>{errorMessage(approve.error)}</FormAlert> : null}
-        <FormField label={t('actions.tracker')}>
+        <FormField
+          label={t('actions.tracker')}
+          error={target ? undefined : t('actions.trackerGone')}
+        >
           <Select
-            value={target.id}
+            value={target?.id ?? ''}
             onChange={(event) => {
               setDatabaseId(event.target.value)
               setType(undefined)
             }}
           >
+            {target ? null : <option value="" />}
             {proposals.targets.map((entry) => {
               const project = projects?.find((candidate) => candidate.id === entry.project_id)
               return (
@@ -231,12 +237,12 @@ function CreateIssue({
               ))}
             </Select>
           </FormField>
-          {target.due_property_id ? (
+          {target?.due_property_id ? (
             <FormField label={t('actions.due')}>
               <Input type="date" value={due} onChange={(event) => setDue(event.target.value)} />
             </FormField>
           ) : null}
-          {target.type_property_id ? (
+          {target?.type_property_id ? (
             <FormField label={t('actions.type')}>
               <Select value={chosenType ?? ''} onChange={(event) => setType(event.target.value)}>
                 {target.type_options.map((option) => (
@@ -261,7 +267,7 @@ function CreateIssue({
           type="submit"
           variant="primary"
           loading={approve.isPending}
-          disabled={!title.trim()}
+          disabled={!title.trim() || !target}
         >
           <Plus aria-hidden />
           {t('actions.create')}
