@@ -111,9 +111,13 @@ export function useTitleFocus(active = true) {
       if (event.type === 'blur' && event.target !== event.currentTarget) return
       handoff.typed = input.value
       handoff.input = null
+      // The field is gone, so no compositionend will come for a composition left open.
+      handoff.composing = false
       detach()
       input.remove()
-      if (!handoff.typed) handoff.stop()
+      // A body that became ready during the composition takes the text now.
+      if (body.current !== undefined) finish(body.current)
+      else if (!handoff.typed) handoff.stop()
     }
     const detach = () => {
       window.removeEventListener('keydown', onKey, true)

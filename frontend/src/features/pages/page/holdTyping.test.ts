@@ -100,6 +100,35 @@ describe('useTitleFocus', () => {
     expect(focusStart).toHaveBeenCalledExactlyOnceWith('か', true)
   })
 
+  it('keeps a composition for the body when the window loses focus before it is ready', () => {
+    const { result, title } = setup()
+    result.current.requestFocus(title)
+    const input = holder()
+    fireEvent.input(input, { target: { value: 'a' } })
+    fireEvent.compositionStart(input)
+    fireEvent.input(input, { target: { value: 'aか' } })
+    window.dispatchEvent(new Event('blur'))
+    expect([...document.querySelectorAll('textarea')]).toEqual([title])
+    const focusStart = vi.fn()
+    result.current.onEditorReady(focusStart)
+    expect(focusStart).toHaveBeenCalledExactlyOnceWith('aか', false)
+  })
+
+  it('gives a composition to a ready body when the window loses focus', () => {
+    const { result, title } = setup()
+    result.current.requestFocus(title)
+    const input = holder()
+    fireEvent.input(input, { target: { value: 'a' } })
+    fireEvent.compositionStart(input)
+    fireEvent.input(input, { target: { value: 'aか' } })
+    const focusStart = vi.fn()
+    result.current.onEditorReady(focusStart)
+    expect(focusStart).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('blur'))
+    expect(focusStart).toHaveBeenCalledExactlyOnceWith('aか', false)
+    expect([...document.querySelectorAll('textarea')]).toEqual([title])
+  })
+
   it('leaves focus in a search input opened while waiting', async () => {
     const { result, title, user } = setup()
     const search = document.createElement('input')
