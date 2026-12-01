@@ -592,7 +592,10 @@
     "upToDate": "Nessuna modifica",
     "saved": "Modifiche salvate",
     "failed": "Impossibile salvare",
-    "schedule": "Pianificazione"
+    "schedule": "Pianificazione",
+    "moveImports": "Sposta le importazioni esistenti",
+    "moveImportsLead": "Sposta gli elementi che puoi leggere da questa connessione, inclusi quelli nei progetti di destinazione precedenti. Le nuove importazioni manterranno la destinazione configurata.",
+    "allImports": "Tutte le importazioni esistenti da {{name}} che puoi leggere"
   },
   "retarget": {
     "title": "Cambiare chi può leggere le nuove importazioni?",

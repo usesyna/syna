@@ -592,7 +592,10 @@
     "upToDate": "No changes",
     "saved": "Changes saved",
     "failed": "Couldn't save",
-    "schedule": "Schedule"
+    "schedule": "Schedule",
+    "moveImports": "Move existing imports",
+    "moveImportsLead": "Move readable items from this connection, including items in earlier destination projects. Future imports keep their configured destination.",
+    "allImports": "All existing imports you can read from {{name}}"
   },
   "retarget": {
     "title": "Change who can read new imports?",

@@ -5,6 +5,7 @@ import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-r
 import { isApiError } from '@/api/client'
 import { useLevels, useMe, useProjects } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
+import { MoveImportsAction } from '@/features/memories/MoveImportsAction'
 import { Button } from '@/components/ui/Button'
 import { Count } from '@/components/ui/Badge'
 import { DotSeparator } from '@/components/ui/Citation'
@@ -287,7 +288,17 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
               <ActionsSection connection={connection} connector={connector} />
             </TabsContent>
           ) : null}
-          <TabsContent value="settings" className="pt-6">
+          <TabsContent value="settings" className="grid gap-10 pt-6">
+            <section className="max-w-(--measure)">
+              <h2 className="font-display text-lg font-semibold tracking-heading">
+                {t('settings.moveImports')}
+              </h2>
+              <p className="mt-0.5 mb-4 text-sm text-fg-muted">{t('settings.moveImportsLead')}</p>
+              <MoveImportsAction
+                scope={{ connectionId: connection.id }}
+                summary={t('settings.allImports', { name: connection.name })}
+              />
+            </section>
             {connector ? (
               <SettingsSection
                 connection={connection}
