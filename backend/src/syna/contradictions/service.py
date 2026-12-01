@@ -87,8 +87,8 @@ _SCHEMA = {
 
 
 async def on_fact_event(session: AsyncSession, event: events.Event) -> None:
-    """Subscriber: check a fact once it is approved, or once the text of an approved fact
-    changes, in the transaction of the change."""
+    """Subscriber: check a fact once it is approved, once the text of an approved fact
+    changes and once its vectors are written, in the transaction of the change."""
     if event.target_id is None or event.metadata.get("kind") != MemoryKind.FACT:
         return
     if (
@@ -347,6 +347,28 @@ async def _judge(
     return relation, reason
 
 
+async def _claim(session: AsyncSession, fact_id: uuid.UUID, other_id: uuid.UUID) -> bool:
+    """Whether this transaction compares the two facts as they read now: not when they
+    were compared already, nor while another check compares them (facts checked at
+    the same time, once their vectors are written, find each other twice)."""
+    first_id, second_id = sorted((fact_id, other_id))
+    key = func.hashtextextended(f"{CHECK_TASK}:{first_id}:{second_id}", 0)
+    if not await session.scalar(select(func.pg_try_advisory_xact_lock(key))):
+        return False
+    first, second = aliased(MemoryItem), aliased(MemoryItem)
+    compared = await session.scalar(
+        select(FactContradiction.id)
+        .join(first, first.id == FactContradiction.first_id)
+        .join(second, second.id == FactContradiction.second_id)
+        .where(
+            FactContradiction.first_id == first_id,
+            FactContradiction.second_id == second_id,
+            current(first, second),
+        )
+    )
+    return compared is None
+
+
 async def _compare(fact_id: uuid.UUID, other_id: uuid.UUID, workspace_id: uuid.UUID) -> bool:
     """Compare two facts as they are now and record what differs. False once the fact
     itself may no longer be sent: nothing more is compared with it."""
@@ -355,7 +377,11 @@ async def _compare(fact_id: uuid.UUID, other_id: uuid.UUID, workspace_id: uuid.U
         fact, other = facts.get(fact_id), facts.get(other_id)
         if fact is None:
             return False
-        if other is not None and other.project_id == fact.project_id:
+        if (
+            other is not None
+            and other.project_id == fact.project_id
+            and await _claim(session, fact.id, other.id)
+        ):
             judged = await _judge(fact, other)
             # An agreement is kept too, so the same two texts are not sent again.
             if judged is not None:

@@ -538,3 +538,26 @@ async def test_an_agreement_is_not_listed_and_not_asked_twice(world: World, fake
     assert await listed(world.owner) == []
     assert await listed(world.owner, status="resolved") == []
     assert await count(world.owner) == 0
+
+
+async def test_two_facts_checked_before_their_vectors_find_each_other(
+    world: World, fake: FakeChat
+) -> None:
+    first = await fact(world.owner, world.general, THIRTY)
+    second = await fact(world.owner, world.general, SIXTY)
+    # Both checks finish before either fact has vectors: nothing is similar yet.
+    for created in (first, second):
+        await service.check(created["id"])
+    async with SessionLocal() as session:
+        await session.execute(
+            text("DELETE FROM procrastinate_jobs WHERE task_name = :task AND status = 'todo'"),
+            {"task": service.CHECK_TASK},
+        )
+        await session.commit()
+    assert comparisons(fake) == []
+
+    # Writing their vectors checks them again.
+    await run_jobs()
+    assert len(comparisons(fake)) == 1
+    [found] = await listed(world.owner)
+    assert {entry["item"]["id"] for entry in found["facts"]} == {first["id"], second["id"]}

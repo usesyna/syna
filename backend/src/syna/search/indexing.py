@@ -29,11 +29,13 @@ workspace is enqueued (at most one waits per workspace). The job embeds the
 chunks that have no vector of the current model, batch after batch, through
 ``syna.llm.embed`` (which records the usage), and sets ``embedded``. Above the
 ceiling an item is ``above_ceiling``: its text is never sent and the vectors it
-may have had are dropped. The job sends one provider request at a time and
-checks each just before it leaves: it reads the ceiling and the items again
-and keeps those rows locked until the provider answers, so a raise, a trash or
-a lower ceiling waits for the request in flight (at most
-``REQUEST_TIMEOUT_SECONDS``) and stops whatever was not sent yet. The request
+may have had are dropped. Once the vectors of an item are written,
+``memory_item.embed`` is emitted (not audited) in that transaction. The job
+sends one provider request at a time and checks each just before it leaves: it
+reads the ceiling and the items again and keeps those rows locked until the
+provider answers, so a raise, a trash or a lower ceiling waits for the request
+in flight (at most ``REQUEST_TIMEOUT_SECONDS``) and stops whatever was not sent
+yet. The request
 and the writing of its vectors never wait for a lock a change holds (the
 request is tried again a moment later, the entry is left for the next batch),
 so a change never ends in a deadlock with them. Retryable
@@ -782,6 +784,19 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
                         embedding_dimensions=chunk_dimensions,
                     )
                 )
+        # A signal for what compares items by their vectors, in this transaction.
+        for item_id, kind in await session.execute(
+            select(MemoryItem.id, MemoryItem.kind).where(MemoryItem.id.in_(written))
+        ):
+            await events.emit(
+                session,
+                "memory_item.embed",
+                workspace_id=workspace_id,
+                target_type="memory_item",
+                target_id=item_id,
+                metadata={"kind": kind},
+                audit=False,
+            )
         await session.commit()
     if busy:
         await asyncio.sleep(BUSY_RETRY_SECONDS)

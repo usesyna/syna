@@ -4,8 +4,10 @@ Public API (``syna.contradictions.service``)
 --------------------------------------------
 * ``check(fact_id)``: the worker's job, enqueued for every fact created
   approved or approved later, and when the text of a fact changes: a pair is
-  bound to the texts it compared. Exact duplicates without a model, then the
-  nearest facts by embedding compared by the ``fast`` model.
+  bound to the texts it compared. Again once the vectors of a fact are written:
+  two facts checked before either had vectors find each other then. Exact
+  duplicates without a model, then the nearest facts by embedding compared by
+  the ``fast`` model.
 * ``list_pairs`` / ``get_pair`` / ``count_open``: the pairs whose two facts the
   caller can read; ``can_resolve`` when they edit the project.
 * ``resolve(session, principal, pair_id, Decision(...))``: keep one, supersede
@@ -19,5 +21,10 @@ from syna.contradictions import service
 
 events.subscribe(
     service.on_fact_event,
-    actions=("memory_item.create", "memory_item.approve", "memory_item.update"),
+    actions=(
+        "memory_item.create",
+        "memory_item.approve",
+        "memory_item.update",
+        "memory_item.embed",
+    ),
 )
