@@ -1,14 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PageEditor } from '@/features/pages/editor/schema'
+import { queryKeys } from '@/api/hooks'
 import i18n from '@/i18n'
 import type { SyncedBlock } from './api'
 import { syncedBlockKeys } from './api'
 import { changedLines, localBlocks, splitLine } from './content'
 import { syncedBlockSpec, SyncedBlockView } from './SyncedBlock'
-import { setSyncedUi } from './state'
+import { forSession, setSyncedUi } from './state'
 
 const block: SyncedBlock = {
   id: 'block',
@@ -23,6 +24,10 @@ const block: SyncedBlock = {
 
 let requests: { method: string; path: string; body: unknown }[] = []
 
+/** Where the block is shown in these tests: no page around it, for the person "me". */
+const PLACE = { session: 'me', hostId: '', containerId: 'container', blockId: 'block' }
+const ME = { user: { id: 'me' }, workspaces: [] }
+
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   requests = []
@@ -36,11 +41,13 @@ afterEach(() => {
 function show(answer: (path: string, method: string) => Response, data?: SyncedBlock) {
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
+    if (url.pathname === '/api/v1/auth/me') return Response.json(ME)
     const body = request.method === 'GET' ? null : await request.json()
     requests.push({ method: request.method, path: url.pathname, body })
     return answer(url.pathname, request.method)
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(queryKeys.me, ME)
   if (data) client.setQueryData(syncedBlockKeys.block(data.id), data)
   const editor = { isEditable: true, replaceBlocks: vi.fn(), removeBlocks: vi.fn() }
   render(
@@ -85,7 +92,7 @@ it('says the block is not available, and nothing else, to a reader of the page a
 it('saves an edit to the original from the version it started from', async () => {
   const saved = { ...block, title: 'Status', lines: ['One', 'Two'], version: 3 }
   show((_, method) => Response.json(method === 'PUT' ? saved : block), block)
-  setSyncedUi('container', {
+  setSyncedUi(PLACE, {
     draft: { title: block.title, lines: block.lines.join('\n'), baseVersion: 2 },
   })
   expect(await screen.findByText('Editing the original')).toBeInTheDocument()
@@ -113,11 +120,11 @@ it('keeps the draft when the save is refused', async () => {
         : Response.json(block),
     block,
   )
-  setSyncedUi('container', { draft: { title: 'Mine', lines: '', baseVersion: 1 } })
+  setSyncedUi(PLACE, { draft: { title: 'Mine', lines: '', baseVersion: 1 } })
   fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Someone changed the block')
   expect(screen.getByLabelText('Block title')).toHaveValue('Mine')
-  setSyncedUi('container', { draft: null })
+  setSyncedUi(PLACE, { draft: null })
 })
 
 it('unsyncs only after the server says every reader of the page reads the original', async () => {
@@ -128,7 +135,7 @@ it('unsyncs only after the server says every reader of the page reads the origin
         : Response.json(block),
     { ...block, shown_in: [] },
   )
-  setSyncedUi('container', { dialog: 'detach' })
+  setSyncedUi(PLACE, { dialog: 'detach' })
   fireEvent.click(await screen.findByRole('button', { name: 'Unsync here' }))
   expect(editor.replaceBlocks).toHaveBeenCalledWith(['container'], localBlocks(block))
 })
@@ -141,7 +148,7 @@ it('refuses to unsync on a page with a wider audience', async () => {
         : Response.json(block),
     block,
   )
-  setSyncedUi('container', { dialog: 'detach' })
+  setSyncedUi(PLACE, { dialog: 'detach' })
   expect(await screen.findByText('This page has a wider audience')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Unsync here' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Keep synced' }))
@@ -204,7 +211,7 @@ it('restores an older text over the newest version shown', async () => {
         : Response.json(method === 'POST' ? { ...block, version: 4 } : block),
     block,
   )
-  setSyncedUi('container', { dialog: 'versions' })
+  setSyncedUi(PLACE, { dialog: 'versions' })
   const versions = await screen.findAllByRole('button', { pressed: false })
   fireEvent.click(versions[0]!)
   fireEvent.click(screen.getByRole('button', { name: 'Restore this text' }))
@@ -214,7 +221,7 @@ it('restores an older text over the newest version shown', async () => {
     path: '/api/v1/synced-blocks/block/revisions/revision-2/restore',
     body: { base_version: 3 },
   })
-  setSyncedUi('container', { dialog: null })
+  setSyncedUi(PLACE, { dialog: null })
 })
 
 it('calls only the first version of the block its creation', async () => {
@@ -226,8 +233,29 @@ it('calls only the first version of the block its creation', async () => {
         : Response.json(block),
     block,
   )
-  setSyncedUi('container', { dialog: 'versions' })
+  setSyncedUi(PLACE, { dialog: 'versions' })
   expect(await screen.findAllByText('Shared text changed')).toHaveLength(2)
   expect(screen.queryByText('Block created')).toBeNull()
-  setSyncedUi('container', { dialog: null })
+  setSyncedUi(PLACE, { dialog: null })
+})
+
+it('keeps a draft only where it was written, for whoever wrote it', async () => {
+  show(() => Response.json(block), block)
+  // Another page (a copy keeps the ids of its blocks), another synced block shown by the same
+  // block of the page, another person: none of them shows the draft.
+  for (const elsewhere of [
+    { ...PLACE, hostId: 'copy' },
+    { ...PLACE, blockId: 'other' },
+    { ...PLACE, session: 'someone else' },
+  ]) {
+    act(() => setSyncedUi(elsewhere, { draft: { title: 'Private', lines: '', baseVersion: 2 } }))
+    expect(screen.queryByLabelText('Block title')).toBeNull()
+  }
+  // Someone else signed in dropped what was kept for the person before.
+  act(() => setSyncedUi(PLACE, { draft: { title: 'Mine', lines: '', baseVersion: 2 } }))
+  expect(await screen.findByLabelText('Block title')).toHaveValue('Mine')
+  act(() => forSession('someone else'))
+  expect(screen.queryByLabelText('Block title')).toBeNull()
+  act(() => forSession('me'))
+  expect(screen.queryByLabelText('Block title')).toBeNull()
 })

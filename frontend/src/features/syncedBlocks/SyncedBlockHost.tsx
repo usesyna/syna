@@ -2,7 +2,7 @@ import { useBlockNoteEditor } from '@blocknote/react'
 import { RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLevels } from '@/api/hooks'
+import { useLevels, useMe } from '@/api/hooks'
 import { errorMessage } from '@/api/errors'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { levelName } from '@/components/LevelTag'
@@ -25,6 +25,7 @@ export function SyncedBlockHost() {
   const asked = useSyncedRequest()
   const request = asked && asked.hostId === host.references?.pageId ? asked : null
   const create = useCreateSyncedBlock()
+  const session = useMe().data?.user.id ?? ''
   const handled = useRef<typeof request>(null)
 
   useEffect(() => {
@@ -39,13 +40,16 @@ export function SyncedBlockHost() {
           props: { syncedBlockId: block.id },
         })
         if (blockId) {
-          setSyncedUi(blockId, { draft: { title: '', lines: '', baseVersion: block.version } })
+          setSyncedUi(
+            { session, hostId, containerId: blockId, blockId: block.id },
+            { draft: { title: '', lines: '', baseVersion: block.version } },
+          )
         }
       },
       onError: (error) =>
         notify({ tone: 'error', title: t('slash.createFailed'), description: errorMessage(error) }),
     })
-  }, [request, create, editor, notify, t])
+  }, [request, create, editor, notify, t, session])
 
   if (request?.kind !== 'pick') return null
   const close = () => requestSynced(null)

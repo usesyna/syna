@@ -11,11 +11,12 @@ import {
   TriangleAlert,
   Unlink,
 } from 'lucide-react'
-import { useId } from 'react'
+import { useEffect, useId } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { isApiError } from '@/api/client'
+import { useMe } from '@/api/hooks'
 import { Button } from '@/components/ui/Button'
 import {
   DropdownMenu,
@@ -36,8 +37,8 @@ import { useSyncedBlock, useUpdateSyncedBlock } from './api'
 import type { SyncedBlock } from './api'
 import { splitLine } from './content'
 import { SyncedDialogs } from './SyncedDialogs'
-import { useSyncedUi } from './state'
-import type { Draft } from './state'
+import { forSession, useSyncedUi } from './state'
+import type { Draft, SyncedPlace } from './state'
 
 /*
  * A synced block in a page (backend: syna.synced_blocks): the block keeps only the id. Its
@@ -129,8 +130,11 @@ export function SyncedBlockView({
   const [ref, near] = useNear<HTMLDivElement>()
   const host = useHost()
   const synced = useSyncedBlock(id, near)
-  const [ui, setUi] = useSyncedUi(blockId)
   const pageId = host.references?.pageId ?? ''
+  const session = useMe().data?.user.id ?? ''
+  const place: SyncedPlace = { session, hostId: pageId, containerId: blockId, blockId: id }
+  const [ui, setUi] = useSyncedUi(place)
+  useEffect(() => forSession(session), [session])
 
   let body: React.ReactNode
   if (!id || failureOf(synced.error) === 'hidden') {
@@ -201,7 +205,7 @@ export function SyncedBlockView({
       >
         <SyncedMenu
           block={block}
-          blockId={blockId}
+          place={place}
           pageId={pageId}
           original={original}
           canEditPage={host.canEditPage && editor.isEditable}
@@ -242,7 +246,7 @@ export function SyncedBlockView({
       ) : (
         <SyncedContent title={block.title} lines={block.lines} />
       )}
-      <SyncedDialogs block={block} blockId={blockId} pageId={pageId} editor={editor} />
+      <SyncedDialogs block={block} place={place} editor={editor} />
     </section>
   )
 }
@@ -262,14 +266,14 @@ function OriginalLink({ block }: { block: SyncedBlock }) {
 
 function SyncedMenu({
   block,
-  blockId,
+  place: shown,
   pageId,
   original,
   canEditPage,
   onEdit,
 }: {
   block: SyncedBlock
-  blockId: string
+  place: SyncedPlace
   pageId: string
   original: boolean
   canEditPage: boolean
@@ -279,7 +283,7 @@ function SyncedMenu({
   const { t: tPages } = useTranslation('pages')
   const navigate = useNavigate()
   const notify = useToast()
-  const [, setUi] = useSyncedUi(blockId)
+  const [, setUi] = useSyncedUi(shown)
   const untitled = (title: string) => title || tPages('untitled')
   return (
     <DropdownMenu modal={false}>

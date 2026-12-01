@@ -22,20 +22,20 @@ import type { SyncedBlock } from './api'
 import { changedLines, localBlocks } from './content'
 import type { LineChange } from './content'
 import { useSyncedUi } from './state'
+import type { SyncedPlace } from './state'
 
 /** The dialogs a synced block opens from its menu, kept by block id outside the document. */
 export function SyncedDialogs({
   block,
-  blockId,
-  pageId,
+  place,
   editor,
 }: {
   block: SyncedBlock
-  blockId: string
-  pageId: string
+  place: SyncedPlace
   editor: PageEditor
 }) {
-  const [ui, setUi] = useSyncedUi(blockId)
+  const [ui, setUi] = useSyncedUi(place)
+  const { hostId: pageId, containerId: blockId } = place
   const close = () => setUi({ dialog: null })
   if (ui.dialog === 'detach') {
     return (
