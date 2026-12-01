@@ -20,7 +20,7 @@ import { VerificationMark } from '@/features/pages/VerificationMark'
 import { cn } from '@/lib/cn'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import type { SearchHit } from './api'
-import { HighlightedTitle, Snippet } from './Snippet'
+import { cleanSnippet, HighlightedTitle, Snippet } from './Snippet'
 
 interface ResultListProps {
   hits: SearchHit[]
@@ -120,7 +120,7 @@ function ResultRow({
   const title =
     hit.title?.trim() ||
     (statement
-      ? hit.snippet
+      ? cleanSnippet(hit.snippet)
           .map((part) => part.text)
           .join('')
           .trim()
@@ -134,7 +134,8 @@ function ResultRow({
         <Link
           to={href}
           data-result={index}
-          aria-describedby={`result-${hit.item_id}`}
+          // A fact's statement is already its name: it is not read out twice.
+          aria-describedby={statement ? undefined : `result-${hit.item_id}`}
           aria-current={selected ? 'true' : undefined}
           onClick={onOpen}
           onMouseEnter={() => hit.page_id || hit.whiteboard_id || prefetch(hit.item_id)}
@@ -160,11 +161,9 @@ function ResultRow({
         )}
         <div className="min-w-0">
           {statement ? (
-            <Snippet
-              parts={hit.snippet}
-              id={`result-${hit.item_id}`}
-              className="text-md leading-snug font-semibold text-fg"
-            />
+            <div aria-hidden>
+              <Snippet parts={hit.snippet} className="text-md leading-snug font-semibold text-fg" />
+            </div>
           ) : (
             <>
               <p

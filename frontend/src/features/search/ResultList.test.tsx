@@ -38,8 +38,9 @@ const fact = {
   origin: 'manual',
   verified: true,
   snippet: [
-    { text: 'The app works ', match: false },
+    { text: 'The app works **', match: false },
     { text: 'offline', match: true },
+    { text: '**', match: false },
   ],
   score: 1,
 } as SearchHit
@@ -62,7 +63,9 @@ it('titles a fact by its statement instead of calling it untitled', async () => 
       </TooltipProvider>
     </MemoryRouter>,
   )
-  expect(screen.getByRole('link', { name: 'The app works offline' })).toBeInTheDocument()
+  // Named once by its statement, without the Markdown the snippet strips.
+  const link = screen.getByRole('link', { name: 'The app works offline' })
+  expect(link).not.toHaveAttribute('aria-describedby')
   expect(screen.queryByText('Untitled')).toBeNull()
   // The statement shows once, with the searched word marked.
   expect(screen.getAllByText('offline', { selector: 'mark' })).toHaveLength(1)
