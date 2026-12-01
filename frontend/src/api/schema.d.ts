@@ -2293,6 +2293,29 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/connections/{connection_id}/make-instance': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Make Instance Connection
+     * @description For an instance admin who administers its workspace: make a shared connection an
+     *     instance one. Its rules and what it imported stay; what no rule takes keeps going to
+     *     its project. From then on only instance admins manage it. Existing connections change
+     *     only when asked.
+     */
+    post: operations['make_instance_connection']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/connections/{connection_id}/memory/items/move': {
     parameters: {
       query?: never
@@ -2324,6 +2347,28 @@ export interface paths {
     put?: never
     /** Pause Connection */
     post: operations['pause_connection']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/connections/{connection_id}/reroute': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Plan Reroute
+     * @description After the rules change: the imported items they would now file in another project of
+     *     the same workspace, among those you can read and move. Nothing moves here; move each
+     *     group with the move of imported items of its project. Results depend on your access.
+     */
+    get: operations['plan_reroute']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -19651,6 +19696,11 @@ export interface components {
       /** Item Ids */
       item_ids?: string[] | null
       /**
+       * Level Rank
+       * @description The lowest level the moved items end at, as a routing rule asks: one below is raised to it, none goes down.
+       */
+      level_rank?: number | null
+      /**
        * Target Project Id
        * Format: uuid
        */
@@ -22731,6 +22781,78 @@ export interface components {
      * @enum {string}
      */
     ReportStatus: 'open' | 'resolved' | 'dismissed'
+    /**
+     * RerouteGroupOut
+     * @description Imported items the rules now file in another project of the same workspace. Move
+     *     them with the move of imported items of their project, giving ``item_ids``,
+     *     ``target_project_id`` and ``level_rank``.
+     */
+    RerouteGroupOut: {
+      /**
+       * Examples
+       * @description Titles of a few of them.
+       */
+      examples: string[]
+      /**
+       * Item Ids
+       * @description The top-level items; their trees move too.
+       */
+      item_ids: string[]
+      /**
+       * Level Rank
+       * @description The level the rules now file them at: a move raises what is below it.
+       */
+      level_rank: number
+      /**
+       * Source Project Id
+       * Format: uuid
+       * @description The project they are in.
+       */
+      source_project_id: string
+      /**
+       * Target Project Id
+       * Format: uuid
+       * @description The project the rules now file them in.
+       */
+      target_project_id: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * ReroutePlanOut
+     * @description Where the rules as they are now would file what the connection already imported,
+     *     among the top-level items the caller reads. Items never change workspace.
+     */
+    ReroutePlanOut: {
+      /**
+       * Checked
+       * @description Top-level imported items looked at.
+       */
+      checked: number
+      /**
+       * Elsewhere
+       * @description Those the rules now file in another workspace: they stay where they are.
+       */
+      elsewhere: number
+      /**
+       * Groups
+       * @description What the caller may move, by where it is and where it would go.
+       */
+      groups: components['schemas']['RerouteGroupOut'][]
+      /**
+       * Kept
+       * @description Those that stay for another reason: what takes them now cannot file or keeps them for the owner alone, the caller cannot move them, or nothing takes them.
+       */
+      kept: number
+      /**
+       * More
+       * @description Beyond what one plan proposes: they come in the next one.
+       */
+      more: number
+    }
     /**
      * Resolution
      * @enum {string}
@@ -34938,6 +35060,73 @@ export interface operations {
       }
     }
   }
+  make_instance_connection: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ConnectionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   move_connection_imports: {
     parameters: {
       query?: never
@@ -35022,6 +35211,64 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  plan_reroute: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReroutePlanOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

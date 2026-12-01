@@ -23522,6 +23522,18 @@
             ],
             "title": "Item Ids"
           },
+          "level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lowest level the moved items end at, as a routing rule asks: one below is raised to it, none goes down.",
+            "title": "Level Rank"
+          },
           "target_project_id": {
             "format": "uuid",
             "title": "Target Project Id",
@@ -30951,6 +30963,102 @@
         ],
         "title": "ReportStatus",
         "type": "string"
+      },
+      "RerouteGroupOut": {
+        "description": "Imported items the rules now file in another project of the same workspace. Move\nthem with the move of imported items of their project, giving ``item_ids``,\n``target_project_id`` and ``level_rank``.",
+        "properties": {
+          "examples": {
+            "description": "Titles of a few of them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Examples",
+            "type": "array"
+          },
+          "item_ids": {
+            "description": "The top-level items; their trees move too.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Item Ids",
+            "type": "array"
+          },
+          "level_rank": {
+            "description": "The level the rules now file them at: a move raises what is below it.",
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "source_project_id": {
+            "description": "The project they are in.",
+            "format": "uuid",
+            "title": "Source Project Id",
+            "type": "string"
+          },
+          "target_project_id": {
+            "description": "The project the rules now file them in.",
+            "format": "uuid",
+            "title": "Target Project Id",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "source_project_id",
+          "target_project_id",
+          "level_rank",
+          "item_ids",
+          "examples"
+        ],
+        "title": "RerouteGroupOut",
+        "type": "object"
+      },
+      "ReroutePlanOut": {
+        "description": "Where the rules as they are now would file what the connection already imported,\namong the top-level items the caller reads. Items never change workspace.",
+        "properties": {
+          "checked": {
+            "description": "Top-level imported items looked at.",
+            "title": "Checked",
+            "type": "integer"
+          },
+          "elsewhere": {
+            "description": "Those the rules now file in another workspace: they stay where they are.",
+            "title": "Elsewhere",
+            "type": "integer"
+          },
+          "groups": {
+            "description": "What the caller may move, by where it is and where it would go.",
+            "items": {
+              "$ref": "#/components/schemas/RerouteGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "kept": {
+            "description": "Those that stay for another reason: what takes them now cannot file or keeps them for the owner alone, the caller cannot move them, or nothing takes them.",
+            "title": "Kept",
+            "type": "integer"
+          },
+          "more": {
+            "description": "Beyond what one plan proposes: they come in the next one.",
+            "title": "More",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checked",
+          "groups",
+          "more",
+          "elsewhere",
+          "kept"
+        ],
+        "title": "ReroutePlanOut",
+        "type": "object"
       },
       "Resolution": {
         "enum": [
@@ -52773,6 +52881,95 @@
         ]
       }
     },
+    "/api/v1/connections/{connection_id}/make-instance": {
+      "post": {
+        "description": "For an instance admin who administers its workspace: make a shared connection an\ninstance one. Its rules and what it imported stay; what no rule takes keeps going to\nits project. From then on only instance admins manage it. Existing connections change\nonly when asked.",
+        "operationId": "make_instance_connection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Make Instance Connection",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/api/v1/connections/{connection_id}/memory/items/move": {
       "post": {
         "description": "Move readable imports from every source project, including earlier connection targets.",
@@ -52918,6 +53115,88 @@
           }
         ],
         "summary": "Pause Connection",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/connections/{connection_id}/reroute": {
+      "get": {
+        "description": "After the rules change: the imported items they would now file in another project of\nthe same workspace, among those you can read and move. Nothing moves here; move each\ngroup with the move of imported items of its project. Results depend on your access.",
+        "operationId": "plan_reroute",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReroutePlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Plan Reroute",
         "tags": [
           "connections"
         ]
