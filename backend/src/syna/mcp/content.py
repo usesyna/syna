@@ -208,12 +208,14 @@ def to_markdown_blocks(
     if not content:
         return ""
     linked = _linked(content, cited, mentioned, whiteboards, views)
+    # Blocks are matched by id: an embed that may not be disclosed can drop out of the list.
+    shown = {_block_id(block): block for block in document.top_level_nodes(linked)}
     hidden = {
-        _block_id(before)
-        for before, after in zip(
-            document.top_level_nodes(content), document.top_level_nodes(linked), strict=True
-        )
-        if before != after and not _block_markdown(after).strip()
+        block_id
+        for before in document.top_level_nodes(content)
+        if (block_id := _block_id(before)) is not None
+        and (after := shown.get(block_id)) != before
+        and (after is None or not _block_markdown(after).strip())
     }
 
     def label(block: Json) -> str | None:

@@ -20,6 +20,7 @@ from syna.pages.realtime import RoomManager, rooms
 from .conftest import Actor, Api, World
 from .mcp_support import call, connect, ok
 from .search_support import note
+from .test_whiteboards_embedding import board, embed, page, paragraph, store
 
 MARKER = re.compile(r"<!-- block:([A-Za-z0-9_-]+) -->\n?")
 
@@ -447,6 +448,47 @@ async def test_a_block_shows_its_id_unless_hiding_citations_leaves_nothing(
     assert "Visible child." in marked.data["markdown"]
     assert str(hidden.id) not in marked.dump()
     assert "Board minutes" not in marked.dump()
+
+
+async def test_a_restricted_embed_between_paragraphs_shows_no_id(api: Api, world: World) -> None:
+    host = await page(world.owner, world.general, "Host", level_rank=0)
+    hidden = await board(world.owner, world.general, "Hidden plan", level_rank=20)
+    intro, board_block, outro = paragraph("Intro"), embed(hidden["id"]), paragraph("Outro")
+    await store(host["id"], intro, board_block, outro)
+    async with connect(await token(api, world.editor)) as client:
+        marked = await ok(client, "get_page", id=host["id"], with_block_ids=True)
+
+    ids = [block["attrs"]["id"] for block in (intro, outro)]
+    assert MARKER.findall(marked.data["markdown"]) == ids
+    assert board_block["attrs"]["id"] not in marked.dump()
+    assert hidden["id"] not in marked.dump()
+    assert "Hidden plan" not in marked.dump()
+
+
+def test_an_embed_dropped_from_the_top_level_shows_no_id() -> None:
+    # Blocks not wrapped in containers: a hidden embed leaves the list of top-level blocks.
+    def text(block_id: str, words: str) -> dict:
+        return {
+            "type": "paragraph",
+            "attrs": {"id": block_id},
+            "content": [{"type": "text", "text": words}],
+        }
+
+    for embedded in (
+        {
+            "type": document.WHITEBOARD_BLOCK,
+            "attrs": {"id": "b", document.WHITEBOARD_ATTRIBUTE: str(uuid.uuid4())},
+        },
+        {
+            "type": document.HTML_PAGE_BLOCK,
+            "attrs": {"id": "b", document.HTML_PAGE_ATTRIBUTE: str(uuid.uuid4())},
+        },
+    ):
+        blocks = [text("a", "One."), embedded, text("c", "Two.")]
+        page_content = {"type": "doc", "content": [{"type": "blockGroup", "content": blocks}]}
+        markdown = content.to_markdown_blocks(page_content, {}, {}, {})
+        assert MARKER.findall(markdown) == ["a", "c"]
+        assert "syna://" not in markdown
 
 
 async def test_a_token_that_cannot_replace_a_page_cannot_change_a_block(
