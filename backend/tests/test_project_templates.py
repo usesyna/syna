@@ -173,6 +173,26 @@ async def test_a_template_project_starts_private_unless_the_visibility_is_given(
     assert blank["visibility"] == "workspace"
 
 
+async def test_an_explicit_null_visibility_is_rejected_and_nothing_is_created(
+    world: World, db: AsyncSession
+) -> None:
+    for name, extra in (
+        ("Null blank", {}),
+        ("Null template", {"template": {"id": "client", "language": "en"}}),
+    ):
+        response = await world.admin.client.post(
+            f"/workspaces/{world.acme}/projects",
+            json={"name": name, "default_level_rank": 0, "visibility": None, **extra},
+        )
+        assert response.status_code == 422, response.text
+        created = await db.scalar(
+            select(Project.id).where(
+                Project.workspace_id == uuid.UUID(world.acme), Project.name == name
+            )
+        )
+        assert created is None
+
+
 async def test_skipped_parts_are_left_out(world: World, db: AsyncSession) -> None:
     response = await world.admin.client.post(
         f"/workspaces/{world.acme}/projects",

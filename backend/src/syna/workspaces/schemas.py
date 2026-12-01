@@ -1,8 +1,16 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    EmailStr,
+    Field,
+    StringConstraints,
+    model_validator,
+)
+from pydantic.json_schema import SkipJsonSchema
 
 from syna.icons import Icon
 from syna.permissions import UNLIMITED_CLEARANCE
@@ -238,7 +246,7 @@ class ProjectCreate(BaseModel):
     name: Name
     slug: Slug | None = Field(default=None, description="Derived from the name when omitted.")
     icon: Icon | None = None
-    visibility: ProjectVisibility | None = Field(
+    visibility: ProjectVisibility | SkipJsonSchema[None] = Field(
         default=None,
         description="`private` when omitted with a template, so people are added once it is "
         "ready; `workspace` otherwise.",
@@ -248,6 +256,13 @@ class ProjectCreate(BaseModel):
     template: UseProjectTemplate | None = Field(
         default=None, description="Start the project with the parts of a built-in template."
     )
+
+    @model_validator(mode="after")
+    def _visibility_is_not_null(self) -> Self:
+        # Only an omitted visibility takes the template-dependent default.
+        if "visibility" in self.model_fields_set and self.visibility is None:
+            raise ValueError("visibility cannot be null")
+        return self
 
 
 class ProjectUpdate(BaseModel):
