@@ -62,3 +62,10 @@ def test_a_struck_reference_keeps_the_strike_across_the_next_word() -> None:
     assert markdown == f"~~[Plan]({uri}) cancelled~~\n"
 
 
+def test_an_image_in_a_reference_label_is_kept() -> None:
+    target = uuid.uuid4()
+    uri = f"syna://page/{target}"
+    page = content.from_markdown(f"[![chart](https://example.com/c.png) Plan]({uri})")
+    kinds = [block["content"][0]["type"] for group in page["content"] for block in group["content"]]
+    assert document.PAGE_MENTION in str(page)
+    assert "image" in kinds

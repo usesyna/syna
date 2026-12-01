@@ -365,7 +365,9 @@ class _Converter:
             first = next((run for run in runs if run.get("text")), None)
             styles = first.get("marks", []) if first else marks
             styles = [mark for mark in styles if mark["type"] != "link"]
-            return [{**resolved, "marks": styles} if styles else resolved]
+            atom = {**resolved, "marks": styles} if styles else resolved
+            # Images in the label stay as blocks next to the reference.
+            return [atom, *(run for run in runs if run["type"] == "image")]
         return runs
 
     def _image(self, src: str, alt: str, wiki: bool, marks: list[Json]) -> Json:
