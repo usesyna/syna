@@ -113,6 +113,21 @@ const SOURCE = /^[a-z][a-z0-9_]*$/
 const TOKEN = /\s+|(?:"[^"]*(?:"|$)|[^\s"])+/g
 const OPERATOR = /^(kind|source|date|verified):([^\s"]+)$/i
 
+/** Sets the filter a word names when it is a known operator; says whether it did. */
+function takeOperator(word: string, filters: OperatorFilters): boolean {
+  const found = OPERATOR.exec(word)
+  if (!found) return false
+  const name = found[1]!.toLowerCase()
+  const value = found[2]!.toLowerCase()
+  if (name === 'kind' && KINDS.includes(value as MemoryKind)) filters.kind = value as MemoryKind
+  else if (name === 'date' && DATE_RANGES.includes(value as DateRange))
+    filters.date = value as DateRange
+  else if (name === 'source' && SOURCE.test(value)) filters.source = value
+  else if (name === 'verified' && YES.includes(value)) filters.verified = true
+  else return false
+  return true
+}
+
 /**
  * Pulls typed operators such as `kind:fact`, `source:jira`, `date:month` and
  * `verified:yes` out of the text. Unknown names or values stay in the text, and
@@ -131,21 +146,9 @@ export function parseOperators(
     const word = match[0]
     const start = match.index
     const typing = !final && caret >= start && caret <= start + word.length && /\S/.test(word)
-    const found = typing ? null : OPERATOR.exec(word)
-    if (found) {
-      const name = found[1]!.toLowerCase()
-      const value = found[2]!.toLowerCase()
-      let taken = true
-      if (name === 'kind' && KINDS.includes(value as MemoryKind)) filters.kind = value as MemoryKind
-      else if (name === 'date' && DATE_RANGES.includes(value as DateRange))
-        filters.date = value as DateRange
-      else if (name === 'source' && SOURCE.test(value)) filters.source = value
-      else if (name === 'verified' && YES.includes(value)) filters.verified = true
-      else taken = false
-      if (taken) {
-        consumed = true
-        continue
-      }
+    if (!typing && takeOperator(word, filters)) {
+      consumed = true
+      continue
     }
     // Whitespace left next to a removed operator collapses into one space.
     if (consumed && /^\s/.test(word) && /\s$/.test(out[out.length - 1] ?? '')) continue
@@ -153,6 +156,11 @@ export function parseOperators(
   }
   const q = out.join('').trim()
   return { q: final ? q : q + (/\s$/.test(text) && q ? ' ' : ''), filters }
+}
+
+/** The text with every word that reads as an operator quoted, so it is searched as written. */
+export function quoteOperators(text: string): string {
+  return text.replace(TOKEN, (word) => (takeOperator(word, {}) ? `"${word}"` : word))
 }
 
 /**

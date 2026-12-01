@@ -14,4 +14,11 @@ describe('recent searches', () => {
     expect(forgetSearch('w1')).toEqual([])
     expect(recentSearches('w2')).toEqual(['other'])
   })
+
+  it('moves entries saved before operators over, searched as they were written', () => {
+    localStorage.setItem('syna.recentSearches.w1', JSON.stringify(['kind:fact', 'okta login']))
+    expect(recentSearches('w1')).toEqual(['"kind:fact"', 'okta login'])
+    expect(localStorage.getItem('syna.recentSearches.w1')).toBeNull()
+    expect(recentSearches('w1')).toEqual(['"kind:fact"', 'okta login'])
+  })
 })

@@ -1,13 +1,29 @@
-// What a person searched for, kept in their own browser only.
+import { quoteOperators } from './params'
+
+// What a person searched for, kept in their own browser only. An entry is replayed as
+// typed, its operators (kind:fact) setting filters.
 const MAX = 6
-const keyOf = (workspaceId: string) => `syna.recentSearches.${workspaceId}`
+const keyOf = (workspaceId: string) => `syna.recentSearches.v2.${workspaceId}`
+// Entries saved before operators were searched as written: they move over with the words
+// that now read as operators quoted, so they still find what they found.
+const legacyKeyOf = (workspaceId: string) => `syna.recentSearches.${workspaceId}`
+
+function parse(raw: string | null): string[] {
+  const stored = JSON.parse(raw ?? '[]') as unknown
+  return Array.isArray(stored)
+    ? stored.filter((value): value is string => typeof value === 'string')
+    : []
+}
 
 export function recentSearches(workspaceId: string): string[] {
   try {
-    const stored = JSON.parse(localStorage.getItem(keyOf(workspaceId)) ?? '[]') as unknown
-    return Array.isArray(stored)
-      ? stored.filter((value): value is string => typeof value === 'string')
-      : []
+    const legacy = localStorage.getItem(legacyKeyOf(workspaceId))
+    if (legacy !== null) {
+      localStorage.removeItem(legacyKeyOf(workspaceId))
+      if (localStorage.getItem(keyOf(workspaceId)) === null)
+        store(workspaceId, parse(legacy).map(quoteOperators))
+    }
+    return parse(localStorage.getItem(keyOf(workspaceId)))
   } catch {
     return []
   }
