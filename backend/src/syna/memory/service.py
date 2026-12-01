@@ -7,6 +7,7 @@ pages domain), which decided the audience before calling.
 """
 
 import uuid
+from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -14,7 +15,21 @@ from itertools import batched
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import ColumnElement, String, and_, case, delete, or_, select, update
+from sqlalchemy import (
+    ARRAY,
+    ColumnElement,
+    String,
+    Uuid,
+    and_,
+    any_,
+    bindparam,
+    case,
+    delete,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -54,7 +69,7 @@ from syna.memory.types import AudienceChange, ReviewDecision, UpsertOutcome
 from syna.pages.models import Page
 from syna.permissions import Principal, ProjectAccess, Role
 from syna.whiteboards.models import MirrorState, Whiteboard
-from syna.workspaces.models import FactReviewMode, Project
+from syna.workspaces.models import ConfidentialityLevel, FactReviewMode, Project
 from syna.workspaces.service import ensure_level_exists
 
 __all__ = [
@@ -245,11 +260,16 @@ def _ensure_fact(item: MemoryItem) -> None:
         raise RuleViolation("Only facts can be reviewed and verified")
 
 
+def matches_ids(column, ids: Collection[uuid.UUID]) -> ColumnElement[bool]:
+    """Bind a bulk selection as one UUID array, independent of the number of items."""
+    return column == any_(bindparam(None, list(ids), type_=ARRAY(Uuid)))
+
+
 async def _derived_facts(
     session: AsyncSession, source_ids: Collection[uuid.UUID]
 ) -> list[MemoryItem]:
     """The facts that have any of these items as evidence, locked."""
-    derived = select(FactEvidence.fact_id).where(FactEvidence.source_id.in_(source_ids))
+    derived = select(FactEvidence.fact_id).where(matches_ids(FactEvidence.source_id, source_ids))
     return list(
         await session.scalars(
             select(MemoryItem).where(MemoryItem.id.in_(derived)).with_for_update()
@@ -284,7 +304,9 @@ async def _descendant_ids(
     session: AsyncSession, root_ids: Collection[uuid.UUID]
 ) -> list[uuid.UUID]:
     """Every item below the roots in the parent tree, roots excluded."""
-    tree = select(MemoryItem.id).where(MemoryItem.parent_id.in_(root_ids)).cte(recursive=True)
+    tree = (
+        select(MemoryItem.id).where(matches_ids(MemoryItem.parent_id, root_ids)).cte(recursive=True)
+    )
     # UNION, not UNION ALL: a source can describe a cycle of parents.
     tree = tree.union(select(MemoryItem.id).where(MemoryItem.parent_id == tree.c.id))
     return [
@@ -819,15 +841,26 @@ async def purge_connection_items(session: AsyncSession, connection_id: uuid.UUID
     return await _purge(session, list(imported), "connection_removed")
 
 
-async def restrict_source_item(session: AsyncSession, item_id: uuid.UUID, level_rank: int) -> bool:
-    """The source now restricts an imported item: raise it to ``level_rank``.
+async def restrict_source_item(
+    session: AsyncSession, item_id: uuid.UUID, level_rank: int | None = None
+) -> bool:
+    """Raise an imported item to the given rank or the top level of its current workspace.
 
     For the connector engine. It only ever raises (lowering stays with
     :func:`lower_level`); the facts derived from the item are raised with it.
     Returns whether the level changed.
     """
     item = await session.get(MemoryItem, item_id, with_for_update=True)
-    if item is None or item.level_rank >= level_rank:
+    if item is None:
+        return False
+    if level_rank is None:
+        # An import may have moved to another workspace since it was created.
+        level_rank = await session.scalar(
+            select(func.max(ConfidentialityLevel.rank)).where(
+                ConfidentialityLevel.workspace_id == item.workspace_id
+            )
+        )
+    if item.level_rank >= level_rank:
         return False
     previous, item.level_rank = item.level_rank, level_rank
     await session.flush()
@@ -1654,29 +1687,37 @@ async def move_project_items(
     *,
     workspace_id: uuid.UUID | None = None,
     level_ranks: dict[int, int] | None = None,
+    item_levels: Mapping[uuid.UUID, int] | None = None,
 ) -> list[uuid.UUID]:
-    """Move all mirrors, facts, sources, and their evidence edges in one SQL statement."""
-    evidence = (
-        update(FactEvidence)
-        .where(FactEvidence.project_id == source_id)
-        .values(project_id=target_id)
-        .cte("moved_evidence")
-    )
-
+    """Move a project or a closed set of items and their evidence in one statement."""
+    evidence = update(FactEvidence).where(FactEvidence.project_id == source_id)
+    items = update(MemoryItem).where(MemoryItem.project_id == source_id)
     values = {"project_id": target_id, "updated_at": MemoryItem.updated_at}
     if workspace_id is not None:
-        assert level_ranks is not None
+        assert level_ranks is not None or item_levels is not None
         values["workspace_id"] = workspace_id
+    if item_levels is not None:
+        if not item_levels:
+            return []
+        evidence = evidence.where(matches_ids(FactEvidence.fact_id, item_levels))
+        items = items.where(matches_ids(MemoryItem.id, item_levels))
+        by_level = defaultdict(list)
+        for item_id, rank in item_levels.items():
+            by_level[rank].append(item_id)
+        values["level_rank"] = case(
+            *((matches_ids(MemoryItem.id, ids), rank) for rank, ids in by_level.items()),
+            else_=MemoryItem.level_rank,
+        )
+    elif level_ranks is not None:
         values["level_rank"] = case(
             level_ranks, value=MemoryItem.level_rank, else_=MemoryItem.level_rank
         )
     return list(
         await session.scalars(
-            update(MemoryItem)
-            .where(MemoryItem.project_id == source_id)
-            .values(**values)
-            .add_cte(evidence)
+            items.values(**values)
+            .add_cte(evidence.values(project_id=target_id).cte("moved_evidence"))
             .returning(MemoryItem.id)
+            .execution_options(synchronize_session=False)
         )
     )
 
@@ -1685,7 +1726,11 @@ async def publish_project_move(
     session: AsyncSession, item_ids: list[uuid.UUID], source_id: uuid.UUID
 ) -> None:
     for batch in batched(item_ids, 1000):
-        for item in await session.scalars(select(MemoryItem).where(MemoryItem.id.in_(batch))):
+        for item in await session.scalars(
+            select(MemoryItem)
+            .where(MemoryItem.id.in_(batch))
+            .execution_options(populate_existing=True)
+        ):
             await _emit(session, "move", item, audit=False, from_project_id=source_id)
 
 
@@ -1711,12 +1756,19 @@ class SourcesMove:
 
 
 async def _editors_gain(
-    session: AsyncSession, workspace_id: uuid.UUID, source_id: uuid.UUID, target_id: uuid.UUID
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    source_id: uuid.UUID,
+    target_id: uuid.UUID,
+    target_workspace_id: uuid.UUID | None,
 ) -> set[tuple[int, int]]:
     """The clearances, in the source and in the target project, of the editors of the target
     who are not editors at that clearance in the source: content only editors see gains
     readers by moving when its level is above the first and up to the second."""
-    overview = permissions.workspace_access_overview(workspace_id).subquery()
+    overview = permissions.workspace_access_overview(workspace_id)
+    if target_workspace_id is not None and target_workspace_id != workspace_id:
+        overview = overview.union_all(permissions.workspace_access_overview(target_workspace_id))
+    overview = overview.subquery()
     rows = (
         await session.execute(
             select(overview.c.user_id, overview.c.project_id, overview.c.clearance_rank).where(
@@ -1742,6 +1794,8 @@ async def plan_sources_move(
     mirrors: Mapping[uuid.UUID, int],
     *,
     allowed: Collection[uuid.UUID] | None = None,
+    target_workspace_id: uuid.UUID | None = None,
+    target_ranks: Mapping[int, int] | None = None,
 ) -> SourcesMove:
     """Which sources of a project move to another one with the facts derived from them.
 
@@ -1759,7 +1813,7 @@ async def plan_sources_move(
     rows = list(
         await session.scalars(
             select(MemoryItem)
-            .where(MemoryItem.id.in_(sources), MemoryItem.project_id == source_id)
+            .where(matches_ids(MemoryItem.id, sources), MemoryItem.project_id == source_id)
             .order_by(MemoryItem.id)
             .with_for_update()
         )
@@ -1774,24 +1828,25 @@ async def plan_sources_move(
     evidence: dict[uuid.UUID, set[uuid.UUID]] = {}
     for fact_id, evidence_id in await session.execute(
         select(FactEvidence.fact_id, FactEvidence.source_id).where(
-            FactEvidence.fact_id.in_([fact.id for fact in facts])
+            matches_ids(FactEvidence.fact_id, [fact.id for fact in facts])
         )
     ):
         evidence.setdefault(fact_id, set()).add(evidence_id)
     tied = set(
         await session.scalars(
             select(MemoryItem.id).where(
-                MemoryItem.id.in_([fact.id for fact in facts]), tied_to_project()
+                matches_ids(MemoryItem.id, [fact.id for fact in facts]), tied_to_project()
             )
         )
     )
-    gains = await _editors_gain(session, workspace_id, source_id, target_id)
+    gains = await _editors_gain(session, workspace_id, source_id, target_id, target_workspace_id)
 
     def widens(item: MemoryItem, level: int) -> bool:
         editors_only = item.trashed_at is not None or (
             item.kind is MemoryKind.FACT and item.review_status is not ReviewStatus.APPROVED
         )
-        return editors_only and any(low < level <= high for low, high in gains)
+        target_level = target_ranks.get(level, level) if target_ranks else level
+        return editors_only and any(low < level and target_level <= high for low, high in gains)
 
     staying = {
         item.id
@@ -1848,30 +1903,8 @@ async def move_planned(
         )
     )
     await _detach_derived_facts(session, mirrors, "evidence_moved", keep=set(levels))
-    moved_evidence = (
-        update(FactEvidence)
-        .where(FactEvidence.fact_id.in_(list(levels)))
-        .values(project_id=target_id)
-        .cte("moved_evidence")
-    )
-    moved = list(
-        await session.scalars(
-            update(MemoryItem)
-            .where(MemoryItem.id.in_(list(levels)), MemoryItem.project_id == source_id)
-            .values(
-                project_id=target_id,
-                level_rank=case(dict(levels), value=MemoryItem.id, else_=MemoryItem.level_rank),
-                updated_at=MemoryItem.updated_at,
-            )
-            .add_cte(moved_evidence)
-            .returning(MemoryItem.id)
-            .execution_options(synchronize_session=False)
-        )
-    )
-    for item in await session.scalars(
-        select(MemoryItem).where(MemoryItem.id.in_(moved)).execution_options(populate_existing=True)
-    ):
-        await _emit(session, "move", item, audit=False, from_project_id=source_id)
+    moved = await move_project_items(session, source_id, target_id, item_levels=levels)
+    await publish_project_move(session, moved, source_id)
     return moved
 
 

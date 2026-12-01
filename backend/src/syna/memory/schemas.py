@@ -289,7 +289,9 @@ class MemoryPage(BaseModel):
     )
 
 
-class ItemFilters(BaseModel):
+class ItemMatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     q: str | None = Field(
         default=None,
         max_length=500,
@@ -299,8 +301,6 @@ class ItemFilters(BaseModel):
             "search reads is found, so combined with `review_status` it is `approved`."
         ),
     )
-    workspace_id: uuid.UUID | None = None
-    project_id: uuid.UUID | None = None
     level_rank: int | None = Field(
         default=None, ge=0, description="Items at exactly this confidentiality level."
     )
@@ -321,8 +321,40 @@ class ItemFilters(BaseModel):
     )
     verified: bool | None = Field(default=None, description="Facts confirmed by a human, or not.")
     label: str | None = Field(default=None, description="Items with this label (exact match).")
+
+
+class ItemFilters(ItemMatch):
+    model_config = ConfigDict(extra="ignore")
+
+    workspace_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = None
     cursor: str | None = None
     limit: int = Field(default=50, ge=1, le=200)
+
+
+class MoveDestination(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_project_id: uuid.UUID
+
+
+class MoveImportedItems(MoveDestination):
+    item_ids: set[uuid.UUID] | None = Field(default=None, min_length=1)
+    filters: ItemMatch | None = None
+    connection_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def one_selection(self) -> Self:
+        if (
+            sum(value is not None for value in (self.item_ids, self.filters, self.connection_id))
+            != 1
+        ):
+            raise ValueError("Choose exactly one of item_ids, filters, or connection_id")
+        return self
+
+
+class ItemsMoved(BaseModel):
+    moved: int = Field(description="Imported items, descendants and derived facts moved.")
 
 
 class PageFilters(BaseModel):

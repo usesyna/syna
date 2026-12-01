@@ -211,7 +211,7 @@ async def _event_page(
                 {}
                 if (event.target_type == "project" and event.target_id not in visible_projects)
                 or (
-                    event.action == "project.merged_into"
+                    event.action in ("project.merged_into", "project.moved_imported_items")
                     and (reader is None or reader.user_id != event.actor_user_id)
                 )
                 else {k: v for k, v in event.details.items() if k != "name"}

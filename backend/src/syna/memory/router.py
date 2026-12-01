@@ -12,15 +12,15 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
-from sqlalchemy import ColumnElement, Select, and_, func, or_, select, tuple_
+from sqlalchemy import ColumnElement, Select, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import limits, permissions
 from syna.auth.principal import PrincipalDep
 from syna.automations import service as automations
 from syna.db import SessionDep
-from syna.errors import ApiError, responses
-from syna.memory import access, service
+from syna.errors import responses
+from syna.memory import access, listing, moves, service
 from syna.memory.access import ReferenceState
 from syna.memory.content import SourceItem
 from syna.memory.models import MemoryItem, MemoryKind, MemoryReport, ReportStatus, ReviewStatus
@@ -34,12 +34,14 @@ from syna.memory.schemas import (
     ItemCan,
     ItemCreate,
     ItemFilters,
+    ItemsMoved,
     ItemUpdate,
     LevelChangeOut,
     MemoryItemDetail,
     MemoryItemOut,
     MemoryLevelUpdate,
     MemoryPage,
+    MoveImportedItems,
     PageFilters,
     RelatedItem,
     ReportCreate,
@@ -57,7 +59,6 @@ from syna.memory.schemas import (
     rule_ids_of,
 )
 from syna.memory.service import UpsertOutcome
-from syna.search import service as search_service
 
 router = APIRouter(tags=["memory"])
 
@@ -137,44 +138,8 @@ async def _search_items(
     The search decides what is found and in which order (best first, in pages by
     its own cursor); the items are then read again under the access rules of the list.
     """
-    assert filters.q is not None
-    if filters.review_status not in (None, ReviewStatus.APPROVED):
-        raise ApiError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "memory.search_needs_approved",
-            "Search only finds approved facts: look for the others without q",
-        )
-    found = await search_service.search(
-        session,
-        principal,
-        filters.q,
-        workspace_ids=[filters.workspace_id] if filters.workspace_id else None,
-        project_ids=[filters.project_id] if filters.project_id else None,
-        filters=search_service.SearchFilters(
-            kinds=(filters.kind,) if filters.kind else (),
-            source_types=(filters.source_type,) if filters.source_type else (),
-            author_user_id=filters.author_user_id,
-            author=filters.author,
-            since=filters.since,
-            until=filters.until,
-            verified_only=filters.verified is True,
-            unverified_only=filters.verified is False,
-            item_types=(filters.item_type,) if filters.item_type else (),
-            parent_id=filters.parent_id,
-            level_rank=filters.level_rank,
-        ),
-        limit=filters.limit,
-        cursor=filters.cursor,
-    )
-    scope = permissions.access_scope_cte(principal)
-    stmt = (
-        select(MemoryItem)
-        .join(scope, access.readable(principal, scope))
-        .where(MemoryItem.id.in_([hit.item_id for hit in found.hits]))
-    )
-    if filters.label is not None:
-        # The search knows no labels: a page of what it found can come back shorter.
-        stmt = stmt.where(MemoryItem.labels.contains([filters.label]))
+    found = await listing.search_page(session, principal, filters)
+    stmt = listing.search_items(principal, filters, [hit.item_id for hit in found.hits])
     by_id = {item.id: item for item in await session.scalars(stmt)}
     items = [by_id[hit.item_id] for hit in found.hits if hit.item_id in by_id]
     return MemoryPage(
@@ -194,43 +159,21 @@ async def list_memory_items(
     """
     if filters.q is not None and filters.q.strip():
         return await _search_items(filters, principal, session)
-    scope = permissions.access_scope_cte(
-        principal, workspace_id=filters.workspace_id, project_id=filters.project_id
-    )
-    if filters.review_status in (None, ReviewStatus.APPROVED):
-        visible = access.readable(principal, scope)
-    else:
-        visible = and_(access.manageable(principal, scope), MemoryItem.trashed_at.is_(None))
-    equal = {
-        MemoryItem.kind: filters.kind,
-        MemoryItem.source_type: filters.source_type,
-        MemoryItem.item_type: filters.item_type,
-        MemoryItem.author_user_id: filters.author_user_id,
-        MemoryItem.parent_id: filters.parent_id,
-        MemoryItem.review_status: filters.review_status,
-        MemoryItem.level_rank: filters.level_rank,
-    }
-    stmt = (
-        select(MemoryItem)
-        .join(scope, visible)
-        .where(*(column == value for column, value in equal.items() if value is not None))
-    )
-    if filters.author is not None:
-        stmt = stmt.where(func.lower(MemoryItem.author_name) == filters.author.lower())
-    if filters.verified is not None:
-        stmt = stmt.where(
-            MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(filters.verified)
-        )
-    if filters.label is not None:
-        stmt = stmt.where(MemoryItem.labels.contains([filters.label]))
-    if filters.since is not None:
-        stmt = stmt.where(MemoryItem.occurred_at >= filters.since)
-    if filters.until is not None:
-        stmt = stmt.where(MemoryItem.occurred_at < filters.until)
+    stmt = listing.filtered_items(principal, filters)
     items, next_cursor = await _page(
         session, stmt, MemoryItem.occurred_at, filters.cursor, filters.limit
     )
     return MemoryPage(items=await _items_out(session, principal, items), next_cursor=next_cursor)
+
+
+@router.post("/projects/{project_id}/memory/items/move")
+async def move_imported_items(
+    project_id: uuid.UUID, payload: MoveImportedItems, principal: PrincipalDep, session: SessionDep
+) -> ItemsMoved:
+    """Move matching imports and their complete trees and facts in one transaction (editors)."""
+    moved = await moves.move_imported_items(session, principal, project_id, payload)
+    await session.commit()
+    return ItemsMoved(moved=moved)
 
 
 @router.post("/memory/items", status_code=status.HTTP_201_CREATED)

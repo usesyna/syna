@@ -48,6 +48,8 @@ from syna.connections.schemas import (
 )
 from syna.db import SessionDep
 from syna.errors import ApiError
+from syna.memory import moves
+from syna.memory.schemas import ItemsMoved, MoveDestination
 
 router = APIRouter(tags=["connections"])
 logger = logging.getLogger("syna.connections")
@@ -192,6 +194,19 @@ async def _manageable(
     # Network calls follow: no transaction stays open meanwhile.
     await session.commit()
     return connection
+
+
+@router.post("/connections/{connection_id}/memory/items/move")
+async def move_connection_imports(
+    connection_id: uuid.UUID, payload: MoveDestination, principal: PrincipalDep, session: SessionDep
+) -> ItemsMoved:
+    """Move readable imports from every source project, including earlier connection targets."""
+    await service.get_connection(session, principal, connection_id, manage=True, lock=True)
+    moved = await moves.move_connection_items(
+        session, principal, connection_id, payload.target_project_id
+    )
+    await session.commit()
+    return ItemsMoved(moved=moved)
 
 
 @router.post("/connections/{connection_id}/check")
