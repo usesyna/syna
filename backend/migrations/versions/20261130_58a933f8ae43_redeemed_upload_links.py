@@ -1,7 +1,7 @@
 """Record one-time upload link redemptions.
 
 Revision ID: 58a933f8ae43
-Revises: e65ee18b7d27
+Revises: d8e68ce4ff2d
 """
 
 from collections.abc import Sequence
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "58a933f8ae43"
-down_revision: str | Sequence[str] | None = "e65ee18b7d27"
+down_revision: str | Sequence[str] | None = "d8e68ce4ff2d"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
