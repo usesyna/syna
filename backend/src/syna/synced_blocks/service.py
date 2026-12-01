@@ -4,11 +4,10 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal
 
-from sqlalchemy import Select, and_, func, literal, or_, select
+from sqlalchemy import Select, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
-from syna.audiences.models import AudienceMember
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.pages import service as pages
@@ -17,7 +16,7 @@ from syna.permissions import Principal
 from syna.sharing.service import has_public_link
 from syna.sites.models import PublicSite
 from syna.synced_blocks.models import MAX_LINE, MAX_LINES, SyncedBlock, SyncedBlockRevision
-from syna.workspaces.models import Role, WorkspaceMember
+from syna.workspaces.models import Role
 
 # The most synced blocks a search returns, and the most revisions a block lists.
 MAX_CHOICES = 50
@@ -327,55 +326,50 @@ def _escape_like(value: str) -> str:
 type DetachRefusal = Literal["audience", "public"]
 
 
-async def _readers(session: AsyncSession, page: Page, members: set[uuid.UUID]) -> set[uuid.UUID]:
-    readers = await permissions.readers_of(
-        session, page.workspace_id, page.project_id, page.level_rank, members
-    )
-    if page.audience_id is not None:
-        readers &= set(
-            await session.scalars(
-                select(AudienceMember.user_id).where(AudienceMember.audience_id == page.audience_id)
-            )
+async def _published(session: AsyncSession, page: Page) -> bool:
+    """Whether people outside the workspace read the page: a link of its own or of an
+    ancestor, or a published site of its project."""
+    if await has_public_link(session, page.id):
+        return True
+    published = await session.scalar(
+        select(PublicSite.id).where(
+            PublicSite.project_id == page.project_id, PublicSite.published_at.is_not(None)
         )
-    return readers
+    )
+    return published is not None
+
+
+async def _refusal(
+    session: AsyncSession, principal: Principal, source: Page, host: Page
+) -> DetachRefusal | None:
+    """Why the content of ``source`` may not become ordinary text of ``host``, or None.
+
+    Ordinary text is read by whoever reads the page, the public of a link or a site
+    included: never where it is published. On another page it is written by the rule
+    every copied or derived text follows (``syna.ask.provenance.check_target``), which
+    looks at where the pages are, never at who happens to be a member today: the same
+    workspace, a level at or above the original's, a project whose readers all read the
+    original's project, and no original restricted to a private audience.
+    """
+    from syna.ask.provenance import Place, Provenance, check_target
+
+    if host.id == source.id:
+        return None
+    if await _published(session, host):
+        return "public"
+    provenance = Provenance()
+    provenance.add(source)
+    refused = await check_target(
+        session, principal, provenance, Place(host.workspace_id, host.project_id, host.level_rank)
+    )
+    return None if refused is None else "audience"
 
 
 async def detach_refusal(
     session: AsyncSession, principal: Principal, block_id: uuid.UUID, page_id: uuid.UUID
 ) -> DetachRefusal | None:
-    """Why the content of the block may not become ordinary text of the page, or None.
-
-    Ordinary text is read by every reader of the page: it may be written there only when
-    each of them can already read the original, and nobody outside the workspace reads the
-    page (a public link of its own or of an ancestor, or a published site of its project).
-    The caller must read the block and be able to edit the page.
-    """
+    """Why the content of the block may not become ordinary text of the page, or None
+    (:func:`_refusal`). The caller must read the block and be able to edit the page."""
     found = await find(session, principal, block_id)
     host = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
-    source = found.source.page
-    if host.page.id == source.id:
-        return None
-    if host.page.workspace_id != source.workspace_id:
-        return "audience"
-    if await has_public_link(session, host.page.id):
-        return "public"
-    published = await session.scalar(
-        select(PublicSite.id).where(
-            and_(
-                PublicSite.project_id == host.page.project_id,
-                PublicSite.published_at.is_not(None),
-            )
-        )
-    )
-    if published is not None:
-        return "public"
-    members = set(
-        await session.scalars(
-            select(WorkspaceMember.user_id).where(
-                WorkspaceMember.workspace_id == host.page.workspace_id
-            )
-        )
-    )
-    if await _readers(session, host.page, members) - await _readers(session, source, members):
-        return "audience"
-    return None
+    return await _refusal(session, principal, found.source.page, host.page)

@@ -370,3 +370,24 @@ async def test_a_database_row_holds_synced_blocks_like_a_document(
     )
     assert refused.status_code == 409
     assert refused.json()["code"] == "synced_block.not_a_document"
+
+
+async def test_detaching_follows_where_the_pages_are_not_who_is_a_member(
+    world: World, api: Api, enabled: None
+) -> None:
+    # Every member of Other reads level 10: the text still keeps its level.
+    origin = await create(world.owner, world.other_general, "Launch status", level_rank=10)
+    block = await make(world.owner, origin["id"])
+    lower = await create(world.owner, world.other_general, "Everyone", level_rank=0)
+    url = f"/synced-blocks/{block['id']}/detach"
+    checked = await world.owner.client.get(url, params={"page_id": lower["id"]})
+    assert checked.json() == {"allowed": False, "reason": "audience"}
+
+    # A private project's text stays out of a project the whole workspace reads.
+    hidden = await create(world.owner, world.secret, "Private plan", level_rank=0)
+    private_block = await make(world.owner, hidden["id"])
+    general = await create(world.owner, world.general, "Plan", level_rank=0)
+    checked = await world.owner.client.get(
+        f"/synced-blocks/{private_block['id']}/detach", params={"page_id": general["id"]}
+    )
+    assert checked.json() == {"allowed": False, "reason": "audience"}
