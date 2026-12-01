@@ -706,6 +706,7 @@ async def send_for(
             webhook_id=webhook.id,
             rule_id=ctx.rule.id,
             item_id=item.id,
+            rule_revision=ctx.rule.definition_revision,
             key=key[:200],
             event_type=EVENT,
             payload=payload,
@@ -805,9 +806,17 @@ async def _undeliverable(
         return "Not sent: the rule was deleted"
     if not rule.enabled or rule.paused_at is not None:
         return "Not sent: the rule was turned off or paused"
+    if rule.definition_revision != delivery.rule_revision:
+        # Another webhook, other fields or another action: what was recorded is not what
+        # the rule sends now.
+        return "Not sent: the rule was changed"
     owner, _, _ = await engine.owner_access(session, rule)
     if owner is None:
         return "Not sent: the owner of the rule can no longer run it"
+    # What leaves Syna is for admins to decide, whatever the rule does now.
+    access = await permissions.get_workspace_access(session, owner, rule.workspace_id)
+    if access is None or not access.role.at_least(Role.ADMIN):
+        return "Not sent: the owner of the rule is no longer an admin"
     if delivery.item_id is None:
         return "Not sent: the item was deleted"
     try:

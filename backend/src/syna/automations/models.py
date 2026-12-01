@@ -326,6 +326,8 @@ class AutomationWebhookDelivery(Base):
     item_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("memory_items.id", ondelete="SET NULL"), index=True
     )
+    # The rule's definition when it was recorded: a change of the rule drops it.
+    rule_revision: Mapped[int | None] = mapped_column(BigInteger)
     key: Mapped[str | None] = mapped_column(String(200))
     event_type: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

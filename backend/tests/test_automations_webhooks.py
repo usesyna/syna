@@ -471,6 +471,46 @@ async def test_what_may_no_longer_go_out_is_dropped_before_it_is_sent(
     assert "no longer within" in (dropped.error or "")
 
 
+async def test_a_change_of_the_rule_or_its_owner_drops_what_waits(
+    world: World, receiver: Receiver, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def later(*args, **kwargs) -> None:
+        """The attempts are made by hand below."""
+
+    monkeypatch.setattr(webhooks, "_enqueue", later)
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world)
+    action = {"type": "webhook", "webhook_id": webhook["id"], "fields": ["title", "body"]}
+    rule = await create_rule(
+        world.admin, world.acme, **webhook_rule(world, webhook, project_id=None, action=action)
+    )
+    await note(db, world.editor, world.general, "Release", "We deploy on Friday.")
+    await run_due()
+    # The body is no longer chosen: what was recorded with it does not go out.
+    changed = await world.admin.client.patch(
+        f"/automation-rules/{rule['id']}", json={"action": {**action, "fields": ["title"]}}
+    )
+    assert changed.status_code == 200, changed.text
+    await attempt_all(webhook)
+    [dropped] = await deliveries(webhook)
+    assert (dropped.status, dropped.error) == (
+        WebhookDeliveryStatus.DROPPED,
+        "Not sent: the rule was changed",
+    )
+
+    await note(db, world.editor, world.general, "Hotfix", "Deploy the hotfix.")
+    await run_due()
+    demoted = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.admin.id}", json={"role": "editor"}
+    )
+    assert demoted.status_code == 200, demoted.text
+    await attempt_all(webhook)
+    assert receiver.requests == []
+    assert {delivery.status for delivery in await deliveries(webhook)} == {
+        WebhookDeliveryStatus.DROPPED
+    }
+
+
 async def test_failures_are_retried_with_backoff_then_pause_the_webhook(
     world: World, receiver: Receiver, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
