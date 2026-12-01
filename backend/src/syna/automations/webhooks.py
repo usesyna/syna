@@ -27,6 +27,10 @@ Headers, as for the events of a bot (``syna.messaging.outgoing``):
 (``sha256=`` and the hex HMAC-SHA256, keyed with the webhook's secret, of
 ``<timestamp>.`` followed by the raw body).
 
+Delivery is at least once: an attempt whose outcome could not be recorded (the
+server stopped, its transaction failed) is made again with the same id. Receivers
+keep the first request of each ``X-Syna-Delivery`` and ignore the others.
+
 What goes out
 -------------
 * Ids, and only the fields the rule chose.
@@ -418,12 +422,20 @@ async def create_webhook(
 
 
 async def _drop_pending(session: AsyncSession, webhook: AutomationWebhook, reason: str) -> None:
-    await session.execute(
-        update(AutomationWebhookDelivery)
+    """Drop what waits. A delivery an attempt holds is left to it: a change of the webhook
+    waits for that attempt (:func:`attempt`), and a pause made by another attempt does not,
+    the next attempt of that delivery drops it."""
+    waiting = (
+        select(AutomationWebhookDelivery.id)
         .where(
             AutomationWebhookDelivery.webhook_id == webhook.id,
             AutomationWebhookDelivery.status == WebhookDeliveryStatus.PENDING,
         )
+        .with_for_update(skip_locked=True)
+    )
+    await session.execute(
+        update(AutomationWebhookDelivery)
+        .where(AutomationWebhookDelivery.id.in_(waiting.scalar_subquery()))
         .values(
             status=WebhookDeliveryStatus.DROPPED, payload=None, next_attempt_at=None, error=reason
         )
@@ -663,8 +675,9 @@ async def send_for(
     The delivery is part of the run's transaction: a run done again records it once.
     """
     action: RuleWebhookAction = step or ctx.action
+    # Key-share locked: a change of its address or level, or its deletion, waits for the run.
     webhook = await ctx.session.get(
-        AutomationWebhook, action.webhook_id, with_for_update={"key_share": True}
+        AutomationWebhook, action.webhook_id, with_for_update={"read": True, "key_share": True}
     )
     if webhook is None or webhook.workspace_id != ctx.workspace.id:
         from syna.automations.actions import ActionFailed
@@ -864,23 +877,39 @@ def _drop(delivery: AutomationWebhookDelivery, reason: str) -> None:
 
 async def attempt(delivery_id: uuid.UUID) -> None:
     """Send a waiting delivery once its attempt is due. Safe to run twice or early: a settled
-    delivery, or one whose next attempt is still ahead, is left alone."""
+    delivery, or one whose next attempt is still ahead, is left alone.
+
+    The webhook is locked before the delivery, as a change of the webhook (its address,
+    level, pause or deletion) locks it before dropping what waits: the change waits for
+    the attempt, which is never left between a request sent and its outcome recorded.
+    """
+    due = (
+        AutomationWebhookDelivery.id == delivery_id,
+        AutomationWebhookDelivery.status == WebhookDeliveryStatus.PENDING,
+        AutomationWebhookDelivery.next_attempt_at <= func.now(),
+    )
     async with SessionLocal() as session:
-        delivery = await session.scalar(
-            select(AutomationWebhookDelivery)
-            .join(AutomationWebhook, AutomationWebhook.id == AutomationWebhookDelivery.webhook_id)
+        webhook_id = await session.scalar(select(AutomationWebhookDelivery.webhook_id).where(*due))
+        if webhook_id is None:
+            return
+        webhook = await session.scalar(
+            select(AutomationWebhook)
             .where(
-                AutomationWebhookDelivery.id == delivery_id,
-                AutomationWebhookDelivery.status == WebhookDeliveryStatus.PENDING,
-                AutomationWebhookDelivery.next_attempt_at <= func.now(),
+                AutomationWebhook.id == webhook_id,
                 permissions.active_workspace(AutomationWebhook.workspace_id),
             )
-            .with_for_update(of=AutomationWebhookDelivery, skip_locked=True)
+            .with_for_update(read=True, key_share=True)
+            .execution_options(populate_existing=True)
+        )
+        if webhook is None:
+            return
+        delivery = await session.scalar(
+            select(AutomationWebhookDelivery)
+            .where(*due, AutomationWebhookDelivery.webhook_id == webhook.id)
+            .with_for_update(skip_locked=True)
         )
         if delivery is None:
             return
-        webhook = await session.get(AutomationWebhook, delivery.webhook_id)
-        assert webhook is not None
         reason = await _undeliverable(session, webhook, delivery)
         if reason is not None or not delivery.payload:
             _drop(delivery, reason or "Not sent: nothing to send")

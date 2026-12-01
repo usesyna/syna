@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -577,6 +577,53 @@ async def test_plain_http_stops_when_the_operator_no_longer_allows_the_host(
     assert [(delivery.attempts, delivery.error) for delivery in sent] == [
         (1, "The address must use https")
     ]
+
+
+async def test_a_change_of_the_webhook_waits_for_an_attempt_in_progress(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world)
+    webhook_id = uuid.UUID(webhook["id"])
+    await create_rule(world.admin, world.acme, **webhook_rule(world, webhook, project_id=None))
+    seen: dict[str, str] = {}
+
+    async def receive(request: httpx.Request) -> httpx.Response:
+        """While the request is in flight, another session acts on the webhook."""
+        async with SessionLocal() as other:
+            await other.execute(text("SET LOCAL lock_timeout = '300ms'"))
+            try:
+                # What a change of its address or level, or its deletion, takes first.
+                await other.execute(
+                    select(AutomationWebhook.id)
+                    .where(AutomationWebhook.id == webhook_id)
+                    .with_for_update()
+                )
+                seen["change"] = "went through"
+            except DBAPIError:
+                seen["change"] = "waits"
+            await other.rollback()
+            await other.execute(text("SET LOCAL lock_timeout = '300ms'"))
+            try:
+                # A pause by another attempt leaves this delivery to its attempt.
+                locked = await other.get(AutomationWebhook, webhook_id)
+                assert locked is not None
+                await webhooks._drop_pending(other, locked, "Not sent: the webhook was paused")
+                seen["pause"] = "went through"
+            except DBAPIError:
+                seen["pause"] = "waits"
+            await other.rollback()
+        return httpx.Response(200)
+
+    monkeypatch.setattr(
+        webhooks, "client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(receive))
+    )
+    await note(db, world.editor, world.general, "Release", "We deploy on Friday.")
+    await run_due()
+    await attempt_all(webhook)
+    assert seen == {"change": "waits", "pause": "went through"}
+    [delivery] = await deliveries(webhook)
+    assert delivery.status is WebhookDeliveryStatus.DELIVERED
 
 
 async def test_a_test_request_is_signed_and_logged(world: World, receiver: Receiver) -> None:
