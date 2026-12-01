@@ -1,6 +1,7 @@
 """Notify people when one of their open assignments falls due."""
 
 import uuid
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -14,9 +15,25 @@ from syna.databases.assigned import assigned_query, assignment_date, parse_assig
 from syna.notifications import registry
 from syna.notifications.models import Notification, NotificationSettings
 from syna.pages.models import Page
-from syna.permissions import access_scope_cte
+from syna.permissions import Principal, access_scope_cte
 
 DUE_REMINDER = "assigned_row_due"
+
+
+async def current_due_targets(
+    session: AsyncSession, principal: Principal, row_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, uuid.UUID]:
+    stmt = (
+        assigned_query(principal, access_scope_cte(principal))
+        .where(Page.id.in_(row_ids))
+        .with_only_columns(Page.id, assignment_date()["start"].astext)
+        .order_by(None)
+    )
+    return {
+        row_id: uuid.uuid5(row_id, start)
+        for row_id, start in await session.execute(stmt)
+        if parse_assignment_date(start) is not None
+    }
 
 
 async def remind_due_rows(session: AsyncSession, now: datetime) -> int:

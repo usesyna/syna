@@ -1,5 +1,5 @@
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid5
 
 import pytest
 from sqlalchemy import select, update
@@ -24,12 +24,18 @@ NOW = datetime(2026, 12, 1, 23, 30, tzinfo=UTC)
 
 
 @pytest.fixture
-async def assignments(world):
+async def assignment_schema(world):
     table = await create_database(world.owner, world.general, level_rank=0)
     person = await add_property(world.owner, table, "Assignee", "person")
     due = await add_property(world.owner, table, "Due", "date")
     status = await add_property(world.owner, table, "Status", "status")
     done = next(o["id"] for o in status["config"]["options"] if o["group"] == "complete")
+    return table, person, due, status, done
+
+
+@pytest.fixture
+async def assignments(world, assignment_schema):
+    table, person, due, status, done = assignment_schema
 
     async def row(title, start=None, *, end=None, owner=None, level=0, complete=False):
         values = {person["id"]: [str((owner or world.editor).id)]}
@@ -306,3 +312,38 @@ async def test_reminder_mail_obeys_settings_and_rechecks_access(
     assert await send_due(db, rita, disabled["id"], source_type="page") == 0
     assert len(smtp.messages) == 1
     assert "Only in app" in [item["place"] for item in (await centre(rita))["items"]]
+
+
+async def test_reminder_mail_rechecks_current_assignment(
+    world,
+    db,
+    assignments,
+    assignment_schema,
+    rita,  # noqa: F811
+    smtp,  # noqa: F811
+):
+    row, due = assignments
+    _, person, _, status, done = assignment_schema
+    reassigned = await row("Reassigned", "2026-12-01", owner=rita)
+    completed = await row("Completed", "2026-12-01", owner=rita)
+    postponed = await row("Postponed", "2026-12-01", owner=rita)
+    assert await remind_due_rows(db, NOW) == 3
+    await db.commit()
+
+    await update_row(world.owner, reassigned, {person["id"]: [str(world.editor.id)]})
+    await update_row(world.owner, completed, {status["id"]: done})
+    await update_row(world.owner, postponed, {due: "2026-12-03"})
+    assert (await centre(rita))["items"] == []
+    for stale in (reassigned, completed):
+        assert await send_due(db, rita, stale["id"], source_type="page") == 0
+    assert smtp.messages == []
+
+    assert await remind_due_rows(db, NOW + timedelta(days=2)) == 1
+    await db.commit()
+    (notice,) = (await centre(rita))["items"]
+    assert notice["source"]["id"] == postponed["id"]
+    assert notice["target"]["id"] == str(uuid5(UUID(postponed["id"]), "2026-12-03"))
+    assert await send_due(db, rita, postponed["id"], source_type="page") == 1
+    (message,) = smtp.messages
+    assert message["Subject"] == "“Postponed” is due"
+    assert smtp.text().count("* Your task is due") == 1

@@ -137,6 +137,16 @@ class _TargetSource:
                 page_id: verification.expiry_notice_id(page_id, verified_at, assignment_id)
                 for page_id, verified_at, assignment_id in rows
             }
+        due_rows = {
+            n.source_id
+            for n in notifications
+            if n.target_type == "assignment_due" and n.source_id in found
+        }
+        due_targets = {}
+        if self.name == "page" and due_rows:
+            from syna.databases.tasks import current_due_targets
+
+            due_targets = await current_due_targets(session, principal, due_rows)
         visible_threads = select(CommentThread.id).where(
             CommentThread.target_type == self.name,
             CommentThread.target_id.in_(self.readable(principal, None)),
@@ -182,6 +192,11 @@ class _TargetSource:
         for notification in notifications:
             target = found.get(notification.source_id)
             if target is None:
+                continue
+            if notification.target_type == "assignment_due" and (
+                notification.user_id != principal.user_id
+                or due_targets.get(target.id) != notification.target_id
+            ):
                 continue
             if notification.target_type == "page_verification":
                 if (
