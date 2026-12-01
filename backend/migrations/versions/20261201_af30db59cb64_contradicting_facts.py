@@ -4,7 +4,7 @@ The project and who may read a pair come from its two facts at query time. A pai
 holds the revision of each text it compared: an edited fact is compared again.
 
 Revision ID: af30db59cb64
-Revises: 7c2e91d4a6b3
+Revises: 7c2e19b4d05a
 """
 
 from collections.abc import Sequence
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "af30db59cb64"
-down_revision: str | Sequence[str] | None = "7c2e91d4a6b3"
+down_revision: str | Sequence[str] | None = "7c2e19b4d05a"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
