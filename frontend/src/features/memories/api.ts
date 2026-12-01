@@ -12,7 +12,7 @@ import { useProjects } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { useDebouncedValue } from '@/features/search/api'
 import { useMembers } from '@/features/people/api'
-import { itemMatch } from './filters'
+import { itemConditions, itemMatch } from './filters'
 import type { MemoryFilters } from './filters'
 
 export type MemoryItem = Schemas['MemoryItemOut']
@@ -199,7 +199,9 @@ export function useOptimisticItem() {
 }
 
 export type MoveSelection =
-  { item_ids: string[] } | { filters: ReturnType<typeof itemMatch> } | { connection_id: string }
+  | { item_ids: string[] }
+  | { filters: ReturnType<typeof itemConditions> }
+  | { connection_id: string }
 
 export type MoveScope = { projectId: string; selection: MoveSelection } | { connectionId: string }
 

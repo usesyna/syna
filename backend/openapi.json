@@ -19721,6 +19721,157 @@
         "title": "ItemCan",
         "type": "object"
       },
+      "ItemConditions": {
+        "additionalProperties": false,
+        "description": "What the items must be, without a search: what a bulk move can select.",
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Display name, case-insensitive.",
+            "title": "Author"
+          },
+          "author_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author User Id"
+          },
+          "item_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Type"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Items with this label (exact match).",
+            "title": "Label"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Items at exactly this confidentiality level.",
+            "title": "Level Rank"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replies to this item.",
+            "title": "Parent Id"
+          },
+          "review_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Facts with this status. Pending and rejected facts are listed only in the projects the caller can edit."
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Occurred at or after.",
+            "title": "Since"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Occurred before.",
+            "title": "Until"
+          },
+          "verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Facts confirmed by a human, or not.",
+            "title": "Verified"
+          }
+        },
+        "title": "ItemConditions",
+        "type": "object"
+      },
       "ItemCreate": {
         "additionalProperties": false,
         "properties": {
@@ -19816,169 +19967,6 @@
           "body"
         ],
         "title": "ItemCreate",
-        "type": "object"
-      },
-      "ItemMatch": {
-        "additionalProperties": false,
-        "properties": {
-          "author": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Display name, case-insensitive.",
-            "title": "Author"
-          },
-          "author_user_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Author User Id"
-          },
-          "item_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Item Type"
-          },
-          "kind": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MemoryKind"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Items with this label (exact match).",
-            "title": "Label"
-          },
-          "level_rank": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Items at exactly this confidentiality level.",
-            "title": "Level Rank"
-          },
-          "parent_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Replies to this item.",
-            "title": "Parent Id"
-          },
-          "q": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Words to look for, through the search: every word must match, the best matches come first instead of the most recent, and the other filters apply. Only what the search reads is found, so combined with `review_status` it is `approved`.",
-            "title": "Q"
-          },
-          "review_status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReviewStatus"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Facts with this status. Pending and rejected facts are listed only in the projects the caller can edit."
-          },
-          "since": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Occurred at or after.",
-            "title": "Since"
-          },
-          "source_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Type"
-          },
-          "until": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Occurred before.",
-            "title": "Until"
-          },
-          "verified": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Facts confirmed by a human, or not.",
-            "title": "Verified"
-          }
-        },
-        "title": "ItemMatch",
         "type": "object"
       },
       "ItemUpdate": {
@@ -22438,7 +22426,7 @@
           "filters": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ItemMatch"
+                "$ref": "#/components/schemas/ItemConditions"
               },
               {
                 "type": "null"
@@ -50225,9 +50213,6 @@
         },
         "security": [
           {
-            "HTTPBearer": []
-          },
-          {
             "APIKeyCookie": []
           }
         ],
@@ -66316,25 +66301,6 @@
         "operationId": "list_memory_items",
         "parameters": [
           {
-            "description": "Words to look for, through the search: every word must match, the best matches come first instead of the most recent, and the other filters apply. Only what the search reads is found, so combined with `review_status` it is `approved`.",
-            "in": "query",
-            "name": "q",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 500,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Words to look for, through the search: every word must match, the best matches come first instead of the most recent, and the other filters apply. Only what the search reads is found, so combined with `review_status` it is `approved`.",
-              "title": "Q"
-            }
-          },
-          {
             "description": "Items at exactly this confidentiality level.",
             "in": "query",
             "name": "level_rank",
@@ -66545,6 +66511,25 @@
               ],
               "description": "Items with this label (exact match).",
               "title": "Label"
+            }
+          },
+          {
+            "description": "Words to look for, through the search: every word must match, the best matches come first instead of the most recent, and the other filters apply. Only what the search reads is found, so combined with `review_status` it is `approved`.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Words to look for, through the search: every word must match, the best matches come first instead of the most recent, and the other filters apply. Only what the search reads is found, so combined with `review_status` it is `approved`.",
+              "title": "Q"
             }
           },
           {
@@ -77402,9 +77387,6 @@
           }
         },
         "security": [
-          {
-            "HTTPBearer": []
-          },
           {
             "APIKeyCookie": []
           }

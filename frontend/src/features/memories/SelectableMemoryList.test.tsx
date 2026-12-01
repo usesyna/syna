@@ -36,15 +36,17 @@ function setup(settings = false, filters: MemoryFilters = { mine: true, source: 
     .fn<(request: Request) => Promise<Response>>()
     .mockResolvedValue(Response.json({ moved: 2 }))
   vi.stubGlobal('fetch', fetch)
-  const items = ['one', 'two'].map(
+  const items = ['one', 'two', 'pushed'].map(
     (id) =>
       ({
         id,
         title: id,
         project_id: 'source',
         kind: 'source',
-        source_type: 'github',
-        connection_id: 'connection',
+        // Written through the ingest API, not imported by a connection: it stays.
+        ...(id === 'pushed'
+          ? { source_type: 'ingest', connection_id: null }
+          : { source_type: 'github', connection_id: 'connection' }),
       }) as MemoryItem,
   )
   render(
@@ -77,11 +79,14 @@ it.each(['individual', 'matching', 'connection', 'settings'])(
     const { user, fetch } = setup(mode === 'settings')
     if (mode !== 'settings') {
       await user.click(screen.getByRole('button', { name: 'Select imports' }))
+      expect(screen.queryByRole('checkbox', { name: 'Select pushed' })).toBeNull()
       if (mode === 'individual') {
         expect(screen.getByRole('button', { name: 'Move to…' })).toBeDisabled()
         for (const box of screen.getAllByRole('checkbox')) await user.click(box)
       } else {
         await user.selectOptions(screen.getByRole('combobox', { name: 'Select imports' }), mode)
+        expect(screen.getAllByRole('checkbox')).toHaveLength(2)
+        expect(screen.queryByRole('checkbox', { name: 'Select pushed' })).toBeNull()
       }
     }
     await user.click(screen.getByRole('button', { name: 'Move to…' }))

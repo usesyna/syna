@@ -17644,6 +17644,56 @@ export interface components {
        */
       verify: boolean
     }
+    /**
+     * ItemConditions
+     * @description What the items must be, without a search: what a bulk move can select.
+     */
+    ItemConditions: {
+      /**
+       * Author
+       * @description Display name, case-insensitive.
+       */
+      author?: string | null
+      /** Author User Id */
+      author_user_id?: string | null
+      /** Item Type */
+      item_type?: string | null
+      kind?: components['schemas']['MemoryKind'] | null
+      /**
+       * Label
+       * @description Items with this label (exact match).
+       */
+      label?: string | null
+      /**
+       * Level Rank
+       * @description Items at exactly this confidentiality level.
+       */
+      level_rank?: number | null
+      /**
+       * Parent Id
+       * @description Replies to this item.
+       */
+      parent_id?: string | null
+      /** @description Facts with this status. Pending and rejected facts are listed only in the projects the caller can edit. */
+      review_status?: components['schemas']['ReviewStatus'] | null
+      /**
+       * Since
+       * @description Occurred at or after.
+       */
+      since?: string | null
+      /** Source Type */
+      source_type?: string | null
+      /**
+       * Until
+       * @description Occurred before.
+       */
+      until?: string | null
+      /**
+       * Verified
+       * @description Facts confirmed by a human, or not.
+       */
+      verified?: boolean | null
+    }
     /** ItemCreate */
     ItemCreate: {
       /** Body */
@@ -17678,58 +17728,6 @@ export interface components {
        * @description Notes only.
        */
       url?: string | null
-    }
-    /** ItemMatch */
-    ItemMatch: {
-      /**
-       * Author
-       * @description Display name, case-insensitive.
-       */
-      author?: string | null
-      /** Author User Id */
-      author_user_id?: string | null
-      /** Item Type */
-      item_type?: string | null
-      kind?: components['schemas']['MemoryKind'] | null
-      /**
-       * Label
-       * @description Items with this label (exact match).
-       */
-      label?: string | null
-      /**
-       * Level Rank
-       * @description Items at exactly this confidentiality level.
-       */
-      level_rank?: number | null
-      /**
-       * Parent Id
-       * @description Replies to this item.
-       */
-      parent_id?: string | null
-      /**
-       * Q
-       * @description Words to look for, through the search: every word must match, the best matches come first instead of the most recent, and the other filters apply. Only what the search reads is found, so combined with `review_status` it is `approved`.
-       */
-      q?: string | null
-      /** @description Facts with this status. Pending and rejected facts are listed only in the projects the caller can edit. */
-      review_status?: components['schemas']['ReviewStatus'] | null
-      /**
-       * Since
-       * @description Occurred at or after.
-       */
-      since?: string | null
-      /** Source Type */
-      source_type?: string | null
-      /**
-       * Until
-       * @description Occurred before.
-       */
-      until?: string | null
-      /**
-       * Verified
-       * @description Facts confirmed by a human, or not.
-       */
-      verified?: boolean | null
     }
     /**
      * ItemUpdate
@@ -18700,7 +18698,7 @@ export interface components {
     MoveImportedItems: {
       /** Connection Id */
       connection_id?: string | null
-      filters?: components['schemas']['ItemMatch'] | null
+      filters?: components['schemas']['ItemConditions'] | null
       /** Item Ids */
       item_ids?: string[] | null
       /**
@@ -43173,8 +43171,6 @@ export interface operations {
   list_memory_items: {
     parameters: {
       query?: {
-        /** @description Words to look for, through the search: every word must match, the best matches come first instead of the most recent, and the other filters apply. Only what the search reads is found, so combined with `review_status` it is `approved`. */
-        q?: string | null
         /** @description Items at exactly this confidentiality level. */
         level_rank?: number | null
         kind?: components['schemas']['MemoryKind'] | null
@@ -43195,6 +43191,8 @@ export interface operations {
         verified?: boolean | null
         /** @description Items with this label (exact match). */
         label?: string | null
+        /** @description Words to look for, through the search: every word must match, the best matches come first instead of the most recent, and the other filters apply. Only what the search reads is found, so combined with `review_status` it is `approved`. */
+        q?: string | null
         workspace_id?: string | null
         project_id?: string | null
         cursor?: string | null

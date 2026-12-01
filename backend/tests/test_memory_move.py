@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from syna.audiences.service import create_audience
 from syna.audit.models import AuditEvent
-from syna.memory.models import FactEvidence
+from syna.memory.models import FactEvidence, MemoryItem
 
 from .test_memory_api import extracted, get, imported, note
 
@@ -313,3 +313,105 @@ async def test_a_purge_needs_every_project_holding_the_imports(db, world, monkey
     # Once a purge is asked for, what it will delete no longer moves.
     response = await move(world.owner, world.general, world.secret, item_ids=[str(item.id)])
     assert (response.status_code, response.json()["code"]) == (409, "memory.move_removing")
+
+
+async def test_a_move_links_what_waits_for_a_parent_in_the_destination(db, world):
+    parent = await imported(db, world.general, "thread")
+    assert (
+        await move(world.owner, world.general, world.secret, item_ids=[str(parent.id)])
+    ).is_success
+    # Imported after its parent moved: nothing in its project to link to.
+    late = await imported(db, world.general, "late reply", parent_external_id="thread")
+    waiting = await imported(db, world.secret, "early reply", parent_external_id="question")
+    question = await imported(db, world.general, "question")
+    for item in (late, question):
+        response = await move(world.owner, world.general, world.secret, item_ids=[str(item.id)])
+        assert response.status_code == 200, response.text
+    for child, expected in ((late, parent), (waiting, question)):
+        await db.refresh(child)
+        assert child.parent_id == expected.id
+
+
+async def test_a_move_waits_for_a_purge_asked_meanwhile(db, world, monkeypatch):
+    import asyncio
+
+    from sqlalchemy import text
+
+    from syna.db import SessionLocal
+
+    from .connection_fakes import install
+    from .test_connections_api import create
+
+    install(monkeypatch)
+    connection = await create(world.owner, world.acme, project_id=world.general)
+    item = await imported(db, world.general, "racing")
+    item.connection_id = uuid.UUID(connection["id"])
+    await db.commit()
+    async with SessionLocal() as purge:
+        # A removal in progress holds the connection, as deleting it does.
+        await purge.execute(
+            text("SELECT 1 FROM connections WHERE id = :id FOR NO KEY UPDATE"),
+            {"id": connection["id"]},
+        )
+        moving = asyncio.create_task(
+            move(world.owner, world.general, world.secret, item_ids=[str(item.id)])
+        )
+        await asyncio.sleep(0.5)
+        assert not moving.done()
+        await purge.execute(
+            text("UPDATE connections SET remove_requested_at = now() WHERE id = :id"),
+            {"id": connection["id"]},
+        )
+        await purge.commit()
+    response = await moving
+    assert (response.status_code, response.json()["code"]) == (409, "memory.move_removing")
+    assert (await get(world.owner, item.id))["project_id"] == world.general
+
+
+async def test_settings_refuse_a_destination_in_another_workspace(world, monkeypatch):
+    from syna.main import app
+
+    from .connection_fakes import install
+    from .test_connections_api import create
+
+    install(monkeypatch)
+    connection = await create(world.owner, world.acme, project_id=world.general)
+    response = await world.owner.client.post(
+        f"/connections/{connection['id']}/memory/items/move",
+        json={"target_project_id": world.other_general},
+    )
+    assert (response.status_code, response.json()["code"]) == (422, "memory.move_workspace")
+    paths = app.openapi()["paths"]
+    for path in (
+        "/api/v1/projects/{project_id}/memory/items/move",
+        "/api/v1/connections/{connection_id}/memory/items/move",
+    ):
+        assert paths[path]["post"]["security"] == [{"APIKeyCookie": []}]
+
+
+async def test_a_restriction_uses_the_top_level_of_the_moment(db, world, monkeypatch):
+    from syna_connector_sdk import ItemUpsert
+
+    from syna.connections import engine
+    from syna.connections.models import Connection
+
+    from .connection_fakes import install, item
+    from .test_connections_engine import connect
+
+    install(monkeypatch)
+    connection = await db.get(Connection, await connect(db, world))
+    # The import began when the top level was 30; one above was added since.
+    writer = engine.Writer(connection, 30, connection.created_at)
+    added = await world.owner.client.post(
+        f"/workspaces/{world.acme}/levels",
+        json={"rank": 50, "name": "Above", "color": "#135790"},
+    )
+    assert added.is_success
+    await writer.apply(db, ItemUpsert(item=item(1, restricted=True)))
+    await db.commit()
+    stored = await db.scalar(
+        select(MemoryItem).where(
+            MemoryItem.connection_id == connection.id, MemoryItem.external_id == "1"
+        )
+    )
+    assert stored.level_rank == 50

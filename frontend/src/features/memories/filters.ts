@@ -62,14 +62,18 @@ export function kindQuery(kind: KindFilter | undefined): {
   return kind ? { kind } : {}
 }
 
-/** Matching fields shared by the paginated list and a server-side move selection. */
-export function itemMatch(filters: MemoryFilters, userId?: string) {
+/** What the items must be, without the search: what a bulk move selects too. */
+export function itemConditions(filters: MemoryFilters, userId?: string) {
   return {
     ...kindQuery(filters.kind),
     source_type: filters.source,
     verified: filters.verified,
     level_rank: filters.level,
-    q: filters.q?.trim() || undefined,
     author_user_id: filters.mine ? userId : undefined,
   }
+}
+
+/** The query of the paginated list: the conditions and the search. */
+export function itemMatch(filters: MemoryFilters, userId?: string) {
+  return { ...itemConditions(filters, userId), q: filters.q?.trim() || undefined }
 }

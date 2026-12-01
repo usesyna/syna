@@ -8,8 +8,9 @@ their project is part of how a retried ingest finds them again.
 import uuid
 
 from fastapi import status
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna import events, permissions
 from syna.connections.models import Connection, RestrictedItem
@@ -58,7 +59,10 @@ async def move_connection_items(
 ) -> int:
     """Move the readable imports of a connection from every project of its workspace."""
     permissions.ensure_browser_session(principal)
-    await service._project_for_write(session, principal, target_id)
+    target = await service._project_for_write(session, principal, target_id)
+    connection = await session.get(Connection, connection_id)
+    if connection is None or connection.workspace_id != target.workspace_id:
+        raise _other_workspace()
     projects = await session.scalars(
         access.readable_items(principal)
         .with_only_columns(MemoryItem.project_id)
@@ -100,11 +104,7 @@ async def move_imported_items(
     source = await service._project_for_write(session, principal, source_id)
     target = await service._project_for_write(session, principal, target_id)
     if source.workspace_id != target.workspace_id:
-        raise ApiError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "memory.move_workspace",
-            "Imported items move only between projects of the same workspace",
-        )
+        raise _other_workspace()
     await permissions.lock_membership(session, principal, source.workspace_id)
     # Membership could have changed while waiting for the lock.
     source = await permissions.require_project_access(
@@ -124,15 +124,20 @@ async def move_imported_items(
     scope = permissions.access_scope_cte(principal, project_id=source_id)
     reachable = select(MemoryItem.id).join(scope, access.manageable(principal, scope))
     sources = await _tree_levels(session, selected, reachable)
-    if await session.scalar(
-        select(
-            exists().where(
-                Connection.id == MemoryItem.connection_id,
-                Connection.remove_requested_at.is_not(None),
-                matches_ids(MemoryItem.id, sources),
+    # Shared with other moves, exclusive with a removal: a purge decides what it deletes
+    # after the move, or the move sees that it was asked for. Taken after the items, which
+    # an import holds before it updates its connection.
+    removing = await session.scalars(
+        select(Connection.remove_requested_at)
+        .where(
+            Connection.id.in_(
+                select(MemoryItem.connection_id).where(matches_ids(MemoryItem.id, sources))
             )
         )
-    ):
+        .order_by(Connection.id)
+        .with_for_update(read=True)
+    )
+    if any(at is not None for at in removing):
         raise ApiError(
             status.HTTP_409_CONFLICT,
             "memory.move_removing",
@@ -197,6 +202,7 @@ async def move_imported_items(
         )
 
     moved = await service.move_project_items(session, source_id, target_id, item_levels=levels)
+    await _link_parents(session, target_id, moved)
     await service.publish_project_move(session, moved, source_id)
     await events.emit(
         session,
@@ -281,6 +287,49 @@ async def _keep_restricted_at_top(session, workspace_id, sources):
     )
     for item_id in restricted:
         sources[item_id] = max(sources[item_id], top)
+
+
+async def _link_parents(session, target_id, moved):
+    """Link what waits for a parent in the destination, as an import links what arrives:
+    a moved item to a parent already there, and an item there to a parent that moved in."""
+    parent = aliased(MemoryItem)
+    moved_parent = aliased(MemoryItem)
+    await session.execute(
+        update(MemoryItem)
+        .where(
+            MemoryItem.project_id == target_id,
+            MemoryItem.parent_id.is_(None),
+            MemoryItem.parent_external_id.is_not(None),
+            MemoryItem.connection_id.is_not(None),
+            or_(
+                matches_ids(MemoryItem.id, moved),
+                exists().where(
+                    matches_ids(moved_parent.id, moved),
+                    moved_parent.connection_id == MemoryItem.connection_id,
+                    moved_parent.external_id == MemoryItem.parent_external_id,
+                ),
+            ),
+        )
+        .values(
+            parent_id=select(parent.id)
+            .where(
+                parent.connection_id == MemoryItem.connection_id,
+                parent.external_id == MemoryItem.parent_external_id,
+                parent.project_id == target_id,
+            )
+            .scalar_subquery(),
+            updated_at=MemoryItem.updated_at,
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+
+def _other_workspace():
+    return ApiError(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "memory.move_workspace",
+        "Imported items move only between projects of the same workspace",
+    )
 
 
 def _no_access():

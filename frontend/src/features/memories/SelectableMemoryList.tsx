@@ -6,7 +6,7 @@ import { Select } from '@/components/ui/Input'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useConnections } from '@/features/sources/api'
 import { itemLabel } from './describe'
-import { itemMatch } from './filters'
+import { itemConditions } from './filters'
 import type { MemoryFilters } from './filters'
 import { MemoryList } from './MemoryList'
 import type { MemoryListProps } from './MemoryList'
@@ -29,7 +29,7 @@ export function SelectableMemoryList({
     mode === 'individual'
       ? { item_ids: ids }
       : mode === 'matching'
-        ? { filters: itemMatch(filters, userId) }
+        ? { filters: itemConditions(filters, userId) }
         : { connection_id: mode }
   const summary =
     mode === 'individual'
@@ -84,10 +84,9 @@ export function SelectableMemoryList({
         checkbox={
           selecting
             ? (item, index) => {
+                // What a connection imported: items written through the ingest API stay.
                 const imported =
-                  item.kind === 'source' &&
-                  item.source_type !== 'messaging' &&
-                  (item.connection_id || item.source_type === 'ingest')
+                  item.kind === 'source' && item.source_type !== 'messaging' && item.connection_id
                 if (!imported) return null
                 const checked =
                   mode === 'individual'

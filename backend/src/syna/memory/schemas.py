@@ -289,18 +289,11 @@ class MemoryPage(BaseModel):
     )
 
 
-class ItemMatch(BaseModel):
+class ItemConditions(BaseModel):
+    """What the items must be, without a search: what a bulk move can select."""
+
     model_config = ConfigDict(extra="forbid")
 
-    q: str | None = Field(
-        default=None,
-        max_length=500,
-        description=(
-            "Words to look for, through the search: every word must match, the best matches "
-            "come first instead of the most recent, and the other filters apply. Only what the "
-            "search reads is found, so combined with `review_status` it is `approved`."
-        ),
-    )
     level_rank: int | None = Field(
         default=None, ge=0, description="Items at exactly this confidentiality level."
     )
@@ -323,6 +316,18 @@ class ItemMatch(BaseModel):
     label: str | None = Field(default=None, description="Items with this label (exact match).")
 
 
+class ItemMatch(ItemConditions):
+    q: str | None = Field(
+        default=None,
+        max_length=500,
+        description=(
+            "Words to look for, through the search: every word must match, the best matches "
+            "come first instead of the most recent, and the other filters apply. Only what the "
+            "search reads is found, so combined with `review_status` it is `approved`."
+        ),
+    )
+
+
 class ItemFilters(ItemMatch):
     model_config = ConfigDict(extra="ignore")
 
@@ -343,7 +348,8 @@ class MoveImportedItems(MoveDestination):
     import of a connection, in the project the move is from."""
 
     item_ids: set[uuid.UUID] | None = Field(default=None, min_length=1)
-    filters: ItemMatch | None = None
+    # No search: it finds the best matches, not every one, and a move would leave some behind.
+    filters: ItemConditions | None = None
     connection_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
@@ -353,9 +359,6 @@ class MoveImportedItems(MoveDestination):
             != 1
         ):
             raise ValueError("Choose exactly one of item_ids, filters, or connection_id")
-        if self.filters is not None and self.filters.q is not None and self.filters.q.strip():
-            # Search finds the best matches, not every one: a move would leave some behind.
-            raise ValueError("A text search cannot select what moves: select the items instead")
         return self
 
 
