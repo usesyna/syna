@@ -5,6 +5,7 @@ import { livingBlockSpec } from '@/features/automations/living/LivingBlock'
 import { databaseViewBlockSpec } from '@/features/embeds/DatabaseViewBlock'
 import { htmlPageBlockSpec } from '@/features/embeds/HtmlPageBlock'
 import { whiteboardBlockSpec } from '@/features/embeds/WhiteboardBlock'
+import { syncedBlockSpec } from '@/features/syncedBlocks/SyncedBlock'
 import { calloutBlock } from './CalloutBlock'
 import { childPagesBlockSpec } from './ChildPagesBlock'
 import { filePreviewKeys, pageFileBlockSpec } from './PageFileBlock'
@@ -63,6 +64,8 @@ export const pageSchema = withMultiColumn(
       whiteboard: whiteboardBlockSpec(),
       htmlPage: htmlPageBlockSpec(),
       databaseView: databaseViewBlockSpec(),
+      // A synced block, by id: its content is read for each reader (see features/syncedBlocks).
+      syncedBlock: syncedBlockSpec(),
     },
     inlineContentSpecs: { ...defaultInlineContentSpecs, memoryCitation, pageMention, userMention },
   }),

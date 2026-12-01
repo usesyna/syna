@@ -1,0 +1,162 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { PageEditor } from '@/features/pages/editor/schema'
+import i18n from '@/i18n'
+import type { SyncedBlock } from './api'
+import { syncedBlockKeys } from './api'
+import { changedLines, localBlocks, splitLine } from './content'
+import { syncedBlockSpec, SyncedBlockView } from './SyncedBlock'
+import { setSyncedUi } from './state'
+
+const block: SyncedBlock = {
+  id: 'block',
+  title: 'Status on 20 November',
+  lines: ['Launch date: 3 February', 'Pricing under review'],
+  version: 2,
+  updated_at: '2026-11-20T10:42:00Z',
+  source: { page_id: 'origin', title: 'Launch status', level_rank: 20 },
+  can_edit: true,
+  shown_in: [{ page_id: 'origin', title: 'Launch status' }],
+}
+
+let requests: { method: string; path: string; body: unknown }[] = []
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+  requests = []
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+function show(answer: (path: string, method: string) => Response, data?: SyncedBlock) {
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    const body = request.method === 'GET' ? null : await request.json()
+    requests.push({ method: request.method, path: url.pathname, body })
+    return answer(url.pathname, request.method)
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  if (data) client.setQueryData(syncedBlockKeys.block(data.id), data)
+  const editor = { isEditable: true, replaceBlocks: vi.fn(), removeBlocks: vi.fn() }
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <SyncedBlockView
+          blockId="container"
+          id={data?.id ?? 'block'}
+          editor={editor as unknown as PageEditor}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  return editor
+}
+
+it('registers a block that keeps only the id', () => {
+  const spec = syncedBlockSpec()
+  expect(spec.config.type).toBe('syncedBlock')
+  expect(Object.keys(spec.config.propSchema)).toEqual(['syncedBlockId'])
+})
+
+it('shows the content with the label of each line in bold', () => {
+  show(() => Response.json(block), block)
+  expect(screen.getByText('Status on 20 November')).toBeInTheDocument()
+  expect(screen.getByText('Launch date:').tagName).toBe('B')
+  expect(screen.getByText('Pricing under review')).toBeInTheDocument()
+  expect(screen.getByText('Synced')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Launch status' })).toBeInTheDocument()
+})
+
+it('says the block is not available, and nothing else, to a reader of the page alone', async () => {
+  show(() =>
+    Response.json({ detail: 'x', code: 'synced_block.not_found', params: {} }, { status: 404 }),
+  )
+  expect(await screen.findByText('Not available to you')).toBeInTheDocument()
+  expect(screen.getByText("You don't have access to what is shown here.")).toBeInTheDocument()
+  expect(screen.queryByText('Launch status')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Synced block options' })).toBeNull()
+})
+
+it('saves an edit to the original from the version it started from', async () => {
+  const saved = { ...block, title: 'Status', lines: ['One', 'Two'], version: 3 }
+  show((_, method) => Response.json(method === 'PUT' ? saved : block), block)
+  setSyncedUi('container', {
+    draft: { title: block.title, lines: block.lines.join('\n'), baseVersion: 2 },
+  })
+  expect(await screen.findByText('Editing the original')).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('Block title'), { target: { value: 'Status' } })
+  fireEvent.change(screen.getByLabelText('Block list'), { target: { value: 'One\nTwo' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(screen.queryByLabelText('Block title')).toBeNull())
+  const put = requests.find((request) => request.method === 'PUT')
+  expect(put).toEqual({
+    method: 'PUT',
+    path: '/api/v1/synced-blocks/block',
+    body: { title: 'Status', lines: ['One', 'Two'], base_version: 2 },
+  })
+  expect(screen.getByText('One')).toBeInTheDocument()
+})
+
+it('keeps the draft when the save is refused', async () => {
+  show(
+    (_, method) =>
+      method === 'PUT'
+        ? Response.json(
+            { detail: 'x', code: 'synced_block.version_conflict', params: {} },
+            { status: 409 },
+          )
+        : Response.json(block),
+    block,
+  )
+  setSyncedUi('container', { draft: { title: 'Mine', lines: '', baseVersion: 1 } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Someone changed the block')
+  expect(screen.getByLabelText('Block title')).toHaveValue('Mine')
+  setSyncedUi('container', { draft: null })
+})
+
+it('unsyncs only after the server says every reader of the page reads the original', async () => {
+  const editor = show(
+    (path) =>
+      path.endsWith('/detach')
+        ? Response.json({ allowed: true, reason: null })
+        : Response.json(block),
+    { ...block, shown_in: [] },
+  )
+  setSyncedUi('container', { dialog: 'detach' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Unsync here' }))
+  expect(editor.replaceBlocks).toHaveBeenCalledWith(['container'], localBlocks(block))
+})
+
+it('refuses to unsync on a page with a wider audience', async () => {
+  const editor = show(
+    (path) =>
+      path.endsWith('/detach')
+        ? Response.json({ allowed: false, reason: 'audience' })
+        : Response.json(block),
+    block,
+  )
+  setSyncedUi('container', { dialog: 'detach' })
+  expect(await screen.findByText('This page has a wider audience')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Unsync here' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Keep synced' }))
+  expect(editor.replaceBlocks).not.toHaveBeenCalled()
+})
+
+it('turns the content into ordinary blocks and compares revisions line by line', () => {
+  expect(splitLine('Risk: SSO')).toEqual(['Risk:', ' SSO'])
+  expect(splitLine(':no label')).toEqual(['', ':no label'])
+  expect(localBlocks({ title: '', lines: [] })).toEqual([{ type: 'paragraph' }])
+  expect(localBlocks({ title: 'T', lines: ['Plain'] })).toEqual([
+    { type: 'paragraph', content: [{ type: 'text', text: 'T', styles: { bold: true } }] },
+    { type: 'bulletListItem', content: 'Plain' },
+  ])
+  expect(
+    changedLines({ title: 'T', lines: ['a', 'c'] }, { title: 'T', lines: ['a', 'b'] }),
+  ).toEqual({ removed: ['b'], added: ['c'] })
+})

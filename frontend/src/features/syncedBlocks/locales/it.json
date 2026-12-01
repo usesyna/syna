@@ -1,0 +1,98 @@
+{
+  "label": "Blocco sincronizzato",
+  "options": "Opzioni del blocco sincronizzato",
+  "synced": "Sincronizzato",
+  "original": "Originale",
+  "editingOriginal": "Modifichi l’originale",
+  "empty": "Niente da mostrare in questo blocco.",
+  "untitled": "Blocco senza titolo",
+  "loading": "Caricamento del contenuto",
+  "unavailable": {
+    "title": "Non disponibile per te",
+    "body": "Non hai accesso a quello che è mostrato qui."
+  },
+  "failed": {
+    "title": "Impossibile caricare il contenuto",
+    "body": "Controlla la connessione e riprova.",
+    "retry": "Riprova"
+  },
+  "slash": {
+    "group": "Blocchi sincronizzati",
+    "insert": "Blocco sincronizzato",
+    "insertHelp": "Inserisci da un’altra pagina",
+    "create": "Nuovo blocco sincronizzato",
+    "createHelp": "Crea qui l’originale, da mostrare in altre pagine",
+    "createFailed": "Impossibile creare il blocco sincronizzato"
+  },
+  "picker": {
+    "title": "Inserisci blocco sincronizzato",
+    "lead": "Cerca per titolo o pagina.",
+    "search": "Cerca un blocco…",
+    "hint": "Qui compaiono i blocchi che puoi leggere.",
+    "none": "Nessun blocco da inserire. Quando avrai accesso a un blocco sincronizzato, comparirà qui.",
+    "noMatch": "Nessun risultato. Prova un altro titolo di blocco o di pagina.",
+    "failed": "Impossibile caricare i blocchi. Controlla la connessione e riprova."
+  },
+  "menu": {
+    "edit": "Modifica l’originale qui",
+    "readOnly": "Sola lettura dell’originale",
+    "goToOriginal": "Vai all’originale",
+    "copyLink": "Copia link al blocco",
+    "copied": "Link copiato",
+    "versions": "Versioni del blocco",
+    "shownIn": "Mostrato in",
+    "thisPage": "Questa pagina",
+    "inThisPage": "In questa pagina",
+    "detach": "Scollega qui",
+    "remove": "Togli da questa pagina"
+  },
+  "form": {
+    "hint": "Le modifiche vengono salvate nell’originale e si vedono in tutte le copie.",
+    "title": "Titolo del blocco",
+    "lines": "Elenco del blocco",
+    "linesHint": "Una voce per riga.",
+    "cancel": "Annulla",
+    "save": "Salva modifiche",
+    "retry": "Riprova",
+    "failed": "Modifiche non salvate. La bozza è ancora qui. Riprova.",
+    "conflict": "Qualcuno ha cambiato il blocco nel frattempo. Copia la tua bozza, poi annulla per vedere l’ultima versione.",
+    "denied": "Non puoi più modificare l’originale. La bozza è ancora qui."
+  },
+  "detach": {
+    "title": "Scollegare il blocco qui?",
+    "body": "Il contenuto attuale diventa testo normale in questa pagina. Gli aggiornamenti futuri si vedranno solo nell’originale e nelle copie ancora collegate.",
+    "verified": "Accesso verificato",
+    "verifiedBody": "Chi può leggere questa pagina può già leggere l’originale.",
+    "confirm": "Scollega qui",
+    "refusedTitle": "Impossibile scollegare qui",
+    "audience": "Questa pagina ha un pubblico più ampio",
+    "audienceBody": "Il testo diventerebbe leggibile a persone che non possono aprire l’originale.",
+    "public": "Questa pagina è pubblica",
+    "publicBody": "Un link pubblico o un sito mostrerebbe il testo a persone fuori dallo spazio di lavoro.",
+    "refusedHint": "Mantieni il collegamento oppure toglilo dalla pagina.",
+    "keep": "Mantieni collegato",
+    "checking": "Verifica di chi può leggere questa pagina",
+    "failed": "Impossibile verificare chi può leggere questa pagina. Riprova."
+  },
+  "remove": {
+    "title": "Togliere il riferimento?",
+    "body": "Togli il riferimento da questa pagina. Il contenuto resta nell’originale e nelle altre copie.",
+    "confirm": "Togli da questa pagina"
+  },
+  "versions": {
+    "title": "Versioni del blocco",
+    "lead": "Modifiche al testo condiviso, dalla più recente.",
+    "none": "Ancora nessuna versione.",
+    "created": "Blocco creato",
+    "changed": "Testo del blocco modificato",
+    "removedLine": "Tolto: ",
+    "addedLine": "Aggiunto: ",
+    "unchanged": "Stesso testo della versione precedente.",
+    "restoreNote": "Il ripristino del testo condiviso cambia l’originale e tutte le copie.",
+    "restore": "Ripristina il testo condiviso",
+    "restored": "Testo condiviso ripristinato",
+    "restoreFailed": "Impossibile ripristinare il testo",
+    "failed": "Impossibile caricare le versioni.",
+    "unknownAuthor": "Qualcuno"
+  }
+}

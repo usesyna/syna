@@ -1,0 +1,309 @@
+import { ShieldCheck } from 'lucide-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { errorMessage } from '@/api/errors'
+import { Button } from '@/components/ui/Button'
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+} from '@/components/ui/Dialog'
+import { Skeleton } from '@/components/ui/Skeleton'
+import type { PageEditor } from '@/features/pages/editor/schema'
+import { cn } from '@/lib/cn'
+import { formatDateTime } from '@/lib/format'
+import { useToast } from '@/lib/toast'
+import { useDetachCheck, useRestoreSyncedBlock, useSyncedBlockRevisions } from './api'
+import type { SyncedBlock } from './api'
+import { changedLines, localBlocks } from './content'
+import { useSyncedUi } from './state'
+
+/** The dialogs a synced block opens from its menu, kept by block id outside the document. */
+export function SyncedDialogs({
+  block,
+  blockId,
+  pageId,
+  editor,
+}: {
+  block: SyncedBlock
+  blockId: string
+  pageId: string
+  editor: PageEditor
+}) {
+  const [ui, setUi] = useSyncedUi(blockId)
+  const close = () => setUi({ dialog: null })
+  if (ui.dialog === 'detach') {
+    return (
+      <DetachDialog
+        block={block}
+        pageId={pageId}
+        onClose={close}
+        onDetach={() => {
+          close()
+          editor.replaceBlocks([blockId], localBlocks(block))
+        }}
+        onRemove={() => setUi({ dialog: 'remove' })}
+      />
+    )
+  }
+  if (ui.dialog === 'remove') {
+    return (
+      <RemoveDialog
+        onClose={close}
+        onRemove={() => {
+          close()
+          editor.removeBlocks([blockId])
+        }}
+      />
+    )
+  }
+  if (ui.dialog === 'versions') return <VersionsDialog block={block} onClose={close} />
+  return null
+}
+
+function Shell({
+  title,
+  onClose,
+  children,
+  footer,
+  wide,
+}: {
+  title: string
+  onClose: () => void
+  children: React.ReactNode
+  footer?: React.ReactNode
+  wide?: boolean
+}) {
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogContent
+        className={cn(wide && 'flex max-h-[min(40rem,calc(100dvh-2rem))] w-140 flex-col')}
+      >
+        <DialogHeader title={title} />
+        <DialogBody className={cn(wide && 'min-h-0 overflow-y-auto')}>{children}</DialogBody>
+        {footer ? <DialogFooter>{footer}</DialogFooter> : null}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function Notice({ title, body }: { title: string; body: string }) {
+  return (
+    <div className="rounded-md border border-border bg-subtle p-3 text-sm leading-snug">
+      <b className="block font-semibold text-fg">{title}</b>
+      <span>{body}</span>
+    </div>
+  )
+}
+
+function DetachDialog({
+  block,
+  pageId,
+  onClose,
+  onDetach,
+  onRemove,
+}: {
+  block: SyncedBlock
+  pageId: string
+  onClose: () => void
+  onDetach: () => void
+  onRemove: () => void
+}) {
+  const { t } = useTranslation('syncedBlocks')
+  const check = useDetachCheck(block.id, pageId)
+  if (check.isPending) {
+    return (
+      <Shell title={t('detach.title')} onClose={onClose}>
+        <div role="status" aria-busy="true" className="grid gap-2">
+          <span className="sr-only">{t('detach.checking')}</span>
+          <Skeleton className="h-4 w-2/3" />
+          <Skeleton className="h-12" />
+        </div>
+      </Shell>
+    )
+  }
+  if (check.isError) {
+    return (
+      <Shell
+        title={t('detach.title')}
+        onClose={onClose}
+        footer={
+          <Button variant="primary" onClick={() => void check.refetch()}>
+            {t('form.retry')}
+          </Button>
+        }
+      >
+        <p role="alert" className="m-0 text-danger-text">
+          {t('detach.failed')}
+        </p>
+      </Shell>
+    )
+  }
+  if (check.data.allowed) {
+    return (
+      <Shell
+        title={t('detach.title')}
+        onClose={onClose}
+        footer={
+          <>
+            <Button variant="ghost" onClick={onClose}>
+              {t('form.cancel')}
+            </Button>
+            <Button variant="primary" onClick={onDetach}>
+              {t('detach.confirm')}
+            </Button>
+          </>
+        }
+      >
+        <DialogDescription className="m-0 text-fg">{t('detach.body')}</DialogDescription>
+        <div className="flex items-start gap-2">
+          <ShieldCheck aria-hidden className="mt-3 size-4 shrink-0 text-secondary-text" />
+          <div className="flex-1">
+            <Notice title={t('detach.verified')} body={t('detach.verifiedBody')} />
+          </div>
+        </div>
+      </Shell>
+    )
+  }
+  const reason = check.data.reason === 'public' ? 'public' : 'audience'
+  return (
+    <Shell
+      title={t('detach.refusedTitle')}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onRemove}>
+            {t('menu.remove')}
+          </Button>
+          <Button variant="primary" onClick={onClose}>
+            {t('detach.keep')}
+          </Button>
+        </>
+      }
+    >
+      <Notice title={t(`detach.${reason}`)} body={t(`detach.${reason}Body`)} />
+      <DialogDescription className="m-0">{t('detach.refusedHint')}</DialogDescription>
+    </Shell>
+  )
+}
+
+function RemoveDialog({ onClose, onRemove }: { onClose: () => void; onRemove: () => void }) {
+  const { t } = useTranslation('syncedBlocks')
+  return (
+    <Shell
+      title={t('remove.title')}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('form.cancel')}
+          </Button>
+          <Button variant="primary" onClick={onRemove}>
+            {t('remove.confirm')}
+          </Button>
+        </>
+      }
+    >
+      <DialogDescription className="m-0 text-fg">{t('remove.body')}</DialogDescription>
+    </Shell>
+  )
+}
+
+function VersionsDialog({ block, onClose }: { block: SyncedBlock; onClose: () => void }) {
+  const { t, i18n } = useTranslation('syncedBlocks')
+  const revisions = useSyncedBlockRevisions(block.id)
+  const restore = useRestoreSyncedBlock(block.id)
+  const notify = useToast()
+  const [chosen, setChosen] = useState(0)
+  const list = revisions.data ?? []
+  const current = list[chosen]
+  const changes = current ? changedLines(current, list[chosen + 1]) : null
+  return (
+    <Shell title={t('versions.title')} onClose={onClose} wide>
+      <DialogDescription className="m-0">{t('versions.lead')}</DialogDescription>
+      {revisions.isPending ? (
+        <Skeleton className="h-24" />
+      ) : revisions.isError ? (
+        <p role="alert" className="m-0 text-danger-text">
+          {t('versions.failed')}
+        </p>
+      ) : list.length === 0 ? (
+        <p className="m-0">{t('versions.none')}</p>
+      ) : (
+        <>
+          <div className="grid gap-1" role="group" aria-label={t('versions.title')}>
+            {list.map((revision, index) => (
+              <button
+                key={revision.id}
+                type="button"
+                aria-pressed={index === chosen}
+                onClick={() => setChosen(index)}
+                className="flex cursor-pointer flex-col items-start rounded-md px-2 py-1.5 text-left hover:bg-glass-hover aria-pressed:bg-glass-accent"
+              >
+                <span className="text-sm font-semibold text-fg">
+                  {index === list.length - 1 ? t('versions.created') : t('versions.changed')}
+                </span>
+                <span className="text-xs text-fg-subtle">
+                  {formatDateTime(revision.created_at, i18n.language)} ·{' '}
+                  {revision.author_name ?? t('versions.unknownAuthor')}
+                </span>
+              </button>
+            ))}
+          </div>
+          {current && changes ? (
+            <div className="grid gap-2 rounded-md border border-border bg-subtle p-3 text-sm">
+              {changes.removed.length || changes.added.length ? (
+                <div className="grid gap-1">
+                  {changes.removed.map((line) => (
+                    <del key={`-${line}`} className="text-danger-text">
+                      <span className="sr-only">{t('versions.removedLine')}</span>
+                      {line}
+                    </del>
+                  ))}
+                  {changes.added.map((line) => (
+                    <ins key={`+${line}`} className="text-success-text no-underline">
+                      <span className="sr-only">{t('versions.addedLine')}</span>
+                      {line}
+                    </ins>
+                  ))}
+                </div>
+              ) : (
+                <p className="m-0">{t('versions.unchanged')}</p>
+              )}
+              {block.can_edit && chosen > 0 ? (
+                <>
+                  <p className="m-0">{t('versions.restoreNote')}</p>
+                  <div>
+                    <Button
+                      size="sm"
+                      loading={restore.isPending}
+                      onClick={() =>
+                        restore.mutate(current.id, {
+                          onSuccess: () => {
+                            setChosen(0)
+                            notify({ tone: 'success', title: t('versions.restored') })
+                          },
+                          onError: (error) =>
+                            notify({
+                              tone: 'error',
+                              title: t('versions.restoreFailed'),
+                              description: errorMessage(error),
+                            }),
+                        })
+                      }
+                    >
+                      {t('versions.restore')}
+                    </Button>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      )}
+    </Shell>
+  )
+}

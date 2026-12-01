@@ -1,0 +1,98 @@
+{
+  "label": "Synced block",
+  "options": "Synced block options",
+  "synced": "Synced",
+  "original": "Original",
+  "editingOriginal": "Editing the original",
+  "empty": "Nothing to show in this block.",
+  "untitled": "Untitled block",
+  "loading": "Loading the content",
+  "unavailable": {
+    "title": "Not available to you",
+    "body": "You don't have access to what is shown here."
+  },
+  "failed": {
+    "title": "Couldn't load the content",
+    "body": "Check your connection and try again.",
+    "retry": "Try again"
+  },
+  "slash": {
+    "group": "Synced blocks",
+    "insert": "Synced block",
+    "insertHelp": "Insert from another page",
+    "create": "New synced block",
+    "createHelp": "Create the original here, to show it on other pages",
+    "createFailed": "The synced block couldn't be created"
+  },
+  "picker": {
+    "title": "Insert synced block",
+    "lead": "Search by title or page.",
+    "search": "Search a block…",
+    "hint": "Only the blocks you can read show here.",
+    "none": "No block to insert. When you can read a synced block, it shows here.",
+    "noMatch": "No results. Try another block or page title.",
+    "failed": "Couldn't load the blocks. Check your connection and try again."
+  },
+  "menu": {
+    "edit": "Edit the original here",
+    "readOnly": "Read-only: you can read the original",
+    "goToOriginal": "Go to the original",
+    "copyLink": "Copy link to block",
+    "copied": "Link copied",
+    "versions": "Versions of the block",
+    "shownIn": "Shown in",
+    "thisPage": "This page",
+    "inThisPage": "In this page",
+    "detach": "Unsync here",
+    "remove": "Remove from this page"
+  },
+  "form": {
+    "hint": "Changes are saved in the original and show in every copy.",
+    "title": "Block title",
+    "lines": "Block list",
+    "linesHint": "One entry per line.",
+    "cancel": "Cancel",
+    "save": "Save changes",
+    "retry": "Try again",
+    "failed": "Changes not saved. Your draft is still here. Try again.",
+    "conflict": "Someone changed the block meanwhile. Copy your draft, then cancel to see the latest version.",
+    "denied": "You can no longer edit the original. Your draft is still here."
+  },
+  "detach": {
+    "title": "Unsync the block here?",
+    "body": "The current content becomes ordinary text on this page. Future updates show only in the original and in the copies still synced.",
+    "verified": "Access verified",
+    "verifiedBody": "Whoever can read this page can already read the original.",
+    "confirm": "Unsync here",
+    "refusedTitle": "Can't unsync here",
+    "audience": "This page has a wider audience",
+    "audienceBody": "The text would become readable by people who can't open the original.",
+    "public": "This page is public",
+    "publicBody": "A public link or a site would serve the text to people outside the workspace.",
+    "refusedHint": "Keep it synced, or remove it from the page.",
+    "keep": "Keep synced",
+    "checking": "Checking who can read this page",
+    "failed": "Couldn't check who can read this page. Try again."
+  },
+  "remove": {
+    "title": "Remove the reference?",
+    "body": "Remove the reference from this page. The content stays in the original and in the other copies.",
+    "confirm": "Remove from this page"
+  },
+  "versions": {
+    "title": "Versions of the block",
+    "lead": "Changes to the shared text, newest first.",
+    "none": "No versions yet.",
+    "created": "Block created",
+    "changed": "Shared text changed",
+    "removedLine": "Removed: ",
+    "addedLine": "Added: ",
+    "unchanged": "Same text as the version before.",
+    "restoreNote": "Restoring the shared text changes the original and every copy.",
+    "restore": "Restore this text",
+    "restored": "Shared text restored",
+    "restoreFailed": "The text couldn't be restored",
+    "failed": "Couldn't load the versions.",
+    "unknownAuthor": "Someone"
+  }
+}
