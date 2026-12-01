@@ -87,6 +87,8 @@
     "changed": "Testo del blocco modificato",
     "removedLine": "Tolto: ",
     "addedLine": "Aggiunto: ",
+    "titleLabel": "Titolo",
+    "linesLabel": "Elenco",
     "unchanged": "Stesso testo della versione precedente.",
     "restoreNote": "Il ripristino del testo condiviso cambia l’originale e tutte le copie.",
     "restore": "Ripristina il testo condiviso",

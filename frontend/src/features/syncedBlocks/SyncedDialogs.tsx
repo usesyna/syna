@@ -20,6 +20,7 @@ import { useToast } from '@/lib/toast'
 import { useDetachCheck, useRestoreSyncedBlock, useSyncedBlockRevisions } from './api'
 import type { SyncedBlock } from './api'
 import { changedLines, localBlocks } from './content'
+import type { LineChange } from './content'
 import { useSyncedUi } from './state'
 
 /** The dialogs a synced block opens from its menu, kept by block id outside the document. */
@@ -213,6 +214,21 @@ function RemoveDialog({ onClose, onRemove }: { onClose: () => void; onRemove: ()
   )
 }
 
+function Change({ change }: { change: LineChange }) {
+  const { t } = useTranslation('syncedBlocks')
+  return change.kind === 'removed' ? (
+    <del className="text-danger-text">
+      <span className="sr-only">{t('versions.removedLine')}</span>
+      {change.text}
+    </del>
+  ) : (
+    <ins className="text-success-text no-underline">
+      <span className="sr-only">{t('versions.addedLine')}</span>
+      {change.text}
+    </ins>
+  )
+}
+
 function VersionsDialog({ block, onClose }: { block: SyncedBlock; onClose: () => void }) {
   const { t, i18n } = useTranslation('syncedBlocks')
   const restoreFailure = (error: unknown) =>
@@ -262,19 +278,23 @@ function VersionsDialog({ block, onClose }: { block: SyncedBlock; onClose: () =>
           </div>
           {current && changes ? (
             <div className="grid gap-2 rounded-md border border-border bg-subtle p-3 text-sm">
-              {changes.removed.length || changes.added.length ? (
+              {changes.title.length || changes.lines.length ? (
                 <div className="grid gap-1">
-                  {changes.removed.map((line) => (
-                    <del key={`-${line}`} className="text-danger-text">
-                      <span className="sr-only">{t('versions.removedLine')}</span>
-                      {line}
-                    </del>
+                  {changes.title.length ? (
+                    <span className="text-xs font-semibold text-fg-subtle">
+                      {t('versions.titleLabel')}
+                    </span>
+                  ) : null}
+                  {changes.title.map((change) => (
+                    <Change key={change.kind} change={change} />
                   ))}
-                  {changes.added.map((line) => (
-                    <ins key={`+${line}`} className="text-success-text no-underline">
-                      <span className="sr-only">{t('versions.addedLine')}</span>
-                      {line}
-                    </ins>
+                  {changes.title.length && changes.lines.length ? (
+                    <span className="text-xs font-semibold text-fg-subtle">
+                      {t('versions.linesLabel')}
+                    </span>
+                  ) : null}
+                  {changes.lines.map((change, index) => (
+                    <Change key={index} change={change} />
                   ))}
                 </div>
               ) : (

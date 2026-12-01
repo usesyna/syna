@@ -158,7 +158,32 @@ it('turns the content into ordinary blocks and compares revisions line by line',
   ])
   expect(
     changedLines({ title: 'T', lines: ['a', 'c'] }, { title: 'T', lines: ['a', 'b'] }),
-  ).toEqual({ removed: ['b'], added: ['c'] })
+  ).toEqual({
+    title: [],
+    lines: [
+      { kind: 'removed', text: 'b' },
+      { kind: 'added', text: 'c' },
+    ],
+  })
+})
+
+it('tells a move, a removed duplicate and a new title apart from no change', () => {
+  const moved = changedLines({ title: 'T', lines: ['b', 'a'] }, { title: 'T', lines: ['a', 'b'] })
+  expect(moved.lines).toHaveLength(2)
+  expect(
+    changedLines({ title: 'T', lines: ['a'] }, { title: 'T', lines: ['a', 'a'] }).lines,
+  ).toEqual([{ kind: 'removed', text: 'a' }])
+  expect(changedLines({ title: 'New', lines: ['a'] }, { title: 'Old', lines: ['a'] })).toEqual({
+    title: [
+      { kind: 'removed', text: 'Old' },
+      { kind: 'added', text: 'New' },
+    ],
+    lines: [],
+  })
+  // A title that becomes a line is not the same text unchanged.
+  expect(
+    changedLines({ title: '', lines: ['Status'] }, { title: 'Status', lines: [] }).title,
+  ).toEqual([{ kind: 'removed', text: 'Status' }])
 })
 
 const revision = (version: number, lines: string[]) => ({

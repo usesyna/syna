@@ -87,6 +87,8 @@
     "changed": "Shared text changed",
     "removedLine": "Removed: ",
     "addedLine": "Added: ",
+    "titleLabel": "Title",
+    "linesLabel": "List",
     "unchanged": "Same text as the version before.",
     "restoreNote": "Restoring the shared text changes the original and every copy.",
     "restore": "Restore this text",
