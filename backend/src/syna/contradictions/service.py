@@ -8,7 +8,9 @@ Detection runs in the worker after a fact is created approved or approved later:
    model, which tells whether they agree, contradict or one updates the other.
 
 Only what is within the workspace's external processing ceiling is embedded or
-sent; without a model, or once the model budget refuses the call, only exact
+sent. Each provider request reads the facts, their projects and inputs, and the
+ceiling again just before it leaves, and keeps them locked until it is answered
+(see :func:`_sendable`). Without a model, or once the model budget refuses the call, only exact
 duplicates are found. The text of the facts goes to the model as a JSON record
 of data, never as instructions.
 
@@ -16,18 +18,21 @@ A pair is listed, and can be resolved, only by someone who can read both facts:
 nothing here tells that a hidden fact exists.
 """
 
+import asyncio
 import json
 import uuid
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
+from psycopg.errors import LockNotAvailable
 from sqlalchemy import ColumnElement, Float, Select, Text, and_, cast, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from syna import events, jobs, llm, permissions
+from syna import derived, events, jobs, llm, permissions
 from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.contradictions.models import FactContradiction, Relation, Resolution, Status
@@ -39,9 +44,10 @@ from syna.memory.errors import ItemNotFound
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind, ReviewStatus
 from syna.memory.types import ReviewDecision
 from syna.permissions import Principal
+from syna.search.indexing import REQUEST_TIMEOUT_SECONDS, active_embedding_item
 from syna.search.models import MemoryChunk, Vector
 from syna.search.text import embedding_input
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Project, Workspace
 from syna.workspaces.settings import get_settings
 
 CHECK_TASK = "memory.check_contradictions"
@@ -53,6 +59,8 @@ MAX_DISTANCE = 0.4
 DUPLICATES = 20
 MAX_REASON = 300
 MAX_CONTEXT = 800
+# A check that found its facts locked by a change runs again after this long.
+BUSY_DELAY = timedelta(seconds=5)
 
 _SYSTEM = (
     "The user message is a JSON record of two facts from a company's knowledge base. "
@@ -87,11 +95,18 @@ async def on_fact_event(session: AsyncSession, event: events.Event) -> None:
         and event.metadata.get("review_status") != ReviewStatus.APPROVED
     ):
         return
+    await enqueue(session, uuid.UUID(event.target_id))
+
+
+async def enqueue(
+    session: AsyncSession, fact_id: uuid.UUID, *, delay: timedelta | None = None
+) -> None:
     await jobs.enqueue(
         session,
         CHECK_TASK,
-        fact_id=event.target_id,
-        idempotency_key=f"{CHECK_TASK}:{event.target_id}",
+        fact_id=fact_id,
+        idempotency_key=f"{CHECK_TASK}:{fact_id}",
+        delay=delay,
     )
 
 
@@ -155,39 +170,107 @@ async def _duplicates(session: AsyncSession, fact: MemoryItem) -> list[MemoryIte
     )
 
 
-async def _neighbours(
-    session: AsyncSession, fact: MemoryItem, ceiling: int | None
-) -> list[MemoryItem]:
-    """The nearest approved facts by embedding, within the ceiling, not yet paired."""
-    embedded = await llm.embed(
-        [embedding_input(fact.title or "", fact.body)],
-        feature=FEATURE,
-        max_level_rank=fact.level_rank,
-        workspace_id=fact.workspace_id,
-    )
-    dimensions = embedded.dimensions
-    distance = cast(MemoryChunk.embedding, Vector(dimensions)).op("<=>", return_type=Float)(
-        literal(embedded.vectors[0], Vector(dimensions))
-    )
-    nearest = func.min(distance)
-    stmt = (
-        select(MemoryItem)
-        .join(MemoryChunk, MemoryChunk.item_id == MemoryItem.id)
-        .where(
-            *_peers(fact),
-            _unpaired(fact.id),
-            MemoryChunk.embedding.is_not(None),
-            MemoryChunk.embedding_model == embedded.model,
-            MemoryChunk.embedding_dimensions == dimensions,
+class _Busy(Exception):
+    """A change holds a row the request would lock: the check runs again a moment later."""
+
+
+async def _sendable(
+    session: AsyncSession, workspace_id: uuid.UUID, ids: Collection[uuid.UUID]
+) -> tuple[dict[uuid.UUID, MemoryItem], int | None]:
+    """Lock and read again, just before a provider request, what it may carry.
+
+    The workspace, the projects of the facts and of their inputs, and the facts are
+    locked (``FOR SHARE``) until the session ends, so a raise, a trash or a lower
+    ceiling waits for the request in flight, as in ``syna.search.indexing``. The
+    locks are never waited for (:class:`_Busy`). Returned: the facts still active,
+    approved and within the ceiling, and the ceiling.
+    """
+    try:
+        workspace = await session.scalar(
+            select(Workspace)
+            .where(Workspace.id == workspace_id)
+            .with_for_update(read=True, nowait=True)
+            .execution_options(populate_existing=True)
         )
-        .group_by(MemoryItem.id)
-        .having(nearest <= MAX_DISTANCE)
-        .order_by(nearest, MemoryItem.id)
-        .limit(NEIGHBOURS)
-    )
-    if ceiling is not None:
-        stmt = stmt.where(MemoryItem.level_rank <= ceiling)
-    return list(await session.scalars(stmt))
+        if workspace is None or workspace.trashed_at is not None:
+            return {}, None
+        projects = (
+            select(MemoryItem.project_id)
+            .where(MemoryItem.id.in_(ids))
+            .union(
+                select(derived.item_inputs.c.project_id).where(
+                    derived.item_inputs.c.item_id.in_(ids)
+                )
+            )
+        )
+        await session.execute(
+            select(Project.id)
+            .where(Project.id.in_(projects))
+            .order_by(Project.id)
+            .with_for_update(read=True, nowait=True)
+        )
+        facts = await session.scalars(
+            select(MemoryItem)
+            .where(
+                MemoryItem.id.in_(ids),
+                MemoryItem.workspace_id == workspace_id,
+                active_embedding_item(),
+            )
+            .order_by(MemoryItem.id)
+            .with_for_update(read=True, nowait=True)
+            .execution_options(populate_existing=True)
+        )
+    except OperationalError as error:
+        if isinstance(error.orig, LockNotAvailable):
+            raise _Busy from None
+        raise
+    ceiling = get_settings(workspace).external_processing_max_rank
+    return {
+        fact.id: fact
+        for fact in facts
+        if _active(fact) and (ceiling is None or fact.level_rank <= ceiling)
+    }, ceiling
+
+
+async def _neighbours(fact_id: uuid.UUID, workspace_id: uuid.UUID) -> list[uuid.UUID]:
+    """The nearest approved facts by embedding, within the ceiling, not yet paired."""
+    async with SessionLocal() as session:
+        facts, ceiling = await _sendable(session, workspace_id, [fact_id])
+        fact = facts.get(fact_id)
+        if fact is None:
+            return []
+        async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
+            embedded = await llm.embed(
+                [embedding_input(fact.title or "", fact.body)],
+                feature=FEATURE,
+                max_level_rank=fact.level_rank,
+                workspace_id=workspace_id,
+            )
+        dimensions = embedded.dimensions
+        distance = cast(MemoryChunk.embedding, Vector(dimensions)).op("<=>", return_type=Float)(
+            literal(embedded.vectors[0], Vector(dimensions))
+        )
+        nearest = func.min(distance)
+        stmt = (
+            select(MemoryItem.id)
+            .join(MemoryChunk, MemoryChunk.item_id == MemoryItem.id)
+            .where(
+                *_peers(fact),
+                _unpaired(fact.id),
+                MemoryChunk.embedding.is_not(None),
+                MemoryChunk.embedding_model == embedded.model,
+                MemoryChunk.embedding_dimensions == dimensions,
+            )
+            .group_by(MemoryItem.id)
+            .having(nearest <= MAX_DISTANCE)
+            .order_by(nearest, MemoryItem.id)
+            .limit(NEIGHBOURS)
+        )
+        if ceiling is not None:
+            stmt = stmt.where(MemoryItem.level_rank <= ceiling)
+        found = list(await session.scalars(stmt))
+        await session.commit()
+    return found
 
 
 def _record(item: MemoryItem) -> dict[str, str]:
@@ -198,24 +281,27 @@ def _record(item: MemoryItem) -> dict[str, str]:
     }
 
 
-async def _compare(first: MemoryItem, second: MemoryItem) -> tuple[Relation | None, str | None]:
+async def _judge(first: MemoryItem, second: MemoryItem) -> tuple[Relation | None, str | None]:
     """What the fast model says of two facts: a relation worth reviewing, or None."""
     older, newer = sorted((first, second), key=lambda item: (item.created_at, item.id))
-    completion = await llm.complete(
-        [
-            llm.Message(
-                "user",
-                json.dumps({"first": _record(older), "second": _record(newer)}, ensure_ascii=False),
-            )
-        ],
-        system=_SYSTEM,
-        feature=FEATURE,
-        max_level_rank=max(first.level_rank, second.level_rank),
-        workspace_id=first.workspace_id,
-        slot="fast",
-        max_tokens=300,
-        json_schema=_SCHEMA,
-    )
+    async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
+        completion = await llm.complete(
+            [
+                llm.Message(
+                    "user",
+                    json.dumps(
+                        {"first": _record(older), "second": _record(newer)}, ensure_ascii=False
+                    ),
+                )
+            ],
+            system=_SYSTEM,
+            feature=FEATURE,
+            max_level_rank=max(first.level_rank, second.level_rank),
+            workspace_id=first.workspace_id,
+            slot="fast",
+            max_tokens=300,
+            json_schema=_SCHEMA,
+        )
     data = completion.data
     if data is None:
         try:
@@ -230,6 +316,22 @@ async def _compare(first: MemoryItem, second: MemoryItem) -> tuple[Relation | No
     reason = data.get("reason")
     reason = (reason.strip()[:MAX_REASON] or None) if isinstance(reason, str) else None
     return relation, reason
+
+
+async def _compare(fact_id: uuid.UUID, other_id: uuid.UUID, workspace_id: uuid.UUID) -> bool:
+    """Compare two facts as they are now and record what differs. False once the fact
+    itself may no longer be sent: nothing more is compared with it."""
+    async with SessionLocal() as session:
+        facts, _ = await _sendable(session, workspace_id, [fact_id, other_id])
+        fact, other = facts.get(fact_id), facts.get(other_id)
+        if fact is None:
+            return False
+        if other is not None and other.project_id == fact.project_id:
+            relation, reason = await _judge(fact, other)
+            if relation is not None:
+                await _store(session, fact, other, relation, reason)
+        await session.commit()
+    return True
 
 
 async def _store(
@@ -253,35 +355,30 @@ async def check(fact_id: uuid.UUID) -> None:
         fact = await session.get(MemoryItem, fact_id)
         if fact is None or not _active(fact):
             return
+        workspace_id = fact.workspace_id
+        if not await permissions.lock_active_tenancy(session, workspace_id, fact.project_id):
+            return
         for other in await _duplicates(session, fact):
             await _store(session, fact, other, Relation.DUPLICATE, None)
         await session.commit()
 
-        workspace = await session.get(Workspace, fact.workspace_id)
-        ceiling = get_settings(workspace).external_processing_max_rank if workspace else None
-        if ceiling is not None and fact.level_rank > ceiling:
-            return
-        try:
-            neighbours = await _neighbours(session, fact, ceiling)
-        except llm.ProviderError as exc:
-            if exc.retryable:
-                raise
-            return
-        except llm.LlmError:
-            return
-        for other in neighbours:
-            try:
-                relation, reason = await _compare(fact, other)
-            except llm.ProviderError as exc:
-                if exc.retryable:
-                    raise
+    try:
+        # Every provider request reads the facts and the ceiling again, just before it.
+        for other_id in await _neighbours(fact_id, workspace_id):
+            if not await _compare(fact_id, other_id, workspace_id):
                 return
-            except llm.LlmError:
-                # No fast model, or the budget refused: duplicates only.
-                return
-            if relation is not None:
-                await _store(session, fact, other, relation, reason)
-                await session.commit()
+    except _Busy:
+        async with SessionLocal() as session:
+            await enqueue(session, fact_id, delay=BUSY_DELAY)
+            await session.commit()
+    except TimeoutError:
+        raise llm.ProviderError("The provider did not answer in time", retryable=True) from None
+    except llm.ProviderError as exc:
+        if exc.retryable:
+            raise
+    except llm.LlmError:
+        # No model, or the budget or the ceiling refused: duplicates only.
+        return
 
 
 # --- Reading ------------------------------------------------------------------

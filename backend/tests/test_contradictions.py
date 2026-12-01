@@ -4,6 +4,12 @@ import json
 from collections.abc import Callable
 
 import pytest
+from sqlalchemy import select, text, update
+
+from syna import llm
+from syna.contradictions import service
+from syna.db import SessionLocal
+from syna.memory.models import MemoryItem
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask, install_models
 from .conftest import Actor, Api, World
@@ -171,6 +177,68 @@ async def test_nothing_above_the_ceiling_is_sent(world: World, fake: FakeChat) -
     [found] = await listed(world.owner)
     assert found["relation"] == "duplicate"
     assert found["level_rank"] == 20
+
+
+async def test_each_comparison_reads_the_facts_and_the_ceiling_again(
+    world: World, fake: FakeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await set_ceiling(world, 10)
+    ids = {}
+    for body in (THIRTY, SIXTY):
+        ids[body] = (await fact(world.owner, world.general, body, level_rank=0))["id"]
+        await run_jobs()
+    complete = llm.complete
+    raised: list[str] = []
+
+    async def raise_the_next(messages, **options):
+        answer = await complete(messages, **options)
+        if not raised:
+            record = json.loads(messages[-1].content)
+            sent = {record["first"]["text"], record["second"]["text"]}
+            [raised_body] = [body for body in (THIRTY, SIXTY) if body not in sent]
+            raised.append(raised_body)
+            # A level raised while the check runs, before the next comparison leaves.
+            async with SessionLocal() as session:
+                await session.execute(
+                    update(MemoryItem)
+                    .where(MemoryItem.id == ids[raised_body])
+                    .values(level_rank=20)
+                )
+                await session.commit()
+        return answer
+
+    monkeypatch.setattr(llm, "complete", raise_the_next)
+    before = len(comparisons(fake))
+    await fact(world.owner, world.general, THIRTY.replace("30", "90"), level_rank=0)
+    await run_jobs()
+
+    [record] = comparisons(fake)[before:]
+    assert raised[0] not in json.dumps(record)
+    assert not any(raised[0] in json.dumps(call) for call in comparisons(fake)[before:])
+
+
+async def test_a_check_never_waits_for_a_change_in_progress(world: World, fake: FakeChat) -> None:
+    first = await fact(world.owner, world.general, THIRTY)
+    await run_jobs()
+    second = await fact(world.owner, world.general, SIXTY)
+    async with SessionLocal() as change:
+        await change.execute(
+            select(MemoryItem.id).where(MemoryItem.id == first["id"]).with_for_update()
+        )
+        # The comparison would lock a fact a change holds: it waits for a later run.
+        await service.check(second["id"])
+        assert comparisons(fake) == []
+        async with SessionLocal() as session:
+            later = await session.scalar(
+                text(
+                    "SELECT count(*) FROM procrastinate_jobs WHERE task_name = :task "
+                    "AND status = 'todo'"
+                ),
+                {"task": service.CHECK_TASK},
+            )
+        assert later == 1
+    await run_jobs()
+    assert len(comparisons(fake)) == 1
 
 
 async def test_a_pair_is_shown_only_to_who_reads_both(world: World, fake: FakeChat) -> None:
