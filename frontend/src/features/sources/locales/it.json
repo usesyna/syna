@@ -822,6 +822,18 @@
     "privateHelp": "Disattivala per condividere quello che mette con chi legge il progetto a questo livello.",
     "examples": "Tra quelli che prenderebbe"
   },
+  "routed": {
+    "title": "Dove sono finiti",
+    "lead": "Gli ultimi elementi che puoi leggere, dove sono stati messi quando sono arrivati e cosa li ha mandati lì. Cambiare le regole cambia solo quello che arriva dopo.",
+    "empty": "Nessun elemento è ancora passato dalle regole.",
+    "rule": "Regola {{position}}",
+    "via": {
+      "default": "Nessuna regola",
+      "parent": "Con l'elemento a cui appartiene",
+      "manual": "Messo a mano",
+      "removed": "Una regola tolta nel frattempo"
+    }
+  },
   "unrouted": {
     "title": "Da smistare",
     "empty": "Niente da smistare.",

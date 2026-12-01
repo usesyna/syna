@@ -212,6 +212,43 @@ test('a stopped source can be fixed from its page', async () => {
   await expect(page.getByRole('heading', { name: 'Credentials' })).toBeVisible()
 })
 
+test('a rule shows what it would take, then where what came next went', async () => {
+  const sources = await (
+    await context.request.get(`/api/v1/workspaces/${workspaceId}/connections`)
+  ).json()
+  const deploys = sources.find((source: { name: string }) => source.name === 'Deploys')
+  const send = async (title: string) => {
+    const body = JSON.stringify({ title, body: 'From the deploy pipeline.' })
+    const signature = createHmac('sha256', SECRET).update(body).digest('hex')
+    const sent = await page.request.post(new URL(deploys.webhook_url).pathname, {
+      data: body,
+      headers: { 'Content-Type': 'application/json', 'X-Syna-Signature': signature },
+    })
+    expect(sent.status()).toBe(202)
+  }
+  await page.goto(`/w/${WORKSPACE}/sources/${deploys.id}?tab=routing`)
+  await expect(page.getByRole('heading', { name: 'Where items went' })).toBeVisible()
+  await expect(page.getByText('No item has come through the rules yet.')).toBeVisible()
+
+  // The titles it would take show up while the condition is typed.
+  await page.getByRole('combobox', { name: 'If', exact: true }).selectOption({ label: 'the text' })
+  await page.getByRole('textbox', { name: 'is', exact: true }).fill('481')
+  await expect(page.getByText('Among what it would take')).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Deploy 481 finished' })).toBeVisible()
+  await page.getByRole('button', { name: 'Add rule' }).click()
+  await expect(page.getByText('Rule added after the others', { exact: true })).toBeVisible()
+
+  // What comes next goes through the rule, and the log says so.
+  await send('Deploy 481 rolled back')
+  const log = page.getByRole('region', { name: 'Where items went' })
+  await expect(async () => {
+    await page.reload()
+    await expect(
+      log.getByRole('listitem').filter({ hasText: 'Deploy 481 rolled back' }),
+    ).toContainText('Rule 1, Source Lab', { timeout: 1_000 })
+  }).toPass()
+})
+
 test('removing a source asks what happens to what it imported', async () => {
   await page.goto(`/w/${WORKSPACE}/sources`)
   await page.getByRole('main').getByRole('link', { name: 'Deploys' }).click()

@@ -822,6 +822,18 @@
     "privateHelp": "Turn it off to share what it files with everyone who can read the project at this level.",
     "examples": "Among what it would take"
   },
+  "routed": {
+    "title": "Where items went",
+    "lead": "The latest items you can read, where each was filed when it arrived and what sent it there. Changing the rules only changes what comes next.",
+    "empty": "No item has come through the rules yet.",
+    "rule": "Rule {{position}}",
+    "via": {
+      "default": "No rule",
+      "parent": "With the item it belongs to",
+      "manual": "Filed by hand",
+      "removed": "A rule removed since"
+    }
+  },
   "unrouted": {
     "title": "To sort",
     "empty": "Nothing waits to be sorted.",

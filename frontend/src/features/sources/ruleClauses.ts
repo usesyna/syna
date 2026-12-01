@@ -117,3 +117,38 @@ export function ruleTargets<W extends { id: string; kind: string; role: Role }>(
         (projectsOf(workspace.id) ?? []).some((project) => isAdminRole(project.role))),
   )
 }
+
+/**
+ * What sent an item where it went: the rule at `position` (from 0) while it is still in the
+ * list, else how it got there; `removed` for a rule taken out since.
+ */
+export type Route =
+  { kind: 'rule'; position: number } | { kind: 'default' | 'parent' | 'manual' | 'removed' }
+
+export function routeOf(
+  item: { via: 'rule' | 'default' | 'parent' | 'manual'; rule_id: string | null },
+  ruleIds: string[],
+): Route {
+  if (item.via !== 'rule') return { kind: item.via }
+  const position = item.rule_id ? ruleIds.indexOf(item.rule_id) : -1
+  return position < 0 ? { kind: 'removed' } : { kind: 'rule', position }
+}
+
+export function routeKey(route: Route): string {
+  return route.kind === 'rule' ? `rule:${route.position}` : route.kind
+}
+
+/** How many items each route took: the rules in their order, then the others. */
+export function tally(routes: Route[]): { route: Route; count: number }[] {
+  const counts = new Map<string, { route: Route; count: number }>()
+  for (const route of routes) {
+    const entry = counts.get(routeKey(route))
+    if (entry) entry.count += 1
+    else counts.set(routeKey(route), { route, count: 1 })
+  }
+  const rank = (route: Route) =>
+    route.kind === 'rule'
+      ? route.position
+      : 1000 + ['default', 'parent', 'manual', 'removed'].indexOf(route.kind)
+  return [...counts.values()].sort((a, b) => rank(a.route) - rank(b.route))
+}

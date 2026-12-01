@@ -1,6 +1,7 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, ExternalLink, Pencil, Plus, Trash2, Users, X } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
@@ -17,6 +18,7 @@ import { iconSm } from '@/components/ui/icon'
 import { Input, Select } from '@/components/ui/Input'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
+import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import {
   acceptRoutingRule,
@@ -28,13 +30,24 @@ import {
   storeConnection,
   updateConnection,
   updateRoutingRule,
+  useRoutedItems,
   useRoutingPreview,
   useRoutingRules,
   useRuleAudience,
 } from './api'
-import type { Connection, RouteConditions, RoutingRule, UnroutedItem } from './api'
-import { clausesOf, conditionsFrom, draftsOf, moved, ruleTargets } from './ruleClauses'
-import type { Clause, ClauseDraft, ClauseKind } from './ruleClauses'
+import type { Connection, RouteConditions, RoutedItem, RoutingRule, UnroutedItem } from './api'
+import { When, useNow } from './parts'
+import {
+  clausesOf,
+  conditionsFrom,
+  draftsOf,
+  moved,
+  routeKey,
+  routeOf,
+  ruleTargets,
+  tally,
+} from './ruleClauses'
+import type { Clause, ClauseDraft, ClauseKind, Route } from './ruleClauses'
 import { AudiencePanel, assignableLevels } from './target'
 
 function Heading({ id, title, lead }: { id: string; title: ReactNode; lead?: ReactNode }) {
@@ -258,6 +271,7 @@ export function RulesSection({ connection }: { connection: Connection }) {
         )}
       </div>
       <RuleComposer connection={connection} />
+      <RoutedSection connection={connection} rules={list} />
     </section>
   )
 }
@@ -673,6 +687,112 @@ function Fallback({ connection }: { connection: Connection }) {
           </div>
         </form>
       ) : null}
+    </li>
+  )
+}
+
+// --- Where items went --------------------------------------------------------------
+
+// One hue per rule, in their order; what no rule sent stays neutral.
+const RULE_TONES = [
+  'bg-identity-1',
+  'bg-identity-2',
+  'bg-identity-3',
+  'bg-identity-4',
+  'bg-identity-5',
+  'bg-identity-6',
+]
+
+function toneOf(route: Route): string {
+  return route.kind === 'rule'
+    ? RULE_TONES[route.position % RULE_TONES.length]!
+    : route.kind === 'removed'
+      ? 'bg-fg-subtle'
+      : 'bg-border-control'
+}
+
+function useRouteName() {
+  const { t } = useTranslation('sources')
+  return (route: Route) =>
+    route.kind === 'rule'
+      ? t('routed.rule', { position: route.position + 1 })
+      : t(`routed.via.${route.kind}`)
+}
+
+/** The routing log: where the latest items the person reads went, and what sent them. */
+function RoutedSection({ connection, rules }: { connection: Connection; rules: RoutingRule[] }) {
+  const { t } = useTranslation('sources')
+  const log = useRoutedItems(connection.id)
+  const name = useRouteName()
+  const now = useNow()
+  const ids = rules.map((rule) => rule.id)
+  const items = log.data ?? []
+  const counts = tally(items.map((item) => routeOf(item, ids)))
+  return (
+    <section aria-labelledby="routed-title">
+      <Heading id="routed-title" title={t('routed.title')} lead={t('routed.lead')} />
+      {log.isPending ? (
+        <ListLoading rows={3} />
+      ) : log.isError ? (
+        <LoadError error={log.error} onRetry={log.refetch} />
+      ) : items.length === 0 ? (
+        <p className="text-sm text-fg-muted">{t('routed.empty')}</p>
+      ) : (
+        <>
+          <div aria-hidden className="flex h-2.5 gap-0.5 overflow-hidden rounded-full">
+            {counts.map(({ route, count }) => (
+              <i
+                key={routeKey(route)}
+                className={cn('block h-full', toneOf(route))}
+                style={{ flexGrow: count }}
+              />
+            ))}
+          </div>
+          <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-fg-muted">
+            {counts.map(({ route, count }) => (
+              <li key={routeKey(route)} className="inline-flex items-center gap-1.5">
+                <i aria-hidden className={cn('size-2 rounded-xs', toneOf(route))} />
+                {name(route)} · <span className="tabular-nums">{count}</span>
+              </li>
+            ))}
+          </ul>
+          <ul className="mt-4 border-t border-border">
+            {items.map((item) => (
+              <RoutedRow key={item.item_id} item={item} route={routeOf(item, ids)} now={now} />
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  )
+}
+
+function RoutedRow({ item, route, now }: { item: RoutedItem; route: Route; now: number }) {
+  const { t } = useTranslation('sources')
+  const name = useRouteName()
+  const workspace = useWorkspaces().find((entry) => entry.id === item.workspace_id)
+  const title = item.title ?? t('restricted.untitled')
+  return (
+    <li className="grid gap-x-4 gap-y-0.5 border-b border-border py-2.5 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,18rem)_auto] sm:items-center">
+      <span className="min-w-0 truncate">
+        {workspace ? (
+          <Link to={paths.memory(workspace.slug, item.item_id)} className="hover:underline">
+            {title}
+          </Link>
+        ) : (
+          title
+        )}
+        <small className="ml-1.5 text-xs text-fg-subtle">{item.type}</small>
+      </span>
+      <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted">
+        <i aria-hidden className={cn('size-2 shrink-0 rounded-xs', toneOf(route))} />
+        <span className="min-w-0 truncate">
+          {name(route)}, <Destination workspaceId={item.workspace_id} projectId={item.project_id} />
+        </span>
+      </span>
+      <span className="text-xs text-fg-subtle tabular-nums sm:text-right">
+        <When value={item.created_at} now={now} />
+      </span>
     </li>
   )
 }

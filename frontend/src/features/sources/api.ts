@@ -25,6 +25,7 @@ export type ConnectionUpdate = Schemas['ConnectionUpdate']
 export type RoutingRule = Schemas['RoutingRuleOut']
 export type RouteConditions = Schemas['RouteConditions']
 export type UnroutedItem = Schemas['UnroutedItemOut']
+export type RoutedItem = Schemas['RoutedItemOut']
 
 export const sourceKeys = {
   connectors: ['connectors'] as const,
@@ -43,6 +44,9 @@ export const sourceKeys = {
     ['connections', 'one', connectionId, 'rules', 'preview', conditions, ruleId ?? null] as const,
   ruleAudience: (connectionId: string, ruleId: string) =>
     ['connections', 'one', connectionId, 'rules', 'audience', ruleId] as const,
+  // Under the rules: a change of them, or of what waits, refreshes it.
+  routed: (connectionId: string) =>
+    ['connections', 'one', connectionId, 'rules', 'routed'] as const,
   unrouted: (connectionId: string) => ['connections', 'one', connectionId, 'unrouted'] as const,
   workspaceRules: (workspaceId: string) => ['connections', 'rules', workspaceId] as const,
   workspaceUnrouted: (workspaceId: string) => ['connections', 'unrouted', workspaceId] as const,
@@ -377,6 +381,19 @@ export function runAction(connectionId: string, action: string, input: Record<st
 }
 
 // --- Routing ------------------------------------------------------------------
+
+/** Where the latest items the person reads went when they arrived, and what sent them. */
+export function useRoutedItems(connectionId: string) {
+  return useQuery({
+    queryKey: sourceKeys.routed(connectionId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/connections/{connection_id}/routed-items', {
+          params: { path: { connection_id: connectionId } },
+        }),
+      ),
+  })
+}
 
 export function useRoutingRules(connectionId: string, enabled = true) {
   return useQuery({

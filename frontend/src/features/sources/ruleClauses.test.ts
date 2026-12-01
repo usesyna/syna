@@ -5,8 +5,10 @@ import {
   conditionsOf,
   draftsOf,
   moved,
+  routeOf,
   ruleTargets,
   splitValues,
+  tally,
 } from './ruleClauses'
 
 describe('the clauses of a routing rule', () => {
@@ -115,5 +117,34 @@ describe('where a rule may file', () => {
       'own',
       'project',
     ])
+  })
+})
+
+describe('the routing log', () => {
+  it('names the rule by its place now, or says how the item got there', () => {
+    const ids = ['a', 'b']
+    expect(routeOf({ via: 'rule', rule_id: 'b' }, ids)).toEqual({ kind: 'rule', position: 1 })
+    expect(routeOf({ via: 'rule', rule_id: 'gone' }, ids)).toEqual({ kind: 'removed' })
+    expect(routeOf({ via: 'rule', rule_id: null }, ids)).toEqual({ kind: 'removed' })
+    expect(routeOf({ via: 'default', rule_id: null }, ids)).toEqual({ kind: 'default' })
+    expect(routeOf({ via: 'parent', rule_id: 'a' }, ids)).toEqual({ kind: 'parent' })
+  })
+
+  it('counts the rules in their order before the other routes', () => {
+    expect(
+      tally([
+        { kind: 'default' },
+        { kind: 'rule', position: 1 },
+        { kind: 'removed' },
+        { kind: 'rule', position: 0 },
+        { kind: 'rule', position: 1 },
+      ]),
+    ).toEqual([
+      { route: { kind: 'rule', position: 0 }, count: 1 },
+      { route: { kind: 'rule', position: 1 }, count: 2 },
+      { route: { kind: 'default' }, count: 1 },
+      { route: { kind: 'removed' }, count: 1 },
+    ])
+    expect(tally([])).toEqual([])
   })
 })
