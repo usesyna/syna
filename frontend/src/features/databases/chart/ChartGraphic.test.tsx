@@ -83,6 +83,23 @@ describe('database charts', () => {
     expect(open).toHaveBeenCalledExactlyOnceWith(pending)
   })
 
+  it('fills every option colour and the series without one from defined CSS variables', () => {
+    const web = bucket('To do', 2, { series: 'web', series_label: 'Web', color: 'orange' })
+    const empty = bucket('To do', 3, { series: null, series_label: null })
+    const { container } = render(
+      <ChartGraphic
+        title="Tasks"
+        chart={{ ...chart('stacked', [web, empty]), split_name: 'Tags' }}
+      />,
+    )
+    const fills = [...container.querySelectorAll('rect')].map((rect) => rect.getAttribute('fill'))
+    expect(fills).toEqual(['var(--identity-5)', 'var(--color-info)'])
+    const swatches = container.querySelectorAll<HTMLElement>('li span[aria-hidden]')
+    expect([...swatches].map((swatch) => swatch.style.background)).toEqual(fills)
+    // Only raw identity tokens and role tokens exist at runtime, never the theme aliases.
+    expect(fills.join(' ')).not.toContain('--color-identity')
+  })
+
   it('formats the single number with the measure’s currency and precision', () => {
     render(
       <ChartGraphic

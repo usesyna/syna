@@ -6,23 +6,30 @@ import type { ChartBucket, ChartResult } from '../model/types'
 import { DEFAULT_CHART, showChartValues } from '../model/types'
 import { formatNumber } from '../model/values'
 
-const PALETTE = ['secondary-text', 'info', 'warning', 'identity-2', 'identity-4', 'identity-6']
+// Role tokens and raw identity tokens: only these exist as CSS variables at runtime.
+const PALETTE = [
+  '--color-secondary-text',
+  '--color-info',
+  '--color-warning',
+  '--identity-2',
+  '--identity-4',
+  '--identity-6',
+]
 const OPTION_COLORS: Record<string, string> = {
-  gray: 'fg-subtle',
-  brown: 'identity-3',
-  orange: 'identity-5',
-  yellow: 'warning',
-  green: 'success',
-  blue: 'info',
-  purple: 'identity-4',
-  pink: 'identity-2',
-  red: 'danger-text',
+  gray: '--color-fg-subtle',
+  brown: '--identity-3',
+  orange: '--identity-5',
+  yellow: '--color-warning',
+  green: '--color-success',
+  blue: '--color-info',
+  purple: '--identity-4',
+  pink: '--identity-2',
+  red: '--color-danger-text',
 }
 
 function color(bucket: ChartBucket, index: number) {
   const option = bucket.color ? OPTION_COLORS[bucket.color] : undefined
-  const token = option ?? PALETTE[index % PALETTE.length]
-  return `var(--color-${token})`
+  return `var(${option ?? PALETTE[index % PALETTE.length]})`
 }
 
 interface Datum {
