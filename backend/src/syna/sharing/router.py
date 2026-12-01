@@ -496,7 +496,7 @@ async def stream_public_attachment(
 
 # --- Logs -------------------------------------------------------------------
 
-_TOKEN_IN_PATH = re.compile(r"(/public/(?:shares|forms)/)[^/?#\s]+")
+_TOKEN_IN_PATH = re.compile(r"(/public/(?:shares|forms|calendar)/)[^/?#\s]+")
 
 
 class RedactShareTokens(logging.Filter):

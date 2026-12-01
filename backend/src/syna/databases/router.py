@@ -40,6 +40,7 @@ from syna.databases.assigned import (
     task_facets,
     task_feed,
 )
+from syna.databases.calendar import router as calendar_router
 from syna.databases.compute import Computer
 from syna.databases.form_routes import router as form_router
 from syna.databases.models import DatabaseTemplate, DatabaseView
@@ -126,6 +127,7 @@ async def _conflict_on_deadlock() -> AsyncIterator[None]:
 
 router = APIRouter(tags=["databases"], dependencies=[Depends(_conflict_on_deadlock)])
 router.include_router(form_router)
+router.include_router(calendar_router)
 
 
 def _database(

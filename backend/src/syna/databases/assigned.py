@@ -92,8 +92,12 @@ class TaskFacet(BaseModel):
     count: int
 
 
+def assignment_date():
+    return DatabaseRow.values[_first_property(PropertyType.DATE)["id"].astext]
+
+
 def _due_day(zone: str):
-    due = DatabaseRow.values[_first_property(PropertyType.DATE)["id"].astext]["start"].astext
+    due = assignment_date()["start"].astext
     return case(
         (func.length(due) == 10, due.cast(Date)),
         else_=func.timezone(zone, due.cast(DateTime(timezone=True))).cast(Date),
@@ -211,7 +215,7 @@ def _status_definition():
     )
 
 
-def _status_name():
+def assignment_status_name():
     status = _status_definition()
     options = func.jsonb_array_elements(
         func.jsonb_extract_path(status, "config", "options")
@@ -227,7 +231,13 @@ def _status_name():
 
 
 def assigned_query(
-    principal: Principal, scope: CTE, *, due_by: date | None = None, zone: str = "UTC", parent=None
+    principal: Principal,
+    scope: CTE,
+    *,
+    due_by: date | None = None,
+    due_from: date | None = None,
+    zone: str = "UTC",
+    parent=None,
 ):
     """Open assignments under current access, before pagination or badge aggregation."""
     parent = parent if parent is not None else aliased(Page)
@@ -296,6 +306,8 @@ def assigned_query(
         )
         .order_by(Page.updated_at.desc(), Page.id)
     )
+    if due_from is not None:
+        stmt = stmt.where(_due_day(zone) >= due_from)
     if due_by is not None:
         stmt = stmt.where(_due_day(zone) <= due_by)
     return stmt
@@ -324,7 +336,7 @@ async def task_facets(
             Project.name.label("project_name"),
             Database.id.label("database_id"),
             parent.title.label("database_title"),
-            _status_name().label("status_name"),
+            assignment_status_name().label("status_name"),
             bucket.label("bucket"),
         )
         .subquery()
@@ -337,7 +349,7 @@ def _filter_tasks(stmt, database_id, status_name):
     if database_id is not None:
         stmt = stmt.where(Database.id == database_id)
     if status_name is not None:
-        stmt = stmt.where(_status_name() == status_name)
+        stmt = stmt.where(assignment_status_name() == status_name)
     return stmt
 
 
