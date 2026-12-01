@@ -14,6 +14,7 @@ let memory: {
   level_rank: number
   connection_id: string | null
   author_user_id?: string
+  project_id?: string
 }[] = []
 
 let posted: string[] = []
@@ -178,6 +179,40 @@ it('asks across the workspace and takes an editor model from the workspace rules
     expect(screen.queryByText('An admin needs to set up a model')).toBeNull()
   } finally {
     unmount()
+  }
+})
+
+it('opens Ask in the project of the page the person wrote, else in the workspace', async () => {
+  await i18n.changeLanguage('en')
+  memory = [
+    { id: 'i1', level_rank: 0, connection_id: null, author_user_id: 'ada', project_id: 'notes' },
+  ]
+  const writer = mount((url) => {
+    if (url.pathname.endsWith('/projects')) return Response.json([project, notes])
+    return quiet(url)
+  })
+  try {
+    expect(await screen.findByRole('link', { name: /Open Ask/ })).toHaveAttribute(
+      'href',
+      '/w/studio/ask?project=notes',
+    )
+  } finally {
+    writer()
+  }
+  memory = [
+    { id: 'i2', level_rank: 0, connection_id: null, author_user_id: 'grace', project_id: 'notes' },
+  ]
+  const other = mount((url) => {
+    if (url.pathname.endsWith('/projects')) return Response.json([project, notes])
+    return quiet(url)
+  })
+  try {
+    expect(await screen.findByRole('link', { name: /Open Ask/ })).toHaveAttribute(
+      'href',
+      '/w/studio/ask',
+    )
+  } finally {
+    other()
   }
 })
 

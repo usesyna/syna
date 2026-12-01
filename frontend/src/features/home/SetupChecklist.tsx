@@ -102,7 +102,7 @@ export function SetupChecklist({
   // What members see of the workspace's models is its rules: the effective availability.
   const memberChat = rules.data?.models.find((slot) => slot.slot === 'chat')
   const readable = useReadableItems(workspace.id, ceiling)
-  const wrote = useWroteContent(workspace.id, userId, audience === 'editor')
+  const wrote = useWroteContent(workspace.id, userId, audience !== 'reader')
   const [browsed, markBrowsed] = useBrowsed(userId, workspace.id)
   const indexing =
     connections.data && ceiling !== undefined
@@ -118,6 +118,8 @@ export function SetupChecklist({
   // With a single destination there is nothing to choose; with several, the picker asks.
   const only = eligible.length === 1 ? eligible[0] : undefined
   const createPage = useCreatePage(only?.id ?? '')
+  // The project holding what the person wrote, if any.
+  const contributed = projects.data?.find((project) => project.id === wrote.data?.projectId)
   const all = buildChecklist({
     kind: workspace.kind,
     audience,
@@ -133,7 +135,8 @@ export function SetupChecklist({
         : instance.data?.services?.chat_model,
     sourceCount: connections.data?.length,
     readableItems: readable.data,
-    wroteContent: audience === 'editor' ? wrote.data : undefined,
+    wroteContent:
+      audience === 'editor' && wrote.data !== undefined ? wrote.data !== null : undefined,
     browsed,
     indexingSources: indexing,
     extraProjects: projects.data?.filter((project) => !project.is_default).length,
@@ -223,8 +226,8 @@ export function SetupChecklist({
     content: working ? paths.project(workspace.slug, working.slug) : paths.projects(workspace.slug),
     browse: paths.projects(workspace.slug),
     model: paths.settings(workspace.slug, 'models'),
-    // Content counts across the workspace, so the question is asked there too.
-    answer: paths.ask(workspace.slug),
+    // Next to what the person wrote, so the first question reads that project; else the workspace.
+    answer: paths.ask(workspace.slug, contributed?.slug),
     source: working
       ? sourcePaths.catalogue(workspace.slug, working.slug)
       : paths.sources(workspace.slug),
