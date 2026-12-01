@@ -13,7 +13,7 @@ before such a change is not known, and its details stay withheld.
 Downgrade refuses while instance connections, rules, unrouted or routed items exist.
 
 Revision ID: 979d4db19ff1
-Revises: 7c2e19b4d05a
+Revises: 4d5be817cf5f
 Create Date: 2026-12-01 10:06:01.670691
 
 """
