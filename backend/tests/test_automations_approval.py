@@ -600,6 +600,40 @@ async def test_a_page_draft_keeps_what_its_digest_was_derived_from(
     assert card["statements"] == []
 
 
+async def test_a_page_draft_keeps_what_its_text_came_from_when_a_source_is_rebuilt_meanwhile(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.admin, world.general, "Customer page")
+    rule = await page_rule(world, page, world.editor)
+    upstream, fact = await derived_fact(db, world)
+    other = await note(db, world.admin, world.general, "Invoice", "Paid in full.")
+    write = actions._digest_statements
+
+    async def rebuilt_meanwhile(*args, **kwargs):
+        # The fact is derived again, from another source, while the digest is written.
+        async with SessionLocal() as session:
+            await session.execute(
+                update(MemoryItem)
+                .where(MemoryItem.id == other.id)
+                .values(updated_at=datetime.now(UTC) - timedelta(days=30))
+            )
+            await session.execute(
+                update(MemoryItemInputs)
+                .where(MemoryItemInputs.id == fact.id)
+                .values(input_ids=[other.id])
+            )
+            await session.commit()
+        return await write(*args, **kwargs)
+
+    monkeypatch.setattr(actions, "_digest_statements", rebuilt_meanwhile)
+    await run(world.admin, rule)
+
+    [draft] = await drafts(rule)
+    assert upstream.id in draft.input_ids
+    assert str(upstream.id) in {source["id"] for source in draft.provenance}
+
+
 async def test_a_draft_whose_destination_is_out_of_reach_names_nothing_but_can_be_rejected(
     world: World, db: AsyncSession
 ) -> None:
