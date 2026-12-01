@@ -92,13 +92,15 @@ export function useBlockView(viewId: string, enabled: boolean) {
  * The view a copy of a database block in a page shows: a copy of the block's own view, which
  * belongs to that block alone, or the same view of the database. A view that cannot be read
  * is not shared with the copy, which shows the database's first view: it may be another
- * block's own.
+ * block's own. A block `moved` (no other block of the page shows its view) keeps a view of
+ * this page as it is, and gets a copy of the view of another page.
  */
 export async function viewForCopiedBlock(
   queryClient: QueryClient,
   databaseId: string,
   viewId: string,
   pageId: string,
+  { moved = false }: { moved?: boolean } = {},
 ): Promise<string> {
   if (!viewId) return viewId
   const database = queryClient.getQueryData<Database>(databaseKeys.detail(databaseId))
@@ -110,11 +112,11 @@ export async function viewForCopiedBlock(
         api.GET('/api/v1/database-views/{view_id}', { params: { path: { view_id: viewId } } }),
       )
     } catch (error) {
-      if (isApiError(error, 404)) return ''
+      if (isApiError(error, 404)) return moved ? viewId : ''
       throw error
     }
   }
-  if (!view.page_id) return viewId
+  if (!view.page_id || (moved && view.page_id === pageId)) return viewId
   if (view.database_id !== databaseId) return ''
   const copy = await unwrap(
     api.POST('/api/v1/databases/{database_id}/views', {

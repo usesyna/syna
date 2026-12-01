@@ -73,6 +73,23 @@ describe('viewForCopiedBlock', () => {
     expect(fetchMock.mock.calls.map(([request]) => request.method)).toEqual(['GET'])
   })
 
+  it('keeps the view of a block moved within its page, and copies one from another page', async () => {
+    const client = new QueryClient()
+    client.setQueryData(databaseKeys.blockView('own'), view('own', 'page'))
+    expect(await viewForCopiedBlock(client, 'db', 'own', 'page', { moved: true })).toBe('own')
+    fetchMock.mockResolvedValueOnce(json({ detail: 'View not found' }, 404))
+    expect(await viewForCopiedBlock(client, 'db', 'unread', 'page', { moved: true })).toBe('unread')
+    client.setQueryData(databaseKeys.blockView('elsewhere'), view('elsewhere', 'other-page'))
+    fetchMock.mockResolvedValueOnce(json(view('copy', 'page'), 201))
+    expect(await viewForCopiedBlock(client, 'db', 'elsewhere', 'page', { moved: true })).toBe(
+      'copy',
+    )
+    expect(await fetchMock.mock.calls[1]![0].json()).toMatchObject({
+      page_id: 'page',
+      source_view_id: 'elsewhere',
+    })
+  })
+
   it('fails rather than sharing the view when reading it fails otherwise', async () => {
     const client = new QueryClient()
     fetchMock.mockResolvedValueOnce(json({ detail: 'Unavailable' }, 503))

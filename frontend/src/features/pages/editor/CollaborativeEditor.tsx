@@ -30,6 +30,7 @@ import { ReferenceMenu } from './ReferenceMenu'
 import { SelectionToolbar } from './SelectionToolbar'
 import { ColumnsInEditor, pageDropCursor } from './columns'
 import { dictionaryFor } from './dictionary'
+import { usePastedBlockViews } from './pastedViews'
 import { pageExtensions, pageSchema } from './schema'
 import type { PageEditor } from './schema'
 import { SlashMenu } from './SlashMenu'
@@ -164,6 +165,7 @@ function BoundEditor({
   }, [provider, editor, user.id, user.name, color, canEdit])
 
   const createSubPage = useCreateSubPage(editor as unknown as PageEditor, pageId)
+  usePastedBlockViews(editor as unknown as PageEditor, pageId, editable && canEdit)
 
   useEffect(() => {
     if (!onContentChange) return

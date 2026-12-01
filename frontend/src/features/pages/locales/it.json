@@ -373,6 +373,7 @@
     "turnInto": "Trasforma in",
     "duplicate": "Duplica",
     "duplicateFailed": "Non è stato possibile duplicare il blocco",
+    "pastedViewFailed": "Il blocco database incollato non ha potuto avere una vista propria",
     "columns": {
       "two": "2 colonne",
       "twoHelp": "Due blocchi affiancati",

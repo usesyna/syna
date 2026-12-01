@@ -373,6 +373,7 @@
     "turnInto": "Turn into",
     "duplicate": "Duplicate",
     "duplicateFailed": "The block couldn't be duplicated",
+    "pastedViewFailed": "The pasted database block couldn't get a view of its own",
     "columns": {
       "two": "2 columns",
       "twoHelp": "Two blocks side by side",
