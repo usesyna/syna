@@ -1151,6 +1151,25 @@ async def create_message(
     return message
 
 
+async def admit_post(
+    session: AsyncSession, access: ConversationAccess, thread_root_id: uuid.UUID | None
+) -> None:
+    """What refuses a post, checked before anything that cannot be undone is done for it (a
+    call creating a meeting at Google): the conversation is writable, the caller under their
+    rate of messages (counted here), the participants of a direct conversation still there
+    and the thread one of the conversation. :func:`post_message` with ``admitted`` checks
+    them again under its locks, without counting the message twice."""
+    _require_writable(access.conversation)
+    throttle.admit(throttle.posts, access.user_id)
+    if not access.is_bot:
+        await require_live_direct_participants(session, access.conversation)
+    if (
+        thread_root_id is not None
+        and await find_thread_root(session, access.conversation, thread_root_id) is None
+    ):
+        raise ApiError(status.HTTP_404_NOT_FOUND, "message.thread_not_found", "Thread not found")
+
+
 async def post_message(
     session: AsyncSession,
     access: ConversationAccess,
@@ -1162,14 +1181,16 @@ async def post_message(
     wakes_assistant: bool = False,
     call: dict[str, str] | None = None,
     posted_in_messages: bool = False,
+    admitted: bool = False,
 ) -> Message:
     """Post as the caller. Posting in a public channel joins it; a bot never joins.
 
     ``wakes_assistant``: the caller is a person at a browser session
-    (``access.may_wake_assistant``).
+    (``access.may_wake_assistant``). ``admitted``: :func:`admit_post` already counted it.
     """
     _require_writable(access.conversation)
-    throttle.admit(throttle.posts, access.user_id)
+    if not admitted:
+        throttle.admit(throttle.posts, access.user_id)
     if access.is_bot:
         return await create_message(
             session,

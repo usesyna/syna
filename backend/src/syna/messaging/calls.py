@@ -298,8 +298,9 @@ async def start_call(
         link = fill(settings.call_link_template or "", room_name())
     _admit(by_person, access.user_id)
     _admit(by_conversation, conversation.id)
+    await messages.admit_post(session, access, thread_root_id)
     if google_account is not None:
-        # Only once the call is admitted: every one creates a meeting at Google.
+        # Only once the call and its message are admitted: each creates a meeting at Google.
         link = normalize_link(await _meet_link(google_account))
     host = host_of(link)
     message = await messages.post_message(
@@ -308,6 +309,7 @@ async def start_call(
         body=CALL_TEXT,
         thread_root_id=thread_root_id,
         call={"url": link, "host": host},
+        admitted=True,
     )
     await events.emit(
         session,

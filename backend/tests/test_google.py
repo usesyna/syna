@@ -21,10 +21,12 @@ from syna import crypto
 from syna.config import get_settings
 from syna.google import accounts, meet, oauth
 from syna.google.models import GoogleAccount
-from syna.messaging import calls
+from syna.messaging import calls, throttle
+from syna.ratelimit import RateLimiter
 
 from .conftest import Actor, Api, World
-from .messaging import create_channel
+from .messaging import create_channel, open_direct
+from .test_guests import invite_guest
 
 CLIENT_ID = "syna-test.apps.googleusercontent.com"
 CLIENT_SECRET = "google-client-secret"
@@ -547,6 +549,37 @@ async def test_a_rate_limited_call_creates_no_meeting(world: World, google: Fake
     refused = await start(world.editor, channel)
     assert refused.status_code == 429
     assert len(google.spaces) == created
+
+
+@pytest.mark.parametrize("refusal", ["archived", "thread", "messages", "direct"])
+async def test_a_refused_post_creates_no_meeting(
+    api: Api, world: World, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch, refusal: str
+) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    thread_root_id = None
+    if refusal == "archived":
+        archived = await world.editor.client.post(f"/conversations/{channel['id']}/archive")
+        assert archived.status_code == 200, archived.text
+    elif refusal == "thread":
+        thread_root_id = "00000000-0000-4000-8000-000000000000"
+    elif refusal == "messages":
+        limiter = RateLimiter(limit=1, window=60.0)
+        limiter.hit(str(world.editor.id))
+        monkeypatch.setattr(throttle, "posts", limiter)
+    else:
+        # A direct conversation with a guest who has left the workspace.
+        guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example", channel)
+        channel = await open_direct(world.editor, world.acme, guest)
+        removed = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{guest.id}")
+        assert removed.status_code == 204, removed.text
+    google.requests.clear()
+    response = await world.editor.client.post(
+        f"/conversations/{channel['id']}/calls", json={"thread_root_id": thread_root_id}
+    )
+    assert response.status_code in (404, 409, 429), response.text
+    # Google is not even asked for an access token.
+    assert google.requests == []
 
 
 async def test_meet_calls_stop_when_the_instance_loses_its_client(
