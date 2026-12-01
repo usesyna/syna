@@ -7,7 +7,8 @@ connections may have no project: what no rule takes waits as an unrouted item
 in their workspace. A routing log records where each new item went, and each run
 and webhook delivery where what it wrote went: those that came before went to the
 connection's own project, up to the top level of its workspace for what the source
-restricts.
+restricts, when nothing changed that target since; where a run or a delivery reached
+before such a change is not known, and its details stay withheld.
 
 Downgrade refuses while instance connections, rules, unrouted or routed items exist.
 
@@ -312,6 +313,15 @@ def upgrade() -> None:
             )
             FROM connections AS c
             WHERE c.id = r.connection_id
+            -- The target, level and audience of the connection then were its current
+            -- ones only when none changed after the run or delivery began.
+            AND NOT EXISTS (
+                SELECT FROM audit_events AS e
+                WHERE e.target_type = 'connection'
+                AND e.target_id = c.id::text
+                AND e.action = 'connection.retarget'
+                AND e.created_at >= r.created_at
+            )
             """
         )
 

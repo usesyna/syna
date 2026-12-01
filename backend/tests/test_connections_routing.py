@@ -2043,3 +2043,27 @@ async def test_the_downgrade_refuses_while_routed_items_remain(
     # No rule is left, but an item filed by one is: the old schema cannot hold it.
     with pytest.raises(DBAPIError, match="routed items first"):
         await run_migration("979d4db19ff1", downgrade=True)
+
+
+async def test_the_upgrade_records_where_past_runs_went_only_since_the_last_change_of_target(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]]))
+    connection_id = await connect(db, world)
+    before = await sync(connection_id)
+    response = await world.admin.client.patch(
+        f"/connections/{connection_id}", json={"level_rank": 20}
+    )
+    assert response.status_code == 200, response.text
+    scenario.pages.append([item(2)])
+    after = await sync(connection_id)
+
+    await run_migration("979d4db19ff1", downgrade=True)
+    await run_migration("979d4db19ff1")
+
+    db.expire_all()
+    # Before the change, the run filed for a target the connection no longer has.
+    assert (await db.get(type(before), before.id)).reach is None
+    assert (await db.get(type(after), after.id)).reach == [
+        {"project_id": world.general, "level_rank": 30, "audience_id": None}
+    ]
