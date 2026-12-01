@@ -1,5 +1,7 @@
 """The person's Google account: connecting it in the browser, its state, disconnecting it."""
 
+import logging
+import re
 from datetime import datetime
 from typing import Annotated
 
@@ -119,6 +121,28 @@ async def complete_google_connection(
         return _redirect(accounts.return_url(next_path, google_error=failure.code))
     await session.commit()
     return _redirect(accounts.return_url(next_path, google="connected"))
+
+
+# --- Logs -------------------------------------------------------------------
+
+_CALLBACK_QUERY = re.compile(r"(/google/callback)\?[^\s\"]*")
+
+
+class RedactGoogleCallback(logging.Filter):
+    """Keeps the code and state Google sends back out of the access log of the server."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                _CALLBACK_QUERY.sub(r"\1?<redacted>", arg) if isinstance(arg, str) else arg
+                for arg in record.args
+            )
+        elif isinstance(record.msg, str):
+            record.msg = _CALLBACK_QUERY.sub(r"\1?<redacted>", record.msg)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(RedactGoogleCallback())
 
 
 allow_guests(

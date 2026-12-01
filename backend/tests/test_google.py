@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import logging
 import secrets
 import time
 from typing import Any
@@ -375,6 +376,31 @@ async def test_connecting_again_replaces_the_account(
     assert google.revoked == []
     await connect(world.editor, google, subject="google-subject-2")
     assert google.revoked == [crypto.decrypt(stored)]
+
+
+def test_the_access_log_never_shows_what_google_sends_back() -> None:
+    code, state = "4/0AVG7fiQ-secret-code", "state-secret"
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        "",
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        (
+            "127.0.0.1:5000",
+            "GET",
+            f"/api/v1/google/callback?state={state}&code={code}&scope=openid",
+            "1.1",
+            302,
+        ),
+        None,
+    )
+    logger = logging.getLogger("uvicorn.access")
+    assert all(handler.filter(record) for handler in logger.filters)
+    rendered = record.getMessage()
+    assert code not in rendered
+    assert state not in rendered
+    assert '"GET /api/v1/google/callback?<redacted> HTTP/1.1" 302' in rendered
 
 
 async def test_the_account_is_for_a_browser_session(api: Api, world: World) -> None:
