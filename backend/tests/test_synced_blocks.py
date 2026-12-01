@@ -396,6 +396,24 @@ async def test_detaching_follows_where_the_pages_are_not_who_is_a_member(
     assert checked.json() == {"allowed": False, "reason": "audience"}
 
 
+async def test_detached_text_stays_in_the_project_of_its_original(
+    world: World, api: Api, enabled: None
+) -> None:
+    # Everyone reads both projects: the text still stays where its original decides.
+    elsewhere = (await api.create_project(world.owner, world.acme, "Elsewhere"))["id"]
+    origin = await create(world.owner, world.general, "Launch status", level_rank=0)
+    block = await make(world.owner, origin["id"])
+    host = await create(world.owner, elsewhere, "Plan", level_rank=0)
+    await settle(host["id"], block["id"])
+    url = f"/synced-blocks/{block['id']}/detach"
+    checked = await world.owner.client.get(url, params={"page_id": host["id"]})
+    assert checked.json() == {"allowed": False, "reason": "audience"}
+    refused = await world.owner.client.post(
+        url, json={"page_id": host["id"], "container_id": "synced", "base_version": 1}
+    )
+    assert (refused.status_code, refused.json()["params"]) == (409, {"reason": "audience"})
+
+
 async def test_detaching_looks_at_what_is_really_published(world: World, enabled: None) -> None:
     public_limiter.clear()
     await allow(world)

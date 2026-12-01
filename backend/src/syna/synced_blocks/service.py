@@ -437,11 +437,11 @@ async def _refusal(
     The original keeps the block itself: there it never becomes text, which would then
     stand there without the original as its source. Ordinary text is read by whoever
     reads the page, the public of a link or a site included: never where it is published.
-    It is written by the rule
-    every copied or derived text follows (``syna.ask.provenance.check_target``), which
-    looks at where the pages are, never at who happens to be a member today: the same
-    workspace, a level at or above the original's, a project whose readers all read the
-    original's project, and no original restricted to a private audience.
+    It stays in the original's project, whose access decides who reads it (a token limited
+    to another project never reaches it), and follows the rule every copied or derived
+    text follows (``syna.ask.provenance.check_target``), which looks at where the pages
+    are, never at who happens to be a member today: a level at or above the original's
+    and no original restricted to a private audience.
     """
     from syna.ask.provenance import Place, Provenance, check_target
 
@@ -449,6 +449,8 @@ async def _refusal(
         return "original"
     if await _published(session, host):
         return "public"
+    if host.project_id != source.project_id:
+        return "audience"
     provenance = Provenance()
     provenance.add(source)
     refused = await check_target(
