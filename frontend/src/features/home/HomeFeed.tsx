@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import type { Workspace } from '@/api/hooks'
@@ -81,6 +81,14 @@ export function HomeFeed({
   const [briefExpanded, setBriefExpanded] = useState(false)
   // The briefing hides until tomorrow through the same per-person store as snoozed items.
   const { hidden: snoozed, hide, today } = useInboxVisibility(userId)
+  // A Home left open overnight asks for the new day's feed when the local date changes.
+  const client = useQueryClient()
+  const day = useRef(today)
+  useEffect(() => {
+    if (day.current === today) return
+    day.current = today
+    void client.invalidateQueries({ queryKey: ['home', userId] })
+  }, [client, today, userId])
   const actions = useHomeActions(userId)
   const queries = [query, ...(personal ? [inbox] : []), favourites]
   const failed = queries.find((q) => q.isError)

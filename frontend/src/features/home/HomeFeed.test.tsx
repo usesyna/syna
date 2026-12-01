@@ -659,6 +659,26 @@ it('offers a retry when a refresh of the briefing fails on filtered Home', async
   client.clear()
 })
 
+it('asks for the new day’s feed when Home stays open past midnight', async () => {
+  await i18n.changeLanguage('en')
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
+  try {
+    vi.setSystemTime(new Date(2026, 10, 23, 23, 59, 50))
+    const studio = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+    const home = vi.fn(() => Response.json(empty))
+    const client = renderHome([studio], home)
+    await screen.findByRole('region', { name: 'Morning briefing' })
+    await waitFor(() => expect(home).toHaveBeenCalledTimes(1))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    expect(home).toHaveBeenCalledTimes(1)
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    await waitFor(() => expect(home).toHaveBeenCalledTimes(2))
+    client.clear()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('refreshes the shared Home feed once from the unfiltered briefing', async () => {
   await i18n.changeLanguage('en')
   const studio = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
