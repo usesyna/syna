@@ -72,6 +72,34 @@ def test_a_realistic_document_survives_a_round_trip() -> None:
     assert page_content_to_markdown(again) == markdown
 
 
+def test_text_that_starts_like_a_list_stays_text() -> None:
+    lines = ["1. Front view", "12) Back", "- Side", "# Top"]
+    content = {
+        "type": "doc",
+        "content": [
+            {
+                "type": "blockGroup",
+                "content": [
+                    {
+                        "type": "blockContainer",
+                        "attrs": {"id": "a"},
+                        "content": [
+                            {"type": "paragraph", "content": [{"type": "text", "text": t}]}
+                        ],
+                    }
+                    for t in lines
+                ],
+            }
+        ],
+    }
+    markdown = page_content_to_markdown(content)
+    assert markdown == "1\\. Front view\n\n12\\) Back\n\n\\- Side\n\n\\# Top\n"
+    again = _blocks(markdown_to_page_content(markdown))
+    assert [(b["type"], b["content"][0]["text"]) for b in again] == [
+        ("paragraph", t) for t in lines
+    ]
+
+
 def test_blocks_and_marks() -> None:
     content = markdown_to_page_content(REALISTIC)
     blocks = _blocks(content)

@@ -791,7 +791,12 @@ def _plain(node: Json) -> str:
 
 
 def _escape_line_starts(text: str) -> str:
-    return _LINE_START.sub(lambda m: m.group(1) + "\\" + m.group(2), text)
+    def escape(match: re.Match[str]) -> str:
+        space, marker = match.groups()
+        # A digit is not a character Markdown escapes: the dot or parenthesis after it is.
+        return space + (marker + "\\" if marker[0].isdigit() else "\\" + marker)
+
+    return _LINE_START.sub(escape, text)
 
 
 def _indent(text: str, width: int) -> str:
