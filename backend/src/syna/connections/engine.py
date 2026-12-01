@@ -166,6 +166,7 @@ async def connection_context(
         options["sleep"] = sleep
     async with open_context(
         connector.manifest,
+        connection_id=str(connection.id),
         config=connection.config,
         secrets=read_secrets(connection),
         cursor=dict(cursor or {}),

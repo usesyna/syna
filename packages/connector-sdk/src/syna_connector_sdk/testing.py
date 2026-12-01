@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from importlib.metadata import entry_points
 from typing import Any, ClassVar
+from uuid import uuid4
 
 import httpx
 from pydantic import BaseModel
@@ -233,6 +234,7 @@ class ConnectorTester:
         config: Mapping[str, Any] | None = None,
         secrets: Mapping[str, Any] | None = None,
     ) -> None:
+        self.connection_id = str(uuid4())
         self.connector = connector
         self.source = source or MockSource()
         self.config = dict(config or {})
@@ -314,6 +316,7 @@ class ConnectorTester:
                 self.connector.manifest,
                 config=self.config,
                 secrets=self.secrets,
+                connection_id=self.connection_id,
                 cursor=cursor,
                 transport=self.source.transport,
                 sleep=sleep,

@@ -63,6 +63,9 @@ class Context[ConfigT: BaseModel, SecretsT: BaseModel]:
     max_rate_limit_wait: float = DEFAULT_MAX_RATE_LIMIT_WAIT
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
+    #: Stable identifier assigned by the engine across checks, webhooks and syncs.
+    connection_id: str | None = None
+
     async def request(
         self,
         method: str,
@@ -167,6 +170,7 @@ async def open_context(
     config: Mapping[str, Any] | BaseModel | None = None,
     secrets: Mapping[str, Any] | BaseModel | None = None,
     cursor: Cursor | None = None,
+    connection_id: str | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     max_rate_limit_wait: float = DEFAULT_MAX_RATE_LIMIT_WAIT,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -193,6 +197,7 @@ async def open_context(
             http=http,
             logger=logger,
             cursor=dict(cursor or {}),
+            connection_id=connection_id,
             max_rate_limit_wait=max_rate_limit_wait,
             sleep=sleep,
         )
