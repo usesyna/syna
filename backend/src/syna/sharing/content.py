@@ -21,7 +21,8 @@ what is served.
   dropped with its content, an unknown mark is dropped from its text. A living
   block is left out with everything it holds: it is derived from memory that
   the page's signed-in readers can open, never for anonymous readers. An
-  embedded whiteboard or database is left out with its block. A saved chart
+  embedded whiteboard or database is left out with its block, and so is a synced
+  block (on a site, it shows a placeholder): its content is never served. A saved chart
   of a database in the publication can use the rows the same link serves.
   The list of child pages goes through as an empty block: the reader
   shows in its place the sub-pages the link serves (the pages of the publication), never
@@ -415,7 +416,7 @@ def _site_reference(node: Json, attrs: Json, context: _Context) -> Json | None:
             "type": "siteEmbed",
             "attrs": {"pageId": str(target), "height": height if type(height) is int else None},
         }
-    if kind in ("embed", "externalEmbed", "iframe", "bookmark"):
+    if kind in ("embed", "externalEmbed", "iframe", "bookmark", document.SYNCED_BLOCK):
         return {"type": "siteEmbed"}
     if kind == "whiteboardMention":
         target = _uuid(attrs.get(document.WHITEBOARD_ATTRIBUTE))
@@ -551,6 +552,7 @@ _LEFT_OUT_BLOCKS = frozenset(
         document.WHITEBOARD_BLOCK,
         document.DATABASE_VIEW_BLOCK,
         document.HTML_PAGE_BLOCK,
+        document.SYNCED_BLOCK,
     }
 )
 
