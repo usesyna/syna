@@ -618,8 +618,14 @@ async def _public_charts(
     for view in views:
         if view.page_id is None:
             defaults.setdefault(view.database_id, view)
-    # The view of a block counts only in the pages served.
-    by_id = {view.id: view for view in views if view.page_id is None or view.page_id in stored}
+    # The view of a block counts only in the page served whose block shows it.
+    owners = {view.page_id for view in views if view.page_id is not None}
+    blocks = {owner: document.database_views(stored.get(owner)) for owner in owners}
+    by_id = {
+        view.id: view
+        for view in views
+        if view.page_id is None or (view.database_id, view.id) in blocks[view.page_id]
+    }
     cached: dict[uuid.UUID, PublicChart] = {}
     shown: dict[tuple[uuid.UUID, uuid.UUID | None], PublicChart] = {}
     reader = None

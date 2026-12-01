@@ -26,6 +26,7 @@ from syna.databases.formula import FormulaError, Value, format_value
 from syna.databases.models import Database, DatabaseView
 from syna.databases.properties import OPTION_TYPES, TITLE_ID, Property, Schema, default_schema
 from syna.databases.properties import PropertyType as T
+from syna.pages import document
 from syna.pages.models import Page
 from syna.sites import render
 from syna.sites.schemas import (
@@ -404,22 +405,42 @@ async def _definitions(
         )
     schemas = {key: Schema(database.properties) for key, database in databases.items()}
     saved: dict[uuid.UUID, list[DatabaseView]] = defaultdict(list)
-    for view in await session.scalars(
-        select(DatabaseView)
-        .where(
-            DatabaseView.database_id.in_(ids),
-            DatabaseView.deleted_at.is_(None),
-            # The view of a block, only from a page that is served.
-            DatabaseView.page_id.is_(None) | DatabaseView.page_id.in_(list(scope.nodes)),
+    found = (
+        await session.scalars(
+            select(DatabaseView)
+            .where(
+                DatabaseView.database_id.in_(ids),
+                DatabaseView.deleted_at.is_(None),
+                # The view of a block, only from a page that is served.
+                DatabaseView.page_id.is_(None) | DatabaseView.page_id.in_(list(scope.nodes)),
+            )
+            # The database's own views first: the first of them is the one a database opens on.
+            .order_by(
+                DatabaseView.page_id.is_not(None),
+                DatabaseView.position,
+                DatabaseView.created_at,
+                DatabaseView.id,
+            )
         )
-        # The database's own views first: the first of them is the one a database opens on.
-        .order_by(
-            DatabaseView.page_id.is_not(None),
-            DatabaseView.position,
-            DatabaseView.created_at,
-            DatabaseView.id,
+    ).all()
+    # ...and only while a block of that page shows it, as the page is served.
+    owners = {view.page_id for view in found if view.page_id is not None}
+    shown = {
+        (owner, database_id, view_id)
+        for owner, snapshot in (
+            await session.execute(
+                select(Page.id, Page.content_json).where(
+                    Page.id.in_(owners), Page.has_inserted_answer.is_(False)
+                )
+            )
+            if owners
+            else ()
         )
-    ):
+        for database_id, view_id in document.database_views(snapshot)
+    }
+    for view in found:
+        if view.page_id is not None and (view.page_id, view.database_id, view.id) not in shown:
+            continue
         if view.layout in LAYOUTS:
             saved[view.database_id].append(view)
     confirmed = scope.confirmed_views

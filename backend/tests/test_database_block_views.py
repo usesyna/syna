@@ -7,6 +7,7 @@ viewer (0).
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -322,10 +323,15 @@ async def test_a_site_shows_the_view_of_a_block_only_in_that_block(world: World,
         editor, world.general, "Tasks", level_rank=0, parent_id=home["id"]
     )
     await create_row(editor, tasks, "Published row")
+    notes = await page(editor, world.general, "Notes", level_rank=0, parent_id=home["id"])
     own = await block_view(editor, tasks, home["id"], name="Home board", layout="list")
     hidden = await block_view(editor, tasks, left_out["id"], name="Draft view")
+    # Views of the served page that none of its blocks shows.
+    await block_view(editor, tasks, home["id"], name="Never shown")
+    borrowed = await block_view(editor, tasks, home["id"], name="Shown elsewhere")
     await store(home["id"], paragraph("Welcome"), view_block(tasks["id"], own["id"]))
     await store(left_out["id"], view_block(tasks["id"], hidden["id"]))
+    await store(notes["id"], view_block(tasks["id"], borrowed["id"]))
 
     preview = await publish(world, root_id=home["id"], excluded_ids=[left_out["id"]])
     assert "Draft view" not in str(preview)
@@ -347,4 +353,30 @@ async def test_a_site_shows_the_view_of_a_block_only_in_that_block(world: World,
     assert [row["cells"]["title"][0]["text"] for row in views[1]["groups"][0]["rows"]] == [
         "Published row"
     ]
-    assert "Draft view" not in item.text
+    for name in ("Draft view", "Never shown", "Shown elsewhere"):
+        assert name not in item.text
+        assert name not in str(preview)
+
+
+async def test_a_link_shows_the_view_of_a_block_only_while_its_block_shows_it(
+    world: World, anonymous: AsyncClient
+) -> None:
+    from .test_sharing import allow, assert_gone, publish, read
+
+    await allow(world)
+    owner = world.owner
+    host = await page(owner, world.general, "Roadmap", level_rank=0)
+    tasks = await create_database(owner, world.general, "Tasks", level_rank=0, parent_id=host["id"])
+    await create_row(owner, tasks, "Published row")
+    own = await block_view(owner, tasks, host["id"], name="Roadmap board")
+    unshown = await block_view(owner, tasks, host["id"], name="Never shown")
+    await store(host["id"], view_block(tasks["id"], own["id"]))
+    token = (await publish(owner, host["id"], include_subpages=True, database_values=True))["link"][
+        "token"
+    ]
+
+    shown = await read(anonymous, token, f"/pages/{tasks['id']}/views/{own['id']}")
+    assert shown.status_code == 200, shown.text
+    await assert_gone(anonymous, token, f"/pages/{tasks['id']}/views/{unshown['id']}")
+    listed = await read(anonymous, token, f"/pages/{tasks['id']}")
+    assert "Never shown" not in listed.text
