@@ -154,7 +154,7 @@
     "filesStay_one": "{{count}} file resta in {{project}} perché lo usano altre pagine o fonti di quel progetto. Chi non può aprire {{project}} non lo aprirà da queste pagine:",
     "filesStay_other": "{{count}} file restano in {{project}} perché li usano altre pagine o fonti di quel progetto. Chi non può aprire {{project}} non li aprirà da queste pagine:",
     "privateFile": "un file privato",
-    "siteOffline": "Con questo spostamento va via anche la pagina iniziale del sito pubblicato {{path}}: il sito va offline finché non riceve un’altra pagina iniziale.",
+    "siteOffline": "Questo spostamento cambia la posizione della pagina iniziale del sito pubblicato {{path}}: il sito va offline finché non viene pubblicato di nuovo.",
     "cancel": "Annulla",
     "submit": "Sposta qui",
     "moved": "«{{title}}» spostata in {{destination}}",

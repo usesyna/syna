@@ -227,7 +227,7 @@ async def move_page(call: Call, args: MovePage) -> Outcome:
     if site_offline:
         text += (
             f"\nThe published site {site_offline!r} lost its start page: it is offline "
-            "until a person gives it another one in Syna."
+            "until a person publishes it again in Syna."
         )
     return Outcome(
         {
