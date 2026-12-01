@@ -4948,6 +4948,44 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/inbox/publications/{publication_id}/approve': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Approve Inbox Publication
+     * @description Publish a draft prepared by a rule. A draft that can no longer be published
+     *     (its rule changed, its destination or a source is out of reach) ends as ``failed``.
+     */
+    post: operations['approve_inbox_publication']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/inbox/publications/{publication_id}/reject': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Reject Inbox Publication */
+    post: operations['reject_inbox_publication']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/projects': {
     parameters: {
       query?: never
@@ -16642,6 +16680,8 @@ export interface components {
     }
     /** InboxCount */
     InboxCount: {
+      /** Approvals */
+      approvals: number
       /** Captures */
       captures: number
       /** Count */
@@ -16707,6 +16747,11 @@ export interface components {
       next_cursor: string | null
       /** Notices */
       notices: components['schemas']['InboxNotice'][]
+      /**
+       * Publications
+       * @default []
+       */
+      publications: components['schemas']['InboxPublication'][]
       /** Revision */
       revision: string
       /** Tasks */
@@ -16756,6 +16801,67 @@ export interface components {
       target: components['schemas']['RefOut']
       /** Thread Id */
       thread_id: string | null
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * InboxPublication
+     * @description A draft waiting for the caller's approval. ``withheld``: the caller no longer reads
+     *     everything it was prepared from, so its statements are not shown.
+     */
+    InboxPublication: {
+      /** Approver */
+      approver: string
+      /**
+       * Approver Id
+       * Format: uuid
+       */
+      approver_id: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Destination */
+      destination: string | null
+      /**
+       * Destination Id
+       * Format: uuid
+       */
+      destination_id: string
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Project Slug */
+      project_slug: string | null
+      /**
+       * Rule Id
+       * Format: uuid
+       */
+      rule_id: string
+      /** Rule Name */
+      rule_name: string
+      /** Statements */
+      statements: components['schemas']['PublicationStatement'][]
+      /**
+       * Target
+       * @enum {string}
+       */
+      target: 'page' | 'channel'
+      /** Title */
+      title: string
+      /** Withheld */
+      withheld: boolean
       /**
        * Workspace Id
        * Format: uuid
@@ -21196,6 +21302,32 @@ export interface components {
       /** Title */
       title: string
     }
+    /** PublicationOutcome */
+    PublicationOutcome: {
+      /** Reason */
+      reason:
+        | (
+            | 'rule_changed'
+            | 'owner_lost_access'
+            | 'destination_unavailable'
+            | 'sources_changed'
+            | 'block_removed'
+            | 'failed'
+          )
+        | null
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'published' | 'failed'
+    }
+    /** PublicationStatement */
+    PublicationStatement: {
+      /** Source Ids */
+      source_ids: string[]
+      /** Text */
+      text: string
+    }
     /** PushTestResult */
     PushTestResult: {
       /** Delivered */
@@ -21943,6 +22075,35 @@ export interface components {
       /** Value */
       value: unknown
     }
+    /**
+     * RuleApproval
+     * @description What the rule prepares waits for this person to approve it, at most ``valid_hours``.
+     */
+    RuleApproval: {
+      /**
+       * Approver Id
+       * Format: uuid
+       */
+      approver_id: string
+      /**
+       * Valid Hours
+       * @default 48
+       */
+      valid_hours: number
+    }
+    /**
+     * RuleApproval
+     * @description What the rule prepares waits for this person to approve it, at most ``valid_hours``.
+     */
+    RuleApprovalInput: {
+      /**
+       * Approver Id
+       * Format: uuid
+       */
+      approver_id: string
+      /** Valid Hours */
+      valid_hours?: number
+    }
     /** RuleButtonTrigger */
     RuleButtonTrigger: {
       /** Property */
@@ -22227,8 +22388,13 @@ export interface components {
      *     channel the digest is a message of the rule (``author_kind`` ``integration``)
      *     built only from what every reader of the channel can read; nothing is posted
      *     when nothing changed.
+     *
+     *     With ``approval`` a run prepares the digest as a draft (``publications``): it is
+     *     written or posted only when the approver approves it before it expires.
      */
     RuleDigestAction: {
+      /** @description Published only once this person approves it in time. */
+      approval?: components['schemas']['RuleApprovalInput'] | null
       /**
        * Conversation Id
        * @description The channel of a `channel` digest.
@@ -22259,6 +22425,8 @@ export interface components {
     }
     /** RuleDigestActionOut */
     RuleDigestActionOut: {
+      /** @description Published only once this person approves it in time. */
+      approval: components['schemas']['RuleApproval'] | null
       /**
        * Conversation Id
        * @description The channel of a `channel` digest.
@@ -41954,7 +42122,7 @@ export interface operations {
         limit?: number
         offset?: number
         cursor?: string | null
-        kind?: ('people' | 'review' | 'task' | 'file') | null
+        kind?: ('people' | 'review' | 'task' | 'file' | 'approval') | null
         hidden?: string[] | null
       }
       header?: never
@@ -42048,6 +42216,138 @@ export interface operations {
         'application/json': components['schemas']['InboxReview']
       }
     }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  approve_inbox_publication: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        publication_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PublicationOutcome']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  reject_inbox_publication: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        publication_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
     responses: {
       /** @description Successful Response */
       204: {

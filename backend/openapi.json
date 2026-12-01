@@ -17547,6 +17547,10 @@
       },
       "InboxCount": {
         "properties": {
+          "approvals": {
+            "title": "Approvals",
+            "type": "integer"
+          },
           "captures": {
             "title": "Captures",
             "type": "integer"
@@ -17584,6 +17588,7 @@
           "captures",
           "people",
           "review",
+          "approvals",
           "visible_tasks"
         ],
         "title": "InboxCount",
@@ -17676,6 +17681,14 @@
             "title": "Notices",
             "type": "array"
           },
+          "publications": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/InboxPublication"
+            },
+            "title": "Publications",
+            "type": "array"
+          },
           "revision": {
             "title": "Revision",
             "type": "string"
@@ -17693,6 +17706,7 @@
           "facts",
           "tasks",
           "captures",
+          "publications",
           "has_more",
           "next_cursor",
           "revision"
@@ -17823,6 +17837,118 @@
           "actor"
         ],
         "title": "InboxNotice",
+        "type": "object"
+      },
+      "InboxPublication": {
+        "description": "A draft waiting for the caller's approval. ``withheld``: the caller no longer reads\neverything it was prepared from, so its statements are not shown.",
+        "properties": {
+          "approver": {
+            "title": "Approver",
+            "type": "string"
+          },
+          "approver_id": {
+            "format": "uuid",
+            "title": "Approver Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination"
+          },
+          "destination_id": {
+            "format": "uuid",
+            "title": "Destination Id",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Slug"
+          },
+          "rule_id": {
+            "format": "uuid",
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "rule_name": {
+            "title": "Rule Name",
+            "type": "string"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/PublicationStatement"
+            },
+            "title": "Statements",
+            "type": "array"
+          },
+          "target": {
+            "enum": [
+              "page",
+              "channel"
+            ],
+            "title": "Target",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "withheld": {
+            "title": "Withheld",
+            "type": "boolean"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "rule_id",
+          "rule_name",
+          "title",
+          "target",
+          "destination_id",
+          "destination",
+          "project_slug",
+          "approver_id",
+          "approver",
+          "statements",
+          "withheld",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "InboxPublication",
         "type": "object"
       },
       "InboxReview": {
@@ -28553,6 +28679,65 @@
         "title": "PublicPageNode",
         "type": "object"
       },
+      "PublicationOutcome": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "rule_changed",
+                  "owner_lost_access",
+                  "destination_unavailable",
+                  "sources_changed",
+                  "block_removed",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "published",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reason"
+        ],
+        "title": "PublicationOutcome",
+        "type": "object"
+      },
+      "PublicationStatement": {
+        "properties": {
+          "source_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Source Ids",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "source_ids"
+        ],
+        "title": "PublicationStatement",
+        "type": "object"
+      },
       "PushTestResult": {
         "properties": {
           "delivered": {
@@ -30446,6 +30631,52 @@
         "title": "RowValueOut",
         "type": "object"
       },
+      "RuleApproval": {
+        "additionalProperties": false,
+        "description": "What the rule prepares waits for this person to approve it, at most ``valid_hours``.",
+        "properties": {
+          "approver_id": {
+            "format": "uuid",
+            "title": "Approver Id",
+            "type": "string"
+          },
+          "valid_hours": {
+            "default": 48,
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Valid Hours",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approver_id",
+          "valid_hours"
+        ],
+        "title": "RuleApproval",
+        "type": "object"
+      },
+      "RuleApprovalInput": {
+        "additionalProperties": false,
+        "description": "What the rule prepares waits for this person to approve it, at most ``valid_hours``.",
+        "properties": {
+          "approver_id": {
+            "format": "uuid",
+            "title": "Approver Id",
+            "type": "string"
+          },
+          "valid_hours": {
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Valid Hours",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approver_id"
+        ],
+        "title": "RuleApproval",
+        "type": "object"
+      },
       "RuleButtonTrigger": {
         "additionalProperties": false,
         "properties": {
@@ -31159,8 +31390,19 @@
       },
       "RuleDigestAction": {
         "additionalProperties": false,
-        "description": "Write what changed in the scope since the last run, with citations, into a page\n(``target`` ``page``) or post it in a channel (``target`` ``channel``).\n\nWith ``per_project`` a workspace-wide rule keeps one page per project. In a\nchannel the digest is a message of the rule (``author_kind`` ``integration``)\nbuilt only from what every reader of the channel can read; nothing is posted\nwhen nothing changed.",
+        "description": "Write what changed in the scope since the last run, with citations, into a page\n(``target`` ``page``) or post it in a channel (``target`` ``channel``).\n\nWith ``per_project`` a workspace-wide rule keeps one page per project. In a\nchannel the digest is a message of the rule (``author_kind`` ``integration``)\nbuilt only from what every reader of the channel can read; nothing is posted\nwhen nothing changed.\n\nWith ``approval`` a run prepares the digest as a draft (``publications``): it is\nwritten or posted only when the approver approves it before it expires.",
         "properties": {
+          "approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleApprovalInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Published only once this person approves it in time."
+          },
           "conversation_id": {
             "anyOf": [
               {
@@ -31233,6 +31475,17 @@
       "RuleDigestActionOut": {
         "additionalProperties": false,
         "properties": {
+          "approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleApproval"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Published only once this person approves it in time."
+          },
           "conversation_id": {
             "anyOf": [
               {
@@ -31312,7 +31565,8 @@
           "conversation_id",
           "per_project",
           "title",
-          "max_items"
+          "max_items",
+          "approval"
         ],
         "title": "RuleDigestActionOut",
         "type": "object"
@@ -63919,7 +64173,8 @@
                     "people",
                     "review",
                     "task",
-                    "file"
+                    "file",
+                    "approval"
                   ],
                   "type": "string"
                 },
@@ -64188,6 +64443,182 @@
           }
         ],
         "summary": "Review Inbox Fact",
+        "tags": [
+          "inbox"
+        ]
+      }
+    },
+    "/api/v1/me/inbox/publications/{publication_id}/approve": {
+      "post": {
+        "description": "Publish a draft prepared by a rule. A draft that can no longer be published\n(its rule changed, its destination or a source is out of reach) ends as ``failed``.",
+        "operationId": "approve_inbox_publication",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "publication_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Publication Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationOutcome"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Approve Inbox Publication",
+        "tags": [
+          "inbox"
+        ]
+      }
+    },
+    "/api/v1/me/inbox/publications/{publication_id}/reject": {
+      "post": {
+        "operationId": "reject_inbox_publication",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "publication_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Publication Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Reject Inbox Publication",
         "tags": [
           "inbox"
         ]
