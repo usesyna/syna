@@ -817,14 +817,24 @@ async def create_view(
     layout: DatabaseViewLayout,
     config: Mapping[str, Any] | None = None,
     page_id: uuid.UUID | None = None,
+    source: DatabaseView | None = None,
+    filter_revision: int | None = None,
+    schema_version: int | None = None,
 ) -> DatabaseView:
     """A view of the database, or, with ``page_id``, of a block in that page.
+
+    The view of a page can start from ``source``, a view of the same database the person
+    reads, as it is saved (with what the person cannot see of its filter, and conditions
+    awaiting repair): ``config`` then changes it as :func:`update_view` does, a filter
+    based on ``filter_revision`` of the source and ``schema_version``.
 
     The caller makes sure that the person may edit that page; the database is only read.
     """
     if page_id is None:
         permissions.ensure_role(found.access, Role.EDITOR)
-    elif layout is DatabaseViewLayout.FORM:
+    elif layout is DatabaseViewLayout.FORM or (
+        source is not None and source.layout is DatabaseViewLayout.FORM
+    ):
         raise invalid("A form is a view of the database itself")
     else:
         found = await _hold_page(session, found, page_id)
@@ -844,13 +854,21 @@ async def create_view(
         name=_name(name),
         layout=layout,
         position=position or 0,
-        config=clean_config(config or {}, schema),
+        config=deepcopy(source.config) if source else clean_config(config or {}, schema),
+        filter_revision=source.filter_revision if source else 0,
         created_by_id=found.access.user_id,
         page_id=page_id,
     )
     session.add(view)
     await session.flush()
     await _record(session, found, "database_view.create", view, audit=True)
+    if source is not None and config:
+        changes = {
+            "config": config,
+            "filter_revision": filter_revision,
+            "schema_version": schema_version,
+        }
+        view = await update_view(session, found, view, changes)
     return view
 
 

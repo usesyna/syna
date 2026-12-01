@@ -43,7 +43,7 @@ from syna.databases.assigned import (
 from syna.databases.compute import Computer
 from syna.databases.form_routes import router as form_router
 from syna.databases.models import DatabaseTemplate, DatabaseView
-from syna.databases.properties import Property, Schema
+from syna.databases.properties import Property, Schema, invalid
 from syna.databases.query import QuerySpec, query
 from syna.databases.schemas import (
     DatabaseBulkOutcome,
@@ -641,12 +641,16 @@ async def _views(
     ]
 
 
-@router.post("/databases/{database_id}/views", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/databases/{database_id}/views",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(409),
+)
 async def create_database_view(
     payload: DatabaseViewCreate, found: LiveDatabase, session: SessionDep
 ) -> DatabaseViewOut:
     """Add a view to the database, or, with ``page_id``, make the view of a block in that page
-    (for its editors, who need only read the database)."""
+    (for its editors, who need only read the database), possibly from another view."""
     if payload.page_id is not None:
         page = await pages.find_page(session, found.principal, payload.page_id)
         if page is None or page.page.workspace_id != found.page.workspace_id:
@@ -654,6 +658,15 @@ async def create_database_view(
         permissions.ensure_role(page.access, Role.EDITOR)
         if page.page.trashed_at is not None:
             raise conflict("This page is in the trash")
+    source = None
+    if payload.source_view_id is not None:
+        if payload.page_id is None:
+            raise invalid("Only the view of a page starts from another view: duplicate it")
+        source, _ = await _any_view_and_database(
+            payload.source_view_id, found.principal, session, edit=False
+        )
+        if source.database_id != found.id:
+            raise not_found("View")
     view = await views.create_view(
         session,
         found,
@@ -661,6 +674,9 @@ async def create_database_view(
         layout=payload.layout,
         config=payload.config,
         page_id=payload.page_id,
+        source=source,
+        filter_revision=payload.filter_revision,
+        schema_version=payload.schema_version,
     )
     await session.commit()
     return await _view(

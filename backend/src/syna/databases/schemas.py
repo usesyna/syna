@@ -545,6 +545,24 @@ class DatabaseViewCreate(BaseModel):
         description="Make the view of a database block in this page: it belongs to the page, "
         "whose editors change it, and stays out of the database's own views.",
     )
+    source_view_id: uuid.UUID | None = Field(
+        default=None,
+        description="With page_id: start from this view of the database (or of a block in a "
+        "page the caller reads) as it is saved; config then changes it as an update would.",
+    )
+    filter_revision: int | None = Field(
+        default=None,
+        ge=0,
+        strict=True,
+        description="With source_view_id: the revision of its filter a filter in config is "
+        "based on.",
+    )
+    schema_version: int | None = Field(
+        default=None,
+        ge=0,
+        strict=True,
+        description="With source_view_id: the schema version a filter in config is based on.",
+    )
 
 
 class DatabaseViewPropertyMove(DatabasePropertyMove):

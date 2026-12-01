@@ -475,3 +475,83 @@ async def test_undoing_a_move_is_refused_once_the_view_of_a_moved_block_changed(
     )
     assert undone.status_code == 409, undone.text
     assert undone.json()["code"] == "page.move_history_changed"
+
+
+async def test_the_view_of_a_block_starts_from_another_view_as_it_is_saved(
+    world: World,
+) -> None:
+    host = await page(world.editor, world.general, "Host", level_rank=0)
+    payroll = await page(world.admin, world.general, "Payroll notes", level_rank=20)
+    tasks = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    site = await add_property(world.editor, tasks, "Site", "url")
+    due = await add_property(world.editor, tasks, "Due", "date")
+    condition = {"property": site["id"], "operator": "equals", "value": "https://a.example"}
+    saved = await world.editor.client.post(
+        f"/databases/{tasks['id']}/views", json={"name": "Links", "config": {"filter": condition}}
+    )
+    assert saved.status_code == 201, saved.text
+    source = saved.json()
+    converted = await world.editor.client.post(
+        f"/databases/{tasks['id']}/properties/{site['id']}/convert", json={"type": "text"}
+    )
+    assert converted.status_code == 200, converted.text
+    marked = {**condition, "needs_repair": True}
+    sorts = [{"property": due["id"], "direction": "ascending"}]
+
+    # Sent back as shown, a condition awaiting repair is refused as a new filter...
+    await block_view(world.editor, tasks, host["id"], 422, config={"filter": marked})
+    # ...the view started from the saved one keeps it, with the changes made on top.
+    own = await block_view(
+        world.editor,
+        tasks,
+        host["id"],
+        name="Links here",
+        source_view_id=source["id"],
+        config={"sorts": sorts},
+    )
+    assert (own["page_id"], own["name"]) == (host["id"], "Links here")
+    assert (own["config"]["filter"], own["config"]["sorts"]) == (marked, sorts)
+    # The source is left as it was.
+    again = (await world.editor.client.get(f"/databases/{tasks['id']}/views")).json()
+    assert next(view for view in again if view["id"] == source["id"])["config"]["sorts"] == []
+
+    # A changed filter is based on the source's revision, as a change to the source would be.
+    title = {"property": "title", "operator": "contains", "value": "Ship"}
+    stale = await block_view(
+        world.editor,
+        tasks,
+        host["id"],
+        409,
+        source_view_id=source["id"],
+        config={"filter": {"and": [marked, title]}},
+        filter_revision=0,
+        schema_version=0,
+    )
+    assert stale["code"] == "database_view.filter_revision_conflict"
+    fresh = await block_view(
+        world.editor,
+        tasks,
+        host["id"],
+        source_view_id=source["id"],
+        config={"filter": {"and": [marked, title]}},
+        filter_revision=source_filter_revision(again, source["id"]),
+        schema_version=(await world.editor.client.get(f"/databases/{tasks['id']}")).json()[
+            "schema_version"
+        ],
+    )
+    assert fresh["config"]["filter"] == {"and": [marked, title]}
+
+    # Only from a view the person reads, of the same database.
+    hidden = await block_view(world.admin, tasks, payroll["id"])
+    other = await create_database(world.editor, world.general, "Other", level_rank=0)
+    for source_id in (hidden["id"], other["views"][0]["id"]):
+        await block_view(world.editor, tasks, host["id"], 404, source_view_id=source_id)
+    # A view of the database itself is not made from another: that is a duplicate.
+    response = await world.editor.client.post(
+        f"/databases/{tasks['id']}/views", json={"name": "Copy", "source_view_id": source["id"]}
+    )
+    assert response.status_code == 422, response.text
+
+
+def source_filter_revision(views: list[dict], view_id: str) -> int:
+    return next(view for view in views if view["id"] == view_id)["filter_revision"]
