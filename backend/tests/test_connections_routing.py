@@ -2201,6 +2201,42 @@ async def test_what_a_paused_rule_into_another_workspace_holds_keeps_its_level(
     assert listed.json() == []
 
 
+async def test_a_child_follows_its_parent_only_where_the_author_of_its_rule_may_file(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(
+        monkeypatch,
+        Scenario(
+            pages=[[item(1, labels=("ops",)), item(2, type="comment", parent_external_id="1")]]
+        ),
+    )
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner,
+        connection_id,
+        conditions={"labels": ["ops"]},
+        project_id=world.secret,
+        level_rank=30,
+    )
+    # The admin of Acme is cleared up to 20: never for the level of the issue.
+    comments = await add_rule(
+        world.admin,
+        connection_id,
+        conditions={"item_types": ["comment"]},
+        project_id=world.general,
+    )
+
+    await sync(connection_id)
+
+    assert set(await items_of(db, connection_id)) == {"1"}
+    waiting = (await held(db))["2"]
+    assert (str(waiting.workspace_id), str(waiting.rule_id), waiting.min_level_rank) == (
+        world.acme,
+        comments["id"],
+        30,
+    )
+
+
 async def test_an_older_version_than_a_withheld_restriction_never_lifts_it(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:

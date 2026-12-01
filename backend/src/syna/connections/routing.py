@@ -8,8 +8,10 @@ without rules writes exactly as before.
 
 Routing only places new items: an item already imported keeps its place, and an
 item whose parent was imported goes where its parent went, at the stricter level
-of the two, as long as the connection may still file there; one whose parent is
-not imported yet waits for it until it arrives or a person files it. A parent the
+of the two, as long as the connection may still file there and the author of the
+rule that takes it administers that project at that level; one whose parent is
+not imported yet waits for it until it arrives or a person files it. What waits
+keeps the level and the privacy its rule asks for, wherever it waits. A parent the
 source marks as a scope (a repository, a channel) is no item: nothing waits for it,
 and its items go where their own rules send them. An item that waits is filed in the workspace it
 waits in or nowhere, and what the source restricts never leaves the connection's
@@ -205,6 +207,8 @@ class Destination:
     audience_id: uuid.UUID | None
     via: RouteVia
     rule_id: uuid.UUID | None = None
+    # Who files with it: the author of its rule; None for the connection's own target.
+    author_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -375,6 +379,7 @@ class Routes:
         self.workspace_id = connection.workspace_id
         self.default = default_destination(connection)
         self._levels: dict[uuid.UUID, list[int]] = {}
+        self._access: dict[tuple[uuid.UUID, uuid.UUID], Any] = {}
         self.rules = rules
         # Where the connection may file right now: a child follows its parent only there.
         self.destinations = [
@@ -430,6 +435,7 @@ class Routes:
                         rule.audience_id,
                         RouteVia.RULE,
                         rule.id,
+                        rule.created_by_id,
                     )
             # What a rule its author may still file with takes waits where it files; what
             # any other takes waits in the workspace of the connection, until someone who
@@ -536,17 +542,61 @@ class Routes:
         audiences = [parent.audience_id, *(place.audience_id for place in same)]
         audience = next((audience for audience in audiences if audience is not None), None)
         rank = await self._level_from(session, parent.workspace_id, level)
+        private = parent.audience_id is not None or own.audience_id is not None
         if not allowed or rank is None or (own.audience_id is not None and audience is None):
             # Nothing the connection may still file with goes there any more, or the
             # parent's workspace has no such level or no audience for the owner alone.
-            return Hold(
-                parent.workspace_id,
-                own.rule_id,
-                level_rank=level,
-                private=parent.audience_id is not None or own.audience_id is not None,
-            )
+            return Hold(parent.workspace_id, own.rule_id, level_rank=level, private=private)
+        authority = await self._authority(session, own, allowed, parent.project_id, rank)
+        if authority is None:
+            # Nobody who may file there at that level sends it: it waits where its own
+            # rule files, for a person, at the level it would have had with its parent.
+            return Hold(own.workspace_id, own.rule_id, level_rank=level, private=private)
         return Destination(
-            parent.workspace_id, parent.project_id, rank, audience, RouteVia.PARENT, own.rule_id
+            parent.workspace_id,
+            parent.project_id,
+            rank,
+            audience,
+            RouteVia.PARENT,
+            authority.rule_id,
+            authority.author_id,
+        )
+
+    async def _authority(
+        self,
+        session: AsyncSession,
+        own: Destination,
+        allowed: list[Destination],
+        project_id: uuid.UUID,
+        rank: int,
+    ) -> Destination | None:
+        """What files the child with its parent: its own rule, whose author must administer
+        the parent's project and be cleared for the level it gets there; for what no rule
+        takes, the connection's own target when the parent is there, or a rule into that
+        project whose author may file at that level."""
+        if own.via is RouteVia.RULE:
+            return own if await self._may_file(session, own, project_id, rank) else None
+        for place in allowed:
+            if place.via is RouteVia.DEFAULT or await self._may_file(
+                session, place, project_id, rank
+            ):
+                return place
+        return None
+
+    async def _may_file(
+        self, session: AsyncSession, place: Destination, project_id: uuid.UUID, rank: int
+    ) -> bool:
+        if place.author_id is None:
+            return False
+        key = (place.author_id, project_id)
+        if key not in self._access:
+            author = await principal_of_user(session, place.author_id)
+            self._access[key] = await permissions.get_project_access(session, author, project_id)
+        access = self._access[key]
+        return (
+            access is not None
+            and access.role.at_least(Role.ADMIN)
+            and access.clearance_rank >= rank
         )
 
     async def _level_from(
