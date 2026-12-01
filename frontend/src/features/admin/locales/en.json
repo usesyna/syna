@@ -188,6 +188,7 @@
       "trash": "{{size}} of it is in the trash and will be freed when the trash is emptied.",
       "byWorkspace": "By workspace",
       "workspace": "Workspace",
+      "personal": "Personal",
       "filesColumn": "Files",
       "sizeColumn": "Size",
       "trashColumn": "In trash",

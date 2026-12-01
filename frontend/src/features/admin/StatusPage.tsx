@@ -420,6 +420,12 @@ function StorageSection({ status }: { status: InstanceStatus }) {
                   className="py-1 pr-3 text-left font-normal [overflow-wrap:anywhere]"
                 >
                   {workspace.name}
+                  {workspace.kind === 'personal' ? (
+                    <span className="ml-1 text-xs text-fg-subtle">
+                      {' '}
+                      {t('status.storage.personal')}
+                    </span>
+                  ) : null}
                 </th>
                 <td className="py-1 pr-3 text-right tabular-nums">{workspace.attachments}</td>
                 <td className="py-1 pr-3 text-right tabular-nums">

@@ -23,8 +23,17 @@ const STATUS: InstanceStatus = {
       {
         workspace_id: '5b1d2f7e-0000-4000-8000-000000000001',
         name: 'Acme',
+        kind: 'company',
         attachments: 2,
         bytes: 2048,
+        trashed_bytes: 0,
+      },
+      {
+        workspace_id: '5b1d2f7e-0000-4000-8000-000000000002',
+        name: 'Daniel Okafor',
+        kind: 'personal',
+        attachments: 0,
+        bytes: 0,
         trashed_bytes: 0,
       },
     ],
@@ -61,6 +70,18 @@ describe('StatusPage', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['en', 'Personal'],
+    ['it', 'Personale'],
+  ])('marks a personal workspace in the storage table (%s)', async (language, marker) => {
+    await i18n.changeLanguage(language)
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(STATUS)))
+    mount(newClient())
+    const [mark] = await screen.findAllByText(marker)
+    expect(mark?.closest('th')).toHaveTextContent(`Daniel Okafor ${marker}`)
+    expect(screen.getAllByText(marker)).toHaveLength(1)
   })
 
   it('keeps the last status on screen, with a warning, when a refresh fails', async () => {

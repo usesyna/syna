@@ -188,6 +188,7 @@
       "trash": "Di questi, {{size}} sono nel cestino e verranno liberati quando il cestino si svuota.",
       "byWorkspace": "Per spazio di lavoro",
       "workspace": "Spazio di lavoro",
+      "personal": "Personale",
       "filesColumn": "File",
       "sizeColumn": "Dimensione",
       "trashColumn": "Nel cestino",
