@@ -100,6 +100,17 @@ describe('useTitleFocus', () => {
     expect(focusStart).toHaveBeenCalledExactlyOnceWith('か', true)
   })
 
+  it('gives the title its keys back during a composition when there is no editor', () => {
+    const { result, title } = setup()
+    result.current.requestFocus(title)
+    const input = holder()
+    fireEvent.compositionStart(input)
+    fireEvent.input(input, { target: { value: 'ka' } })
+    result.current.onEditorReady(null)
+    expect(title).toHaveFocus()
+    expect([...document.querySelectorAll('textarea')]).toEqual([title])
+  })
+
   it('keeps a composition for the body when the window loses focus before it is ready', () => {
     const { result, title } = setup()
     result.current.requestFocus(title)

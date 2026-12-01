@@ -135,6 +135,43 @@ it('gives the title its keys back while the source failed to load, until a retry
   expect(EditorView.findFromDOM(source)!.state.doc.toString()).toBe('y<p>Original</p>')
 })
 
+it('gives the title its keys back when the source fails to load during a composition', async () => {
+  const loading = deferred()
+  vi.stubGlobal('fetch', async () => {
+    await loading.promise
+    return Response.json({ detail: 'Unavailable' }, { status: 503 })
+  })
+
+  function Page() {
+    const { requestFocus, onEditorReady } = useTitleFocus()
+    return (
+      <>
+        <TitleField
+          page={page as PageOut}
+          editable
+          onEnter={requestFocus}
+          onPendingChange={vi.fn()}
+        />
+        <HtmlPageBody page={page} canEdit onReady={onEditorReady} />
+      </>
+    )
+  }
+
+  const user = userEvent.setup()
+  renderPage(<Page />)
+  const title = screen.getByRole('textbox')
+  await user.click(title)
+  await user.keyboard('{Enter}')
+  const input = document.activeElement as HTMLTextAreaElement
+  expect(input).not.toBe(title)
+  fireEvent.compositionStart(input)
+  fireEvent.input(input, { target: { value: 'ka' } })
+  loading.resolve()
+  await screen.findByRole('alert')
+  expect(title).toHaveFocus()
+  expect([...document.querySelectorAll('textarea')]).toEqual([title])
+})
+
 it('replays typing after Enter in the title when the source loads and saves it', async () => {
   const loading = deferred()
   const original = '<p>Original</p>'

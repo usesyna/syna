@@ -154,8 +154,9 @@ export function useTitleFocus(active = true) {
   const onEditorReady = useCallback(
     (focusStart: FocusStart | null) => {
       body.current = focusStart
-      // Text still being composed goes to the body once it is committed.
-      if (!pending.current?.composing) finish(focusStart)
+      // Text still being composed goes to the body once it is committed. Without a body there
+      // is nothing to wait for: the title gets the keys back now.
+      if (!focusStart || !pending.current?.composing) finish(focusStart)
       return () => {
         body.current = undefined
       }
