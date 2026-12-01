@@ -4112,6 +4112,31 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/instance/agent-guide': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Instance Agent Guide
+     * @description What the instance admins tell every agent: the MCP server sends it with its
+     *     instructions. Anyone signed in reads it.
+     */
+    get: operations['get_instance_agent_guide']
+    /**
+     * Update Instance Agent Guide
+     * @description Replace the guide of the instance; an empty one removes it.
+     */
+    put: operations['update_instance_agent_guide']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/instance/audit': {
     parameters: {
       query?: never
@@ -6604,6 +6629,31 @@ export interface paths {
      */
     get: operations['project_activity_items']
     put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/agent-guide': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Project Agent Guide
+     * @description What the admins of the project tell the agents that work in it. Whoever reaches the
+     *     project reads it.
+     */
+    get: operations['get_project_agent_guide']
+    /**
+     * Update Project Agent Guide
+     * @description Replace the guide of the project; an empty one removes it.
+     */
+    put: operations['update_project_agent_guide']
     post?: never
     delete?: never
     options?: never
@@ -9493,6 +9543,45 @@ export interface components {
       weekly_writes: {
         [key: string]: number
       }
+    }
+    /** AgentGuideOut */
+    AgentGuideOut: {
+      /**
+       * Content
+       * @description The same guide as ProseMirror JSON, for the editor.
+       */
+      content: {
+        [key: string]: unknown
+      }
+      /**
+       * Markdown
+       * @description The guide as agents read it; empty when there is none.
+       */
+      markdown: string
+      /**
+       * Max Length
+       * @description The longest Markdown a guide may be.
+       * @default 8000
+       */
+      max_length: number
+    }
+    /**
+     * AgentGuideUpdate
+     * @description The new guide: exactly one of ``content`` and ``markdown``; empty clears it.
+     */
+    AgentGuideUpdate: {
+      /**
+       * Content
+       * @description ProseMirror JSON of the page editor.
+       */
+      content?: {
+        [key: string]: unknown
+      } | null
+      /**
+       * Markdown
+       * @description Markdown with the page directives.
+       */
+      markdown?: string | null
     }
     /** AlertChannel */
     AlertChannel: {
@@ -39107,6 +39196,86 @@ export interface operations {
       }
     }
   }
+  get_instance_agent_guide: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentGuideOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_instance_agent_guide: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AgentGuideUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentGuideOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_instance_audit_events: {
     parameters: {
       query?: {
@@ -46970,6 +47139,126 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['ActivityItems']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_project_agent_guide: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentGuideOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_project_agent_guide: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AgentGuideUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentGuideOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
