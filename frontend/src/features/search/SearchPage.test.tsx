@@ -139,7 +139,7 @@ describe('search page operators', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(url().get('kind')).toBe('fact')
     expect(JSON.parse(localStorage.getItem('syna.recentSearches.w1') ?? '[]')).toEqual([
-      'okta kind:fact',
+      'kind:fact okta',
     ])
   })
 

@@ -155,7 +155,10 @@ export function parseOperators(
   return { q: final ? q : q + (/\s$/.test(text) && q ? ' ' : ''), filters }
 }
 
-/** The query with its filters written back as operators, so a recent search replays them. */
+/**
+ * The query with its filters written back as operators, so a recent search replays them.
+ * They go first: an unclosed quote in the query would otherwise swallow them.
+ */
 export function withOperators(state: SearchState): string {
   const operators = [
     state.kind && `kind:${state.kind}`,
@@ -163,7 +166,7 @@ export function withOperators(state: SearchState): string {
     state.date && `date:${state.date}`,
     state.verified && 'verified:yes',
   ]
-  return [state.q.trim(), ...operators].filter(Boolean).join(' ')
+  return [...operators, state.q.trim()].filter(Boolean).join(' ')
 }
 
 /** The search screen params for typed text, its operators as filters. */
