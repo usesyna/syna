@@ -2174,6 +2174,7 @@ async def store_content(
                 Page.version,
                 Page.level_rank,
                 Page.content_text,
+                Page.content_json,
                 Page.created_at,
                 Page.updated_by_id,
                 Page.content_author_id,
@@ -2247,7 +2248,7 @@ async def store_content(
     if snapshot is not None:
         from syna.databases import views as database_views
 
-        await database_views.sync_page_views(session, page_id, snapshot)
+        await database_views.sync_page_views(session, page_id, snapshot, previous=page.content_json)
     if editor_ids is None:
         editor_ids = (editor_id,) if editor_id is not None else ()
     if (editor_ids or restore_via_cli) and state != page.state:

@@ -681,14 +681,18 @@ async def get_view(
     return view
 
 
-async def sync_page_views(session: AsyncSession, page_id: uuid.UUID, snapshot: Any) -> None:
+async def sync_page_views(
+    session: AsyncSession, page_id: uuid.UUID, snapshot: Any, *, previous: Any = None
+) -> None:
     """Put the views of a page in step with its blocks, as its content is stored.
 
-    A view whose block left the page goes to the trash of views, and comes back with
-    its block (an undo, a restored revision). A new view is left alone for a while: its
-    block may not have been stored yet.
+    A view whose block left the page (it was in ``previous``, the content replaced) goes to
+    the trash of views, and comes back with its block (an undo, a restored revision). A new
+    view no block shows yet is left alone for a while, as its block may not have been
+    stored yet; after that it goes too.
     """
     shown = document.block_targets(snapshot, document.DATABASE_VIEW_BLOCK, document.VIEW_ATTRIBUTE)
+    before = document.block_targets(previous, document.DATABASE_VIEW_BLOCK, document.VIEW_ATTRIBUTE)
     now = datetime.now(UTC)
     await session.execute(
         update(DatabaseView)
@@ -706,7 +710,7 @@ async def sync_page_views(session: AsyncSession, page_id: uuid.UUID, snapshot: A
             DatabaseView.page_id == page_id,
             DatabaseView.deleted_at.is_(None),
             DatabaseView.id.not_in(shown),
-            DatabaseView.created_at < now - _UNSHOWN_GRACE,
+            DatabaseView.id.in_(before) | (DatabaseView.created_at < now - _UNSHOWN_GRACE),
         )
         .values(deleted_at=now)
         .execution_options(synchronize_session=False)

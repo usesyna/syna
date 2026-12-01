@@ -165,9 +165,8 @@ async def test_the_view_leaves_with_its_block_and_comes_back_with_it(
     await store(host["id"], paragraph("Not yet"))
     assert (await world.editor.client.get(url)).status_code == 200
     await store(host["id"], paragraph("Here"), view_block(tasks["id"], own["id"]))
-    await age(db, own["id"])
 
-    # The block is removed: the view goes with it.
+    # The block is removed, even right after it was added: the view goes with it.
     await store(host["id"], paragraph("Gone"))
     assert (await world.editor.client.get(url)).status_code == 404
     # Back with the block (an undo, a restored revision).
@@ -186,6 +185,19 @@ async def test_the_view_leaves_with_its_block_and_comes_back_with_it(
     assert (
         await db.scalar(select(DatabaseView).where(DatabaseView.id == uuid.UUID(own["id"]))) is None
     )
+
+
+async def test_a_view_no_block_ever_showed_goes_after_a_while(
+    world: World, db: AsyncSession
+) -> None:
+    host = await page(world.editor, world.general, "Host", level_rank=0)
+    tasks = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    abandoned = await block_view(world.editor, tasks, host["id"])
+    await store(host["id"], paragraph("No block"))
+    assert (await world.editor.client.get(f"/database-views/{abandoned['id']}")).status_code == 200
+    await age(db, abandoned["id"])
+    await store(host["id"], paragraph("Still no block"))
+    assert (await world.editor.client.get(f"/database-views/{abandoned['id']}")).status_code == 404
 
 
 async def test_a_deleted_property_detaches_from_the_view_of_a_block_until_restored(
