@@ -5019,6 +5019,87 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/memory/contradictions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Contradictions
+     * @description Facts that disagree, when the caller can read both: open ones newest first, or the
+     *     decisions taken on them, newest first.
+     */
+    get: operations['list_contradictions']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/contradictions/count': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Count Contradictions
+     * @description Open contradictions the caller can resolve, at most 100.
+     */
+    get: operations['count_contradictions']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/contradictions/{contradiction_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Contradiction */
+    get: operations['get_contradiction']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/contradictions/{contradiction_id}/resolve': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Resolve Contradiction
+     * @description Keep one fact, supersede one by the other from a date, keep both with the context
+     *     in which each holds, or merge them into a new fact (editors, browser session).
+     *
+     *     Revisions and contexts follow the order of ``facts`` as the API lists them.
+     */
+    post: operations['resolve_contradiction']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/memory/items': {
     parameters: {
       query?: never
@@ -12962,6 +13043,132 @@ export interface components {
        * @description Whether the move needs `confirm_widening`: somebody gains access, or the content leaves a private project for one open to the whole workspace (everyone who joins later gains access too).
        */
       widening: boolean
+    }
+    /** ContradictionCount */
+    ContradictionCount: {
+      /**
+       * Count
+       * @description Open contradictions the caller can resolve, at most 100.
+       */
+      count: number
+    }
+    /** ContradictionFact */
+    ContradictionFact: {
+      /** Body */
+      body: string
+      /**
+       * Evidence
+       * @description With an excerpt of each item.
+       */
+      evidence: components['schemas']['RelatedItem'][]
+      item: components['schemas']['MemoryItemOut']
+    }
+    /**
+     * ContradictionOut
+     * @description Two facts that disagree, both readable by the caller.
+     */
+    ContradictionOut: {
+      /**
+       * Can Resolve
+       * @description The caller edits the project of the facts.
+       */
+      can_resolve: boolean
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Decided At */
+      decided_at: string | null
+      /** Decided By Id */
+      decided_by_id: string | null
+      /** Effective On */
+      effective_on: string | null
+      /**
+       * Facts
+       * @description The older fact first.
+       */
+      facts: components['schemas']['ContradictionFact'][]
+      /** First Context */
+      first_context: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Level Rank
+       * @description The highest level of the two facts.
+       */
+      level_rank: number
+      /** Merged Id */
+      merged_id: string | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Reason
+       * @description What differs, in the model's words.
+       */
+      reason: string | null
+      relation: components['schemas']['Relation']
+      resolution: components['schemas']['Resolution'] | null
+      /** Second Context */
+      second_context: string | null
+      status: components['schemas']['Status']
+      /** Winner Id */
+      winner_id: string | null
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /** ContradictionPage */
+    ContradictionPage: {
+      /** Items */
+      items: components['schemas']['ContradictionOut'][]
+      /** Next Cursor */
+      next_cursor: string | null
+    }
+    /**
+     * ContradictionResolve
+     * @description A reviewer's decision. Contexts and revisions follow the order of ``facts``.
+     */
+    ContradictionResolve: {
+      /**
+       * Effective On
+       * @description Supersede.
+       */
+      effective_on?: string | null
+      /**
+       * First Context
+       * @description Both.
+       */
+      first_context?: string | null
+      /**
+       * Merged Text
+       * @description Merge.
+       */
+      merged_text?: string | null
+      resolution: components['schemas']['Resolution']
+      /**
+       * Revisions
+       * @description The review revision of each fact as read: a change since gives 409.
+       */
+      revisions?: string[] | null
+      /**
+       * Second Context
+       * @description Both.
+       */
+      second_context?: string | null
+      /**
+       * Winner Id
+       * @description Keep and supersede.
+       */
+      winner_id?: string | null
     }
     /**
      * ConversationAudiencePreview
@@ -21170,6 +21377,11 @@ export interface components {
       /** Verified */
       verified: boolean | null
     }
+    /**
+     * Relation
+     * @enum {string}
+     */
+    Relation: 'contradict' | 'update' | 'duplicate'
     /** ReminderTime */
     ReminderTime: {
       /**
@@ -21230,6 +21442,11 @@ export interface components {
      * @enum {string}
      */
     ReportStatus: 'open' | 'resolved' | 'dismissed'
+    /**
+     * Resolution
+     * @enum {string}
+     */
+    Resolution: 'keep' | 'supersede' | 'both' | 'merge'
     /** ReviewBatch */
     ReviewBatch: {
       /** Decisions */
@@ -23527,6 +23744,11 @@ export interface components {
       /** Tasks */
       tasks: number
     }
+    /**
+     * Status
+     * @enum {string}
+     */
+    Status: 'open' | 'resolved'
     /** StatusOut */
     StatusOut: {
       /** Emoji */
@@ -41997,6 +42219,215 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_contradictions: {
+    parameters: {
+      query?: {
+        status?: components['schemas']['Status']
+        workspace_id?: string | null
+        project_id?: string | null
+        /** @description Only the pairs of this fact. */
+        item_id?: string | null
+        /** @description Only what the caller can resolve. */
+        resolvable?: boolean
+        cursor?: string | null
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ContradictionPage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  count_contradictions: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+        project_id?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ContradictionCount']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_contradiction: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        contradiction_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ContradictionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  resolve_contradiction: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        contradiction_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ContradictionResolve']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ContradictionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

@@ -8747,6 +8747,345 @@
         "title": "ContentMoveChange",
         "type": "object"
       },
+      "ContradictionCount": {
+        "properties": {
+          "count": {
+            "description": "Open contradictions the caller can resolve, at most 100.",
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "ContradictionCount",
+        "type": "object"
+      },
+      "ContradictionFact": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "evidence": {
+            "description": "With an excerpt of each item.",
+            "items": {
+              "$ref": "#/components/schemas/RelatedItem"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "item": {
+            "$ref": "#/components/schemas/MemoryItemOut"
+          }
+        },
+        "required": [
+          "item",
+          "body",
+          "evidence"
+        ],
+        "title": "ContradictionFact",
+        "type": "object"
+      },
+      "ContradictionOut": {
+        "description": "Two facts that disagree, both readable by the caller.",
+        "properties": {
+          "can_resolve": {
+            "description": "The caller edits the project of the facts.",
+            "title": "Can Resolve",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Id"
+          },
+          "effective_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective On"
+          },
+          "facts": {
+            "description": "The older fact first.",
+            "items": {
+              "$ref": "#/components/schemas/ContradictionFact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "first_context": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Context"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "level_rank": {
+            "description": "The highest level of the two facts.",
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "merged_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged Id"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What differs, in the model's words.",
+            "title": "Reason"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Resolution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "second_context": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Context"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "winner_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winner Id"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "project_id",
+          "relation",
+          "reason",
+          "status",
+          "level_rank",
+          "facts",
+          "created_at",
+          "resolution",
+          "winner_id",
+          "effective_on",
+          "first_context",
+          "second_context",
+          "merged_id",
+          "decided_by_id",
+          "decided_at",
+          "can_resolve"
+        ],
+        "title": "ContradictionOut",
+        "type": "object"
+      },
+      "ContradictionPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContradictionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ContradictionPage",
+        "type": "object"
+      },
+      "ContradictionResolve": {
+        "description": "A reviewer's decision. Contexts and revisions follow the order of ``facts``.",
+        "properties": {
+          "effective_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Supersede.",
+            "title": "Effective On"
+          },
+          "first_context": {
+            "anyOf": [
+              {
+                "maxLength": 800,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Both.",
+            "title": "First Context"
+          },
+          "merged_text": {
+            "anyOf": [
+              {
+                "maxLength": 1000000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Merge.",
+            "title": "Merged Text"
+          },
+          "resolution": {
+            "$ref": "#/components/schemas/Resolution"
+          },
+          "revisions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The review revision of each fact as read: a change since gives 409.",
+            "title": "Revisions"
+          },
+          "second_context": {
+            "anyOf": [
+              {
+                "maxLength": 800,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Both.",
+            "title": "Second Context"
+          },
+          "winner_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep and supersede.",
+            "title": "Winner Id"
+          }
+        },
+        "required": [
+          "resolution"
+        ],
+        "title": "ContradictionResolve",
+        "type": "object"
+      },
       "ConversationAudiencePreview": {
         "description": "Who could read a channel with another level or visibility, before changing it.",
         "properties": {
@@ -28835,6 +29174,15 @@
         "title": "RelatedItem",
         "type": "object"
       },
+      "Relation": {
+        "enum": [
+          "contradict",
+          "update",
+          "duplicate"
+        ],
+        "title": "Relation",
+        "type": "string"
+      },
       "ReminderTime": {
         "properties": {
           "due_at": {
@@ -28990,6 +29338,16 @@
           "dismissed"
         ],
         "title": "ReportStatus",
+        "type": "string"
+      },
+      "Resolution": {
+        "enum": [
+          "keep",
+          "supersede",
+          "both",
+          "merge"
+        ],
+        "title": "Resolution",
         "type": "string"
       },
       "ReviewBatch": {
@@ -34773,6 +35131,14 @@
         ],
         "title": "StartupContext",
         "type": "object"
+      },
+      "Status": {
+        "enum": [
+          "open",
+          "resolved"
+        ],
+        "title": "Status",
+        "type": "string"
       },
       "StatusOut": {
         "properties": {
@@ -64464,6 +64830,419 @@
         "summary": "List My Task Feed",
         "tags": [
           "databases"
+        ]
+      }
+    },
+    "/api/v1/memory/contradictions": {
+      "get": {
+        "description": "Facts that disagree, when the caller can read both: open ones newest first, or the\ndecisions taken on them, newest first.",
+        "operationId": "list_contradictions",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Status",
+              "default": "open"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "description": "Only the pairs of this fact.",
+            "in": "query",
+            "name": "item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the pairs of this fact.",
+              "title": "Item Id"
+            }
+          },
+          {
+            "description": "Only what the caller can resolve.",
+            "in": "query",
+            "name": "resolvable",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only what the caller can resolve.",
+              "title": "Resolvable",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContradictionPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Contradictions",
+        "tags": [
+          "contradictions"
+        ]
+      }
+    },
+    "/api/v1/memory/contradictions/count": {
+      "get": {
+        "description": "Open contradictions the caller can resolve, at most 100.",
+        "operationId": "count_contradictions",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContradictionCount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Count Contradictions",
+        "tags": [
+          "contradictions"
+        ]
+      }
+    },
+    "/api/v1/memory/contradictions/{contradiction_id}": {
+      "get": {
+        "operationId": "get_contradiction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "contradiction_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Contradiction Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContradictionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Contradiction",
+        "tags": [
+          "contradictions"
+        ]
+      }
+    },
+    "/api/v1/memory/contradictions/{contradiction_id}/resolve": {
+      "post": {
+        "description": "Keep one fact, supersede one by the other from a date, keep both with the context\nin which each holds, or merge them into a new fact (editors, browser session).\n\nRevisions and contexts follow the order of ``facts`` as the API lists them.",
+        "operationId": "resolve_contradiction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "contradiction_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Contradiction Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContradictionResolve"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContradictionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Resolve Contradiction",
+        "tags": [
+          "contradictions"
         ]
       }
     },
