@@ -484,14 +484,26 @@ async def test_failures_are_retried_with_backoff_then_pause_the_webhook(
     await run_due()
     [delivery] = await deliveries(webhook)
     while delivery.status is WebhookDeliveryStatus.PENDING:
-        # Each retry waits for its delay of the backoff.
+        # Each retry waits for its delay of the backoff: a job that comes early sends nothing.
         assert delivery.next_attempt_at is not None
         assert (
             delivery.next_attempt_at - delivery.last_attempt_at
             == webhooks.BACKOFF[delivery.attempts - 1]
         )
+        sent = len(receiver.requests)
+        await webhooks.attempt(delivery.id)
+        [early] = await deliveries(webhook)
+        assert (len(receiver.requests), early.attempts) == (sent, delivery.attempts)
+        async with SessionLocal() as session:
+            await session.execute(
+                update(AutomationWebhookDelivery)
+                .where(AutomationWebhookDelivery.id == delivery.id)
+                .values(next_attempt_at=datetime.now(UTC) - timedelta(seconds=1))
+            )
+            await session.commit()
         await webhooks.attempt(delivery.id)
         [delivery] = await deliveries(webhook)
+        assert len(receiver.requests) == sent + 1
     assert delivery.attempts == webhooks.MAX_ATTEMPTS == len(receiver.requests)
     assert delivery.status is WebhookDeliveryStatus.FAILED
     assert delivery.response_status == 503

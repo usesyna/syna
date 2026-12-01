@@ -863,7 +863,8 @@ def _drop(delivery: AutomationWebhookDelivery, reason: str) -> None:
 
 
 async def attempt(delivery_id: uuid.UUID) -> None:
-    """Send a waiting delivery once. Safe to run twice: a settled delivery is left alone."""
+    """Send a waiting delivery once its attempt is due. Safe to run twice or early: a settled
+    delivery, or one whose next attempt is still ahead, is left alone."""
     async with SessionLocal() as session:
         delivery = await session.scalar(
             select(AutomationWebhookDelivery)
@@ -871,6 +872,7 @@ async def attempt(delivery_id: uuid.UUID) -> None:
             .where(
                 AutomationWebhookDelivery.id == delivery_id,
                 AutomationWebhookDelivery.status == WebhookDeliveryStatus.PENDING,
+                AutomationWebhookDelivery.next_attempt_at <= func.now(),
                 permissions.active_workspace(AutomationWebhook.workspace_id),
             )
             .with_for_update(of=AutomationWebhookDelivery, skip_locked=True)
