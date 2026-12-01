@@ -1520,14 +1520,7 @@ async def receive_webhook(
     """
 
     async def received(delivery_id: str | None, replay_key: str | None) -> bool:
-        keys = [
-            column == key[:255]
-            for column, key in (
-                (WebhookDelivery.delivery_id, delivery_id),
-                (WebhookDelivery.replay_key, replay_key),
-            )
-            if key
-        ]
+        keys = _receipt_keys(delivery_id, replay_key)
         return bool(keys) and bool(
             await session.scalar(
                 select(exists().where(WebhookDelivery.connection_id == connection.id, or_(*keys)))
@@ -1589,12 +1582,30 @@ async def receive_webhook(
             await session.flush()
         raise
     if stored is None:
-        stored = await session.scalar(
-            delivery.values(
-                delivery_id=result.delivery_id[:255] if result.delivery_id else None,
-                **_delivery_values(result),
+        seen = await received(result.delivery_id, result.replay_key)
+        if seen and result.delivery_id and result.replay_key:
+            # A receipt kept before replay keys, by its delivery id alone, learns the key of
+            # what was signed: that body under another identifier is a replay as well.
+            await session.execute(
+                update(WebhookDelivery)
+                .where(
+                    WebhookDelivery.connection_id == connection.id,
+                    WebhookDelivery.delivery_id == result.delivery_id[:255],
+                    WebhookDelivery.replay_key.is_(None),
+                    ~exists().where(
+                        WebhookDelivery.connection_id == connection.id,
+                        WebhookDelivery.replay_key == result.replay_key[:255],
+                    ),
+                )
+                .values(replay_key=result.replay_key[:255])
             )
-        )
+        if not seen:
+            stored = await session.scalar(
+                delivery.values(
+                    delivery_id=result.delivery_id[:255] if result.delivery_id else None,
+                    **_delivery_values(result),
+                )
+            )
         if stored is None:
             return await _duplicate_delivery(
                 session, connection.id, len(result.events), result.response
@@ -1602,6 +1613,18 @@ async def receive_webhook(
     if not result.events:
         return Received(DeliveryStatus.PROCESSED, response=result.response)
     return Received(DeliveryStatus.PENDING, stored, result.response)
+
+
+def _receipt_keys(delivery_id: str | None, replay_key: str | None) -> list[Any]:
+    """What tells a delivery received before: its identifier, or its replay key, also where
+    a receipt kept before replay keys recorded that key as its identifier."""
+    keys = []
+    if delivery_id:
+        keys.append(WebhookDelivery.delivery_id == delivery_id[:255])
+    if replay_key:
+        keys.append(WebhookDelivery.replay_key == replay_key[:255])
+        keys.append(WebhookDelivery.delivery_id == replay_key[:255])
+    return keys
 
 
 async def apply_delivery(delivery_id: uuid.UUID) -> None:

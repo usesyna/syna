@@ -257,6 +257,10 @@ async def test_a_github_delivery_seen_before_is_dropped_before_github_is_asked(
     redelivered = await deliver(anonymous, connection, "push", push, "d-1")
     assert redelivered.json() == {"status": "duplicate"}
     assert guarded[-1].requests == []
+    # The receipt learnt what was signed: that body under another delivery id is a replay.
+    renamed = await deliver(anonymous, connection, "push", push, "d-9")
+    assert renamed.json() == {"status": "duplicate"}
+    assert guarded[-1].requests == []
 
     # A new push is applied; its signed body under another delivery id is a replay.
     again = {**push, "pusher": {"name": "octo"}}
@@ -272,4 +276,28 @@ async def test_a_github_delivery_seen_before_is_dropped_before_github_is_asked(
         .where(WebhookDelivery.connection_id == uuid.UUID(connection["id"]))
         .order_by(WebhookDelivery.created_at, WebhookDelivery.id)
     )
-    assert list(statuses).count(DeliveryStatus.DUPLICATE) == 2
+    assert list(statuses).count(DeliveryStatus.DUPLICATE) == 3
+
+
+async def test_a_receipt_keyed_by_its_signed_body_alone_still_drops_a_replay(
+    world: World, db: AsyncSession, anonymous, guarded: list[MockSource]
+) -> None:
+    guarded.append(github_api("https://api.github.com"))
+    connection = await personal_github(world, db)
+    push = {"ref": "refs/heads/main", "before": C1, "after": C2, "deleted": False}
+    body = webhook_request({"repository": repository(), **push}, secret=SECRET).body
+    # Kept while the hash of the signed body stood in for the delivery id.
+    db.add(
+        WebhookDelivery(
+            connection_id=uuid.UUID(connection["id"]),
+            delivery_id=f"sha256:{hashlib.sha256(body).hexdigest()}",
+            status=DeliveryStatus.PROCESSED,
+            reach=[],
+        )
+    )
+    await db.commit()
+
+    replayed = await deliver(anonymous, connection, "push", push, "d-7")
+
+    assert replayed.json() == {"status": "duplicate"}
+    assert guarded[-1].requests == []
