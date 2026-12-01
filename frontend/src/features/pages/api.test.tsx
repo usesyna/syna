@@ -194,6 +194,26 @@ it('refreshes the files of both projects after a page moves between them', async
   expect(lists.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, false])
 })
 
+it('reads the site of a project again after a page moves out of it', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(Response.json({ id: 'page', project_id: 'lab', applied: true })),
+  )
+  const { client, wrapper } = setup()
+  const sites = ['general', 'lab'].map((id) => ['project-site', id])
+  for (const key of sites) client.setQueryData(key, { published_at: '2026-11-30T10:00:00Z' })
+  const { result } = renderHook(() => useMovePage(), { wrapper })
+
+  await act(() =>
+    result.current.mutateAsync({
+      pageId: 'page',
+      target: { projectId: 'lab', parentId: null, beforeId: null },
+    }),
+  )
+
+  expect(sites.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true])
+})
+
 it('shows the fresh preview again when the move is refused for a site going offline', () => {
   const change = { site_offline: 'handbook' }
   const refusal = (code: string) => new ApiError(409, { code, params: { move_change: change } })

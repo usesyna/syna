@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect } from 'react'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { ApiError, Schemas } from '@/api/client'
+import type { QueryClient } from '@tanstack/react-query'
 
 export type SiteSettings = Schemas['SiteSettings']
 export type SitePreview = Schemas['SitePreview']
@@ -35,6 +36,11 @@ const publicReadOptions = {
 
 export function sitePath(slug: string, item?: string) {
   return item ? `/s/${slug}/${item}` : `/s/${slug}`
+}
+
+/** A page move can take the site of a project offline: what was read of it is stale. */
+export function invalidateProjectSites(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: ['project-site'] })
 }
 
 export function useProjectSite(project: string | undefined) {

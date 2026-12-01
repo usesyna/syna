@@ -14,6 +14,7 @@ import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useInvalidateRules } from '@/features/automations/api'
 import { invalidateFiles } from '@/features/files/library/api'
+import { invalidateProjectSites } from '@/features/sites/api'
 import {
   beginRowMetadataEdit,
   databaseKeys,
@@ -485,6 +486,7 @@ export function useMovePage() {
     onSuccess: ({ undo_token: token, move_change: change }, { pageId, target }, isCurrent) => {
       if (!isCurrent?.()) return
       invalidateMovedFiles(queryClient, change)
+      invalidateProjectSites(queryClient)
       void invalidateSubpageValues(queryClient)
       if (target.projectId) void invalidateRules()
       const scope = sidebarUndoKey(queryClient)
@@ -506,6 +508,7 @@ export function useMovePage() {
             if (!isCurrent()) return false
             rememberUndoReplay(queryClient, scope, moved.undo_replay)
             invalidateMovedFiles(queryClient, moved.move_change)
+            invalidateProjectSites(queryClient)
             void invalidateSubpageValues(queryClient)
             if (target.projectId) void invalidateRules()
             if (moved.undo_token) return replay(moved.undo_token)
