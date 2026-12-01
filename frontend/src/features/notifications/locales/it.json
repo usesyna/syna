@@ -32,7 +32,7 @@
     "inApp": {
       "title": "Nell'app",
       "lead": "Sempre attive",
-      "body": "Menzioni, risposte e messaggi diretti arrivano sempre alla campanella. Qui sotto scegli cosa ti raggiunge anche fuori dall'app e quando non vuoi essere disturbato."
+      "body": "Menzioni, risposte, messaggi diretti e promemoria per le attività in scadenza arrivano sempre alla campanella. Qui sotto scegli cosa ti raggiunge anche fuori dall'app e quando non vuoi essere disturbato."
     },
     "saveFailed": "Impossibile salvare la modifica",
     "email": {
@@ -132,6 +132,21 @@
       "mentions": "Menzioni",
       "nothing": "Niente",
       "workspace": "Spazio di lavoro delle conversazioni"
+    },
+    "calendar": {
+      "title": "Calendario privato",
+      "body": "Aggiungi il link alla tua app calendario per vedere le scadenze delle attività aperte che ti sono assegnate. Chiunque abbia il link può vederne titoli e date.",
+      "shownOnce": "Copia il link prima di uscire da questa pagina. Viene mostrato una sola volta.",
+      "active": "Il link al calendario è attivo. Se te ne serve una nuova copia, rigeneralo.",
+      "url": "URL del calendario privato",
+      "copy": "Copia link",
+      "copied": "Link copiato",
+      "copyFailed": "Seleziona il link e copialo manualmente.",
+      "create": "Crea link al calendario",
+      "regenerate": "Rigenera link",
+      "revoke": "Revoca link",
+      "confirmRegenerate": "Il link attuale smetterà di funzionare. Per continuare a ricevere aggiornamenti, aggiungi il nuovo link alla tua app calendario.",
+      "confirmRevoke": "I calendari che usano questo link smetteranno di ricevere aggiornamenti."
     }
   },
   "elsewhere_one": "{{count}} non letta in un altro spazio di lavoro",
@@ -176,7 +191,9 @@
     "other": "ha novità per te",
     "other_place": "ha novità per te in {{place}}",
     "page_made_private": "ha reso privata una pagina che hai scritto",
-    "page_made_private_place": "ha reso privata una pagina che hai scritto"
+    "page_made_private_place": "ha reso privata una pagina che hai scritto",
+    "assigned_row_due": "Una tua attività è in scadenza",
+    "assigned_row_due_place": "“{{place}}” è in scadenza"
   },
   "unsubscribe": {
     "documentTitle": "Notifiche via email",

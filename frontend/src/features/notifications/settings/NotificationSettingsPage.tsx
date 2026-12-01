@@ -11,6 +11,7 @@ import { AccountSection } from '@/features/account/Section'
 import { useNotificationSettings } from '../api'
 import { toClock } from '../preferences'
 import { BriefingSection } from './BriefingSection'
+import { CalendarSection } from './CalendarSection'
 import { ConversationLevels } from './ConversationLevels'
 import { EmailSection } from './EmailSection'
 import { PushSection } from './PushSection'
@@ -50,6 +51,9 @@ export function NotificationSettingsPage() {
       </AccountSection>
       <AccountSection title={t('settings.text.title')} lead={t('settings.text.lead')}>
         <TextSection settings={data} />
+      </AccountSection>
+      <AccountSection title={t('settings.calendar.title')}>
+        <CalendarSection />
       </AccountSection>
       <AccountSection title={t('settings.levels.title')} lead={t('settings.levels.lead')}>
         <ConversationsOf />
