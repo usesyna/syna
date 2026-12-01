@@ -173,7 +173,7 @@ async def read_calendar_feed(secret: str, session: SessionDep) -> Response:
     )
     if feed is None or not hmac.compare_digest(feed.secret_hash, digest):
         raise _gone()
-    principal = await principal_of_user(session, feed.user_id)
+    principal = await principal_of_user(session, feed.user_id, include_active_sessions=True)
     due = assignment_date()
     stmt = (
         assigned_query(principal, access_scope_cte(principal))

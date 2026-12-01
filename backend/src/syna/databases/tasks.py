@@ -30,7 +30,7 @@ async def remind_due_rows(session: AsyncSession, now: datetime) -> int:
     for user_id, zone in people:
         zone = zone or "UTC"
         today = now.astimezone(ZoneInfo(zone)).date()
-        principal = await principal_of_user(session, user_id)
+        principal = await principal_of_user(session, user_id, include_active_sessions=True)
         stmt = assigned_query(
             principal,
             access_scope_cte(principal),

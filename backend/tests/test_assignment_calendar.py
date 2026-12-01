@@ -1,10 +1,11 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
 from sqlalchemy import select, update
 
-from syna.auth.models import User
+from syna.auth.models import SessionMethod, User, UserSession
+from syna.auth.service import create_session
 from syna.databases.models import CalendarFeed, DatabaseRow
 from syna.databases.tasks import remind_due_rows
 from syna.notifications.models import Notification
@@ -16,6 +17,7 @@ from .database_support import add_property, create_database, create_row, update_
 from .test_mail import rita, send_due, smtp  # noqa: F401
 from .test_notifications import centre
 from .test_push import device, service, subscribe  # noqa: F401 - push service fixture
+from .test_two_step_domains import require_two_step
 
 MANAGE = "/me/calendar"
 NOW = datetime(2026, 12, 1, 23, 30, tzinfo=UTC)
@@ -74,6 +76,35 @@ async def test_calendar_uses_current_access_and_valid_ical(world, anonymous, ass
     assert all_day["id"] not in refreshed.text
     assert "À" not in refreshed.text
     assert timed["id"] in refreshed.text
+
+
+async def test_calendar_and_reminders_follow_oidc_session_expiry(world, anonymous, db, assignments):
+    row, _ = assignments
+    assigned = await row("Due today", "2026-12-01")
+    issued = await world.editor.client.post(MANAGE)
+    assert issued.status_code == 201
+    url = issued.json()["url"]
+    await require_two_step(world)
+
+    async def check_assignment(visible):
+        calendar = await anonymous.get(url)
+        assert calendar.status_code == 200
+        assert (f"UID:{assigned['id']}@syna" in calendar.text) == visible
+        assert await remind_due_rows(db, NOW) == int(visible)
+        # Keep the same reminder eligible for the next sweep.
+        await db.rollback()
+
+    await check_assignment(False)
+    token = await create_session(db, world.editor.id, method=SessionMethod.OIDC)
+    await db.commit()
+    await check_assignment(True)
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.token_hash == hash_token(token))
+        .values(expires_at=datetime.now(UTC) - timedelta(days=1))
+    )
+    await db.commit()
+    await check_assignment(False)
 
 
 async def test_assignments_use_first_populated_date(world, anonymous, db):
