@@ -114,6 +114,7 @@ async def test_estimate_counts_files_and_explains_what_is_skipped(repo: SourceRe
 
 
 async def test_estimate_prepares_the_cache_for_the_first_sync(repo: SourceRepo):
-    await connect(repo).estimate()
-    result = await connect(repo).pull()
+    tester = connect(repo)
+    await tester.estimate()
+    result = await tester.pull()
     assert len(result.upserts) == 3

@@ -27,12 +27,14 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import signal
 import tempfile
 import time
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Any
@@ -142,6 +144,10 @@ class Git:
     @property
     def host_fingerprint(self) -> str | None:
         return self._ssh.fingerprint if self._ssh else None
+
+    @property
+    def host_key_record(self) -> str | None:
+        return self._ssh.record if self._ssh else None
 
     def __enter__(self) -> "Git":
         scratch = Path(tempfile.mkdtemp(prefix="syna-git-"))  # mode 0700
@@ -313,11 +319,19 @@ class Git:
         repo: Path | None = None,
         watch: Callable[[], bool] | None = None,
     ) -> bytes:
-        verification = (
-            self._ssh.verify(self._scratch_path()) if self._ssh else contextlib.nullcontext()
-        )
-        async with verification:
-            return await self._run(args, time_limit=time_limit, repo=repo, watch=watch)
+        while True:
+            try:
+                if self._ssh:
+                    probe = partial(self._execute, time_limit=time_limit)
+                    await self._ssh.verify(self._scratch_path(), probe)
+                return await self._run(args, time_limit=time_limit, repo=repo, watch=watch)
+            except _Failed as failed:
+                if self._ssh is None:
+                    raise
+                if changed := self._ssh.changed_key(failed.errors):
+                    raise changed from None
+                if not self._ssh.advance(failed.errors):
+                    raise
 
     async def _run(
         self,
@@ -329,7 +343,25 @@ class Git:
         watch: Callable[[], bool] | None = None,
         max_output: int = MAX_LISTING_BYTES,
     ) -> bytes:
-        argv = ["git", *self._options(), *args]
+        return await self._execute(
+            ["git", *self._options(), *args],
+            time_limit=time_limit,
+            repo=repo,
+            input=input,
+            watch=watch,
+            max_output=max_output,
+        )
+
+    async def _execute(
+        self,
+        argv: list[str],
+        *,
+        time_limit: float,
+        repo: Path | None = None,
+        input: bytes | None = None,
+        watch: Callable[[], bool] | None = None,
+        max_output: int = MAX_LISTING_BYTES,
+    ) -> bytes:
         self._logger.debug("Running %s", " ".join(argv))
         try:
             process = await _spawn(
@@ -343,8 +375,8 @@ class Git:
             )
         except FileNotFoundError:
             raise ConnectorError(
-                "The git program is not installed on the Syna server.",
-                fix="The operator must install git where Syna runs (it is in the official image).",
+                f"The {argv[0]} program is not installed on the Syna server.",
+                fix=f"The operator must install {argv[0]} where Syna runs.",
             ) from None
         try:
             async with asyncio.timeout(time_limit):
@@ -413,7 +445,7 @@ class Git:
             GIT_CEILING_DIRECTORIES=str(scratch.parent),
         )
         if self._ssh:
-            env["GIT_SSH_COMMAND"] = self._ssh.command(scratch)
+            env["GIT_SSH_COMMAND"] = shlex.join(self._ssh.command(scratch))
             env["GIT_SSH_VARIANT"] = "ssh"
         elif proxy := os.environ.get(PROXY_VARIABLE):
             env["HTTPS_PROXY"] = proxy
@@ -456,15 +488,12 @@ class Git:
     def _remote_error(self, errors: str, branch: str | None = None) -> ConnectorError | None:
         """The error to show for a failed remote operation, or None when it is not recognized."""
         text = errors.lower()
-        if self._ssh:
-            if changed := self._ssh.changed_key(errors):
-                return changed
-            if "permission denied" in text or "load key " in text:
-                return AuthenticationError(
-                    "The Git server could not authenticate the SSH deploy key.",
-                    fix="Save a private key without a passphrase and grant its public key "
-                    "read access to the repository.",
-                )
+        if self._ssh and ("permission denied" in text or "load key " in text):
+            return AuthenticationError(
+                "The Git server could not authenticate the SSH deploy key.",
+                fix="Save a private key without a passphrase and grant its public key "
+                "read access to the repository.",
+            )
         if branch is not None and "couldn't find remote ref" in text:
             return InvalidConfigurationError(
                 f"The branch {branch} does not exist in the repository.",
@@ -544,6 +573,8 @@ class Git:
                 "failed to connect",
                 "couldn't connect",
                 "connection refused",
+                "no route to host",
+                "network is unreachable",
                 "connection timed out",
                 "operation timed out",
                 "connection reset",

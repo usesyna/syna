@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from git_fakes import Recorder, SourceRepo
+from git_fakes import SECRETS, Recorder, SourceRepo, push_request
 from pydantic import SecretStr
 from syna_connector_git import GitConfig, GitConnector, remote
 from syna_connector_git import git as git_module
@@ -66,7 +66,9 @@ def ssh(repo: SourceRepo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("SYNA_CONNECTOR_ALLOWED_HOSTS", ADDRESS)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     monkeypatch.setenv("SSH_AUTH_SOCK", "/unused/agent")
-    return ConnectorTester(GitConnector(), config={"url": URL}, secrets={"ssh_private_key": KEY})
+    return ConnectorTester(
+        GitConnector(), config={"url": URL}, secrets={"ssh_private_key": KEY, **SECRETS}
+    )
 
 
 def fingerprint(key: bytes) -> str:
@@ -90,7 +92,13 @@ async def test_check_sync_and_host_key_rotation(
     assert len(pulled.upserts) == 3
     assert pulled.upserts[0].metadata["repository"] == "https://git.internal/team/docs"
     calls = [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()]
-    assert [opts["StrictHostKeyChecking"] for opts in calls] == ["accept-new", "yes", "yes", "yes"]
+    assert [opts["StrictHostKeyChecking"] for opts in calls] == [
+        "accept-new",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+    ]
     for opts in calls:
         assert (
             opts.items()
@@ -108,6 +116,9 @@ async def test_check_sync_and_host_key_rotation(
             }.items()
         )
     for argv, env in recorder.calls:
+        if argv[0] == "ssh":
+            assert "-i" not in argv
+            continue
         assert env["GIT_ALLOW_PROTOCOL"] == "ssh"
         assert "protocol.allow=never" in argv
         assert "protocol.ssh.allow=always" in argv
@@ -130,6 +141,10 @@ async def test_check_sync_and_host_key_rotation(
     assert "recreate the connection" in rejected.fix
     with pytest.raises(InvalidConfigurationError, match="server key changed") as error:
         await ssh.pull(pulled.cursor)
+    assert first in error.value.message
+    assert second in error.value.message
+    with pytest.raises(InvalidConfigurationError, match="server key changed") as error:
+        await ssh.webhook(push_request())
     assert first in error.value.message
     assert second in error.value.message
     records = host_key_records(cache)
@@ -170,7 +185,9 @@ async def test_scp_check_and_sync_preserve_home_relative_path(ssh: ConnectorTest
 
 
 def test_scrub_complete_and_partial_multiline_key():
-    transport = SshTransport(parse_url(URL), ADDRESS, SecretStr(KEY), "example")
+    transport = SshTransport(
+        parse_url(URL), [ADDRESS], SecretStr(KEY), "example", record=None, allow_enrollment=False
+    )
     git = git_module.Git(URL, ssh=transport)
     assert git._scrub("failure: private-line-one") == "failure: ***"
     assert git._scrub(f"failure: {KEY}") == "failure: ***\n***\n***\n***"
@@ -178,3 +195,73 @@ def test_scrub_complete_and_partial_multiline_key():
 
 def test_encoded_ssh_path():
     assert parse_url("ssh://host/my%20team/repo.git").url == "ssh://git@host/my%20team/repo.git"
+
+
+async def test_cursor_pin_restores_cache_and_survives_cursor_changes(
+    ssh: ConnectorTester, cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    pulled = await ssh.pull()
+    [pin] = host_key_records(cache)
+    assert all(checkpoint["ssh_host_key"] == pin for checkpoint in pulled.checkpoints)
+    # A legacy cursor picks up the cache pin even on an unchanged branch.
+    legacy = dict(pulled.cursor)
+    del legacy["ssh_host_key"]
+    assert (await ssh.pull(legacy)).cursor["ssh_host_key"] == pin
+    restored = tmp_path / "restored"
+    monkeypatch.setenv("SYNA_CONNECTOR_CACHE_DIR", str(restored))
+    with pytest.raises(InvalidConfigurationError, match="pin was lost"):
+        await ssh.pull(legacy)
+    with pytest.raises(InvalidConfigurationError, match="pin was lost"):
+        await ssh.webhook(push_request())
+    calls = (tmp_path / "calls").read_text()
+    for change in ({"v": -1}, {"scope": "old"}):
+        synced = await ssh.pull({**pulled.cursor, **change})
+        assert all(checkpoint["ssh_host_key"] == pin for checkpoint in synced.checkpoints)
+        assert host_key_records(restored) == [pin]
+        # The next operation must repair a different cache record from its cursor.
+        next(path for path in restored.glob("ssh-*") if not path.suffix).write_bytes(b"\xff")
+    assert "accept-new" not in (tmp_path / "calls").read_text()[len(calls) :]
+
+
+@pytest.mark.parametrize("enroll", [True, False])
+async def test_ssh_tries_next_address_on_refusal(
+    ssh: ConnectorTester, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enroll: bool
+):
+    if not enroll:
+        assert (await ssh.check()).ok
+    two_addresses(monkeypatch)
+    (tmp_path / f"refuse-{ADDRESS}").touch()
+    assert (await ssh.check()).ok
+    calls = [json.loads(line) for line in (tmp_path / "calls").read_text().splitlines()]
+    assert [opts["HostName"] for opts in calls[-(3 if enroll else 2) :]] == (
+        [ADDRESS, "10.0.0.8", "10.0.0.8"] if enroll else [ADDRESS, "10.0.0.8"]
+    )
+
+
+async def test_ssh_mismatch_does_not_try_next_address(
+    ssh: ConnectorTester, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    assert (await ssh.check()).ok
+    two_addresses(monkeypatch)
+    (tmp_path / "server-key").write_bytes(b"rotated")
+    checked = await ssh.check()
+    assert not checked.ok
+    assert "server key changed" in checked.message
+    assert "10.0.0.8" not in (tmp_path / "calls").read_text()
+
+
+def two_addresses(monkeypatch: pytest.MonkeyPatch):
+    async def lookup(host: str, port: int) -> list[str]:
+        return [ADDRESS, "10.0.0.8"]
+
+    monkeypatch.setattr(remote, "_getaddrinfo", lookup)
+    monkeypatch.setenv("SYNA_CONNECTOR_ALLOWED_HOSTS", "git.internal")
+
+
+async def test_pin_of_another_server_is_a_new_first_use(ssh: ConnectorTester, cache: Path):
+    pulled = await ssh.pull()
+    pin_only = {"ssh_host_key": pulled.cursor["ssh_host_key"]}
+    ssh.config["url"] = "git.internal:team/docs.git"
+    repulled = await ssh.pull(pin_only)
+    assert repulled.cursor["ssh_host_key"].startswith("git.internal ssh-ed25519 ")
+    assert len(host_key_records(cache)) == 2

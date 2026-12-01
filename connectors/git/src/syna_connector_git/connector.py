@@ -32,9 +32,8 @@ the source of truth.
 Webhooks
 ========
 
-The engine hands no cursor to ``handle_webhook`` and cannot persist one from it. So a sync
-that completes also records, in the cache, the commit it synced and the fingerprint of its
-settings. An authenticated push to the branch of the connection is answered by fetching the
+A completed sync records its commit and settings fingerprint in the cache for webhooks.
+An authenticated push to the branch of the connection is answered by fetching the
 new head and comparing it with that commit, within a few seconds and a bounded number of
 files: the events describe the current state of the branch and the next sync confirms them.
 When the cache has no such record, the work does not fit the bounds, or the host is slow, the
@@ -89,7 +88,7 @@ from .git import (
     RepositoryCache,
 )
 from .remote import RemoteUrl, parse_url, pin, resolve
-from .ssh import SshTransport
+from .ssh import HostKeyError, SshTransport
 from .version import __version__
 from .webhook import authentic, delivery_id, is_ping, pushed_branches
 
@@ -112,7 +111,7 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
         name="Git repository",
         description=(
             "Imports the documentation, and chosen source code, of any Git repository "
-            "reachable over HTTPS or SSH."
+            "using HTTPS, ssh:// or scp-style (user@host:path) addresses."
         ),
         version=__version__,
         config_model=GitConfig,
@@ -189,7 +188,7 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
         remote = _remote(ctx)
         with await self._git(ctx) as git:
             branch, _ = _branch_head(await git.ls_remote(), config.branch)
-            cache = _cache(remote, config)
+            cache = _cache(remote, ctx)
             async with cache.locked(LOCK_TIMEOUT):
                 _, entries = await _snapshot(git, cache, branch, config, FETCH_TIMEOUT)
         selection = select_files(entries, config, remote.url)
@@ -209,11 +208,13 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
         with await self._git(ctx) as git:
             branch, head = _branch_head(await git.ls_remote(), config.branch)
             scope = _scope(config, remote, branch)
+            record = git.host_key_record or ctx.cursor.get("ssh_host_key")
+            pin = {"ssh_host_key": record} if record else {}
             previous = ctx.cursor if ctx.cursor.get("v") == CURSOR_VERSION else {}
             if previous.get("scope") == scope and previous.get("commit") == head:
-                yield Checkpoint(dict(previous))
+                yield Checkpoint({**previous, **pin})
                 return
-            cache = _cache(remote, config)
+            cache = _cache(remote, ctx)
             async with cache.locked(LOCK_TIMEOUT):
                 commit, entries = await _snapshot(git, cache, branch, config, FETCH_TIMEOUT)
                 selection = select_files(entries, config, remote.url)
@@ -225,7 +226,7 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
                     files = {
                         key: "-" if value.startswith("-") else "" for key, value in files.items()
                     }
-                state = {"v": CURSOR_VERSION, "scope": scope, "commit": None, "files": files}
+                state = {"v": CURSOR_VERSION, "scope": scope, "commit": None, "files": files, **pin}
 
                 removed = [key for key in files if key not in selection.files]
                 for key in removed:
@@ -277,7 +278,7 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
 
     # --- Webhooks --------------------------------------------------------------
 
-    async def handle_webhook(self, ctx: GitContext, request: WebhookRequest) -> WebhookResult:
+    async def authenticate_webhook(self, ctx: GitContext, request: WebhookRequest) -> str:
         secret = ctx.secrets.webhook_secret
         if secret is None:
             raise WebhookRejectedError(
@@ -295,7 +296,10 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
                     "connection."
                 ),
             )
-        delivery = delivery_id(request)
+        return delivery_id(request)
+
+    async def handle_webhook(self, ctx: GitContext, request: WebhookRequest) -> WebhookResult:
+        delivery = await self.authenticate_webhook(ctx, request)
         payload = request.json()
         if is_ping(request):
             return WebhookResult(delivery_id=delivery)
@@ -306,6 +310,8 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
         try:
             async with asyncio.timeout(WEBHOOK_BUDGET):
                 events = await self._pushed(ctx, branches)
+        except HostKeyError:
+            raise
         except (TimeoutError, ConnectorError, CacheProblem) as error:
             if isinstance(error, ConnectorError):
                 reason = error.message
@@ -321,12 +327,12 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
         """Changes between the last synced commit and the head of the branch, when small."""
         config = ctx.config
         remote = _remote(ctx)
-        with await self._git(ctx) as git:
+        with await self._git(ctx, allow_enrollment=False) as git:
             branch, head = _branch_head(await git.ls_remote(), config.branch)
             if branches is not None and branch not in branches:
                 return []
             scope = _scope(config, remote, branch)
-            cache = _cache(remote, config)
+            cache = _cache(remote, ctx)
             async with cache.locked(WEBHOOK_LOCK_TIMEOUT):
                 baseline = cache.baseline()
                 if not baseline or baseline.get("scope") != scope:
@@ -380,7 +386,7 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
 
     # --- Helpers ---------------------------------------------------------------
 
-    async def _git(self, ctx: GitContext) -> Git:
+    async def _git(self, ctx: GitContext, *, allow_enrollment: bool = True) -> Git:
         """A git runner for the repository of the connection, after checking where it is."""
         remote = _remote(ctx)
         local = self._local_remotes.get(remote.url)
@@ -399,7 +405,15 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
                     raise ConnectorError("SSH host verification requires a connection ID.")
                 return Git(
                     remote.url,
-                    ssh=SshTransport(remote, addresses[0], key, ctx.connection_id),
+                    ssh=SshTransport(
+                        remote,
+                        addresses,
+                        key,
+                        ctx.connection_id,
+                        record=ctx.cursor.get("ssh_host_key"),
+                        allow_enrollment=allow_enrollment,
+                        established=bool(ctx.cursor),
+                    ),
                     logger=ctx.logger,
                 )
             address_pin = pin(remote, addresses)
@@ -475,8 +489,9 @@ def _scope(config: GitConfig, remote: RemoteUrl, branch: str) -> str:
     return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def _cache(remote: RemoteUrl, config: GitConfig) -> RepositoryCache:
-    key = hashlib.sha256(f"{remote.url}\n{config.branch}".encode()).hexdigest()[:32]
+def _cache(remote: RemoteUrl, ctx: GitContext) -> RepositoryCache:
+    identity = f"{ctx.connection_id or ''}\n{remote.url}\n{ctx.config.branch}"
+    key = hashlib.sha256(identity.encode()).hexdigest()[:32]
     return RepositoryCache(key)
 
 

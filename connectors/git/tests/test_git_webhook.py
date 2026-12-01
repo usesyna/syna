@@ -101,11 +101,11 @@ def test_pushed_branches_of_every_host():
 
 
 async def test_a_push_brings_the_changes_since_the_last_sync(repo: SourceRepo):
-    first = await connect(repo).pull()
+    tester = connect(repo)
+    first = await tester.pull()
     ids = {item.metadata["path"]: item.external_id for item in first.upserts}
     repo.commit({"docs/onboarding.md": "# First week\n", "docs/notes.txt": None})
 
-    tester = connect(repo)
     result = await tester.webhook(push_request())
     assert result.delivery_id == "x-github-delivery:d-1"
     upserts = [event.item for event in result.events if isinstance(event, ItemUpsert)]
@@ -123,7 +123,7 @@ async def test_a_push_brings_the_changes_since_the_last_sync(repo: SourceRepo):
     assert tester.replayed == ["x-github-delivery:d-1"]
 
     # The next sync confirms the same state from its own cursor.
-    second = await connect(repo).pull(first.cursor)
+    second = await tester.pull(first.cursor)
     assert [item.external_id for item in second.upserts] == [ids["docs/onboarding.md"]]
     assert second.deletes == [ids["docs/notes.txt"]]
 
@@ -131,16 +131,19 @@ async def test_a_push_brings_the_changes_since_the_last_sync(repo: SourceRepo):
 async def test_pushes_to_other_branches_and_tags_are_ignored(
     repo: SourceRepo, monkeypatch: pytest.MonkeyPatch
 ):
-    await connect(repo).pull()
+    tester = connect(repo)
+    await tester.pull()
     repo.commit({"docs/new.md": "# New\n"})
     recorder = Recorder()
     monkeypatch.setattr(git_module, "_spawn", recorder)
 
-    other = await connect(repo, branch="main").webhook(push_request("feature"))
+    tester.config["branch"] = "main"
+    other = await tester.webhook(push_request("feature"))
     assert other.events == ()
     assert recorder.calls == []  # Decided from the payload alone.
 
-    default_branch = await connect(repo).webhook(push_request("feature", delivery="d-2"))
+    tester.config["branch"] = ""
+    default_branch = await tester.webhook(push_request("feature", delivery="d-2"))
     assert default_branch.events == ()
 
     tag = webhook_request(
@@ -149,7 +152,7 @@ async def test_pushes_to_other_branches_and_tags_are_ignored(
         secret=SECRET,
         signature_header="X-Gitea-Signature",
     )
-    assert (await connect(repo).webhook(tag)).events == ()
+    assert (await tester.webhook(tag)).events == ()
 
     ping = webhook_request(
         {"zen": "hello"},
@@ -158,17 +161,18 @@ async def test_pushes_to_other_branches_and_tags_are_ignored(
         signature_header="X-Hub-Signature-256",
         signature_prefix="sha256=",
     )
-    assert (await connect(repo).webhook(ping)).events == ()
+    assert (await tester.webhook(ping)).events == ()
 
 
 async def test_a_gitlab_push_without_branch_details_still_updates(repo: SourceRepo):
-    await connect(repo).pull()
+    tester = connect(repo)
+    await tester.pull()
     repo.commit({"docs/new.md": "# New\n"})
     request = WebhookRequest(
         body=json.dumps({"object_kind": "push"}).encode(),
         headers={"X-Gitlab-Token": SECRET, "Idempotency-Key": "g-1"},
     )
-    result = await connect(repo).webhook(request)
+    result = await tester.webhook(request)
     assert [event.item.title for event in result.events] == ["New"]
 
 
@@ -179,19 +183,21 @@ async def test_without_a_completed_sync_the_push_waits_for_the_next_one(repo: So
 
 
 async def test_changed_settings_wait_for_the_next_sync(repo: SourceRepo):
-    await connect(repo).pull()
+    tester = connect(repo)
+    await tester.pull()
     repo.commit({"docs/new.md": "# New\n"})
-    result = await connect(repo, code=True, code_paths=["src/**"]).webhook(push_request())
+    tester.config.update(code=True, code_paths=["src/**"])
+    result = await tester.webhook(push_request())
     assert result.events == ()
 
 
 async def test_a_large_push_is_left_to_the_next_sync(
     repo: SourceRepo, monkeypatch: pytest.MonkeyPatch
 ):
-    await connect(repo).pull()
+    tester = connect(repo)
+    await tester.pull()
     repo.commit({f"docs/page-{n}.md": f"# Page {n}\n" for n in range(5)})
     monkeypatch.setattr(connector_module, "WEBHOOK_MAX_CHANGES", 3)
-    tester = connect(repo)
     result = await tester.webhook(push_request())
     assert result.events == ()
     assert "changes too much" in "\n".join(tester.logs)
@@ -200,17 +206,16 @@ async def test_a_large_push_is_left_to_the_next_sync(
 async def test_a_slow_host_is_left_to_the_next_sync(
     repo: SourceRepo, monkeypatch: pytest.MonkeyPatch
 ):
-    await connect(repo).pull()
+    tester = connect(repo)
+    await tester.pull()
     repo.commit({"docs/new.md": "# New\n"})
     monkeypatch.setattr(connector_module, "WEBHOOK_BUDGET", 0.000001)
-    tester = connect(repo)
     result = await tester.webhook(push_request())
     assert result.events == ()
     assert "The push is left to the next sync" in "\n".join(tester.logs)
 
 
 async def test_an_unreachable_host_is_left_to_the_next_sync(tmp_path, repo: SourceRepo):
-    await connect(repo).pull()
     tester = connect(f"file://{tmp_path}/missing")
     result = await tester.webhook(push_request())
     assert result.events == ()
@@ -224,12 +229,20 @@ def damage_packs(cache: Path) -> None:
 
 
 async def test_a_damaged_cache_is_left_to_the_next_sync(repo: SourceRepo, cache: Path):
-    first = await connect(repo).pull()
+    tester = connect(repo)
+    first = await tester.pull()
     repo.commit({"docs/new.md": "# New\n"})
     damage_packs(cache)
-    tester = connect(repo)
     result = await tester.webhook(push_request())
     assert result.events == ()
     assert "The push is left to the next sync" in "\n".join(tester.logs)
-    second = await connect(repo).pull(first.cursor)
+    second = await tester.pull(first.cursor)
     assert [item.title for item in second.upserts] == ["New"]
+
+
+async def test_connections_do_not_share_a_webhook_baseline(repo: SourceRepo):
+    first, second = connect(repo), connect(repo)
+    await first.pull()
+    repo.commit({"docs/new.md": "First connection only"})
+    assert not (await second.webhook(push_request())).events
+    assert len((await first.webhook(push_request())).events) == 1

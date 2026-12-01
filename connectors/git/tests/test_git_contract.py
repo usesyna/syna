@@ -23,7 +23,9 @@ class TestContract(ConnectorContract):
         self.repo.commit({"docs/guide.md": "# Guide, second edition\n"})
 
     def _tester(self) -> ConnectorTester:
-        return ConnectorTester(self.connector, config=self.config, secrets=self.secrets)
+        tester = ConnectorTester(self.connector, config=self.config, secrets=self.secrets)
+        tester.connection_id = "contract"
+        return tester
 
     def webhook_request(self) -> WebhookRequest:
         return push_request()
