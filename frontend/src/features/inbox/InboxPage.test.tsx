@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import * as realtime from '@/api/RealtimeProvider'
 import { useSidebarContents } from '@/features/sidebar/navigation'
 import { MemoryRouter, useNavigate } from 'react-router'
+import type { Schemas } from '@/api/client'
 import type { Workspace } from '@/api/hooks'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import i18n from '@/i18n'
@@ -197,7 +198,7 @@ it.each([
   )
 })
 
-const draft = (id: string): Entry =>
+const draft = (id: string, changes: Partial<Schemas['InboxPublication']> = {}): Entry =>
   entries(
     {
       ...feed,
@@ -221,6 +222,7 @@ const draft = (id: string): Entry =>
           withheld: false,
           created_at: at,
           expires_at: '2026-11-23T12:00:00Z',
+          ...changes,
         },
       ],
     },
@@ -244,6 +246,35 @@ it.each([
       body: null,
     }),
   )
+})
+
+it('names nothing of a draft out of reach and only lets it be rejected', async () => {
+  const { calls } = await show([
+    draft('hidden', {
+      rule_id: null,
+      rule_name: null,
+      title: null,
+      destination_id: null,
+      destination: null,
+      statements: [],
+      withheld: true,
+    }),
+  ])
+  expect(screen.getAllByText('A draft you can no longer see').length).toBeGreaterThan(0)
+  expect(screen.getByText(/Prepared by a rule you can no longer see/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull()
+  fireEvent.keyDown(document, { key: 'a' })
+  fireEvent.keyDown(document, { key: 'x' })
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      path: '/api/v1/me/inbox/publications/hidden/reject',
+      body: null,
+    }),
+  )
+  expect(calls).not.toContainEqual({
+    path: '/api/v1/me/inbox/publications/hidden/approve',
+    body: null,
+  })
 })
 
 it('says why an approved draft was not published', async () => {

@@ -61,8 +61,14 @@
       "destination_unavailable": "The destination is gone or out of reach.",
       "sources_changed": "A source changed and may no longer be shown there.",
       "block_removed": "The rule’s block was removed from the page.",
-      "failed": "Something went wrong. The details are in the server log."
-    }
+      "failed": "Something went wrong. The details are in the server log.",
+      "approver_lost_access": "You can no longer edit where this draft goes."
+    },
+    "redacted": {
+      "title": "A draft you can no longer see",
+      "lead": "Prepared by a rule you can no longer see. You can still reject it."
+    },
+    "notEditor": "Only an editor of where this draft goes can approve it."
   },
   "personalCapture": "Capture in your personal workspace",
   "reply": "Reply",

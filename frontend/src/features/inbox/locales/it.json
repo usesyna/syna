@@ -61,8 +61,14 @@
       "destination_unavailable": "La destinazione non esiste più o non è raggiungibile.",
       "sources_changed": "Una fonte è cambiata e potrebbe non poter più essere mostrata lì.",
       "block_removed": "Il blocco della regola è stato rimosso dalla pagina.",
-      "failed": "Qualcosa è andato storto. I dettagli sono nel log del server."
-    }
+      "failed": "Qualcosa è andato storto. I dettagli sono nel log del server.",
+      "approver_lost_access": "Non puoi più modificare la destinazione di questa bozza."
+    },
+    "redacted": {
+      "title": "Una bozza che non puoi più vedere",
+      "lead": "Preparata da una regola che non puoi più vedere. Puoi comunque rifiutarla."
+    },
+    "notEditor": "Solo chi modifica la destinazione di questa bozza può approvarla."
   },
   "personalCapture": "Cattura nel tuo spazio personale",
   "reply": "Rispondi",

@@ -67,10 +67,11 @@ export function entries(
       publication,
       id: publication.id,
       workspace,
-      title: publication.title,
+      // Null when the caller no longer reaches its rule or destination.
+      title: publication.title ?? '',
       place: destination ?? undefined,
       href:
-        destination === null
+        destination === null || id === null
           ? undefined
           : publication.target === 'channel'
             ? paths.conversation(workspace.slug, id)

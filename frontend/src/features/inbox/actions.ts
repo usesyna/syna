@@ -25,14 +25,21 @@ class NotPublished extends Error {
   }
 }
 
-const approvalErrors: Record<string, 'approval.expired' | 'approval.decided'> = {
+const approvalErrors: Record<
+  string,
+  'approval.expired' | 'approval.decided' | 'approval.notEditor'
+> = {
   'inbox.publication_expired': 'approval.expired',
   'inbox.publication_decided': 'approval.decided',
+  'inbox.publication_not_editor': 'approval.notEditor',
 }
 
 export function actionsFor(item: Entry): Action[] {
   const result: Action[] = []
-  if (item.kind === 'review' || item.kind === 'approval') result.push('approve', 'reject')
+  if (item.kind === 'review') result.push('approve', 'reject')
+  // A draft its approver no longer reads in full can only be rejected.
+  if (item.kind === 'approval')
+    result.push(...(item.publication.withheld ? [] : (['approve'] as const)), 'reject')
   if (item.kind === 'file') result.push('file')
   if (item.kind === 'task' && item.row.status_property && item.row.complete_status)
     result.push('done')

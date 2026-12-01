@@ -220,6 +220,8 @@ function Queue({
     !actions.filing,
   )
   function title(item: Entry) {
+    if (item.kind === 'approval' && item.publication.title === null)
+      return t('approval.redacted.title')
     if (item.kind !== 'people') return item.title || t('untitled')
     const notice = item.notice
     const sentence = noticeText(`kinds.${kindOf(notice.kind)}`, {

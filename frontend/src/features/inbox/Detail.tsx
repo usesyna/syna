@@ -83,10 +83,14 @@ function Publication({ entry }: { entry: Entry & { kind: 'approval' } }) {
   const Place = draft.target === 'channel' ? Hash : FileText
   return (
     <>
-      <p className="mt-2 text-sm text-fg-muted">{t('approval.lead', { rule: draft.rule_name })}</p>
+      <p className="mt-2 text-sm text-fg-muted">
+        {draft.rule_name === null
+          ? t('approval.redacted.lead')
+          : t('approval.lead', { rule: draft.rule_name })}
+      </p>
       <section className="mt-5 space-y-2 rounded-md border border-border bg-subtle p-4 text-sm">
         <h3 className="text-xs font-semibold text-fg-muted">{t('approval.draft')}</h3>
-        <strong className="block">{draft.title}</strong>
+        <strong className="block">{draft.title ?? t('approval.redacted.title')}</strong>
         {draft.withheld ? (
           <p className="text-warning-text">{t('approval.withheld')}</p>
         ) : (
