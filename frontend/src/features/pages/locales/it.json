@@ -372,6 +372,7 @@
     },
     "turnInto": "Trasforma in",
     "duplicate": "Duplica",
+    "duplicateFailed": "Non è stato possibile duplicare il blocco",
     "columns": {
       "two": "2 colonne",
       "twoHelp": "Due blocchi affiancati",

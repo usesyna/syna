@@ -88,6 +88,39 @@ export function useBlockView(viewId: string, enabled: boolean) {
   })
 }
 
+/**
+ * The view a copy of a database block in a page shows: a copy of the block's own view, which
+ * belongs to that block alone, or the same view of the database (also when there is none).
+ */
+export async function viewForCopiedBlock(
+  queryClient: QueryClient,
+  databaseId: string,
+  viewId: string,
+  pageId: string,
+): Promise<string> {
+  if (!viewId) return viewId
+  let view = queryClient.getQueryData<View>(databaseKeys.blockView(viewId))
+  if (!view) {
+    try {
+      view = await unwrap(
+        api.GET('/api/v1/database-views/{view_id}', { params: { path: { view_id: viewId } } }),
+      )
+    } catch (error) {
+      if (isApiError(error, 404)) return viewId
+      throw error
+    }
+  }
+  if (!view.page_id || view.database_id !== databaseId) return viewId
+  const copy = await unwrap(
+    api.POST('/api/v1/databases/{database_id}/views', {
+      params: { path: { database_id: databaseId } },
+      body: { name: view.name, layout: view.layout, page_id: pageId, source_view_id: view.id },
+    }),
+  )
+  queryClient.setQueryData(databaseKeys.blockView(copy.id), copy)
+  return copy.id
+}
+
 /** Databases of the workspace the person can open: the targets a relation can choose. */
 export function useWorkspaceDatabases(workspaceId: string, enabled = true) {
   return useQuery({

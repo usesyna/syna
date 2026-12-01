@@ -12,8 +12,13 @@ import {
   usePortalElement,
 } from '@blocknote/react'
 import type { SideMenuProps } from '@blocknote/react'
+import { useQueryClient } from '@tanstack/react-query'
 import type { ComponentProps, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { errorMessage } from '@/api/errors'
+import { viewForCopiedBlock } from '@/features/databases/api'
+import { useToast } from '@/lib/toast'
+import { useReferences } from './references'
 import type { PageBlock, PageEditor } from './schema'
 
 type AnyBlock = PageEditor['document'][number]
@@ -29,13 +34,23 @@ function useMenuBlock(): AnyBlock | undefined {
     AnyBlock | undefined
 }
 
-/** A copy without ids, so that the editor gives it new ones. */
-function copyOf(block: AnyBlock): PageBlock {
+/**
+ * A copy without ids, so that the editor gives it new ones. A database block that shows a
+ * view of its own gets a copy of that view (`viewFor`): the view belongs to one block.
+ */
+async function copyOf(
+  block: AnyBlock,
+  viewFor: (databaseId: string, viewId: string) => Promise<string>,
+): Promise<PageBlock> {
+  const props =
+    block.type === 'databaseView'
+      ? { ...block.props, viewId: await viewFor(block.props.databaseId, block.props.viewId) }
+      : block.props
   return {
     type: block.type,
-    props: block.props,
+    props,
     content: block.content,
-    children: block.children.map(copyOf),
+    children: await Promise.all(block.children.map((child) => copyOf(child, viewFor))),
   } as PageBlock
 }
 
@@ -43,12 +58,30 @@ function DuplicateItem({ children }: { children: ReactNode }) {
   const Components = useComponentsContext()!
   const editor = usePageEditor()
   const block = useMenuBlock()
+  const references = useReferences()
+  const queryClient = useQueryClient()
+  const notify = useToast()
+  const { t } = useTranslation('pages')
   if (!block) return null
+  const pageId = references?.pageId
+  const duplicate = async () => {
+    try {
+      const copy = await copyOf(block, (databaseId, viewId) =>
+        pageId
+          ? viewForCopiedBlock(queryClient, databaseId, viewId, pageId)
+          : Promise.resolve(viewId),
+      )
+      editor.insertBlocks([copy], block, 'after')
+    } catch (error) {
+      notify({
+        tone: 'error',
+        title: t('editor.duplicateFailed'),
+        description: errorMessage(error),
+      })
+    }
+  }
   return (
-    <Components.Generic.Menu.Item
-      className="bn-menu-item"
-      onClick={() => editor.insertBlocks([copyOf(block)], block, 'after')}
-    >
+    <Components.Generic.Menu.Item className="bn-menu-item" onClick={() => void duplicate()}>
       {children}
     </Components.Generic.Menu.Item>
   )

@@ -372,6 +372,7 @@
     },
     "turnInto": "Turn into",
     "duplicate": "Duplicate",
+    "duplicateFailed": "The block couldn't be duplicated",
     "columns": {
       "two": "2 columns",
       "twoHelp": "Two blocks side by side",
