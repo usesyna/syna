@@ -421,6 +421,8 @@ async def backlinks_of(
     page_ids: list[uuid.UUID] = []
     board_ids: list[uuid.UUID] = []
     attachment_ids: list[uuid.UUID] = []
+    # The page whose rows linking to it through a page property are among its backlinks.
+    document: Page | None = None
     if isinstance(target, Attachment):
         try:
             await storage.get_visible(session, principal, target.id)
@@ -459,6 +461,9 @@ async def backlinks_of(
         source = mirrored(target)
         if source.page_id is not None:
             page_ids.append(source.page_id)
+            mirror_of = await find_page(session, principal, source.page_id)
+            if mirror_of is not None and mirror_of.page.trashed_at is None:
+                document = mirror_of.page
         if source.whiteboard_id is not None:
             board_ids.append(source.whiteboard_id)
     else:
@@ -466,6 +471,7 @@ async def backlinks_of(
         if opened is None or opened.page.trashed_at is not None:
             return []
         page_ids.append(target.id)
+        document = opened.page
         item_ids.extend(
             await session.scalars(
                 select(MemoryItem.id).where(
@@ -495,8 +501,8 @@ async def backlinks_of(
         ),
     )
     linking = (
-        await _rows_linking(session, target)
-        if isinstance(target, Page) and target.kind is PageKind.DOC
+        await _rows_linking(session, document)
+        if document is not None and document.kind is PageKind.DOC
         else None
     )
     rows = await session.execute(

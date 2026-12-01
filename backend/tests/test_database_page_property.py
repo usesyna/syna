@@ -18,6 +18,7 @@ from .database_support import (
     run_query,
     update_row,
 )
+from .test_page_memory import mirror_of, settle
 
 
 async def page(actor: Actor, project_id: str, title: str, **fields) -> dict:
@@ -172,7 +173,9 @@ async def test_the_picker_lists_readable_pages_of_the_project(world: World) -> N
     assert (await world.outsider.client.get(path)).status_code == 404
 
 
-async def test_rows_that_name_a_page_are_among_its_readable_backlinks(world: World) -> None:
+async def test_rows_that_name_a_page_are_among_its_readable_backlinks(
+    world: World, db: AsyncSession
+) -> None:
     owner, editor = world.owner, world.editor
     database = await create_database(owner, world.general, level_rank=0)
     prop = await add_property(owner, database, "Docs", "page")
@@ -183,9 +186,17 @@ async def test_rows_that_name_a_page_are_among_its_readable_backlinks(world: Wor
     for row in (open_row, secret_row):
         await update_row(owner, row, {prop["id"]: [handbook["id"]]})
 
+    await settle(handbook["id"], ["How we work"])
+    mirror = await mirror_of(db, handbook["id"])
+    assert mirror is not None
+
     async def backlinks(actor: Actor) -> list[str]:
         response = await actor.client.get(f"/pages/{handbook['id']}/backlinks")
         assert response.status_code == 200, response.text
+        # The page and its memory mirror are one target.
+        mirrored = await actor.client.get(f"/memory/items/{mirror.id}/backlinks")
+        assert mirrored.status_code == 200, mirrored.text
+        assert mirrored.json() == response.json()
         return sorted(item["title"] for item in response.json())
 
     assert await backlinks(owner) == ["Open row", "Secret row"]
