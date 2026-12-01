@@ -14,7 +14,7 @@ from syna.files.library import _credential_holds
 from syna.pages import dependencies, document
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageReference, ReferenceTarget
-from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
+from syna.pages.realtime import DocumentTooLarge, PageGone, document_guards, rooms
 from syna.permissions import Principal
 from syna.sharing.service import has_public_link, lock_audience
 from syna.sites.models import PublicSite
@@ -98,6 +98,22 @@ async def find(
         principal.user_id, page.workspace_id, page.project_id, row.role, row.clearance_rank
     )
     return Found(row.SyncedBlock, pages.PageAccess(page, access, row.has_children, principal))
+
+
+async def keep_placements(session: AsyncSession, page_id: uuid.UUID, doc: Any) -> bool:
+    """While the instance keeps synced blocks off, a page shows none it did not show when
+    it was last stored: a block duplicated or pointed at another synced block in the editor
+    becomes an empty line, so turning them on later shows nothing placed meanwhile. A guard
+    of the room before every store (``realtime.document_guards``)."""
+    if get_settings().synced_blocks_enabled:
+        return False
+    if not document.shows_synced_blocks(doc):
+        return False
+    stored = await session.scalar(select(Page.content_json).where(Page.id == page_id))
+    return document.blank_synced_blocks(doc, document.synced_placements(stored))
+
+
+document_guards.append(keep_placements)
 
 
 def _editable(found: Found) -> None:

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from pycrdt import Doc, XmlFragment
 from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +17,7 @@ from syna.mcp import content as mcp_content
 from syna.pages import document
 from syna.pages.markdown import page_content_to_markdown
 from syna.pages.models import ContentDependency, Page, PageReference, ReferenceTarget
+from syna.pages.realtime import rooms
 from syna.sharing.limits import public_limiter
 from syna.synced_blocks.models import SyncedBlock
 from syna.workspaces.models import Project
@@ -751,3 +753,36 @@ async def test_the_content_and_the_access_to_it_are_read_together(
     assert (await world.viewer.client.get(f"/synced-blocks/{block['id']}")).json()["lines"] == [
         "Open to all"
     ]
+
+
+async def test_while_off_a_page_shows_no_synced_block_it_did_not_show_before(
+    world: World, db: AsyncSession, enabled: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=0)
+    block = await make(world.editor, origin["id"])
+    other = await make(world.editor, origin["id"], title="Other")
+    host = await create(world.editor, world.general, "Plan", level_rank=0)
+    first = shown(block["id"])
+    first["content"].append(nested("Written on the host"))
+    await store(host["id"], first, shown(block["id"], "second"))
+    await run_job(host["id"])
+    monkeypatch.setattr(get_settings(), "synced_blocks_enabled", False)
+
+    def edit(doc: Doc) -> bool:
+        # What the editor can do: copy a block, and point another at a new synced block.
+        fragment = doc.get(document.FRAGMENT, type=XmlFragment)
+        found = {c.attributes.get("id"): (p, c) for p, _, c in document.block_containers(fragment)}
+        (group, _), (_, second) = found["synced"], found["second"]
+        with doc.transaction():
+            document.insert_node(group, 2, shown(block["id"], "copy"))
+            second.children[0].attributes["syncedBlockId"] = other["id"]
+        return True
+
+    await rooms.write(uuid.UUID(host["id"]), edit)
+    stored = await stored_json(db, host["id"])
+    # Only what was shown before stays, with what is nested under it.
+    assert document.synced_placements(stored) == {("synced", block["id"])}
+    blocks = document.top_level_nodes(stored)
+    assert [node["attrs"]["id"] for node in blocks] == ["synced", "second", "copy"]
+    assert [node["content"][0]["type"] for node in blocks[1:]] == ["paragraph", "paragraph"]
+    assert "Written on the host" in str(blocks[0]["content"][1])

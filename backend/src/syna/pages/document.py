@@ -932,6 +932,49 @@ def synced_container(block_id: uuid.UUID) -> Json:
     }
 
 
+def synced_placements(snapshot: Json | None) -> set[tuple[str, str]]:
+    """The blocks of a page showing a synced block in a JSON snapshot, as pairs of the id
+    of the block of the page and the id of the synced block it shows."""
+    found = set()
+    for node in nodes(snapshot):
+        if node.get("type") != "blockContainer":
+            continue
+        first = (node.get("content") or [None])[0]
+        if isinstance(first, dict) and first.get("type") == SYNCED_BLOCK:
+            shown = (first.get("attrs") or {}).get(SYNCED_BLOCK_ATTRIBUTE)
+            found.add((str((node.get("attrs") or {}).get("id")), str(shown)))
+    return found
+
+
+def _synced_containers(doc: Doc) -> list[XmlElement]:
+    return [
+        container
+        for _, _, container in block_containers(_fragment(doc))
+        if (elements := _elements_of(container)) and elements[0].tag == SYNCED_BLOCK
+    ]
+
+
+def shows_synced_blocks(doc: Doc) -> bool:
+    """Whether a block of the page shows a synced block."""
+    return bool(_synced_containers(doc))
+
+
+def blank_synced_blocks(doc: Doc, kept: set[tuple[str, str]]) -> bool:
+    """Make each block of the page showing a synced block, unless it is one of ``kept``
+    (:func:`synced_placements`), an empty line, keeping what is nested under it. Returns
+    whether anything changed."""
+    changed = False
+    with doc.transaction():
+        for container in _synced_containers(doc):
+            shown = _elements_of(container)[0].attributes.get(SYNCED_BLOCK_ATTRIBUTE)
+            if (str(container.attributes.get("id")), str(shown)) in kept:
+                continue
+            del container.children[0]
+            insert_node(container, 0, {"type": "paragraph", "attrs": dict(_PARAGRAPH_ATTRIBUTES)})
+            changed = True
+    return changed
+
+
 def synced_text_blocks(title: str, lines: list[str]) -> list[Json]:
     """The content of a synced block as ordinary blocks, as the editor shows it: the title
     in bold, then one bullet per line, a leading "Label:" in bold."""
