@@ -14,6 +14,7 @@ import {
   DialogHeader,
 } from '@/components/ui/Dialog'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { failureOf } from '@/features/embeds/parts'
 import type { PageEditor } from '@/features/pages/editor/schema'
 import { cn } from '@/lib/cn'
 import { formatDateTime } from '@/lib/format'
@@ -65,7 +66,9 @@ export function SyncedDialogs({
       />
     )
   }
-  if (ui.dialog === 'versions') return <VersionsDialog block={block} onClose={close} />
+  if (ui.dialog === 'versions') {
+    return <VersionsDialog id={block.id} canEdit={block.can_edit} onClose={close} />
+  }
   return null
 }
 
@@ -261,7 +264,17 @@ function Change({ change }: { change: LineChange }) {
   )
 }
 
-function VersionsDialog({ block, onClose }: { block: SyncedBlock; onClose: () => void }) {
+/** The history of a synced block, for a reader of its original only (404 to anyone else);
+ * `canEdit` offers to restore a version. */
+export function VersionsDialog({
+  id,
+  canEdit,
+  onClose,
+}: {
+  id: string
+  canEdit: boolean
+  onClose: () => void
+}) {
   const { t, i18n } = useTranslation('syncedBlocks')
   const restoreFailure = (error: unknown) =>
     isApiError(error, 409) && error.code === 'synced_block.version_conflict'
@@ -270,8 +283,8 @@ function VersionsDialog({ block, onClose }: { block: SyncedBlock; onClose: () =>
         ? t('versions.revisionLevel')
         : errorMessage(error)
   const [opened] = useState(Date.now)
-  const revisions = useSyncedBlockRevisions(block.id, opened)
-  const restore = useRestoreSyncedBlock(block.id)
+  const revisions = useSyncedBlockRevisions(id, opened)
+  const restore = useRestoreSyncedBlock(id)
   const notify = useToast()
   const [chosen, setChosen] = useState(0)
   // The version of the block when the history was read: the newest listed is older when it
@@ -286,9 +299,13 @@ function VersionsDialog({ block, onClose }: { block: SyncedBlock; onClose: () =>
       {revisions.isPending ? (
         <Skeleton className="h-24" />
       ) : revisions.isError ? (
-        <p role="alert" className="m-0 text-danger-text">
-          {t('versions.failed')}
-        </p>
+        failureOf(revisions.error) === 'hidden' ? (
+          <p className="m-0">{t('unavailable.body')}</p>
+        ) : (
+          <p role="alert" className="m-0 text-danger-text">
+            {t('versions.failed')}
+          </p>
+        )
       ) : list.length === 0 ? (
         <p className="m-0">{t('versions.none')}</p>
       ) : (
@@ -336,7 +353,7 @@ function VersionsDialog({ block, onClose }: { block: SyncedBlock; onClose: () =>
               ) : (
                 <p className="m-0">{t('versions.unchanged')}</p>
               )}
-              {block.can_edit && version !== undefined && current.version !== version ? (
+              {canEdit && version !== undefined && current.version !== version ? (
                 <>
                   <p className="m-0">{t('versions.restoreNote')}</p>
                   <div>

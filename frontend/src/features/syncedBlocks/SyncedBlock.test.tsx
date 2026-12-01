@@ -364,7 +364,9 @@ it('reads the history again each time it opens, showing nothing kept from before
   act(() => setSyncedUi(PLACE, { dialog: null }))
   act(() => setSyncedUi(PLACE, { dialog: 'versions' }))
   expect(screen.queryByText('Kept from before')).toBeNull()
-  expect(await screen.findByText("Couldn't load the versions.")).toBeInTheDocument()
+  expect(
+    await screen.findByText("You don't have access to what is shown here."),
+  ).toBeInTheDocument()
   expect(screen.queryByText('Kept from before')).toBeNull()
   act(() => setSyncedUi(PLACE, { dialog: null }))
 })
@@ -430,6 +432,38 @@ it("shows a read-only reference in a past version of the page, without today's t
   expect(screen.queryByText('Status on 20 November')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Synced block options' })).toBeNull()
   expect(requests.filter((request) => request.path.includes('synced-blocks'))).toEqual([])
+})
+
+it('opens the history of the original from a past version, read only and only for its readers', async () => {
+  let readable = true
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const path = new URL(request.url).pathname
+    requests.push({ method: request.method, path, body: null })
+    return readable
+      ? Response.json({ version: 2, revisions: [revision(2, ['B']), revision(1, ['A'])] })
+      : Response.json({ detail: 'x', code: 'synced_block.not_found', params: {} }, { status: 404 })
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(queryKeys.instance, { capabilities: ['synced_blocks'] })
+  render(
+    <QueryClientProvider client={client}>
+      <SyncedBlockPreview.Provider value>
+        <SyncedBlockSlot blockId="container" id="block" editor={{} as PageEditor} />
+      </SyncedBlockPreview.Provider>
+    </QueryClientProvider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Versions of the block' }))
+  expect(await screen.findAllByText('Shared text changed')).toHaveLength(1)
+  fireEvent.click((await screen.findAllByRole('button', { pressed: false }))[0]!)
+  expect(screen.queryByRole('button', { name: 'Restore this text' })).toBeNull()
+  expect(requests.map((request) => request.path)).toEqual(['/api/v1/synced-blocks/block/revisions'])
+  // Who cannot read the original learns nothing of it.
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  readable = false
+  fireEvent.click(screen.getByRole('button', { name: 'Versions of the block' }))
+  expect(
+    await screen.findByText("You don't have access to what is shown here."),
+  ).toBeInTheDocument()
 })
 
 it('copies a link to the place of the block on the page, and brings that place into view', async () => {

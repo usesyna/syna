@@ -11,7 +11,7 @@ import {
   TriangleAlert,
   Unlink,
 } from 'lucide-react'
-import { useContext, useEffect, useId } from 'react'
+import { useContext, useEffect, useId, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
@@ -37,7 +37,7 @@ import { useSyncedBlock, useSyncedBlocksEnabled, useUpdateSyncedBlock, visitOf }
 import type { SyncedBlock } from './api'
 import { splitLine } from './content'
 import { SyncedBlockPreview } from './preview'
-import { SyncedDialogs } from './SyncedDialogs'
+import { SyncedDialogs, VersionsDialog } from './SyncedDialogs'
 import { forSession, useSyncedUi } from './state'
 import type { Draft, SyncedPlace } from './state'
 
@@ -67,11 +67,13 @@ export const syncedBlockSpec = createReactBlockSpec(
 )
 
 /** The block as the page shows it: a reference only, asking nothing, while the instance
- * keeps synced blocks off and in a past version of the page (`SyncedBlockPreview`). */
+ * keeps synced blocks off and in a past version of the page (`SyncedBlockPreview`). There,
+ * a reader of the original can open its history, which the server answers only to them. */
 export function SyncedBlockSlot(props: { blockId: string; id: string; editor: PageEditor }) {
   const { t } = useTranslation('syncedBlocks')
   const enabled = useSyncedBlocksEnabled()
   const preview = useContext(SyncedBlockPreview)
+  const [history, setHistory] = useState(false)
   if (!enabled || preview) {
     return (
       <div data-synced-block="" className="my-2 w-full" contentEditable={false}>
@@ -80,7 +82,18 @@ export function SyncedBlockSlot(props: { blockId: string; id: string; editor: Pa
           icon={<RefreshCw aria-hidden />}
           title={t('label')}
           body={t(enabled ? 'inert.preview' : 'inert.disabled')}
+          action={
+            enabled && props.id ? (
+              <Button size="sm" onClick={() => setHistory(true)}>
+                <History aria-hidden />
+                {t('menu.versions')}
+              </Button>
+            ) : undefined
+          }
         />
+        {history ? (
+          <VersionsDialog id={props.id} canEdit={false} onClose={() => setHistory(false)} />
+        ) : null}
       </div>
     )
   }
