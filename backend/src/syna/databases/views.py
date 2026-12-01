@@ -796,17 +796,25 @@ def _name(name: str) -> str:
 async def _hold_page(
     session: AsyncSession, found: DatabaseAccess, page_id: uuid.UUID
 ) -> DatabaseAccess:
-    """Before a change to the view of a page: hold the page as for a change of its content
-    (no move, level change or trash runs in between), then the database, and check again
-    that the person edits the page and reads the database."""
+    """Before a change to the view of a page: hold the projects of the page and of the
+    database, in one order, as for a change of their content (no move, level change or trash
+    runs in between), then the database, and check again that the person edits the page and
+    reads the database."""
+    workspace_id = found.page.workspace_id
     page = await pages.find_page(session, found.principal, page_id)
-    if page is None or page.page.workspace_id != found.page.workspace_id:
+    if page is None or page.page.workspace_id != workspace_id:
         raise not_found("Page")
-    await pages.lock_for_content(session, page)
+    held = {page_id: page.page.project_id, found.id: found.page.project_id}
+    for project_id in sorted(set(held.values())):
+        if not await permissions.lock_active_tenancy(session, workspace_id, project_id):
+            raise not_found("Page")
     await load_database(session, found.id, for_share=True)
-    await permissions.lock_membership(session, found.principal, found.page.workspace_id)
-    await pages.get_page(session, found.principal, page_id, Role.EDITOR, in_trash=False)
-    return await get_database(session, found.principal, found.id, Role.VIEWER)
+    await permissions.lock_membership(session, found.principal, workspace_id)
+    fresh = await pages.get_page(session, found.principal, page_id, Role.EDITOR, in_trash=False)
+    database = await get_database(session, found.principal, found.id, Role.VIEWER)
+    if {page_id: fresh.page.project_id, found.id: database.page.project_id} != held:
+        raise conflict("The page was moved in the meantime: try again")
+    return database
 
 
 async def create_view(

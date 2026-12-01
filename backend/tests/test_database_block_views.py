@@ -153,6 +153,31 @@ async def test_a_view_of_a_page_waits_for_a_level_change_of_the_page_and_checks_
     assert names.all() == ["For this page"]
 
 
+async def test_a_view_of_a_page_waits_for_a_level_change_of_its_database_elsewhere(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    host = await page(world.editor, world.general, "Host", level_rank=0)
+    tasks = await create_database(world.owner, lab, "Tasks", level_rank=0)
+    own = await block_view(world.editor, tasks, host["id"])
+    await store(host["id"], view_block(tasks["id"], own["id"]))
+    found = await pages.get_page(db, world.owner.principal, uuid.UUID(tasks["id"]))
+    await pages.change_level(
+        db, world.owner.principal, found, 20, confirm_lowering=False, dry_run=False
+    )
+
+    pending = asyncio.create_task(
+        world.editor.client.patch(f"/database-views/{own['id']}", json={"name": "Late"})
+    )
+    await wait_for_waiters(1)
+    await db.commit()
+
+    result = await pending
+    assert result.status_code == 404, result.text
+    name = await db.scalar(select(DatabaseView.name).where(DatabaseView.id == uuid.UUID(own["id"])))
+    assert name == "For this page"
+
+
 async def test_a_reader_of_the_database_alone_cannot_run_the_view_of_a_hidden_page(
     world: World, api: Api
 ) -> None:
