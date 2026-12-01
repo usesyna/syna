@@ -196,6 +196,10 @@ async def test_a_failed_answer_is_not_kept(world: World, model: FakeChat) -> Non
     model.status = 500
     assert await summary(world.owner, "POST") == {"state": "failed", "sentences": []}
     model.status = 200
+    answer(model, ("Nothing it was given.", [7]))
+    assert await summary(world.owner, "POST") == {"state": "failed", "sentences": []}
+    assert await summary(world.owner) == {"state": "available", "sentences": []}
+    echo(model)
     assert (await summary(world.owner, "POST"))["state"] == "ready"
 
 

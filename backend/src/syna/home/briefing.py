@@ -99,7 +99,7 @@ class BriefingSummaryOut(BaseModel):
         description="`ready`: the sentences of today; `available`: a model can write them "
         "(POST); `empty`: nothing to summarise; `no_model`: no workspace with something to "
         "summarise has a model; `limited`: its external processing ceiling leaves nothing; "
-        "`failed`: the model did not answer, try again."
+        "`failed`: no model answered with a usable sentence, try again."
     )
     sentences: list[BriefingSentence] = []
 
@@ -353,7 +353,6 @@ async def write(
     if found.state != "available":
         return found
     sentences: list[dict] = []
-    failed = False
     for plan in await _plans(session, items):
         if len(sentences) >= MAX_SENTENCES:
             break  # The rest would be cut: no more calls.
@@ -362,8 +361,9 @@ async def write(
         try:
             sentences.extend(await _write(plan, principal, language))
         except llm.LlmError:
-            failed = True
-    if failed and not sentences:
+            continue
+    # An answer with nothing usable is a failure too: nothing is kept, it can be retried.
+    if not sentences:
         return BriefingSummaryOut(state="failed")
     sentences = sentences[:MAX_SENTENCES]
     await session.execute(

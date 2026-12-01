@@ -91,7 +91,8 @@ async def write_briefing_summary(
     principal: PrincipalDep, session: SessionDep, day: date, language: briefing.Language = "en"
 ) -> briefing.BriefingSummaryOut:
     """Write today's summary of the briefing, once a day per language: a later call reads
-    the one already written. `failed` when no model answered; nothing is kept then."""
+    the one already written. `failed` when no model answered with a usable sentence; nothing
+    is kept then."""
     briefing.check_day(day)
     items = await _briefing_items(session, principal, day)
     return await briefing.write(session, principal, items, day, language)
