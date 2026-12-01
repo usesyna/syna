@@ -19,6 +19,7 @@ import { formatNumber } from '@/lib/format'
 import { hasCapability, useConnection, useConnector, useUnrestricted, useUnrouted } from './api'
 import type { Connection, Connector } from './api'
 import { canManage } from './access'
+import { CAPTURE_CONNECTOR, CaptureAddressSection } from './CaptureAddress'
 import { ConnectionActions } from './ConnectionActions'
 import {
   ActionsSection,
@@ -144,7 +145,9 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
   const { health } = connection
   const kind = healthKind(connection)
   const pull = hasCapability(connection, 'pull')
-  const webhook = hasCapability(connection, 'webhook')
+  const capture = connection.connector === CAPTURE_CONNECTOR
+  // Mail reaches a capture address as deliveries, like the requests of a webhook.
+  const webhook = hasCapability(connection, 'webhook') || capture
   const actions =
     hasCapability(connection, 'actions') &&
     connection.state === 'active' &&
@@ -252,6 +255,11 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
           </p>
         ) : null}
       </section>
+      {capture && manage ? (
+        <div className={cn(gutter, 'mt-10')}>
+          <CaptureAddressSection connection={connection} />
+        </div>
+      ) : null}
 
       {tabs.length > 0 && tab ? (
         <Tabs

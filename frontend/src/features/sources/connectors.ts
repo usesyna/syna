@@ -1,4 +1,4 @@
-import { CalendarDays, HardDrive, Mail } from 'lucide-react'
+import { AtSign, CalendarDays, HardDrive, Mail } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { SourceKind } from '@/components/ui/sources'
 import { SOURCE_STYLES } from '@/components/ui/sources'
@@ -12,6 +12,7 @@ export interface ConnectorLook {
 }
 
 const OWN: Record<string, { icon: LucideIcon; hue: SourceKind }> = {
+  email: { icon: AtSign, hue: 'mail' },
   gmail: { icon: Mail, hue: 'mail' },
   google_calendar: { icon: CalendarDays, hue: 'generic' },
   google_drive: { icon: HardDrive, hue: 'drive' },
@@ -68,6 +69,7 @@ export const GUIDES: Record<string, ConnectorGuide> = {
     links: { '*': ATLASSIAN_TOKENS },
     webhookSecret: 'webhook_secret',
   },
+  email: { variants: ['default'], links: {} },
   linear: { variants: ['default'], links: {}, webhookSecret: 'webhook_secret' },
   slack: {
     variants: ['default'],

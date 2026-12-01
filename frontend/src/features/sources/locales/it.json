@@ -135,6 +135,11 @@
       "description": "Pagine, post del blog e commenti degli spazi Confluence Cloud.",
       "imports": "pagine, post del blog e commenti"
     },
+    "email": {
+      "name": "Indirizzo di cattura e-mail",
+      "description": "Un indirizzo privato del workspace: la posta inviata lì viene conservata e smistata dalle tue regole.",
+      "imports": "la posta inviata all'indirizzo di cattura"
+    },
     "linear": {
       "name": "Linear",
       "description": "Issue e commenti dei team Linear.",
@@ -274,7 +279,9 @@
     "generic": "Un altro strumento",
     "ssl": "TLS alla connessione",
     "starttls": "STARTTLS",
-    "none": "Nessuna cifratura"
+    "none": "Nessuna cifratura",
+    "refuse": "Rifiutala",
+    "hold": "Tienila da rivedere"
   },
   "choose": {
     "title": "Scegli cosa importare",
@@ -402,6 +409,13 @@
         "Con una regola di automazione, aggiungi l'azione Send web request: metodo POST, l'indirizzo qui sopra seguito da `?event=page_updated`.",
         "Aggiungi l'intestazione `X-Syna-Webhook-Secret` impostata sul Segreto del webhook, e `X-Atlassian-Webhook-Identifier` con un valore che cambia a ogni esecuzione.",
         "Nel corpo, invia l'id della pagina come `page.id`. Crea una regola per ogni evento."
+      ]
+    },
+    "email": {
+      "default": [
+        "Crea la connessione, scegli dove va la posta e chi può scrivere. Lascia l'elenco vuoto per accettare posta da chiunque conosca l'indirizzo.",
+        "Quando è attiva, copia il suo indirizzo di cattura dalla connessione e dallo alle persone o ai sistemi che devono scriverci, oppure aggiungilo come regola di inoltro in una casella di posta.",
+        "Aggiungi regole di smistamento per mandare la posta in altri progetti in base a mittente, dominio, oggetto o allegati. La posta è contenuto non fidato: viene conservata e cercata, mai seguita come istruzioni."
       ]
     },
     "linear": {
@@ -548,7 +562,12 @@
     "connectorMissing": "Il connettore di questa fonte non è più installato, quindi le sue impostazioni non si possono mostrare.",
     "notFoundTitle": "Questa fonte non c'è",
     "notFoundBody": "È stata rimossa, oppure appartiene a qualcun altro. I risultati dipendono dai tuoi accessi.",
-    "openSettings": "Apri le impostazioni"
+    "openSettings": "Apri le impostazioni",
+    "captureAddress": {
+      "title": "Indirizzo di cattura",
+      "lead": "La posta inviata a questo indirizzo diventa elementi di questa connessione, smistati dalle sue regole.",
+      "replaceBody": "L'indirizzo attuale smette subito di funzionare: chi ci scrive dovrà usare quello nuovo."
+    }
   },
   "tabs": {
     "runs": "Importazioni",
@@ -735,7 +754,9 @@
         "nothing_to_import": "Niente da importare.",
         "duplicate": "Già ricevuta: ignorata.",
         "dropped": "Non importata: nel frattempo la connessione è stata messa in pausa o rimossa.",
-        "retry_later": "{{cause}} La consegna verrà ritentata più tardi."
+        "retry_later": "{{cause}} La consegna verrà ritentata più tardi.",
+        "sender_refused": "Rifiutata la posta da {{sender}}: il mittente non è autorizzato.",
+        "sender_unverified": "Rifiutata: il server ricevente ha giudicato falso l'indirizzo del mittente."
       },
       "item": {
         "invalid": "Questo elemento non ha potuto essere salvato: campi non validi ({{fields}}).",

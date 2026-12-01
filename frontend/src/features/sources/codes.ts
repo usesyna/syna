@@ -37,6 +37,8 @@ export const CONNECTION_CODES = [
   'connection.delivery.duplicate',
   'connection.delivery.dropped',
   'connection.delivery.retry_later',
+  'connection.delivery.sender_refused',
+  'connection.delivery.sender_unverified',
   'connection.item.invalid',
   'connection.item.unreadable',
   'connection.item_not_stored',

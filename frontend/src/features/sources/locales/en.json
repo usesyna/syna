@@ -135,6 +135,11 @@
       "description": "Pages, blog posts and comments from Confluence Cloud spaces.",
       "imports": "pages, blog posts and comments"
     },
+    "email": {
+      "name": "E-mail capture address",
+      "description": "A private address of the workspace: the mail sent to it is kept and routed by your rules.",
+      "imports": "mail sent to the capture address"
+    },
     "linear": {
       "name": "Linear",
       "description": "Issues and their comments from Linear teams.",
@@ -274,7 +279,9 @@
     "generic": "Any other tool",
     "ssl": "TLS on connect",
     "starttls": "STARTTLS",
-    "none": "No encryption"
+    "none": "No encryption",
+    "refuse": "Refuse it",
+    "hold": "Hold it for review"
   },
   "choose": {
     "title": "Choose what to import",
@@ -402,6 +409,13 @@
         "With an automation rule, add the action Send web request: method POST, the address above followed by `?event=page_updated`.",
         "Add the header `X-Syna-Webhook-Secret` set to the Webhook secret, and `X-Atlassian-Webhook-Identifier` with a value that changes on every run.",
         "In the body, send the id of the page as `page.id`. Make one rule per event."
+      ]
+    },
+    "email": {
+      "default": [
+        "Create the connection, choose where mail goes, and who may send to it. Leave the list empty to accept mail from anyone who knows the address.",
+        "Once it is active, copy its capture address from the connection and give it to the people or systems that should send to it, or add it as a forwarding rule in a mailbox.",
+        "Add routing rules to send mail to other projects by its sender, domain, subject or attachments. Mail is untrusted content: it is kept and searched, never followed as instructions."
       ]
     },
     "linear": {
@@ -548,7 +562,12 @@
     "connectorMissing": "The connector of this source is no longer installed, so its settings can't be shown.",
     "notFoundTitle": "This source isn't here",
     "notFoundBody": "It was removed, or it belongs to someone else. Results depend on your access.",
-    "openSettings": "Open the settings"
+    "openSettings": "Open the settings",
+    "captureAddress": {
+      "title": "Capture address",
+      "lead": "Mail sent to this address becomes items of this connection, routed by its rules.",
+      "replaceBody": "The current address stops working at once: whoever sends to it must use the new one."
+    }
   },
   "tabs": {
     "runs": "Imports",
@@ -735,7 +754,9 @@
         "nothing_to_import": "Nothing to import.",
         "duplicate": "Already received: ignored.",
         "dropped": "Not imported: the connection was paused or removed meanwhile.",
-        "retry_later": "{{cause}} The delivery is tried again later."
+        "retry_later": "{{cause}} The delivery is tried again later.",
+        "sender_refused": "Refused mail from {{sender}}: the sender is not allowed.",
+        "sender_unverified": "Refused: the receiving server judged the sender's address forged."
       },
       "item": {
         "invalid": "This item could not be stored: invalid {{fields}}.",

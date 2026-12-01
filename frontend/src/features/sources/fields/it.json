@@ -79,6 +79,20 @@
       }
     }
   },
+  "email": {
+    "config": {
+      "allowed_senders": {
+        "title": "Mittenti autorizzati",
+        "help": "Indirizzi che possono scrivere all'indirizzo di cattura, o interi domini scritti come *@example.com. Lascia vuoto per accettare posta da chiunque conosca l'indirizzo."
+      },
+      "unknown_senders": {
+        "title": "Altri mittenti",
+        "help": "Cosa succede alla posta di un mittente non in elenco: rifiutata, o tenuta al livello più alto del workspace (o in attesa di smistamento) finché una persona non la rivede."
+      }
+    },
+    "secrets": {},
+    "actions": {}
+  },
   "git": {
     "config": {
       "url": {

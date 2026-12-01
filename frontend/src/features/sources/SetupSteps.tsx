@@ -44,6 +44,7 @@ import type { FieldError, FieldSpec, FormValues } from './formModel'
 import type { Basics, StepId } from './SetupPage'
 import { StepFrame } from './SetupPage'
 import { AudiencePanel } from './target'
+import { CAPTURE_CONNECTOR, CaptureAddressSection } from './CaptureAddress'
 
 // --- Connect: credentials, settings and the check -------------------------------
 
@@ -823,6 +824,9 @@ export function DoneStep({
           connector={connector}
           heading={pull ? t('webhook.titleOptional') : t('webhook.title')}
         />
+      ) : null}
+      {connector.key === CAPTURE_CONNECTOR ? (
+        <CaptureAddressSection connection={connection} />
       ) : null}
       <div className="flex flex-wrap gap-2 border-t border-border pt-5">
         <Button asChild variant="primary">

@@ -79,6 +79,20 @@
       }
     }
   },
+  "email": {
+    "config": {
+      "allowed_senders": {
+        "title": "Allowed senders",
+        "help": "Addresses that may send to the capture address, or whole domains written as *@example.com. Leave empty to accept mail from anyone who knows the address."
+      },
+      "unknown_senders": {
+        "title": "Other senders",
+        "help": "What happens to mail from a sender not in the list: refused, or held at the top level of the workspace (or waiting unrouted) until a person reviews it."
+      }
+    },
+    "secrets": {},
+    "actions": {}
+  },
   "git": {
     "config": {
       "url": {
