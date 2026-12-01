@@ -220,6 +220,7 @@
     "alreadyProjectMember": "Questa persona fa già parte del progetto.",
     "notWorkspaceMember": "Questa persona non fa più parte dello spazio di lavoro. Ricarica la pagina.",
     "lastInstanceAdmin": "L'istanza ha bisogno di almeno un amministratore attivo. Prima rendi amministratore dell'istanza qualcun altro.",
+    "calendarAlreadyActive": "Esiste già un link al calendario. Rigeneralo se ti serve una nuova copia.",
     "embeddingProvider": "I modelli per la ricerca funzionano solo con un fornitore compatibile con OpenAI.",
     "jobNotFailed": "Questa attività non è più in errore: nel frattempo è stata riprovata o rimossa. Ricarica la pagina.",
     "tokenReadOnly": "Questo token di accesso può solo leggere. Per fare modifiche usa un token di lettura e scrittura.",

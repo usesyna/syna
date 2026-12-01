@@ -220,6 +220,7 @@
     "alreadyProjectMember": "This person is already a member of the project.",
     "notWorkspaceMember": "This person isn't a member of the workspace any more. Reload the page.",
     "lastInstanceAdmin": "The instance needs at least one active instance admin. Make someone else an instance admin first.",
+    "calendarAlreadyActive": "A calendar link already exists. Regenerate it if you need a new copy.",
     "embeddingProvider": "Search models only work with an OpenAI-compatible provider.",
     "jobNotFailed": "This job is no longer failed: it was retried or removed in the meantime. Reload the page.",
     "tokenReadOnly": "This access token can only read. Use a read-write token to make changes.",

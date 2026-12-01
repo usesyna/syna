@@ -68,6 +68,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'project_member.not_workspace_member': 'notWorkspaceMember',
   'project_template.part': 'projectTemplatePart',
   'user.last_instance_admin': 'lastInstanceAdmin',
+  'calendar.already_active': 'calendarAlreadyActive',
   'models.embedding_provider': 'embeddingProvider',
   'job.not_found': 'jobNotFailed',
   'attachment.too_large': 'tooLarge',
@@ -172,6 +173,7 @@ type ErrorKey =
   | 'notWorkspaceMember'
   | 'projectTemplatePart'
   | 'lastInstanceAdmin'
+  | 'calendarAlreadyActive'
   | 'embeddingProvider'
   | 'jobNotFailed'
   | 'tokenReadOnly'
