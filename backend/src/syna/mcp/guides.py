@@ -43,8 +43,6 @@ logger = logging.getLogger(__name__)
 
 # Without a call in a project for this long, the next one brings its guide again.
 SESSION_IDLE = 3600.0
-# Guides one result brings at most; the others come with the next results.
-MAX_PER_RESULT = 3
 
 
 def instructions(fixed: str, guide: str) -> str:
@@ -87,11 +85,6 @@ class Deliveries:
         if not guide.markdown:
             return sent is not None and sent[1] != ""
         return reader.session_id is None or sent is None or sent[1] != guide.markdown
-
-    def last_sent(self, reader: Reader, guide: Guide) -> float:
-        assert guide.project_id is not None
-        sent = self._recent(reader, guide.project_id)
-        return sent[0] if sent is not None else 0.0
 
     def note(self, reader: Reader, guide: Guide) -> None:
         """Remember that ``reader`` works in the project of ``guide`` and was sent it."""
@@ -171,19 +164,17 @@ async def collect(
 
 
 def deliver(reader: Reader, found: Sequence[Guide], given: Sequence[Guide] = ()) -> list[Guide]:
-    """The guides of ``found`` to send ``reader`` now, those it waited for longest first;
-    ``given`` were sent already (``get_agent_guide``)."""
+    """The guides of ``found`` to send ``reader`` now, the notices of withdrawn ones last;
+    ``given`` were sent already (``get_agent_guide``). Every project of the result that is
+    due brings its guide: an agent never holds a hit without the guide of its project."""
     for guide in given:
         if guide.project_id is not None:
             deliveries.note(reader, guide)
     due = [guide for guide in found if deliveries.due(reader, guide)]
-    due.sort(key=lambda guide: deliveries.last_sent(reader, guide))
-    withdrawn = [guide for guide in due if not guide.markdown]
-    # The others are left to the next results: not noted as sent.
-    sent = [guide for guide in due if guide.markdown][:MAX_PER_RESULT] + withdrawn
-    for guide in sent:
+    due.sort(key=lambda guide: not guide.markdown)
+    for guide in due:
         deliveries.note(reader, guide)
-    return sent
+    return due
 
 
 class GetAgentGuide(Arguments):

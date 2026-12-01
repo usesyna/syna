@@ -284,6 +284,13 @@ def test_a_session_gets_a_guide_once_and_each_session_its_own() -> None:
     assert deliver(first, [changed]) == []
 
 
+def test_every_project_of_a_result_brings_its_guide() -> None:
+    session = Reader(uuid.uuid4(), "one")
+    found = [Guide(f"Guide {n}", uuid.uuid4(), f"Project {n}") for n in range(6)]
+    assert deliver(session, found) == found
+    assert deliver(session, found) == []
+
+
 def test_a_withdrawn_guide_is_announced_to_who_had_it() -> None:
     holder, project = uuid.uuid4(), uuid.uuid4()
     session, other = Reader(holder, "one"), Reader(holder, "two")
