@@ -373,6 +373,8 @@ class AutomationPublication(Base):
     # [[text, [source ids]], ...], as the run wrote them.
     statements: Mapped[list[Any]] = mapped_column(JSONB)
     input_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid))
+    # The items the run read itself, without what they derive from (in ``input_ids``).
+    read_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid))
     provenance: Mapped[list[Any]] = mapped_column(JSONB)
     state: Mapped[PublicationState] = mapped_column(
         string_enum(PublicationState, "state"), server_default=text("'pending'")

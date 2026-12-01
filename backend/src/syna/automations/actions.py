@@ -1723,6 +1723,7 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
             since=since,
             conversation_id=channel.id,
             statements=statements,
+            read_ids=[item.id for item in changed],
             input_ids=inputs,
             provenance=frozen,
         )
@@ -1962,7 +1963,7 @@ async def digest(ctx: RunContext) -> None:
         inputs = [item.id for item in changed]
         if drafted is not None:
             assert page is not None
-            await _prepare_page_draft(ctx, page, scope, statements, *drafted, since)
+            await _prepare_page_draft(ctx, page, scope, statements, inputs, *drafted, since)
             continue
         if binding is None:
             ctx.written += 1
@@ -1976,13 +1977,14 @@ async def _prepare_page_draft(
     page: Page,
     scope: PageScope,
     statements: list[tuple[str, list[uuid.UUID]]],
+    read: list[uuid.UUID],
     inputs: list[uuid.UUID],
     provenance: list[dict[str, Any]],
     since: datetime,
 ) -> None:
     """A digest for a page, kept for its approver while every reader of the page reads it
-    and what it was derived from (as a channel's digest is): ``inputs`` and
-    ``provenance``, as they were when it was read."""
+    and what it was derived from (as a channel's digest is): ``read`` and what it derives
+    from, ``inputs``, with ``provenance``, as they were when it was read."""
     from syna.ask.provenance import Place, Provenance, check_target
     from syna.automations import publications
 
@@ -2000,6 +2002,7 @@ async def _prepare_page_draft(
         since=since,
         page_id=page.id,
         statements=statements,
+        read_ids=read,
         input_ids=inputs,
         provenance=provenance,
     )

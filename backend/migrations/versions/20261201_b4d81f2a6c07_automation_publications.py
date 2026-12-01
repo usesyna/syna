@@ -31,6 +31,7 @@ def upgrade() -> None:
         sa.Column("title", sa.String(length=120), nullable=False),
         sa.Column("statements", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("input_ids", sa.ARRAY(sa.Uuid()), nullable=False),
+        sa.Column("read_ids", sa.ARRAY(sa.Uuid()), nullable=False),
         sa.Column("provenance", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column(
             "state",

@@ -852,6 +852,32 @@ async def test_a_replacing_page_draft_keeps_what_the_waiting_one_told_beyond_its
     assert {str(first.id), str(second.id)} <= cited
 
 
+async def test_a_replacing_draft_does_not_tell_what_the_waiting_one_only_derived_from(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.admin, world.general, "Customer page")
+    rule = await page_rule(world, page, world.editor, max_items=1)
+    upstream, fact = await derived_fact(db, world)
+    async with SessionLocal() as session:
+        # The note the fact derives from changed too, before it.
+        await session.execute(
+            update(MemoryItem)
+            .where(MemoryItem.id == upstream.id)
+            .values(updated_at=datetime.now(UTC) - timedelta(hours=1))
+        )
+        await session.commit()
+    await run(world.admin, rule)
+    await run(world.admin, rule)
+
+    first, waiting = await drafts(rule)
+    assert first.state is PublicationState.REPLACED
+    assert waiting.read_ids == [fact.id]
+    assert upstream.id in waiting.input_ids
+    cited = {item for _, sources in waiting.statements for item in sources}
+    assert cited == {str(fact.id)}
+
+
 async def test_a_draft_whose_destination_is_out_of_reach_names_nothing_but_can_be_rejected(
     world: World, db: AsyncSession
 ) -> None:

@@ -134,6 +134,7 @@ async def prepare(
     *,
     target: Literal["page", "channel"],
     statements: list[tuple[str, list[uuid.UUID]]],
+    read_ids: list[uuid.UUID],
     input_ids: list[uuid.UUID],
     provenance: list[dict[str, Any]],
     title: str,
@@ -144,7 +145,8 @@ async def prepare(
     """Keep what a run would have published as a draft for the rule's approver.
 
     ``title`` names the draft: the heading of a message, the title of a page; ``since``
-    is where what it tells starts (:func:`window_start`).
+    is where what it tells starts (:func:`window_start`). ``read_ids`` are the items the
+    run read, ``input_ids`` those and what they derive from.
 
     ``ctx`` is the run (``actions.RunContext``), holding :func:`serialize`; the draft of
     the rule still waiting is replaced by this one.
@@ -179,6 +181,7 @@ async def prepare(
         conversation_id=conversation_id,
         title=title[:120],
         statements=[[text, [str(item) for item in cited]] for text, cited in statements],
+        read_ids=list(read_ids),
         input_ids=list(input_ids),
         provenance=provenance,
         window_start=since,
@@ -217,9 +220,10 @@ async def window_start(session: AsyncSession, rule_id: uuid.UUID) -> datetime | 
 
 
 async def waiting_inputs(session: AsyncSession, rule_id: uuid.UUID) -> set[uuid.UUID]:
-    """What the draft still waiting was prepared from: what replaces it reads it again."""
+    """What the run of the draft still waiting read itself: what replaces it reads it again.
+    What that derives from is not read again: it is not what the draft tells."""
     inputs = await session.scalar(
-        select(AutomationPublication.input_ids).where(
+        select(AutomationPublication.read_ids).where(
             AutomationPublication.rule_id == rule_id,
             AutomationPublication.state == PublicationState.PENDING,
         )
