@@ -1147,16 +1147,21 @@ async def run_action(
 
     The single entry point for the interface, automations and MCP. The caller
     must see the connection (so read at its level; the owner for a personal
-    one) and edit its target project. An action that changes an existing
-    object also needs a caller who can read the item imported for it (see
-    :func:`_require_target`); that item stays locked until the caller commits,
+    one; an instance admin for an instance connection) and edit its default
+    project, when it has one. An action that changes an existing object also
+    needs a caller who can read the item imported for it and edit the project
+    that item is in, wherever a rule filed it (see :func:`_require_target`);
+    that item stays locked until the caller commits,
     and the source has ``ACTION_TIMEOUT_SECONDS`` to finish. Every attempt that
     reaches the connector is audited (``connection.run_action``); a failure
     raises ``ConnectionFailure`` carrying the problem, after the failure event is
     emitted, so the caller commits before letting it through.
     """
     connection = await get_connection(session, principal, connection_id, lock=True)
-    await permissions.require_project_access(session, principal, connection.project_id, Role.EDITOR)
+    if connection.project_id is not None:
+        await permissions.require_project_access(
+            session, principal, connection.project_id, Role.EDITOR
+        )
     if connection.state not in (ConnectionState.ACTIVE, ConnectionState.ERROR):
         raise _conflict("Actions are available once the connection is active")
     connector = registry.get_connector(connection.connector_key)
@@ -1234,10 +1239,13 @@ async def _require_target(
     connection: Connection,
     targets: Sequence[Target],
 ) -> None:
-    """The object an action changes must be an item of this connection the caller reads.
+    """The object an action changes must be an item of this connection the caller reads,
+    in a project the caller edits: routing may have filed it far from the connection's
+    own project, where the caller may only read.
 
     Not imported and not readable are the same answer, given before the source
-    is asked anything, so an action never reveals what the caller cannot see.
+    is asked anything, so an action never reveals what the caller cannot see; an item
+    the caller reads but may not change is refused as such.
     The matched items are locked (``FOR SHARE``) before they are checked and stay
     locked until the caller's transaction ends: a raise of their level waiting
     for the lock is applied after the action, and one that got there first is
@@ -1260,9 +1268,10 @@ async def _require_target(
         raise _target_not_found()
     for item_id in found:
         try:
-            await memory_access.get_readable(session, principal, item_id)
+            item = await memory_access.get_readable(session, principal, item_id)
         except ItemNotFound:
             raise _target_not_found() from None
+        await permissions.require_project_access(session, principal, item.project_id, Role.EDITOR)
 
 
 # --- Items the source no longer restricts -----------------------------------

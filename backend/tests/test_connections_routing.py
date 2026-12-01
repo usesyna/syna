@@ -702,6 +702,28 @@ async def test_writers_of_one_item_take_turns(db: AsyncSession, world: World, mo
     assert set(await held(db)) == {"1"}
 
 
+async def test_an_action_on_a_routed_item_needs_an_editor_of_the_project_it_is_in(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",)), item(2)]]))
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    await sync(connection_id)
+    url = f"/connections/{connection_id}/actions/comment"
+
+    # The editor of Acme reads the item filed in Other, where they are a viewer.
+    response = await world.editor.client.post(url, json={"input": {"item": "1", "text": "Hi"}})
+    assert response.status_code == 403, response.text
+    assert scenario.actions_run == []
+    response = await world.editor.client.post(url, json={"input": {"item": "2", "text": "Hi"}})
+    assert response.status_code == 200, response.text
+    response = await world.owner.client.post(url, json={"input": {"item": "1", "text": "Hi"}})
+    assert response.status_code == 200, response.text
+    assert scenario.actions_run == ["comment on 2", "comment on 1"]
+
+
 # --- Who decides ------------------------------------------------------------
 
 
