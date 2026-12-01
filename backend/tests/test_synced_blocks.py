@@ -181,7 +181,7 @@ async def test_readers_of_the_original_read_it_and_its_editors_change_it(
         assert answer.headers["cache-control"] == "private, no-store"
 
     listed_revisions = await world.editor.client.get(f"{url}/revisions")
-    revisions = listed_revisions.json()
+    revisions = listed_revisions.json()["revisions"]
     assert [revision["lines"] for revision in revisions] == [["One", "Two", "Three"], [SECRET]]
     # Nothing a reader is answered is kept for later, or for someone else.
     for answer in (listed_revisions, found, await world.editor.client.get(url)):
@@ -197,7 +197,7 @@ async def test_readers_of_the_original_read_it_and_its_editors_change_it(
     )
     assert (restored.json()["lines"], restored.json()["version"]) == ([SECRET], 3)
     # Newest first by the version each one is, whatever time their transactions began.
-    listed = (await world.editor.client.get(f"{url}/revisions")).json()
+    listed = (await world.editor.client.get(f"{url}/revisions")).json()["revisions"]
     assert [revision["version"] for revision in listed] == [3, 2, 1]
 
     # In the trash, the original takes the block with it.
@@ -324,11 +324,11 @@ async def test_revisions_keep_the_level_they_were_written_at(world: World, enabl
 
     # A reader below the former level reads the block and only what was written since.
     seen = await world.viewer.client.get(f"{url}/revisions")
-    assert [revision["lines"] for revision in seen.json()] == [["Open to all"]]
+    assert [revision["lines"] for revision in seen.json()["revisions"]] == [["Open to all"]]
     assert SECRET not in seen.text
 
     # The earlier content is not written back below the level it was written at.
-    revisions = (await world.editor.client.get(f"{url}/revisions")).json()
+    revisions = (await world.editor.client.get(f"{url}/revisions")).json()["revisions"]
     assert [revision["version"] for revision in revisions] == [2, 1]
     refused = await world.editor.client.post(
         f"{url}/revisions/{revisions[1]['id']}/restore", json={"base_version": 2}
@@ -340,6 +340,32 @@ async def test_revisions_keep_the_level_they_were_written_at(world: World, enabl
         f"{url}/revisions/{revisions[1]['id']}/restore", json={"base_version": 2}
     )
     assert hidden.status_code in (403, 404)
+
+
+async def test_history_tells_the_version_now_when_the_newest_is_out_of_reach(
+    world: World, enabled: None
+) -> None:
+    origin = await create(world.admin, world.general, "Launch status", level_rank=10)
+    block = await make(world.admin, origin["id"], lines=["Open"])
+    url = f"/synced-blocks/{block['id']}"
+    await level(world.admin, origin["id"], 20)
+    changed = await world.admin.client.put(
+        url, json={"title": "Status", "lines": [SECRET], "base_version": 1}
+    )
+    assert changed.status_code == 200, changed.text
+    await level(world.admin, origin["id"], 10)
+
+    # The editor reads the block now, not the change written above their clearance.
+    history = (await world.editor.client.get(f"{url}/revisions")).json()
+    assert history["version"] == 2
+    assert [revision["version"] for revision in history["revisions"]] == [1]
+    assert SECRET not in str(history)
+    restored = await world.editor.client.post(
+        f"{url}/revisions/{history['revisions'][0]['id']}/restore",
+        json={"base_version": history["version"]},
+    )
+    assert restored.status_code == 200, restored.text
+    assert (restored.json()["lines"], restored.json()["version"]) == (["Open"], 3)
 
 
 async def test_a_change_waits_for_a_move_or_trash_of_the_original_and_sees_it(
@@ -639,7 +665,7 @@ async def test_blocks_of_text_become_a_synced_block_in_their_place(
     blocks = document.top_level_nodes(await stored_json(db, page["id"]))
     assert [node["attrs"]["id"] for node in blocks] == ["before", created["container_id"], "after"]
     revisions = await world.editor.client.get(f"/synced-blocks/{created['block']['id']}/revisions")
-    assert [revision["version"] for revision in revisions.json()] == [1]
+    assert [revision["version"] for revision in revisions.json()["revisions"]] == [1]
 
     # Anything but text stays a block of the page.
     image = {
@@ -685,7 +711,7 @@ async def test_a_change_waiting_for_a_sign_out_is_refused(world: World, enabled:
     origin = await create(world.editor, world.general, "Launch status", level_rank=10)
     block = await make(world.editor, origin["id"])
     url = f"/synced-blocks/{block['id']}"
-    revision = (await world.editor.client.get(f"{url}/revisions")).json()[0]
+    revision = (await world.editor.client.get(f"{url}/revisions")).json()["revisions"][0]
     for path, body in (
         (url, {"title": "Status", "lines": ["Late"], "base_version": 1}),
         (f"{url}/revisions/{revision['id']}/restore", {"base_version": 1}),

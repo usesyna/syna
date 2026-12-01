@@ -132,6 +132,15 @@ class SyncedBlockRevisionOut(BaseModel):
     created_at: datetime
 
 
+class SyncedBlockHistory(BaseModel):
+    version: int = Field(
+        description="The version of the block now: the one a restore is made over, newer "
+        "than every revision listed when the newest were written at a level the caller "
+        "does not read."
+    )
+    revisions: list[SyncedBlockRevisionOut] = Field(description="Newest first.")
+
+
 class SyncedBlockDetach(BaseModel):
     allowed: bool
     reason: Literal["audience", "public", "original"] | None = Field(
@@ -244,25 +253,29 @@ async def update_synced_block(
 @router.get("/synced-blocks/{block_id}/revisions", responses=responses(404))
 async def list_synced_block_revisions(
     block_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
-) -> list[SyncedBlockRevisionOut]:
-    """The latest changes of the content, newest first."""
-    rows = await service.revisions(session, principal, block_id)
+) -> SyncedBlockHistory:
+    """The latest changes of the content the caller may read, newest first, with the
+    version of the block they were read at."""
+    version, rows = await service.revisions(session, principal, block_id)
     authors = {row.author_id for row in rows if row.author_id}
     names: dict[uuid.UUID, str] = {}
     if authors:
         found = await session.execute(select(User.id, User.name).where(User.id.in_(authors)))
         names = {row.id: row.name for row in found}
-    return [
-        SyncedBlockRevisionOut(
-            id=row.id,
-            version=row.version,
-            title=row.title,
-            lines=list(row.lines),
-            author_name=names.get(row.author_id) if row.author_id else None,
-            created_at=row.created_at,
-        )
-        for row in rows
-    ]
+    return SyncedBlockHistory(
+        version=version,
+        revisions=[
+            SyncedBlockRevisionOut(
+                id=row.id,
+                version=row.version,
+                title=row.title,
+                lines=list(row.lines),
+                author_name=names.get(row.author_id) if row.author_id else None,
+                created_at=row.created_at,
+            )
+            for row in rows
+        ],
+    )
 
 
 @router.post(

@@ -352,15 +352,17 @@ def _readable_revisions(principal: Principal, found: Found) -> Select[tuple[Sync
 
 async def revisions(
     session: AsyncSession, principal: Principal, block_id: uuid.UUID
-) -> list[SyncedBlockRevision]:
-    """The latest changes the caller may read, newest first."""
+) -> tuple[int, list[SyncedBlockRevision]]:
+    """The version of the block now, and the latest changes the caller may read, newest
+    first: the newest of them is not the version now when it was written at a level the
+    caller does not read."""
     found = await find(session, principal, block_id)
     rows = await session.scalars(
         _readable_revisions(principal, found)
         .order_by(SyncedBlockRevision.version.desc())
         .limit(MAX_REVISIONS)
     )
-    return list(rows)
+    return found.block.version, list(rows)
 
 
 async def shown_in(
