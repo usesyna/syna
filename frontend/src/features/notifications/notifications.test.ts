@@ -9,6 +9,7 @@ describe('kindOf', () => {
     expect(kindOf('mention')).toBe('mention')
     expect(kindOf('thread_reply')).toBe('thread_reply')
     expect(kindOf('claude_code_tasks')).toBe('claude_code_tasks')
+    expect(kindOf('meeting_prep')).toBe('meeting_prep')
     expect(kindOf('something_new')).toBe('other')
   })
 

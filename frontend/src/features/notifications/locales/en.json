@@ -193,7 +193,9 @@
     "page_made_private": "made a page you authored private",
     "page_made_private_place": "made a page you authored private",
     "assigned_row_due": "An assigned task is due",
-    "assigned_row_due_place": "“{{place}}” is due"
+    "assigned_row_due_place": "“{{place}}” is due",
+    "meeting_prep": "Your meeting prep is ready",
+    "meeting_prep_place": "Prep for “{{place}}” is ready: the meeting starts soon"
   },
   "unsubscribe": {
     "documentTitle": "Email notifications",

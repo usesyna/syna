@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   AtSign,
   BellPlus,
+  CalendarClock,
   Check,
   Clock3,
   CornerDownRight,
@@ -33,6 +34,7 @@ export const KNOWN = [
   'scheduled_message_failed',
   'page_verification_expired',
   'database_form_submission',
+  'meeting_prep',
 ] as const
 
 export type KnownKind = (typeof KNOWN)[number]
@@ -59,6 +61,7 @@ const ICONS: Record<KnownKind | 'other', LucideIcon> = {
   scheduled_message_failed: AlertTriangle,
   page_verification_expired: Clock3,
   database_form_submission: Check,
+  meeting_prep: CalendarClock,
   other: MessageSquare,
 }
 
