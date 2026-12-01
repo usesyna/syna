@@ -1006,6 +1006,36 @@ async def test_a_session_expiring_while_google_answers_keeps_nothing(
     assert google.refresh_tokens == {}
 
 
+async def test_a_session_expiring_while_its_google_account_is_waited_for_keeps_nothing(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    code, state = google.consent(await begin(world.editor.client))
+    # The session ends by the clock in a moment.
+    lifetime = 2
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == world.editor.id)
+        .values(expires_at=func.clock_timestamp() + timedelta(seconds=lifetime))
+    )
+    await db.commit()
+    started = time.monotonic()
+    async with SessionLocal() as other:
+        # Something else holds the Google account the connection names.
+        await accounts._lock_subject(other, oauth.project(), "google-subject-1")
+        finishing = asyncio.create_task(callback(world.editor.client, code, state))
+        try:
+            await wait_until_blocked(finishing)
+            assert not finishing.done()
+            await asyncio.sleep(lifetime + 0.2 - (time.monotonic() - started))
+        finally:
+            await other.rollback()
+    _, query = await finishing
+    assert query == {"google_error": "google.invalid_state"}
+    assert await db.scalar(select(GoogleAccount)) is None
+    # What Google issued is given back.
+    assert google.refresh_tokens == {}
+
+
 async def test_two_connections_at_once_leave_one_grant(
     db: AsyncSession, world: World, google: FakeGoogle
 ) -> None:
