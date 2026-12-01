@@ -2259,6 +2259,95 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/connections/{connection_id}/routing-rules': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Routing Rules
+     * @description The rules that choose where new items go, in the order they are tried.
+     *
+     *     The first rule that matches an item wins; what none takes goes to the connection's
+     *     own project, or waits unrouted when it has none.
+     */
+    get: operations['list_routing_rules']
+    put?: never
+    /**
+     * Create Routing Rule
+     * @description Add a rule after the others. It applies to items imported from now on, and waits
+     *     for an owner or admin of the target workspace unless you are one.
+     */
+    post: operations['create_routing_rule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/connections/{connection_id}/routing-rules/order': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /** Reorder Routing Rules */
+    put: operations['reorder_routing_rules']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/connections/{connection_id}/routing-rules/{rule_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Delete Routing Rule
+     * @description What the rule filed stays where it is.
+     */
+    delete: operations['delete_routing_rule']
+    options?: never
+    head?: never
+    /**
+     * Update Routing Rule
+     * @description Change a rule; you become its author and its target is checked again.
+     */
+    patch: operations['update_routing_rule']
+    trace?: never
+  }
+  '/api/v1/connections/{connection_id}/routing-rules/{rule_id}/accept': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Accept Routing Rule
+     * @description For owners and admins of the workspace a pending rule files into.
+     */
+    post: operations['accept_routing_rule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/connections/{connection_id}/runs': {
     parameters: {
       query?: never
@@ -9482,6 +9571,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/routing-rules': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Workspace Routing Rules
+     * @description For owners and admins: the rules of any connection that file into this workspace.
+     */
+    get: operations['list_workspace_routing_rules']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/rules': {
     parameters: {
       query?: never
@@ -12831,8 +12940,12 @@ export interface components {
        * @description Where items go. Default: the default project of the workspace.
        */
       project_id?: string | null
-      /** @description shared: created by a workspace admin for a project. personal: owned by the caller and visible to them only. */
-      scope: components['schemas']['ConnectionScope']
+      /**
+       * Scope
+       * @description shared: created by a workspace admin for a project. personal: owned by the caller and visible to them only.
+       * @enum {string}
+       */
+      scope: 'shared' | 'personal'
       /**
        * Secrets
        * @description Secret fields to set. They are never returned.
@@ -13066,7 +13179,7 @@ export interface components {
      * ConnectionScope
      * @enum {string}
      */
-    ConnectionScope: 'shared' | 'personal'
+    ConnectionScope: 'shared' | 'personal' | 'instance'
     /**
      * ConnectionState
      * @enum {string}
@@ -22131,6 +22244,178 @@ export interface components {
      * @enum {string}
      */
     Role: 'owner' | 'admin' | 'editor' | 'viewer' | 'guest'
+    /**
+     * RouteConditions
+     * @description What an item must have for a rule to take it.
+     *
+     *     Every condition given must hold; within one, any of its values will do. Values
+     *     ignore case and ``*`` stands for any text (``syna-*``). A rule without conditions
+     *     takes every item that reaches it.
+     */
+    RouteConditions: {
+      /**
+       * Authors
+       * @description The name or id of the author in the source: who opened an issue, who sent a mail.
+       */
+      authors: string[]
+      /**
+       * Fields
+       * @description A field the source describes the item with (repository, channel, mailbox, project...) and the values it may have.
+       */
+      fields: {
+        [key: string]: string[]
+      }
+      /**
+       * Item Types
+       * @description Any of these item types, such as issue or comment.
+       */
+      item_types: string[]
+      /**
+       * Labels
+       * @description Any of these labels.
+       */
+      labels: string[]
+      /**
+       * Text Contains
+       * @description In the title or the text, ignoring case; no wildcard.
+       */
+      text_contains: string | null
+    }
+    /**
+     * RouteConditions
+     * @description What an item must have for a rule to take it.
+     *
+     *     Every condition given must hold; within one, any of its values will do. Values
+     *     ignore case and ``*`` stands for any text (``syna-*``). A rule without conditions
+     *     takes every item that reaches it.
+     */
+    RouteConditionsInput: {
+      /**
+       * Authors
+       * @description The name or id of the author in the source: who opened an issue, who sent a mail.
+       */
+      authors?: string[]
+      /**
+       * Fields
+       * @description A field the source describes the item with (repository, channel, mailbox, project...) and the values it may have.
+       */
+      fields?: {
+        [key: string]: string[]
+      }
+      /**
+       * Item Types
+       * @description Any of these item types, such as issue or comment.
+       */
+      item_types?: string[]
+      /**
+       * Labels
+       * @description Any of these labels.
+       */
+      labels?: string[]
+      /**
+       * Text Contains
+       * @description In the title or the text, ignoring case; no wildcard.
+       */
+      text_contains?: string | null
+    }
+    /**
+     * RouteState
+     * @enum {string}
+     */
+    RouteState: 'active' | 'pending' | 'paused'
+    /** RoutingRuleCreate */
+    RoutingRuleCreate: {
+      conditions?: components['schemas']['RouteConditionsInput']
+      /**
+       * Level Rank
+       * @description Defaults to the project's level; never below the connection's own level.
+       */
+      level_rank?: number | null
+      /**
+       * Private
+       * @description Personal connections only: their owner alone reads what the rule files.
+       */
+      private?: boolean | null
+      /**
+       * Project Id
+       * Format: uuid
+       * @description A project you administer.
+       */
+      project_id: string
+    }
+    /** RoutingRuleOrder */
+    RoutingRuleOrder: {
+      /**
+       * Rule Ids
+       * @description Every rule of the connection, once.
+       */
+      rule_ids: string[]
+    }
+    /** RoutingRuleOut */
+    RoutingRuleOut: {
+      /** Accepted At */
+      accepted_at: string | null
+      /** Accepted By Id */
+      accepted_by_id: string | null
+      conditions: components['schemas']['RouteConditions']
+      /**
+       * Connection Id
+       * Format: uuid
+       */
+      connection_id: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Position
+       * @description Rules are tried in this order; the first that matches wins.
+       */
+      position: number
+      /** Private */
+      private: boolean
+      /**
+       * Project Id
+       * @description Null once the project is deleted.
+       */
+      project_id: string | null
+      /** @description active; pending until an owner or admin of the workspace accepts it; paused when its author can no longer file there. What a pending or paused rule takes waits unrouted. */
+      state: components['schemas']['RouteState']
+      /** State Message */
+      state_message: string | null
+      /** State Message Code */
+      state_message_code: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /** RoutingRuleUpdate */
+    RoutingRuleUpdate: {
+      conditions?: components['schemas']['RouteConditionsInput'] | null
+      /** Level Rank */
+      level_rank?: number | null
+      /** Private */
+      private?: boolean | null
+      /** Project Id */
+      project_id?: string | null
+    }
     /** RowAutomationChangeOut */
     RowAutomationChangeOut: {
       /** Can Change */
@@ -33439,6 +33724,304 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['ConnectionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_routing_rules: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RoutingRuleOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_routing_rule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RoutingRuleCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RoutingRuleOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  reorder_routing_rules: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RoutingRuleOrder']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RoutingRuleOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  delete_routing_rule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_routing_rule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RoutingRuleUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RoutingRuleOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  accept_routing_rule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RoutingRuleOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -57830,6 +58413,46 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_workspace_routing_rules: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RoutingRuleOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
         headers: {
           [name: string]: unknown
         }
