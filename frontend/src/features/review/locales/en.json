@@ -158,6 +158,11 @@
       "both": "both kept",
       "merge": "merged"
     },
+    "unavailable": {
+      "title": "This comparison isn’t available",
+      "body": "It may have been decided or changed since, or you can’t read both of its facts.",
+      "back": "Back to the queue"
+    },
     "inbox": {
       "title": "Contradictions to review",
       "open": "Open the comparison",

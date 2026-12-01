@@ -202,3 +202,41 @@ it('lists every pair loaded, past the first page', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Load the next ones' }))
   expect(await screen.findByRole('button', { name: /Statement 21\./ })).toBeVisible()
 })
+
+it('opens the pair a link names even beyond the loaded queue, never another one', async () => {
+  await i18n.changeLanguage('en')
+  const named = {
+    ...pair,
+    id: 'named',
+    facts: [
+      fact('office', 'The office opens at nine.', 'r9'),
+      fact('late', 'It opens at ten.', 'r10'),
+    ],
+  }
+  stubApi((_request, pathname) => {
+    if (pathname === '/api/v1/memory/contradictions') {
+      return Response.json({ items: [pair], next_cursor: 'next' })
+    }
+    if (pathname === '/api/v1/memory/contradictions/named') return Response.json(named)
+    if (pathname === '/api/v1/memory/contradictions/gone') {
+      return Response.json(
+        { detail: 'Contradiction not found', code: 'contradiction.not_found' },
+        { status: 404 },
+      )
+    }
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  renderPage('/?case=named')
+  const first = await screen.findByRole('region', { name: 'Fact 1' })
+  expect(within(first).getByText('The office opens at nine.')).toBeVisible()
+  cleanup()
+
+  renderPage('/?case=gone')
+  expect(
+    await screen.findByRole('heading', { name: 'This comparison isn’t available' }),
+  ).toBeVisible()
+  expect(screen.queryByText('Farmacie Riunite pays at 30 days.')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /keep one fact/i })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Back to the queue' }))
+  expect(await screen.findByText('Farmacie Riunite pays at 30 days.')).toBeVisible()
+})

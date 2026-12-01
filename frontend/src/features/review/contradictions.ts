@@ -51,6 +51,20 @@ export function useContradictions(
   })
 }
 
+/** One pair the person can read, open or decided, wherever it is in the queue. */
+export function useContradiction(id: string | undefined) {
+  return useQuery({
+    queryKey: [...contradictionKeys.all, 'one', id ?? ''] as const,
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/memory/contradictions/{contradiction_id}', {
+          params: { path: { contradiction_id: id! } },
+        }),
+      ),
+    enabled: Boolean(id),
+  })
+}
+
 /** How many open contradictions the person can resolve, up to 100. */
 export function useContradictionCount(
   workspaceId: string | undefined,

@@ -39,6 +39,7 @@ import {
   contradictionKeys,
   resolveContradiction,
   statement,
+  useContradiction,
   useContradictions,
 } from './contradictions'
 import type { Contradiction, ContradictionDecision, Resolution } from './contradictions'
@@ -66,7 +67,14 @@ export function ContradictionsPage() {
   useScopedTitle(t('title'), t('contradictions.title'))
 
   const all = useMemo(() => queue.data?.pages.flatMap((page) => page.items) ?? [], [queue.data])
-  const current = all.find((item) => item.id === params.get('case')) ?? all[0]
+  // A pair named in the link is read on its own when the loaded queue does not hold it:
+  // never another pair in its place.
+  const caseId = params.get('case')
+  const listed = caseId ? all.find((item) => item.id === caseId) : undefined
+  const explicitId = caseId && queue.isSuccess && !listed ? caseId : undefined
+  const explicit = useContradiction(explicitId)
+  const current = caseId ? (listed ?? explicit.data) : all[0]
+  const unavailable = explicitId !== undefined && explicit.isError ? explicit.error : null
   const position = current ? all.indexOf(current) : -1
 
   function pick(id: string | null, view = history) {
@@ -109,10 +117,26 @@ export function ContradictionsPage() {
       </p>
 
       <div className="mt-6">
-        {queue.isPending ? (
+        {queue.isPending || (explicitId !== undefined && explicit.isPending) ? (
           <ReviewSkeleton />
         ) : queue.isError ? (
           <LoadError error={queue.error} onRetry={() => void queue.refetch()} />
+        ) : unavailable ? (
+          unavailable instanceof ApiError && unavailable.status === 404 ? (
+            <EmptyState
+              titleAs="h3"
+              title={t('contradictions.unavailable.title')}
+              description={t('contradictions.unavailable.body')}
+              actions={
+                <Button size="sm" onClick={() => pick(null)}>
+                  {t('contradictions.unavailable.back')}
+                </Button>
+              }
+              className="py-10"
+            />
+          ) : (
+            <LoadError error={unavailable} onRetry={() => void explicit.refetch()} />
+          )
         ) : current ? (
           <>
             <CaseView

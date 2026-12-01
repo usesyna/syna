@@ -158,6 +158,11 @@
       "both": "entrambi mantenuti",
       "merge": "uniti"
     },
+    "unavailable": {
+      "title": "Questo confronto non è disponibile",
+      "body": "Potrebbe essere stato deciso o modificato nel frattempo, oppure non puoi leggere entrambi i fatti.",
+      "back": "Torna all’elenco"
+    },
     "inbox": {
       "title": "Contrasti da rivedere",
       "open": "Apri il confronto",
