@@ -191,7 +191,7 @@ def to_markdown(
     def line(text: str, href: str) -> Json:
         return {
             "type": "paragraph",
-            "content": [{"type": "text", "text": text, "marks": [_link_mark(href)]}],
+            "content": [{"type": "text", "text": _one_line(text), "marks": [_link_mark(href)]}],
         }
 
     def link(node: Json) -> Json | None:
@@ -228,7 +228,7 @@ def to_markdown(
             href = memory_uri(target) if kind == "memory" else page_uri(target)
             return {
                 "type": "text",
-                "text": text,
+                "text": _one_line(text),
                 # End this link even if the next atom has the same target and marks.
                 "atom": True,
                 "marks": [*node.get("marks", []), _link_mark(href)],
@@ -312,6 +312,11 @@ def _keep_addresses(target: str, wiki: bool = False) -> str | Json | None:
     if not wiki and _block_of_address(target) is not None:
         return target.strip()
     return safe_link(target, wiki)
+
+
+def _one_line(text: str) -> str:
+    """A label on one line, so it stays a single Markdown link."""
+    return " ".join(text.split())
 
 
 def _link_mark(href: str) -> Json:
