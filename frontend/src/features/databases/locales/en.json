@@ -1013,6 +1013,7 @@
     "webhookProperties": "Properties of the row",
     "webhookHelp": "The ids of the row, its database and the rule always go. Add only what the receiver needs.",
     "webhookAdminOnly": "Only admins choose what rules send out of Syna.",
+    "webhookPreview": "Request of step {{step}}",
     "webhookFieldNames": {
       "rule_name": "Rule name",
       "kind": "Kind",

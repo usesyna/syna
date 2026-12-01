@@ -774,11 +774,24 @@ function DryPreview({ result, database }: { result: DryRun; database: Database }
                 )
               })}
               {row.actions
-                .filter((type) => type !== 'set_properties' && type !== 'fill_property')
+                .filter(
+                  (type) =>
+                    type !== 'set_properties' && type !== 'fill_property' && type !== 'webhook',
+                )
                 .map((type, i) => (
                   <span key={i}>{t(`automation.step.${type as RowStep['type']}`)}</span>
                 ))}
             </span>
+            {row.webhooks?.map((sent) => (
+              <details key={sent.step} className="min-w-0 sm:col-span-2">
+                <summary className="cursor-pointer text-xs text-fg-muted">
+                  {t('automation.webhookPreview', { step: sent.step + 1 })}
+                </summary>
+                <pre className="mt-1 max-h-60 overflow-auto rounded-md bg-subtle p-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
+                  {JSON.stringify(sent.payload, null, 2)}
+                </pre>
+              </details>
+            ))}
           </li>
         ))}
       </ul>
