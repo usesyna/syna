@@ -635,6 +635,21 @@ class Writer:
         await self._after_write(session, result, latest, restricted)
         return True
 
+    async def lock_waiting(
+        self, session: AsyncSession, waiting_id: uuid.UUID
+    ) -> UnroutedItem | None:
+        """An item that waits, locked like every writer of it locks it; None once gone."""
+        external_id = await session.scalar(
+            select(UnroutedItem.external_id).where(
+                UnroutedItem.id == waiting_id, UnroutedItem.connection_id == self.connection_id
+            )
+        )
+        if external_id is None:
+            return None
+        await self._lock_item(session, external_id)
+        held = await self._held(session, external_id)
+        return held if held is not None and held.id == waiting_id else None
+
     async def file_to(
         self, session: AsyncSession, external_id: str, destination: Destination
     ) -> MemoryItem | None:

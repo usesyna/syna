@@ -537,27 +537,36 @@ async def file_waiting_item(
     cleared for the level, never below the lowest one it may be filed at; what the
     source restricts goes to the top level. A private connection's item stays its
     owner's. Audited in the workspace.
+
+    The connection, then the item, are locked before anything is decided: a change of
+    the connection's level, privacy or rules, or another writer of the item, either
+    commits first and is seen, or waits for this.
     """
     permissions.ensure_browser_session(principal)
-    row = (
-        await session.execute(
-            select(UnroutedItem, Connection)
-            .join(Connection, Connection.id == UnroutedItem.connection_id)
-            .where(UnroutedItem.id == waiting_id)
-        )
-    ).one_or_none()
-    found = await _floors(session, principal, [tuple(row)] if row is not None else [])
-    if not found:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Item not found")
-    waiting = found[0]
+    not_found = HTTPException(status.HTTP_404_NOT_FOUND, "Item not found")
+    connection_id = await session.scalar(
+        select(UnroutedItem.connection_id).where(UnroutedItem.id == waiting_id)
+    )
+    if connection_id is None:
+        raise not_found
     # Like a delivery: a change of the connection's target or rules waits for this.
     connection = await session.scalar(
         select(Connection)
-        .where(Connection.id == waiting.connection.id)
+        .where(Connection.id == connection_id)
         .with_for_update(read=True)
         .execution_options(populate_existing=True)
     )
-    if connection is None or connection.state is ConnectionState.DISABLED:
+    if connection is None:
+        raise not_found
+    writer = await engine.Writer.of(session, connection, datetime.now(UTC))
+    # The rules are checked, and paused if need be, before the item is taken.
+    await writer.prepare(session)
+    row = await writer.lock_waiting(session, waiting_id)
+    found = await _floors(session, principal, [(row, connection)] if row is not None else [])
+    if not found:
+        raise not_found
+    waiting = found[0]
+    if connection.state is ConnectionState.DISABLED:
         raise HTTPException(status.HTTP_409_CONFLICT, "This connection is being removed")
     workspace_id = waiting.item.workspace_id
     access = await permissions.require_project_access(session, principal, project_id, Role.ADMIN)
@@ -581,7 +590,6 @@ async def file_waiting_item(
     audience_id = None
     if waiting.private:
         audience_id = await _owner_audience(session, connection, waiting.item, workspace_id)
-    writer = await engine.Writer.of(session, connection, datetime.now(UTC))
     item = await writer.file_to(
         session,
         waiting.item.external_id,

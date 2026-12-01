@@ -1576,6 +1576,39 @@ async def test_what_waits_keeps_the_level_it_was_held_at_once_its_rule_is_gone(
     assert response.json()["level_rank"] == 20
 
 
+async def test_filing_what_waits_decides_after_a_change_of_the_connection_it_waited_for(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
+    )
+    await set_state(db, rule, RouteState.PENDING)
+    await sync(connection_id)
+    waiting = (await held(db))["1"]
+    file = world.owner.client.post(
+        f"/unrouted-items/{waiting.id}/file",
+        json={"project_id": world.general, "level_rank": 10},
+    )
+    async with engine.SessionLocal() as holder:
+        # A change of the connection under way: it rises to 20.
+        await holder.execute(
+            select(Connection).where(Connection.id == connection_id).with_for_update()
+        )
+        task = asyncio.create_task(file)
+        await wait_for_waiters(1)
+        await holder.execute(
+            update(Connection).where(Connection.id == connection_id).values(level_rank=20)
+        )
+        await holder.commit()
+
+    response = await task
+
+    assert response.status_code == 422, response.text
+    assert await items_of(db, connection_id) == {}
+
+
 # --- Downgrade --------------------------------------------------------------
 
 
