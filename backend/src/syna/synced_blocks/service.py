@@ -120,9 +120,11 @@ async def _lock_source(session: AsyncSession, principal: Principal, source: Page
 async def _for_change(session: AsyncSession, principal: Principal, block_id: uuid.UUID) -> Found:
     """The block to change, checked again once its original is locked (:func:`_lock_source`),
     the block row last: nothing that would take the original from the caller runs between
-    the check and the commit of the change."""
+    the check and the commit of the change, a sign-out or a revoked token included."""
     found = await find(session, principal, block_id)
     _editable(found)
+    if not await _credential_holds(session, principal):
+        raise ApiError(401, "auth.required", "Not authenticated")
     # Read before the wait: the page read again after it is the same object, refreshed.
     project_id = found.source.page.project_id
     await _lock_source(session, principal, found.source.page)

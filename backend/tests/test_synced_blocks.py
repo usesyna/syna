@@ -5,9 +5,10 @@ import uuid
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.auth.models import UserSession
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.mcp import content as mcp_content
@@ -627,3 +628,44 @@ async def test_a_change_refuses_when_the_original_moved_while_it_waited(
     response = await save
     assert (response.status_code, response.json()["code"]) == (409, "synced_block.source_moved")
     assert (await world.editor.client.get(url)).json()["lines"] == [SECRET]
+
+
+async def test_a_change_waiting_for_a_sign_out_is_refused(world: World, enabled: None) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=10)
+    block = await make(world.editor, origin["id"])
+    url = f"/synced-blocks/{block['id']}"
+    revision = (await world.editor.client.get(f"{url}/revisions")).json()[0]
+    for path, body in (
+        (url, {"title": "Status", "lines": ["Late"], "base_version": 1}),
+        (f"{url}/revisions/{revision['id']}/restore", {"base_version": 1}),
+    ):
+        async with SessionLocal() as other:
+            # Who signs out holds the session until it is gone.
+            await other.execute(
+                select(UserSession.id)
+                .where(UserSession.user_id == world.editor.id)
+                .with_for_update()
+            )
+            method = world.editor.client.put if path == url else world.editor.client.post
+            save = asyncio.create_task(method(path, json=body))
+            await asyncio.sleep(0.5)
+            sessions = await other.scalars(
+                select(UserSession).where(UserSession.user_id == world.editor.id)
+            )
+            kept = [(row.id, row.token_hash, row.expires_at) for row in sessions]
+            await other.execute(delete(UserSession).where(UserSession.user_id == world.editor.id))
+            await other.commit()
+        response = await save
+        assert response.status_code == 401, response.text
+        async with SessionLocal() as restore_session:
+            for session_id, token_hash, expires_at in kept:
+                restore_session.add(
+                    UserSession(
+                        id=session_id,
+                        user_id=world.editor.id,
+                        token_hash=token_hash,
+                        expires_at=expires_at,
+                    )
+                )
+            await restore_session.commit()
+    assert (await world.editor.client.get(url)).json()["version"] == 1
