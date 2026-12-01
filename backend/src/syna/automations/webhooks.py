@@ -36,9 +36,13 @@ What goes out
 * Ids, and only the fields the rule chose.
 * Nothing of an item above the webhook's level, outside its project, or of a
   private audience: the run counts it as ``skipped: confidentiality``.
-* Rules that send to a webhook are created, changed and owned by admins. The
-  owner's access is checked again on every attempt, with the item as it is then:
-  what may no longer go out is dropped with its content.
+* Rules that send to a webhook are created, changed and owned by admins, and run
+  on their event only (never on demand). On every attempt, under locks that make
+  a revocation wait for the request, the owner must still be an admin who reads
+  the item, the rule unchanged, and what was recorded what the item (and row)
+  gives now, at a level the webhook and the owner still reach: otherwise the
+  delivery is dropped with its content.
+* The address of a webhook stays out of the server's logs but for its host.
 
 Sending: through ``syna.net`` (https on public addresses, unless the operator
 allows the host in ``SYNA_CONNECTOR_ALLOWED_HOSTS``; no redirects), the answer's
