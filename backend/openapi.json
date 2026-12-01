@@ -7682,8 +7682,17 @@
         "type": "object"
       },
       "ConnectionAudienceOut": {
-        "description": "Who will be able to read what the connection imports.",
+        "description": "Who will be able to read what the connection imports, where one target sends it.",
         "properties": {
+          "applies_to": {
+            "description": "default: what no routing rule takes, sent to the connection's own project. rule: what the rule `rule_id` takes.",
+            "enum": [
+              "default",
+              "rule"
+            ],
+            "title": "Applies To",
+            "type": "string"
+          },
           "by_clearance": {
             "items": {
               "$ref": "#/components/schemas/AudienceClearanceCount"
@@ -7725,6 +7734,18 @@
             "title": "Restricted Total",
             "type": "integer"
           },
+          "rule_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Id"
+          },
           "sentence": {
             "title": "Sentence",
             "type": "string"
@@ -7732,9 +7753,17 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
           }
         },
         "required": [
+          "applies_to",
+          "rule_id",
+          "workspace_id",
           "project_id",
           "level_rank",
           "private",
@@ -7990,8 +8019,16 @@
             "type": "string"
           },
           "level_rank": {
-            "title": "Level Rank",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when project_id is.",
+            "title": "Level Rank"
           },
           "name": {
             "title": "Name",
@@ -8015,9 +8052,17 @@
             "type": "boolean"
           },
           "project_id": {
-            "format": "uuid",
-            "title": "Project Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where what no routing rule takes goes. Null only for an instance connection without a default project: such items wait, unrouted, in its workspace.",
+            "title": "Project Id"
           },
           "scope": {
             "$ref": "#/components/schemas/ConnectionScope"
@@ -14884,6 +14929,31 @@
         "title": "FileUsage",
         "type": "object"
       },
+      "FiledItemOut": {
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "project_id",
+          "level_rank"
+        ],
+        "title": "FiledItemOut",
+        "type": "object"
+      },
       "FilesSummary": {
         "properties": {
           "copies": {
@@ -18896,6 +18966,94 @@
           "expires_at"
         ],
         "title": "InstallPreview",
+        "type": "object"
+      },
+      "InstanceConnectionCreate": {
+        "properties": {
+          "config": {
+            "additionalProperties": true,
+            "description": "Validated by the connector.",
+            "title": "Config",
+            "type": "object"
+          },
+          "connector": {
+            "description": "Key of an installed connector.",
+            "title": "Connector",
+            "type": "string"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Level of the default project's items. Default: its level.",
+            "title": "Level Rank"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional default project in the fallback workspace.",
+            "title": "Project Id"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "maxLength": 10000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "Secret fields to set. They are never returned.",
+            "title": "Secrets",
+            "type": "object"
+          },
+          "sync_interval_minutes": {
+            "anyOf": [
+              {
+                "maximum": 10080.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sync Interval Minutes"
+          },
+          "workspace_id": {
+            "description": "The fallback workspace, one you administer: what no routing rule takes waits there, unrouted, unless a default project is given.",
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector",
+          "name",
+          "workspace_id"
+        ],
+        "title": "InstanceConnectionCreate",
         "type": "object"
       },
       "InstanceInfo": {
@@ -30739,6 +30897,45 @@
         "title": "RouteState",
         "type": "string"
       },
+      "RoutingPreviewOut": {
+        "description": "How the conditions fare on the latest items of the connection the caller reads.",
+        "properties": {
+          "checked": {
+            "description": "Items looked at: the latest the caller can read.",
+            "title": "Checked",
+            "type": "integer"
+          },
+          "examples": {
+            "description": "Titles of a few items they take.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Examples",
+            "type": "array"
+          },
+          "matched": {
+            "description": "Those the conditions take.",
+            "title": "Matched",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checked",
+          "matched",
+          "examples"
+        ],
+        "title": "RoutingPreviewOut",
+        "type": "object"
+      },
+      "RoutingPreviewRequest": {
+        "properties": {
+          "conditions": {
+            "$ref": "#/components/schemas/RouteConditionsInput"
+          }
+        },
+        "title": "RoutingPreviewRequest",
+        "type": "object"
+      },
       "RoutingRuleCreate": {
         "properties": {
           "conditions": {
@@ -38090,6 +38287,150 @@
           "lifted_at"
         ],
         "title": "UnrestrictedItemOut",
+        "type": "object"
+      },
+      "UnroutedItemFile": {
+        "properties": {
+          "level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to the project's level, never below the item's lowest level.",
+            "title": "Level Rank"
+          },
+          "project_id": {
+            "description": "A project you administer in the workspace where the item waits.",
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "title": "UnroutedItemFile",
+        "type": "object"
+      },
+      "UnroutedItemOut": {
+        "description": "An item of a connection that waits, outside the memory, to be filed.",
+        "properties": {
+          "awaiting_parent": {
+            "description": "It waits for its parent to be imported.",
+            "title": "Awaiting Parent",
+            "type": "boolean"
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "connection_name": {
+            "title": "Connection Name",
+            "type": "string"
+          },
+          "connector": {
+            "title": "Connector",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "external_id": {
+            "title": "External Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "min_level_rank": {
+            "description": "The lowest level it may be filed at.",
+            "title": "Min Level Rank",
+            "type": "integer"
+          },
+          "restricted": {
+            "description": "The source restricts it: filed at the top level.",
+            "title": "Restricted",
+            "type": "boolean"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pending or paused rule that took it; null when no rule did.",
+            "title": "Rule Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "workspace_id": {
+            "description": "Where it waits; it is filed there or nowhere.",
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "connection_id",
+          "connection_name",
+          "connector",
+          "workspace_id",
+          "rule_id",
+          "external_id",
+          "type",
+          "title",
+          "url",
+          "restricted",
+          "awaiting_parent",
+          "min_level_rank",
+          "created_at",
+          "last_seen_at"
+        ],
+        "title": "UnroutedItemOut",
         "type": "object"
       },
       "UploadedToCell": {
@@ -51314,6 +51655,88 @@
         ]
       }
     },
+    "/api/v1/connections/{connection_id}/routing-rules/preview": {
+      "post": {
+        "description": "How conditions fare on the latest items of the connection you can read, before\nsaving a rule: a rule that would take none of them is worth a second look.",
+        "operationId": "preview_routing_conditions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Preview Routing Conditions",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/api/v1/connections/{connection_id}/routing-rules/{rule_id}": {
       "delete": {
         "description": "What the rule filed stays where it is.",
@@ -51556,6 +51979,78 @@
           }
         ],
         "summary": "Accept Routing Rule",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/connections/{connection_id}/routing-rules/{rule_id}/audience": {
+      "get": {
+        "description": "Who reads what the rule files, for those who can open its project.",
+        "operationId": "preview_routing_rule_audience",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionAudienceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Preview Routing Rule Audience",
         "tags": [
           "connections"
         ]
@@ -51944,6 +52439,72 @@
           }
         ],
         "summary": "Keep Restricted Item",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/connections/{connection_id}/unrouted-items": {
+      "get": {
+        "description": "Items of this connection waiting for a destination, in the workspaces where the\ncaller could file them. Results depend on your access.",
+        "operationId": "list_connection_unrouted_items",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UnroutedItemOut"
+                  },
+                  "title": "Response List Connection Unrouted Items",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Connection Unrouted Items",
         "tags": [
           "connections"
         ]
@@ -62770,6 +63331,118 @@
         "summary": "List Instance Audit Events",
         "tags": [
           "audit"
+        ]
+      }
+    },
+    "/api/v1/instance/connections": {
+      "get": {
+        "description": "For instance admins, in a browser session: the connections they manage for the whole\ninstance, whose routing rules file into any workspace.",
+        "operationId": "list_instance_connections",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConnectionOut"
+                  },
+                  "title": "Response List Instance Connections",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Instance Connections",
+        "tags": [
+          "connections"
+        ]
+      },
+      "post": {
+        "description": "For instance admins, in a browser session: start the guided setup of an instance\nconnection, as a draft, with a fallback workspace they administer.",
+        "operationId": "create_instance_connection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceConnectionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Instance Connection",
+        "tags": [
+          "connections"
         ]
       }
     },
@@ -82360,6 +83033,88 @@
         ]
       }
     },
+    "/api/v1/unrouted-items/{unrouted_id}/file": {
+      "post": {
+        "description": "File an item that waits into a project of the workspace where it waits.",
+        "operationId": "file_unrouted_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "unrouted_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Unrouted Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnroutedItemFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiledItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "File Unrouted Item",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/api/v1/users/{user_id}/avatar": {
       "get": {
         "description": "The person's profile photo, for whoever sees them: the members of a workspace they\nshare, and a guest only the people of conversations the guest can read now. Anyone else,\nand a person without a photo, gets the same 404.",
@@ -91876,6 +92631,72 @@
         "summary": "List My Threads",
         "tags": [
           "messaging"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/unrouted-items": {
+      "get": {
+        "description": "For admins: items of any connection waiting in this workspace for a destination.\n\nOnly those the caller could file are listed. Results depend on your access.",
+        "operationId": "list_workspace_unrouted_items",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UnroutedItemOut"
+                  },
+                  "title": "Response List Workspace Unrouted Items",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Workspace Unrouted Items",
+        "tags": [
+          "connections"
         ]
       }
     },

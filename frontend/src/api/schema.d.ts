@@ -2304,6 +2304,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/connections/{connection_id}/routing-rules/preview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Preview Routing Conditions
+     * @description How conditions fare on the latest items of the connection you can read, before
+     *     saving a rule: a rule that would take none of them is worth a second look.
+     */
+    post: operations['preview_routing_conditions']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/connections/{connection_id}/routing-rules/{rule_id}': {
     parameters: {
       query?: never
@@ -2342,6 +2363,26 @@ export interface paths {
      * @description For owners and admins of the workspace a pending rule files into.
      */
     post: operations['accept_routing_rule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/connections/{connection_id}/routing-rules/{rule_id}/audience': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Preview Routing Rule Audience
+     * @description Who reads what the rule files, for those who can open its project.
+     */
+    get: operations['preview_routing_rule_audience']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -2448,6 +2489,27 @@ export interface paths {
      * @description Keep the item at the top level.
      */
     post: operations['keep_restricted_item']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/connections/{connection_id}/unrouted-items': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Connection Unrouted Items
+     * @description Items of this connection waiting for a destination, in the workspaces where the
+     *     caller could file them. Results depend on your access.
+     */
+    get: operations['list_connection_unrouted_items']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -4373,6 +4435,32 @@ export interface paths {
     get: operations['list_instance_audit_events']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/instance/connections': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Instance Connections
+     * @description For instance admins, in a browser session: the connections they manage for the whole
+     *     instance, whose routing rules file into any workspace.
+     */
+    get: operations['list_instance_connections']
+    put?: never
+    /**
+     * Create Instance Connection
+     * @description For instance admins, in a browser session: start the guided setup of an instance
+     *     connection, as a draft, with a fallback workspace they administer.
+     */
+    post: operations['create_instance_connection']
     delete?: never
     options?: never
     head?: never
@@ -8101,6 +8189,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/unrouted-items/{unrouted_id}/file': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * File Unrouted Item
+     * @description File an item that waits into a project of the workspace where it waits.
+     */
+    post: operations['file_unrouted_item']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/users/{user_id}/avatar': {
     parameters: {
       query?: never
@@ -9809,6 +9917,28 @@ export interface paths {
      *     unread counts. A thread of a conversation the caller cannot read now is not listed.
      */
     get: operations['list_my_threads']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/unrouted-items': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Workspace Unrouted Items
+     * @description For admins: items of any connection waiting in this workspace for a destination.
+     *
+     *     Only those the caller could file are listed. Results depend on your access.
+     */
+    get: operations['list_workspace_unrouted_items']
     put?: never
     post?: never
     delete?: never
@@ -12876,9 +13006,15 @@ export interface components {
     }
     /**
      * ConnectionAudienceOut
-     * @description Who will be able to read what the connection imports.
+     * @description Who will be able to read what the connection imports, where one target sends it.
      */
     ConnectionAudienceOut: {
+      /**
+       * Applies To
+       * @description default: what no routing rule takes, sent to the connection's own project. rule: what the rule `rule_id` takes.
+       * @enum {string}
+       */
+      applies_to: 'default' | 'rule'
       /** By Clearance */
       by_clearance: components['schemas']['AudienceClearanceCount'][]
       /** By Role */
@@ -12904,10 +13040,17 @@ export interface components {
        * @description How many people read those items.
        */
       restricted_total: number
+      /** Rule Id */
+      rule_id: string | null
       /** Sentence */
       sentence: string
       /** Total */
       total: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
     }
     /** ConnectionCreate */
     ConnectionCreate: {
@@ -13022,8 +13165,11 @@ export interface components {
        * Format: uuid
        */
       id: string
-      /** Level Rank */
-      level_rank: number
+      /**
+       * Level Rank
+       * @description Null when project_id is.
+       */
+      level_rank: number | null
       /** Name */
       name: string
       /** Owner Id */
@@ -13035,9 +13181,9 @@ export interface components {
       private: boolean
       /**
        * Project Id
-       * Format: uuid
+       * @description Where what no routing rule takes goes. Null only for an instance connection without a default project: such items wait, unrouted, in its workspace.
        */
-      project_id: string
+      project_id: string | null
       scope: components['schemas']['ConnectionScope']
       /**
        * Secrets
@@ -15797,6 +15943,21 @@ export interface components {
       /** @description The most recently updated of them. */
       first: components['schemas']['FilePageRef'] | null
     }
+    /** FiledItemOut */
+    FiledItemOut: {
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+    }
     /** FilesSummary */
     FilesSummary: {
       copies: components['schemas']['FileTotal']
@@ -17438,6 +17599,48 @@ export interface components {
       files: components['schemas']['InstallFile'][]
       /** Url */
       url: string | null
+    }
+    /** InstanceConnectionCreate */
+    InstanceConnectionCreate: {
+      /**
+       * Config
+       * @description Validated by the connector.
+       */
+      config?: {
+        [key: string]: unknown
+      }
+      /**
+       * Connector
+       * @description Key of an installed connector.
+       */
+      connector: string
+      /**
+       * Level Rank
+       * @description Level of the default project's items. Default: its level.
+       */
+      level_rank?: number | null
+      /** Name */
+      name: string
+      /**
+       * Project Id
+       * @description Optional default project in the fallback workspace.
+       */
+      project_id?: string | null
+      /**
+       * Secrets
+       * @description Secret fields to set. They are never returned.
+       */
+      secrets?: {
+        [key: string]: string | null
+      }
+      /** Sync Interval Minutes */
+      sync_interval_minutes?: number | null
+      /**
+       * Workspace Id
+       * Format: uuid
+       * @description The fallback workspace, one you administer: what no routing rule takes waits there, unrouted, unless a default project is given.
+       */
+      workspace_id: string
     }
     /** InstanceInfo */
     InstanceInfo: {
@@ -22323,6 +22526,31 @@ export interface components {
      * @enum {string}
      */
     RouteState: 'active' | 'pending' | 'paused'
+    /**
+     * RoutingPreviewOut
+     * @description How the conditions fare on the latest items of the connection the caller reads.
+     */
+    RoutingPreviewOut: {
+      /**
+       * Checked
+       * @description Items looked at: the latest the caller can read.
+       */
+      checked: number
+      /**
+       * Examples
+       * @description Titles of a few items they take.
+       */
+      examples: string[]
+      /**
+       * Matched
+       * @description Those the conditions take.
+       */
+      matched: number
+    }
+    /** RoutingPreviewRequest */
+    RoutingPreviewRequest: {
+      conditions?: components['schemas']['RouteConditionsInput']
+    }
     /** RoutingRuleCreate */
     RoutingRuleCreate: {
       conditions?: components['schemas']['RouteConditionsInput']
@@ -25262,6 +25490,84 @@ export interface components {
       title: string | null
       /** Url */
       url: string | null
+    }
+    /** UnroutedItemFile */
+    UnroutedItemFile: {
+      /**
+       * Level Rank
+       * @description Defaults to the project's level, never below the item's lowest level.
+       */
+      level_rank?: number | null
+      /**
+       * Project Id
+       * Format: uuid
+       * @description A project you administer in the workspace where the item waits.
+       */
+      project_id: string
+    }
+    /**
+     * UnroutedItemOut
+     * @description An item of a connection that waits, outside the memory, to be filed.
+     */
+    UnroutedItemOut: {
+      /**
+       * Awaiting Parent
+       * @description It waits for its parent to be imported.
+       */
+      awaiting_parent: boolean
+      /**
+       * Connection Id
+       * Format: uuid
+       */
+      connection_id: string
+      /** Connection Name */
+      connection_name: string
+      /** Connector */
+      connector: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** External Id */
+      external_id: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Last Seen At
+       * Format: date-time
+       */
+      last_seen_at: string
+      /**
+       * Min Level Rank
+       * @description The lowest level it may be filed at.
+       */
+      min_level_rank: number
+      /**
+       * Restricted
+       * @description The source restricts it: filed at the top level.
+       */
+      restricted: boolean
+      /**
+       * Rule Id
+       * @description The pending or paused rule that took it; null when no rule did.
+       */
+      rule_id: string | null
+      /** Title */
+      title: string | null
+      /** Type */
+      type: string
+      /** Url */
+      url: string | null
+      /**
+       * Workspace Id
+       * Format: uuid
+       * @description Where it waits; it is filed there or nowhere.
+       */
+      workspace_id: string
     }
     /**
      * UploadedToCell
@@ -33901,6 +34207,59 @@ export interface operations {
       }
     }
   }
+  preview_routing_conditions: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RoutingPreviewRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RoutingPreviewOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   delete_routing_rule: {
     parameters: {
       query?: never
@@ -34035,6 +34394,47 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  preview_routing_rule_audience: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ConnectionAudienceOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
         headers: {
           [name: string]: unknown
         }
@@ -34267,6 +34667,46 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_connection_unrouted_items: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['UnroutedItemOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
         headers: {
           [name: string]: unknown
         }
@@ -41042,6 +41482,86 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['AuditPage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_instance_connections: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ConnectionOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_instance_connection: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InstanceConnectionCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ConnectionOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -53378,6 +53898,59 @@ export interface operations {
       }
     }
   }
+  file_unrouted_item: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        unrouted_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UnroutedItemFile']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FiledItemOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   get_user_avatar: {
     parameters: {
       query?: {
@@ -59281,6 +59854,46 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_workspace_unrouted_items: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['UnroutedItemOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
         headers: {
           [name: string]: unknown
         }
