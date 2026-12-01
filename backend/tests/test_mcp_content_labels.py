@@ -46,3 +46,19 @@ def test_a_view_name_with_a_line_break_stays_one_link() -> None:
     assert "Salary" not in "".join(_texts(content.from_markdown(markdown)))
 
 
+def test_a_struck_reference_keeps_the_strike_across_the_next_word() -> None:
+    target = uuid.uuid4()
+    uri = f"syna://page/{target}"
+    strike = [{"type": "strike"}]
+    page = _page_with(
+        {
+            "type": document.PAGE_MENTION,
+            "attrs": {document.MENTION_ATTRIBUTE: str(target)},
+            "marks": strike,
+        },
+        {"type": "text", "text": " cancelled", "marks": strike},
+    )
+    markdown = content.to_markdown(page, {}, {target: "Plan"})
+    assert markdown == f"~~[Plan]({uri}) cancelled~~\n"
+
+

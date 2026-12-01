@@ -801,7 +801,8 @@ def _inline_markdown(nodes: list[Json], *, in_table: bool = False) -> str:
         else:
             out += _escape(text[len(leading) :])
         if node.get("atom"):
-            close_to(0)
+            # End only the link, so outer marks continue into the following text.
+            close_to(len(stack) - 1 if stack[-1]["type"] == "link" else 0)
     close_to(0)
     return out
 
