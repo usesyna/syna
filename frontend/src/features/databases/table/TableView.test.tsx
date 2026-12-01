@@ -117,6 +117,7 @@ function setup(
     position: 1,
     filter_revision: 0,
     has_missing_properties: false,
+    page_id: null,
     config: { row_limit: rowLimit },
     created_at: date,
     updated_at: date,

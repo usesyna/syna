@@ -101,6 +101,7 @@ it('invalidates cached rows and calculations only after a filter save commits', 
     config: { filter: { ...repaired, needs_repair: true } },
     filter_revision: 1,
     has_missing_properties: false,
+    page_id: null,
     created_at: '2026-11-21T12:00:00Z',
     updated_at: '2026-11-21T12:01:00Z',
   } satisfies View

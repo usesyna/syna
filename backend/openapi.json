@@ -12005,6 +12005,19 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Make the view of a database block in this page: it belongs to the page, whose editors change it, and stays out of the database's own views.",
+            "title": "Page Id"
           }
         },
         "required": [
@@ -12099,6 +12112,19 @@
             "title": "Name",
             "type": "string"
           },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page whose embedded database block owns this view: such a view is not among the database's own views.",
+            "title": "Page Id"
+          },
           "position": {
             "title": "Position",
             "type": "integer"
@@ -12118,6 +12144,7 @@
           "config",
           "filter_revision",
           "has_missing_properties",
+          "page_id",
           "created_at",
           "updated_at"
         ],
@@ -34014,6 +34041,19 @@
             ],
             "title": "Name"
           },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page whose database block owns this view: only that block shows it, never among the database's views.",
+            "title": "Page Id"
+          },
           "row_open": {
             "default": "center",
             "description": "How the saved view opens a row: `side` and `center` over the table, `full` as its own page.",
@@ -34031,6 +34071,7 @@
           "name",
           "layout",
           "columns",
+          "page_id",
           "row_open",
           "groups",
           "card_size"
@@ -34073,6 +34114,19 @@
             ],
             "title": "Name"
           },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page whose database block owns this view: only that block shows it, never among the database's views.",
+            "title": "Page Id"
+          },
           "row_open": {
             "default": "center",
             "description": "How the saved view opens a row: `side` and `center` over the table, `full` as its own page.",
@@ -34090,6 +34144,7 @@
           "name",
           "layout",
           "columns",
+          "page_id",
           "row_open"
         ],
         "title": "SiteViewDefinition",
@@ -54130,8 +54185,68 @@
           "databases"
         ]
       },
+      "get": {
+        "description": "A view of a database, or the view of a database block in a page.",
+        "operationId": "get_database_view",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "view_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "View Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseViewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Database View",
+        "tags": [
+          "databases"
+        ]
+      },
       "patch": {
-        "description": "Rename, change the layout, or update the configuration of a view.",
+        "description": "Rename, change the layout, or update the configuration of a view.\n\nThe view of a block in a page is changed by the editors of that page.",
         "operationId": "update_database_view",
         "parameters": [
           {
@@ -57162,6 +57277,7 @@
         ]
       },
       "post": {
+        "description": "Add a view to the database, or, with ``page_id``, make the view of a block in that page\n(for its editors, who need only read the database).",
         "operationId": "create_database_view",
         "parameters": [
           {

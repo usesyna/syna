@@ -85,6 +85,7 @@ function setup(
       position: 0,
       filter_revision: 0,
       has_missing_properties: false,
+      page_id: null,
       config: {},
       created_at: date,
       updated_at: date,

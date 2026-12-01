@@ -3102,7 +3102,11 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    get?: never
+    /**
+     * Get Database View
+     * @description A view of a database, or the view of a database block in a page.
+     */
+    get: operations['get_database_view']
     put?: never
     post?: never
     /** Delete Database View */
@@ -3112,6 +3116,8 @@ export interface paths {
     /**
      * Update Database View
      * @description Rename, change the layout, or update the configuration of a view.
+     *
+     *     The view of a block in a page is changed by the editors of that page.
      */
     patch: operations['update_database_view']
     trace?: never
@@ -3606,7 +3612,11 @@ export interface paths {
     /** List Database Views */
     get: operations['list_database_views']
     put?: never
-    /** Create Database View */
+    /**
+     * Create Database View
+     * @description Add a view to the database, or, with ``page_id``, make the view of a block in that page
+     *     (for its editors, who need only read the database).
+     */
     post: operations['create_database_view']
     delete?: never
     options?: never
@@ -14205,6 +14215,11 @@ export interface components {
       layout?: components['schemas']['DatabaseViewLayout']
       /** Name */
       name: string
+      /**
+       * Page Id
+       * @description Make the view of a database block in this page: it belongs to the page, whose editors change it, and stays out of the database's own views.
+       */
+      page_id?: string | null
     }
     /** DatabaseViewDuplicate */
     DatabaseViewDuplicate: {
@@ -14256,6 +14271,11 @@ export interface components {
       layout: components['schemas']['DatabaseViewLayout']
       /** Name */
       name: string
+      /**
+       * Page Id
+       * @description The page whose embedded database block owns this view: such a view is not among the database's own views.
+       */
+      page_id: string | null
       /** Position */
       position: number
       /**
@@ -23214,6 +23234,11 @@ export interface components {
       /** Name */
       name: string | null
       /**
+       * Page Id
+       * @description The page whose database block owns this view: only that block shows it, never among the database's views.
+       */
+      page_id: string | null
+      /**
        * Row Open
        * @description How the saved view opens a row: `side` and `center` over the table, `full` as its own page.
        * @default center
@@ -23230,6 +23255,11 @@ export interface components {
       layout: components['schemas']['SiteLayout']
       /** Name */
       name: string | null
+      /**
+       * Page Id
+       * @description The page whose database block owns this view: only that block shows it, never among the database's views.
+       */
+      page_id: string | null
       /**
        * Row Open
        * @description How the saved view opens a row: `side` and `center` over the table, `full` as its own page.
@@ -35603,6 +35633,46 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_database_view: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        view_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseViewOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
         headers: {
           [name: string]: unknown
         }
