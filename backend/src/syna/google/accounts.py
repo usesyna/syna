@@ -107,6 +107,10 @@ async def complete(
         raise GoogleError(
             "google.scope_denied", "Allow every permission Google asks about to connect"
         )
+    previous = await get_account(session, user_id)
+    if previous is not None and previous.subject != grant.subject:
+        # Another Google account takes its place: its grant is no longer of use.
+        await _revoke(previous)
     values = {
         "subject": grant.subject,
         "email": grant.email,
@@ -173,12 +177,16 @@ def connector_credentials(account: GoogleAccount) -> tuple[dict[str, Any], dict[
 # --- Disconnecting --------------------------------------------------------------
 
 
+async def _revoke(account: GoogleAccount) -> bool:
+    try:
+        return await oauth.revoke(crypto.decrypt(account.refresh_token))
+    except crypto.DecryptionError:
+        return False
+
+
 async def _forget(session: AsyncSession, account: GoogleAccount) -> bool:
     """Revoke the grant at Google, then delete it whatever Google answered."""
-    try:
-        revoked = await oauth.revoke(crypto.decrypt(account.refresh_token))
-    except crypto.DecryptionError:
-        revoked = False
+    revoked = await _revoke(account)
     await session.execute(delete(GoogleAccount).where(GoogleAccount.id == account.id))
     return revoked
 

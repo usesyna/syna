@@ -45,7 +45,12 @@ class FakeGoogle:
         self.requests: list[httpx.Request] = []
 
     def consent(
-        self, location: str, *, email: str = "nora@gmail.com", drop: tuple[str, ...] = ()
+        self,
+        location: str,
+        *,
+        email: str = "nora@gmail.com",
+        subject: str = "google-subject-1",
+        drop: tuple[str, ...] = (),
     ) -> tuple[str, str]:
         """The person allows Syna at Google: the code and state sent back."""
         parts = urlsplit(location)
@@ -68,6 +73,7 @@ class FakeGoogle:
             "challenge": query["code_challenge"],
             "scopes": granted,
             "email": email,
+            "subject": subject,
         }
         return code, query["state"]
 
@@ -95,7 +101,7 @@ class FakeGoogle:
         claims = {
             "iss": "https://accounts.google.com",
             "aud": CLIENT_ID,
-            "sub": "google-subject-1",
+            "sub": grant["subject"],
             "email": grant["email"],
             "email_verified": True,
         }
@@ -313,9 +319,14 @@ async def test_connecting_again_replaces_the_account(
 ) -> None:
     await connect(world.editor, google)
     await connect(world.editor, google, email="Nora@Work.example")
+    stored = (await accounts.get_account(db, world.editor.id)).refresh_token
     assert (await account_of(world.editor))["email"] == "nora@work.example"
     rows = await db.scalars(select(GoogleAccount).where(GoogleAccount.user_id == world.editor.id))
     assert len(rows.all()) == 1
+    # The same Google account keeps its grant: revoking the old token would end the new one.
+    assert google.revoked == []
+    await connect(world.editor, google, subject="google-subject-2")
+    assert google.revoked == [crypto.decrypt(stored)]
 
 
 async def test_the_account_is_for_a_browser_session(api: Api, world: World) -> None:
