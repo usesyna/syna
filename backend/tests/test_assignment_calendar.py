@@ -10,6 +10,7 @@ from syna.notifications.models import Notification
 from syna.security import hash_token
 
 from .automation_support import waiting_jobs
+from .conftest import PASSWORD
 from .database_support import add_property, create_database, create_row, update_row
 from .test_mail import rita, send_due, smtp  # noqa: F401
 from .test_notifications import centre
@@ -103,6 +104,27 @@ async def test_only_a_browser_can_manage_its_secret(world, api, anonymous, db):
     await db.commit()
     assert (await mine.delete(MANAGE)).json() == {"active": False, "url": None}
     assert (await anonymous.get(new)).status_code == 404
+
+
+async def test_deactivation_revokes_calendar_feed(world, anonymous):
+    editor = world.editor
+    issued = await editor.client.post(MANAGE)
+    assert issued.status_code == 201
+    url = issued.json()["url"]
+    assert (await anonymous.get(url)).status_code == 200
+
+    account = f"/instance/users/{editor.id}"
+    for active in (False, True):
+        response = await world.owner.client.patch(account, json={"is_active": active})
+        assert response.status_code == 200
+        assert response.json()["is_active"] is active
+        assert (await anonymous.get(url)).status_code == 404
+
+    login = await editor.client.post(
+        "/auth/login", json={"email": editor.email, "password": PASSWORD}
+    )
+    assert login.status_code == 200
+    assert (await editor.client.get(MANAGE)).json() == {"active": False, "url": None}
 
 
 async def test_due_reminders_follow_local_days_completion_and_access(world, db, assignments):

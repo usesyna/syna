@@ -6,7 +6,7 @@ Nothing here reads or grants access to a workspace.
 import uuid
 
 from fastapi import status
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
@@ -96,8 +96,11 @@ async def update_user(
         user.is_instance_admin = False
         await _record(session, "user.revoke_instance_admin", user)
     if deactivates:
+        from syna.databases.models import CalendarFeed
+
         user.is_active = False
         revoked = await auth.revoke_credentials(session, user.id)
+        await session.execute(delete(CalendarFeed).where(CalendarFeed.user_id == user.id))
         await _record(session, "user.deactivate", user, revoked=revoked)
     elif is_active and not user.is_active:
         user.is_active = True

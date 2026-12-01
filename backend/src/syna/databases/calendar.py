@@ -2,12 +2,14 @@
 
 import hmac
 import re
+import uuid
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import weblinks
 from syna.auth.models import User
@@ -45,10 +47,17 @@ def _issued(secret: str) -> FeedState:
     return FeedState(active=True, url=weblinks.absolute("/api/v1" + PUBLIC.format(secret=secret)))
 
 
-@router.post(MANAGE, status_code=201, responses=responses(409))
+async def _lock_active_user(session: AsyncSession, user_id: uuid.UUID) -> None:
+    stmt = select(User.id).where(User.id == user_id, User.is_active).with_for_update(read=True)
+    if await session.scalar(stmt) is None:
+        raise _gone()
+
+
+@router.post(MANAGE, status_code=201, responses=responses(404, 409))
 async def create_calendar_feed(
     session: SessionDep, principal: SessionPrincipalDep, response: Response
 ) -> FeedState:
+    await _lock_active_user(session, principal.user_id)
     secret = new_token()
     created = await session.scalar(
         insert(CalendarFeed)
@@ -67,6 +76,7 @@ async def create_calendar_feed(
 async def regenerate_calendar_feed(
     session: SessionDep, principal: SessionPrincipalDep, response: Response
 ) -> FeedState:
+    await _lock_active_user(session, principal.user_id)
     secret = new_token()
     updated = await session.scalar(
         update(CalendarFeed)
