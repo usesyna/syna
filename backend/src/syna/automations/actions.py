@@ -1706,6 +1706,7 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
     ctx.read += len(changed)
     provenance = _digest_provenance(changed, private)
     statements = await _digest_statements(ctx, changed, provenance, channel=channel)
+    statements = await _telling_waiting(ctx, statements, changed)
     # What was read a while ago, as it is now: nothing of it is posted, or shown by a dry
     # run, unless every reader of the channel still reads all of it. Held until the post
     # is committed.
@@ -1845,9 +1846,31 @@ async def _digest_statements(
         )
         return parse_statements(ctx, data, [item.id for item in sendable], 10)
     # Without a model the digest lists what changed.
+    return [_listed(item) for item in changed]
+
+
+def _listed(item: MemoryItem) -> tuple[str, list[uuid.UUID]]:
+    """A statement that names an item without a model."""
+    return (f"{item.title or item.item_type.capitalize()} ({item.item_type})", [item.id])
+
+
+async def _telling_waiting(
+    ctx: RunContext,
+    statements: list[tuple[str, list[uuid.UUID]]],
+    changed: list[MemoryItem],
+) -> list[tuple[str, list[uuid.UUID]]]:
+    """With approval, the statements of a draft and an item for each item the draft still
+    waiting told of, that this run reads again and that none of them cites (one the model
+    left out, or above what it may be sent): replacing the waiting draft loses none."""
+    if ctx.action.approval is None or ctx.dry_run:
+        return statements
+    from syna.automations import publications
+
+    told = await publications.waiting_cited(ctx.session, ctx.rule.id)
+    cited = {item for _, sources in statements for item in sources}
     return [
-        (f"{item.title or item.item_type.capitalize()} ({item.item_type})", [item.id])
-        for item in changed
+        *statements,
+        *(_listed(item) for item in changed if item.id in told and item.id not in cited),
     ]
 
 
@@ -1966,6 +1989,7 @@ async def digest(ctx: RunContext) -> None:
         inputs = [item.id for item in changed]
         if drafted is not None:
             assert page is not None
+            statements = await _telling_waiting(ctx, statements, changed)
             await _prepare_page_draft(ctx, page, scope, statements, inputs, *drafted, since)
             continue
         if binding is None:

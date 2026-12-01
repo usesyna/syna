@@ -231,6 +231,17 @@ async def waiting_inputs(session: AsyncSession, rule_id: uuid.UUID) -> set[uuid.
     return set(inputs or ())
 
 
+async def waiting_cited(session: AsyncSession, rule_id: uuid.UUID) -> set[uuid.UUID]:
+    """What the statements of the draft still waiting tell of: what replaces it tells it too."""
+    statements = await session.scalar(
+        select(AutomationPublication.statements).where(
+            AutomationPublication.rule_id == rule_id,
+            AutomationPublication.state == PublicationState.PENDING,
+        )
+    )
+    return {uuid.UUID(item) for _, cited in statements or () for item in cited}
+
+
 async def withdraw(session: AsyncSession, rule_id: uuid.UUID) -> None:
     """The rule changed what it does: its waiting drafts are no longer what it would publish."""
     withdrawn = await session.scalars(

@@ -2,6 +2,7 @@
 their approver approves them before the deadline, never when rejected, expired or stale."""
 
 import asyncio
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -31,7 +32,7 @@ from syna.memory.models import (
 from syna.pages.models import Page
 from syna.pages.realtime import rooms
 
-from .automation_support import create_rule, only_defaults, run_due, runs_of
+from .automation_support import create_rule, install_model, only_defaults, run_due, runs_of
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row, option_id, update_row
 from .messaging import create_channel
@@ -994,6 +995,33 @@ async def test_a_replacing_page_draft_keeps_what_the_waiting_one_told_beyond_its
     _, waiting = await drafts(rule)
     cited = {item for _, sources in waiting.statements for item in sources}
     assert {str(first.id), str(second.id)} <= cited
+
+
+@pytest.mark.parametrize("target", ["page", "channel"])
+async def test_a_replacing_draft_tells_what_the_waiting_one_told_that_its_model_left_out(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    await only_defaults(world.acme)
+    if target == "page":
+        page = await create(world.admin, world.general, "Customer page")
+        rule = await page_rule(world, page, world.editor)
+    else:
+        channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+        rule = await channel_rule(world, channel, world.editor)
+    first = await note(db, world.admin, world.general, "Roadmap", "Q3 roadmap.", level_rank=0)
+    # Without a model, the waiting draft lists what changed.
+    await run(world.admin, rule)
+    second = await note(db, world.admin, world.general, "Launch", "Friday.", level_rank=0)
+    model = install_model(monkeypatch)
+    model.replies.append(
+        json.dumps({"statements": [{"text": "Launch on Friday.", "source_ids": [str(second.id)]}]})
+    )
+    await run(world.admin, rule)
+
+    replaced, waiting = await drafts(rule)
+    assert replaced.state is PublicationState.REPLACED
+    assert ["Launch on Friday.", [str(second.id)]] in waiting.statements
+    assert ["Roadmap (note)", [str(first.id)]] in waiting.statements
 
 
 async def test_a_replacing_draft_does_not_tell_what_the_waiting_one_only_derived_from(
