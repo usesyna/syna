@@ -342,3 +342,35 @@ it('keeps saying why a decision was refused once the pair is gone, until the rev
   expect(within(first).getByText('The office opens at nine.')).toBeVisible()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
+
+it('never shows nor decides under this heading a pair a link names in another workspace', async () => {
+  await i18n.changeLanguage('en')
+  const elsewhere = { ...pair, id: 'elsewhere', workspace_id: 'other' }
+  stubApi((_request, pathname) => {
+    if (pathname === '/api/v1/auth/me') {
+      return Response.json({
+        user: { id: 'me' },
+        workspaces: [
+          { id: 'workspace', slug: 'workspace', kind: 'personal' },
+          { id: 'other', slug: 'acme', kind: 'company' },
+        ],
+      })
+    }
+    if (pathname === '/api/v1/memory/contradictions') {
+      return Response.json({ items: [], next_cursor: null })
+    }
+    if (pathname === '/api/v1/memory/contradictions/elsewhere') return Response.json(elsewhere)
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  renderPage('/?case=elsewhere')
+
+  expect(
+    await screen.findByRole('heading', { name: 'This comparison is in another project' }),
+  ).toBeVisible()
+  expect(screen.queryByText('Farmacie Riunite pays at 30 days.')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /keep one fact/i })).not.toBeInTheDocument()
+  expect(await screen.findByRole('link', { name: 'Open it there' })).toHaveAttribute(
+    'href',
+    '/w/acme/review/contradictions?case=elsewhere',
+  )
+})

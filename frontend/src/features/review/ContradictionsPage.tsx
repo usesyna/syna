@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { ApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
-import { useProjects } from '@/api/hooks'
+import { useProjects, useWorkspaces } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
 import { Callout } from '@/components/ui/Callout'
@@ -76,7 +76,15 @@ export function ContradictionsPage({ nav, section }: { nav?: ReactNode; section?
   const listed = caseId ? all.find((item) => item.id === caseId) : undefined
   const explicitId = caseId && queue.isSuccess && !listed ? caseId : undefined
   const explicit = useContradiction(explicitId)
-  const current = caseId ? (listed ?? explicit.data) : all[0]
+  // A pair read on its own may be of another workspace or project than the one shown:
+  // it is never shown, nor decided, under this heading.
+  const elsewhere =
+    explicit.data &&
+    (explicit.data.workspace_id !== workspace.id ||
+      (scope !== null && explicit.data.project_id !== scope.id))
+      ? explicit.data
+      : undefined
+  const current = caseId ? (listed ?? (elsewhere ? undefined : explicit.data)) : all[0]
   const unavailable = explicitId !== undefined && explicit.isError ? explicit.error : null
   const position = current ? all.indexOf(current) : -1
   // Why the last decision on a pair was refused (a 409). It stays until the reviewer
@@ -155,6 +163,8 @@ export function ContradictionsPage({ nav, section }: { nav?: ReactNode; section?
           ) : (
             <LoadError error={unavailable} onRetry={() => void explicit.refetch()} />
           )
+        ) : elsewhere ? (
+          <Elsewhere pair={elsewhere} onBack={() => pick(null)} />
         ) : current ? (
           <>
             <CaseView
@@ -211,6 +221,35 @@ export function ContradictionsPage({ nav, section }: { nav?: ReactNode; section?
         )}
       </div>
     </div>
+  )
+}
+
+/** A pair a link names that is of another workspace or project than the one shown. */
+function Elsewhere({ pair, onBack }: { pair: Contradiction; onBack: () => void }) {
+  const { t } = useTranslation('review')
+  const slug = useWorkspaces().find((item) => item.id === pair.workspace_id)?.slug
+  const view = pair.status === 'resolved' ? 'view=decisions&' : ''
+  return (
+    <EmptyState
+      titleAs="h3"
+      title={t('contradictions.elsewhere.title')}
+      description={t('contradictions.elsewhere.body')}
+      actions={
+        <>
+          {slug ? (
+            <Button asChild size="sm">
+              <Link to={`${paths.review(slug)}/contradictions?${view}case=${pair.id}`}>
+                {t('contradictions.elsewhere.open')}
+              </Link>
+            </Button>
+          ) : null}
+          <Button size="sm" variant="ghost" onClick={onBack}>
+            {t('contradictions.unavailable.back')}
+          </Button>
+        </>
+      }
+      className="py-10"
+    />
   )
 }
 

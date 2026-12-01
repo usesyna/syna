@@ -163,6 +163,11 @@
       "body": "Potrebbe essere stato deciso o modificato nel frattempo, oppure non puoi leggere entrambi i fatti.",
       "back": "Torna all’elenco"
     },
+    "elsewhere": {
+      "title": "Questo confronto è in un altro progetto",
+      "body": "Appartiene a un progetto o a uno spazio di lavoro diverso da quello mostrato qui.",
+      "open": "Aprilo lì"
+    },
     "inbox": {
       "title": "Contrasti da rivedere",
       "open": "Apri il confronto",

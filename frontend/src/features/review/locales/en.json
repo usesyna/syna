@@ -163,6 +163,11 @@
       "body": "It may have been decided or changed since, or you can’t read both of its facts.",
       "back": "Back to the queue"
     },
+    "elsewhere": {
+      "title": "This comparison is in another project",
+      "body": "It belongs to a different project or workspace than the one shown here.",
+      "open": "Open it there"
+    },
     "inbox": {
       "title": "Contradictions to review",
       "open": "Open the comparison",
