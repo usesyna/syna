@@ -520,3 +520,64 @@ it('hides a live answer and stops following it when access to its scope is lost'
   expect(streamSignal.aborted).toBe(true)
   expect(composer).toHaveValue('Who owns the cutover?')
 })
+
+it('holds a question handed while another is answered, and asks it once that one is done', async () => {
+  await i18n.changeLanguage('en')
+  vi.stubGlobal('fetch', async () => Response.json([]))
+  let answer!: (turn: api.AskTurn) => void
+  const ask = vi.spyOn(stream, 'askStream').mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve
+      }),
+  )
+  const { router } = renderAsk('/w/north/ask?workspace=south')
+
+  const composer = screen.getByRole('textbox', { name: 'Your question' })
+  fireEvent.change(composer, { target: { value: 'Who owns the cutover?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  await waitFor(() => expect(ask).toHaveBeenCalledOnce())
+
+  // Handed for every workspace while South's answer is written: it waits, South stays.
+  await act(() => router.navigate('/w/north/ask?scope=all&q=What%20changed%3F'))
+  await waitFor(() => expect(router.state.location.search).toBe('?scope=all'))
+  expect(document.getElementById('ask-scope')).toHaveTextContent('South')
+  expect(screen.getByText('Who owns the cutover?')).toBeInTheDocument()
+  expect(ask).toHaveBeenCalledOnce()
+
+  const createdAt = '2026-11-22T10:00:00Z'
+  await act(async () =>
+    answer({
+      id: 't1',
+      conversation_id: 'c1',
+      question: 'Who owns the cutover?',
+      created_at: createdAt,
+      mode: 'answer',
+      outcome: 'answered',
+      stopped: false,
+      answer: 'Ada owns it.',
+      ceiling_limited: false,
+      conversation_title: 'Cutover',
+      feedback: null,
+      logged_unanswered: false,
+      model: null,
+      model_level_rank: null,
+      model_workspace_id: null,
+      notice: null,
+      proposals: [],
+      query: 'cutover',
+      retryable: false,
+      sources: [],
+      sources_unavailable: false,
+      steps: [],
+      withheld: false,
+      workspaces_left_out: false,
+    }),
+  )
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(2))
+  const request = ask.mock.calls[1]![0]
+  expect(request).toMatchObject({ question: 'What changed?' })
+  expect(request).not.toHaveProperty('workspace_id')
+  expect(request).not.toHaveProperty('conversation_id')
+  expect(router.state.location.pathname).toBe('/w/north/ask')
+})

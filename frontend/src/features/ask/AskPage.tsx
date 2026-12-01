@@ -185,6 +185,9 @@ export function AskPage() {
   const ownNavigation = useRef(false)
   // Where the sheet was scrolled when an answer opened its new conversation.
   const keptScroll = useRef<number | null>(null)
+  // A question handed while another is answered: it waits, with the scope it names, and the
+  // answer being written keeps its own scope.
+  const held = useRef<string | null>(null)
 
   const focusComposer = useCallback((select = false) => {
     requestAnimationFrame(() => {
@@ -274,6 +277,8 @@ export function AskPage() {
     if (ownNavigation.current) return
     reset()
     setPin(null)
+    // The person went elsewhere: a question waiting for the answer does not follow them.
+    held.current = null
   }, [pathname, destination, reset])
 
   // Access to where the question is answered was lost: what arrived is no longer the person's
@@ -369,6 +374,16 @@ export function AskPage() {
     // After mounting has settled, so that a remount does not stop the question.
     const timer = window.setTimeout(() => {
       if (handledHanded.current === handed) return
+      if (live.busy) {
+        const address = namedScope()
+        address.set('q', handed)
+        held.current = address.toString()
+        handledHanded.current = null
+        const next = new URLSearchParams(params)
+        next.delete('q')
+        setParams(next, { replace: true })
+        return
+      }
       handledHanded.current = handed
       // A new question, never a retry of the last one: it goes where the address says.
       setPin(null)
@@ -387,6 +402,14 @@ export function AskPage() {
     return () => window.clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handed, scopeLoading, unresolved])
+
+  // Handed again once Ask is free: after the answer was saved, refused, stopped or broken.
+  useEffect(() => {
+    const address = held.current
+    if (address === null || live.busy) return
+    held.current = null
+    void navigate(`${paths.ask(workspace.slug)}?${address}`)
+  }, [live.busy, navigate, workspace.slug])
 
   const turns = conversationId ? (conversation.data?.turns ?? []) : []
   const views: TurnView[] = turns.map((turn) => ({
@@ -575,7 +598,8 @@ export function AskPage() {
                 />
               ) : conversationId && conversation.isError ? (
                 <LoadError error={conversation.error} onRetry={() => void conversation.refetch()} />
-              ) : (conversationId && conversation.isPending && !live.live) || handed ? (
+              ) : (conversationId && conversation.isPending && !live.live) ||
+                (handed && !live.busy) ? (
                 <ThreadSkeleton />
               ) : views.length || conversation.data ? (
                 <>
