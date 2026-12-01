@@ -9,7 +9,9 @@ without rules writes exactly as before.
 Routing only places new items: an item already imported keeps its place, and an
 item whose parent was imported goes where its parent went, at the stricter level
 of the two, as long as the connection may still file there; one whose parent is
-not imported yet waits for it. An item that waits is filed in the workspace it
+not imported yet waits for it until it arrives or a person files it. A parent the
+source marks as a scope (a repository, a channel) is no item: nothing waits for it,
+and its items go where their own rules send them. An item that waits is filed in the workspace it
 waits in or nowhere, and what the source restricts never leaves the connection's
 workspace through a rule (see ``syna.connections.engine.Writer``).
 
@@ -210,7 +212,7 @@ class Hold:
     """No destination yet: the item waits, unrouted, in this workspace.
 
     ``awaiting_parent``: the item names a parent the connection has not imported yet; it
-    waits for it, and goes where its own rules send it once it is clear none is coming.
+    waits for it, or for a person who files it.
     ``level_rank`` and ``private``: the lowest level it may be filed at and whether only
     the owner of the connection may file it, as what held it says; the item keeps them.
     """
@@ -458,7 +460,7 @@ class Routes:
         parent not imported yet.
         """
         own = self.match(item)
-        if item.parent_external_id is None:
+        if item.parent_external_id is None or item.parent_is_scope:
             return own
         parent = (
             await session.execute(

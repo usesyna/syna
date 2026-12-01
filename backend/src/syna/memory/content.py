@@ -41,6 +41,8 @@ class SourceItem(BaseModel):
     created_at: AwareDatetime | None = None
     updated_at: AwareDatetime | None = None
     parent_external_id: str | None = Field(default=None, max_length=512)
+    # The parent only groups items in the source and is never sent as one (see the SDK).
+    parent_is_scope: bool = False
     labels: tuple[str, ...] = ()
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
 

@@ -73,7 +73,7 @@ async def _changed(session: AsyncSession, connection: Connection) -> None:
         session,
         tasks.file_waiting,
         connection_id=connection.id,
-        idempotency_key=f"connection-file:{connection.id}:False",
+        idempotency_key=f"connection-file:{connection.id}",
     )
 
 

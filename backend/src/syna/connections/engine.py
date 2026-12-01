@@ -623,17 +623,12 @@ class Writer:
             await self.file_waiting(session, child, awaiting=True)
 
     async def file_waiting(
-        self,
-        session: AsyncSession,
-        external_id: str,
-        *,
-        awaiting: bool = False,
-        orphan: bool = False,
+        self, session: AsyncSession, external_id: str, *, awaiting: bool = False
     ) -> bool:
         """Route an item that waits, from the content it was kept with; True once filed.
 
         ``awaiting``: one waiting for its parent; otherwise one waiting for a rule or a
-        person. ``orphan``: its parent is not coming, so its own rules decide.
+        person.
         """
         routes = await self.prepare(session)
         if routes is None:
@@ -644,11 +639,7 @@ class Writer:
             return False  # Filed or deleted meanwhile, or waiting for something else now.
         source = SourceItem.model_validate(held.item)
         restricted, latest = held.restricted, held.source_restricted
-        decision = self._guard(
-            routes.match(source) if orphan else await routes.decide(session, source),
-            restricted,
-            held,
-        )
+        decision = self._guard(await routes.decide(session, source), restricted, held)
         if isinstance(decision, Hold):
             if not (decision.awaiting_parent and held.awaiting_parent):
                 held.workspace_id = decision.workspace_id
@@ -1138,22 +1129,18 @@ async def run_sync(
         except Exception as exc:
             await session.rollback()
             outcome = problem_of(exc)
-    if await _finish(run, committed, outcome):
-        # The whole run went by: a parent still missing is not coming from this source.
-        await file_waiting(run.connection.id, orphans_before=run.started_at)
+    await _finish(run, committed, outcome)
     return run.id
 
 
-async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) -> bool:
-    """Close the run, release the lease, plan the next one and audit the totals.
-
-    Returns whether it succeeded while it owned the connection."""
+async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) -> None:
+    """Close the run, release the lease, plan the next one and audit the totals."""
     now = _now()
     async with SessionLocal() as session:
         connection = await session.get(Connection, run.connection.id, with_for_update=True)
         record = await session.get(ConnectionRun, run.id, with_for_update=True)
         if connection is None or record is None:
-            return False  # Removed meanwhile, with its runs.
+            return  # Removed meanwhile, with its runs.
         owns = connection.lease_token == run.token
         if not await target_is_active(session, connection):
             outcome = _lost(None)
@@ -1227,7 +1214,6 @@ async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) ->
             },
         )
         await session.commit()
-        return owns and outcome is None
 
 
 def _stopped(stop: _Stop) -> dict[str, Any]:
@@ -1584,18 +1570,12 @@ async def pending_deliveries(session: AsyncSession, older_than: timedelta) -> li
 FILE_BATCH = 200
 
 
-async def file_waiting(
-    connection_id: uuid.UUID, *, orphans_before: datetime | None = None
-) -> tuple[int, bool]:
-    """File what waits and the rules may now place, from the content kept with it.
-
-    Without ``orphans_before``: items held for a rule or for no rule, after a rule was
-    accepted, saved or reordered. With it: items still waiting for a parent since before
-    then, or sent by a run that started then and ended without their parent; they go
-    where their own rules send them. Returns how many were filed and
-    whether some are left for another call.
+async def file_waiting(connection_id: uuid.UUID) -> tuple[int, bool]:
+    """File what waits for a rule or for no rule and the rules may now place, from the
+    content kept with it, after a rule was accepted, saved or reordered. What waits for
+    a parent waits for it, or for a person. Returns how many were filed and whether some
+    are left for another call.
     """
-    orphans = orphans_before is not None
     async with SessionLocal() as session:
         connection = await session.scalar(
             select(Connection).where(Connection.id == connection_id).with_for_update(read=True)
@@ -1607,17 +1587,8 @@ async def file_waiting(
         ):
             return 0, False
         waiting = select(UnroutedItem.external_id).where(
-            UnroutedItem.connection_id == connection.id,
-            UnroutedItem.awaiting_parent.is_(orphans),
+            UnroutedItem.connection_id == connection.id, ~UnroutedItem.awaiting_parent
         )
-        if orphans_before is not None:
-            # Waiting since before, or sent by the run that started then and went by.
-            waiting = waiting.where(
-                or_(
-                    UnroutedItem.updated_at < orphans_before,
-                    UnroutedItem.last_seen_at == orphans_before,
-                )
-            )
         batch = list(
             await session.scalars(
                 waiting.order_by(UnroutedItem.created_at, UnroutedItem.id).limit(FILE_BATCH + 1)
@@ -1627,30 +1598,9 @@ async def file_waiting(
         filed = 0
         for external_id in batch[:FILE_BATCH]:
             async with session.begin_nested():
-                filed += await writer.file_waiting(
-                    session, external_id, awaiting=orphans, orphan=orphans
-                )
+                filed += await writer.file_waiting(session, external_id)
         await session.commit()
         return filed, len(batch) > FILE_BATCH
-
-
-async def orphans_due(session: AsyncSession, older_than: timedelta) -> list[uuid.UUID]:
-    """Connections that only receive webhooks, with items waiting too long for a parent;
-    a pull settles those of the others when it ends."""
-    rows = await session.scalars(
-        select(Connection)
-        .where(
-            Connection.state.in_((ConnectionState.ACTIVE, ConnectionState.ERROR)),
-            permissions.active_tenancy(Connection.workspace_id, Connection.project_id),
-            exists().where(
-                UnroutedItem.connection_id == Connection.id,
-                UnroutedItem.awaiting_parent,
-                UnroutedItem.updated_at < func.now() - older_than,
-            ),
-        )
-        .limit(500)
-    )
-    return [connection.id for connection in rows if not has_capability(connection, Capability.PULL)]
 
 
 # --- Removal ----------------------------------------------------------------

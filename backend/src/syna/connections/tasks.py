@@ -3,13 +3,12 @@
 Syncs are driven by ``connections.next_sync_at``: the scheduler enqueues every
 due connection each minute, so a lost job only delays a run. Deliveries and
 removals keep a state on their rows and a sweeper enqueues the stale ones again.
-Items waiting for a destination are filed after a change of the rules, settled
-by the sweeper when they wait for a parent a webhook-only source never sent, and
+Items waiting for a destination are filed after a change of the rules, and
 forgotten when the source has not sent them for ``UNROUTED_RETENTION``.
 """
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from sqlalchemy import delete, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,8 +29,6 @@ DELIVERY_RETENTION = timedelta(days=14)
 RUN_RETENTION = timedelta(days=90)
 #: An item waiting for a destination is kept this long after the source last sent it.
 UNROUTED_RETENTION = timedelta(days=30)
-#: How long an item of a webhook-only source waits for a parent before its own rules apply.
-ORPHAN_WAIT = timedelta(minutes=30)
 _STALE = timedelta(minutes=5)
 
 
@@ -47,18 +44,16 @@ async def apply_delivery(delivery_id: str) -> None:
 
 
 @jobs.task("connections.file_waiting")
-async def file_waiting(connection_id: str, orphans: bool = False) -> None:
+async def file_waiting(connection_id: str) -> None:
     """File what waits and the rules may now place, in batches."""
-    before = datetime.now(UTC) - ORPHAN_WAIT if orphans else None
-    _, more = await engine.file_waiting(uuid.UUID(connection_id), orphans_before=before)
+    _, more = await engine.file_waiting(uuid.UUID(connection_id))
     if more:
         async with SessionLocal() as session:
             await jobs.enqueue(
                 session,
                 file_waiting,
                 connection_id=connection_id,
-                orphans=orphans,
-                idempotency_key=f"connection-file:{connection_id}:{orphans}",
+                idempotency_key=f"connection-file:{connection_id}",
             )
             await session.commit()
 
@@ -110,16 +105,7 @@ async def sweep(session: AsyncSession) -> int:
             connection_id=connection_id,
             idempotency_key=f"connection-remove:{connection_id}",
         )
-    orphans = await engine.orphans_due(session, ORPHAN_WAIT)
-    for connection_id in orphans:
-        await jobs.enqueue(
-            session,
-            file_waiting,
-            connection_id=connection_id,
-            orphans=True,
-            idempotency_key=f"connection-file:{connection_id}:True",
-        )
-    return len(deliveries) + len(removals) + len(orphans)
+    return len(deliveries) + len(removals)
 
 
 @jobs.periodic("connections.prune", cron="23 4 * * *")

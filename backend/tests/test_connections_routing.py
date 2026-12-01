@@ -576,12 +576,43 @@ async def test_a_child_sent_before_its_parent_waits_for_it_and_follows_it(
     assert await held(db) == {}
 
 
-async def test_a_child_of_a_parent_never_imported_goes_where_its_rules_say_after_the_run(
+async def test_an_item_whose_parent_is_a_scope_of_the_source_goes_where_its_rules_say(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
     install(
         monkeypatch,
-        Scenario(pages=[[item(1, parent_external_id="repository:7", labels=("ops",)), item(2)]]),
+        Scenario(
+            pages=[
+                [
+                    item(
+                        1, parent_external_id="7:repository", parent_is_scope=True, labels=("ops",)
+                    ),
+                    item(2, parent_external_id="7:repository", parent_is_scope=True),
+                ]
+            ]
+        ),
+    )
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.secret
+    )
+
+    await sync(connection_id)
+
+    # A scope is no item: nothing waits for it.
+    stored = await items_of(db, connection_id)
+    assert (str(stored["1"].project_id), str(stored["2"].project_id)) == (
+        world.secret,
+        world.general,
+    )
+    assert await held(db) == {}
+
+
+async def test_a_child_whose_parent_is_late_waits_for_it_after_a_run_that_went_by(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(
+        monkeypatch, Scenario(pages=[[item(2, type="comment", parent_external_id="1")]])
     )
     connection_id = await connect(db, world)
     await add_rule(
@@ -590,17 +621,23 @@ async def test_a_child_of_a_parent_never_imported_goes_where_its_rules_say_after
 
     run = await sync(connection_id)
 
-    # A scope the source names as parent is no item: once the run is over, it is filed.
+    # Not in General: its issue may be confidential, and come with the next run.
+    assert run.status.value == "succeeded"
+    assert await items_of(db, connection_id) == {}
+    assert (await held(db))["2"].awaiting_parent is True
+
+    scenario.pages.append([item(1, labels=("ops",))])
+    await sync(connection_id)
+
     stored = await items_of(db, connection_id)
     assert (str(stored["1"].project_id), str(stored["2"].project_id)) == (
         world.secret,
-        world.general,
+        world.secret,
     )
-    assert run.status.value == "succeeded"
     assert await held(db) == {}
 
 
-async def test_a_webhook_child_waits_for_its_parent_until_the_sweeper_settles_it(
+async def test_a_webhook_child_waits_for_its_parent_or_for_a_person_who_files_it(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
     install(monkeypatch)
@@ -610,14 +647,21 @@ async def test_a_webhook_child_waits_for_its_parent_until_the_sweeper_settles_it
     writer = await engine.Writer.of(db, connection, datetime.now(UTC))
     await writer.apply(db, ItemUpsert(item(2, type="comment", parent_external_id="1")))
     await db.commit()
-    assert (await held(db))["2"].awaiting_parent is True
+    waiting = (await held(db))["2"]
+    assert waiting.awaiting_parent is True
 
-    # A pull settles it when it ends; for a source that only sends webhooks, the sweeper
-    # does once it has waited long enough.
-    filed, more = await engine.file_waiting(
-        connection_id, orphans_before=datetime.now(UTC) + timedelta(seconds=1)
+    # The sweeper leaves it be: only its parent, or a person, says where it goes.
+    await db.execute(update(UnroutedItem).values(updated_at=datetime.now(UTC) - timedelta(days=1)))
+    await db.commit()
+    await tasks.sweep.func()
+    await run_jobs()
+    await engine.file_waiting(connection_id)
+    assert await items_of(db, connection_id) == {}
+
+    response = await world.owner.client.post(
+        f"/unrouted-items/{waiting.id}/file", json={"project_id": world.general}
     )
-    assert (filed, more) == (1, False)
+    assert response.status_code == 200, response.text
     assert str((await items_of(db, connection_id))["2"].project_id) == world.general
 
 
