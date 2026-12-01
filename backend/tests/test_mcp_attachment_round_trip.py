@@ -14,6 +14,7 @@ from syna.sharing.content import site_attachment_id
 from syna.storage.models import Attachment
 
 from .conftest import Actor, Api, World
+from .database_support import create_database
 from .mcp_support import BASE_URL, connect, ok
 from .test_mcp_pages import token
 from .test_pages import create
@@ -243,3 +244,26 @@ async def test_round_trip_across_attachment_batches(
         ("image", second),
         ("file", file),
     ]
+
+
+async def test_a_row_body_keeps_its_attachments(api: Api, world: World) -> None:
+    picture = _path(await paste(world.editor, world.general, "pump.png", b"png", "image/png"))
+    notes = _path(await paste(world.editor, world.general, "notes.txt", b"notes"))
+    secret = await paste(
+        world.admin, world.general, "secret.png", b"png", "image/png", level_rank="20"
+    )
+    body = (
+        f"![pump.png]({picture})\n\n{_file(notes, 'notes.txt')}\n\n![secret.png]({_path(secret)})"
+    )
+    database = await create_database(world.editor, world.general, "Pumps")
+    async with connect(await token(api, world.editor)) as client:
+        added = await ok(
+            client, "create_rows", database_id=database["id"], rows=[{"title": "P1", "body": body}]
+        )
+        row_id = added.data["rows"][0]["id"]
+        written = await _round_trip(client, row_id, "body")
+    assert written == f"![pump.png]({picture})\n\n{_file(notes, 'notes.txt')}\n\n" + (
+        f"[secret.png]({_path(secret)})"
+    )
+    blocks = await _blocks(world.editor, row_id)
+    assert [b["type"] for b in blocks] == ["image", "file", "paragraph"]
