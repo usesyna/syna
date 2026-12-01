@@ -53,6 +53,19 @@ describe('the filter model', () => {
     expect(quickFilter(subpages, [])).toEqual({ property: 'p', operator: 'is_empty' })
   })
 
+  it('filters a page property by a page it links to', () => {
+    const docs: Property = { id: 'g', name: 'Docs', type: 'page', config: {}, deleted_at: null }
+    const id = '0b7a1c4e-2f5d-4a8b-9c3e-1d2f3a4b5c6d'
+    expect(valueKind('page', 'contains')).toBe('page')
+    expect(leafFits(docs, { property: 'g', operator: 'contains', value: id })).toBe(true)
+    expect(leafFits(docs, { property: 'g', operator: 'contains', value: 'Spec' })).toBe(false)
+    expect(quickFilter(docs, [{ id, title: 'Spec', icon: null }], true)).toEqual({
+      property: 'g',
+      operator: 'does_not_contain',
+      value: id,
+    })
+  })
+
   it('keeps the value when the operator changes to a compatible one', () => {
     expect(
       withOperator(status, { property: 's', operator: 'equals', value: 'done' }, 'is_any_of'),

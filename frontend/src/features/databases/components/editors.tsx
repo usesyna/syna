@@ -22,7 +22,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { uploadAttachment } from '@/features/pages/page/upload'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
-import { databaseKeys, queryPickerRows } from '../api'
+import { databaseKeys, linkablePages, queryPickerRows } from '../api'
 import { useDatabaseContext } from '../context'
 import {
   addDays,
@@ -673,6 +673,89 @@ export function RelationEditor({
           </Command.Item>
         ))}
         {found.isSuccess && !candidates.length ? <Hint>{t('picker.noRows')}</Hint> : null}
+        {found.isError ? <Hint>{errorMessage(found.error)}</Hint> : null}
+      </Command.Group>
+    </PickerShell>
+  )
+}
+
+/** Standalone pages of the project, found by title on the server. */
+export function PageEditor({
+  prop,
+  value,
+  getCurrentValue = () => value,
+  onChange,
+  onClose,
+}: EditorProps) {
+  const { t } = useTranslation('databases')
+  const { database } = useDatabaseContext()
+  const selected = Array.isArray(value) ? (value as RelationValue[]) : []
+  const currentSelection = () => {
+    const current = getCurrentValue()
+    return Array.isArray(current) ? (current as RelationValue[]) : []
+  }
+  const [search, setSearch] = useState('')
+  const [debounced, setDebounced] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(search.trim()), 150)
+    return () => clearTimeout(timer)
+  }, [search])
+  const found = useQuery({
+    queryKey: databaseKeys.pagePicker(database.id, debounced),
+    queryFn: ({ signal }) => linkablePages(database.id, debounced, signal),
+    staleTime: 10_000,
+    placeholderData: (previous) => previous,
+  })
+  const ids = new Set(selected.map((page) => page.id))
+  const candidates = (found.data ?? []).filter((page) => !ids.has(page.id))
+  const headingClasses =
+    '[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-1.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-fg-subtle'
+
+  return (
+    <PickerShell
+      label={prop.name}
+      search={search}
+      onSearch={setSearch}
+      loading={found.isFetching}
+      onKeyDown={(event) => {
+        if (event.key === 'Tab') {
+          event.preventDefault()
+          onClose(event.shiftKey ? 'left' : 'right')
+        }
+      }}
+    >
+      {selected.length ? (
+        <Command.Group heading={t('picker.linked')} className={headingClasses}>
+          {selected.map((page) => (
+            <Command.Item
+              key={page.id}
+              value={`linked-${page.id}`}
+              onSelect={() => onChange(currentSelection().filter((item) => item.id !== page.id))}
+              className={itemClasses}
+            >
+              <RelationLabel row={page} />
+              <X aria-hidden className="size-3.5 text-fg-subtle" />
+            </Command.Item>
+          ))}
+        </Command.Group>
+      ) : null}
+      <Command.Group heading={t('picker.add')} className={headingClasses}>
+        {candidates.map((page) => (
+          <Command.Item
+            key={page.id}
+            value={page.id}
+            onSelect={() => {
+              const current = currentSelection()
+              if (!current.some((item) => item.id === page.id))
+                onChange([...current, { id: page.id, title: page.title, icon: page.icon }])
+              setSearch('')
+            }}
+            className={itemClasses}
+          >
+            <RelationLabel row={page} />
+          </Command.Item>
+        ))}
+        {found.isSuccess && !candidates.length ? <Hint>{t('picker.noPages')}</Hint> : null}
         {found.isError ? <Hint>{errorMessage(found.error)}</Hint> : null}
       </Command.Group>
     </PickerShell>

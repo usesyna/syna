@@ -153,7 +153,7 @@ export function planPaste(
   for (const { row, col, text, source } of targets) {
     const prop = props[col]!
     if (!isEditable(prop)) issues.push({ row, col, prop, reason: 'readOnly' })
-    else if (prop.type === 'relation' || prop.type === 'files')
+    else if (prop.type === 'relation' || prop.type === 'page' || prop.type === 'files')
       issues.push({ row, col, prop, reason: 'unsupported' })
     else {
       const parsed = parsePasteCell(
@@ -314,8 +314,10 @@ export function planFill(
       if (
         from.prop.id !== prop.id &&
         (from.prop.type === 'relation' ||
+          from.prop.type === 'page' ||
           from.prop.type === 'files' ||
           prop.type === 'relation' ||
+          prop.type === 'page' ||
           prop.type === 'files')
       ) {
         skipped += 1

@@ -155,6 +155,7 @@ export const WRAPPABLE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>(
   'select',
   'multi_select',
   'relation',
+  'page',
   'person',
 ])
 
@@ -233,6 +234,7 @@ export const EDITABLE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
   'person',
   'files',
   'relation',
+  'page',
 ])
 
 export const OPTION_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
@@ -257,6 +259,7 @@ export const DATE_TYPES: ReadonlySet<PropertyType> = new Set<PropertyType>([
 
 export const NOT_SORTABLE: ReadonlySet<PropertyType> = new Set<PropertyType>([
   'relation',
+  'page',
   'files',
   'button',
 ])
@@ -277,6 +280,7 @@ export const PICKABLE_TYPES: PropertyType[] = [
   'phone',
   'files',
   'relation',
+  'page',
   'sub_pages',
   'rollup',
   'formula',

@@ -8,6 +8,7 @@ import {
   parseDateText,
   parseNumber,
   relativeDay,
+  writeValueOf,
 } from './values'
 import type { PasteContext } from './values'
 
@@ -97,6 +98,16 @@ describe('cells as text', () => {
     expect(cellText(prop('person'), ['u1'], ctx)).toBe('Ada Lovelace')
     expect(cellText(prop('unique_id', { prefix: 'TASK' }), 12, ctx)).toBe('TASK-12')
     expect(cellText(prop('relation'), [{ id: 'r', title: 'Spec', icon: null }], ctx)).toBe('Spec')
+    expect(
+      cellText(
+        prop('page'),
+        [
+          { id: 'a', title: 'Handbook', icon: null },
+          { id: 'b', title: 'Plan', icon: null },
+        ],
+        ctx,
+      ),
+    ).toBe('Handbook, Plan')
     expect(cellText(prop('formula'), { type: 'number', value: 3 }, ctx)).toBe('3')
     expect(cellText(prop('formula'), { error: 'Division by zero' }, ctx)).toBe('')
   })
@@ -152,5 +163,12 @@ describe('pasting people whose names overlap', () => {
     expect(parseCellText(prop('person'), 'Rossi, Ada Lovelace', overlapping)).toEqual({
       value: ['u1', 'u4'],
     })
+  })
+})
+
+describe('page cells', () => {
+  it('show page titles and are written as page ids', () => {
+    const value = [{ id: 'a', title: 'Handbook', icon: null }]
+    expect(writeValueOf(prop('page'), value)).toEqual(['a'])
   })
 })

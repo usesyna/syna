@@ -229,9 +229,12 @@ export function cellValue(row: Row, prop: Property): unknown {
   return row.values[prop.id]
 }
 
-/** Relations and files display their labels and are written as ids. */
+/** Relations, pages and files display their labels and are written as ids. */
 export function writeValueOf(prop: Property, display: unknown): unknown {
-  if ((prop.type === 'relation' || prop.type === 'files') && Array.isArray(display)) {
+  if (
+    (prop.type === 'relation' || prop.type === 'page' || prop.type === 'files') &&
+    Array.isArray(display)
+  ) {
     return display.map((item) => (typeof item === 'string' ? item : (item as { id: string }).id))
   }
   return display
@@ -312,6 +315,7 @@ export function cellText(prop: Property, value: unknown, ctx: CellContext): stri
         ? (value as FileValue[]).map((file) => file.file_name).join(', ')
         : ''
     case 'relation':
+    case 'page':
     case 'sub_pages':
       return Array.isArray(value)
         ? (value as RelationValue[])

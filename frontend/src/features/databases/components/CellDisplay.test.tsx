@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { Tooltip as TooltipPrimitive } from 'radix-ui'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import type { Property } from '../model/types'
 import { CellDisplay } from './CellDisplay'
@@ -129,5 +129,26 @@ describe('values that do not fit their type', () => {
       </>,
     )
     expect(container.textContent).toBe('')
+  })
+})
+
+describe('page cells', () => {
+  it('show the readable pages as links that open them', async () => {
+    await i18n.changeLanguage('en')
+    const open = vi.fn()
+    render(
+      <CellDisplay
+        prop={prop('page')}
+        value={[
+          { id: 'a', title: 'Handbook', icon: '📘' },
+          { id: 'b', title: '', icon: null },
+        ]}
+        ctx={ctx}
+        onOpenRelation={open}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Handbook/ }))
+    expect(open).toHaveBeenCalledWith({ id: 'a', title: 'Handbook', icon: '📘' })
+    expect(screen.getByRole('button', { name: 'Untitled' })).toBeInTheDocument()
   })
 })

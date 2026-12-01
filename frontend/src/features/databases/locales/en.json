@@ -247,6 +247,7 @@
     "valuePlaceholder": "Value",
     "chooseOption": "Choose an option",
     "chooseRow": "Choose a row",
+    "choosePage": "Choose a page",
     "me": "Me",
     "checked": "Checked",
     "unchecked": "Unchecked",
@@ -536,7 +537,8 @@
     "linked": "Linked",
     "add": "Add a link",
     "noRows": "No rows with that title.",
-    "noRelation": "This relation has no related database."
+    "noRelation": "This relation has no related database.",
+    "noPages": "No pages of this project with that title."
   },
   "date": {
     "placeholder": "Type a date, such as 2026-12-01",

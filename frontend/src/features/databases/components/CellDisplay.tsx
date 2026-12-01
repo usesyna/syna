@@ -27,7 +27,7 @@ interface CellDisplayProps {
   wrap?: boolean
   /** The line limit of a column in a table. */
   lineLimit?: WrapLimit
-  /** Opens a related row. */
+  /** Opens a related row, or a page of a page property. */
   onOpenRelation?: (row: RelationValue) => void
   className?: string
 }
@@ -247,7 +247,8 @@ export const CellDisplay = memo(function CellDisplay({
         </span>
       )
     }
-    case 'relation': {
+    case 'relation':
+    case 'page': {
       const rows = Array.isArray(value) ? (value as RelationValue[]) : []
       if (!rows.length) return null
       return (

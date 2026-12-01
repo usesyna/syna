@@ -247,6 +247,7 @@
     "valuePlaceholder": "Valore",
     "chooseOption": "Scegli un'opzione",
     "chooseRow": "Scegli una riga",
+    "choosePage": "Scegli una pagina",
     "me": "Io",
     "checked": "Spuntata",
     "unchecked": "Non spuntata",
@@ -536,7 +537,8 @@
     "linked": "Collegate",
     "add": "Aggiungi un collegamento",
     "noRows": "Nessuna riga con quel titolo.",
-    "noRelation": "Questa relazione non ha un database collegato."
+    "noRelation": "Questa relazione non ha un database collegato.",
+    "noPages": "Nessuna pagina del progetto con quel titolo."
   },
   "date": {
     "placeholder": "Scrivi una data, come 01/12/2026",

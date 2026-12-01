@@ -10,7 +10,13 @@ import {
 } from '@/components/ui/DropdownMenu'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/Popover'
 import { InlineBulkField } from '../components/BulkField'
-import { DateEditor, OptionEditor, PersonEditor, RelationEditor } from '../components/editors'
+import {
+  DateEditor,
+  OptionEditor,
+  PageEditor,
+  PersonEditor,
+  RelationEditor,
+} from '../components/editors'
 import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
 import type { Property, Row } from '../model/types'
@@ -28,6 +34,7 @@ const BULK_TYPES = new Set([
   'phone',
   'person',
   'relation',
+  'page',
 ])
 
 /** Shown while rows are selected: change a property on all of them, or move them to the trash. */
@@ -168,6 +175,13 @@ function BulkEditor({
       return (
         <div>
           <RelationEditor {...editorProps} />
+          {footer}
+        </div>
+      )
+    case 'page':
+      return (
+        <div>
+          <PageEditor {...editorProps} />
           {footer}
         </div>
       )

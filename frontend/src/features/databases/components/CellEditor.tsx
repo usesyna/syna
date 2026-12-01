@@ -8,6 +8,7 @@ import {
   INLINE_TYPES,
   InlineEditor,
   OptionEditor,
+  PageEditor,
   PersonEditor,
   RelationEditor,
 } from './editors'
@@ -79,6 +80,9 @@ export function CellEditor(props: CellEditorProps) {
       break
     case 'relation':
       editor = <RelationEditor prop={prop} onClose={onClose} {...rest} />
+      break
+    case 'page':
+      editor = <PageEditor prop={prop} onClose={onClose} {...rest} />
       break
     case 'files':
       editor = (

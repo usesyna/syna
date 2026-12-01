@@ -5,7 +5,7 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Input'
 import { memberLabel } from '@/features/people/rules'
 import { cn } from '@/lib/cn'
-import { databaseKeys, queryPickerRows } from '../api'
+import { databaseKeys, linkablePages, queryPickerRows } from '../api'
 import { useDatabaseContext } from '../context'
 import {
   asRootGroup,
@@ -449,6 +449,8 @@ function ValueField({
       )
     case 'relation':
       return <RelationValue prop={prop} value={value} onChange={onChange} />
+    case 'page':
+      return <PageValue value={value} onChange={onChange} />
     case 'checkbox':
       return (
         <Select
@@ -514,6 +516,31 @@ function RelationValue({
       {(rows.data?.rows ?? []).map((row) => (
         <option key={row.id} value={row.id}>
           {row.title || t('untitled')}
+        </option>
+      ))}
+    </Select>
+  )
+}
+
+function PageValue({ value, onChange }: { value: unknown; onChange: (value: unknown) => void }) {
+  const { t } = useTranslation('databases')
+  const { database } = useDatabaseContext()
+  const pages = useQuery({
+    queryKey: databaseKeys.pagePicker(database.id, ''),
+    queryFn: ({ signal }) => linkablePages(database.id, '', signal),
+    staleTime: 30_000,
+  })
+  return (
+    <Select
+      aria-label={t('filter.value')}
+      value={typeof value === 'string' ? value : ''}
+      onChange={(event) => onChange(event.target.value || undefined)}
+      className={fieldClasses}
+    >
+      <option value="">{t('filter.choosePage')}</option>
+      {(pages.data ?? []).map((page) => (
+        <option key={page.id} value={page.id}>
+          {page.title || t('untitled')}
         </option>
       ))}
     </Select>

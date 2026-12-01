@@ -103,6 +103,7 @@ export type ValueKind =
   | 'options'
   | 'person'
   | 'relation'
+  | 'page'
   | 'checkbox'
   | 'date'
   | 'dateRange'
@@ -136,6 +137,8 @@ export function valueKind(type: PropertyType, operator: string): ValueKind {
       return 'person'
     case 'relation':
       return 'relation'
+    case 'page':
+      return 'page'
     case 'checkbox':
       return 'checkbox'
     case 'date':
@@ -365,7 +368,8 @@ export function quickFilter(prop: Property, value: unknown, exclude = false): Fi
         operator: exclude ? 'does_not_contain' : 'contains',
         value: first,
       }
-    case 'relation': {
+    case 'relation':
+    case 'page': {
       const id = (first as { id?: string } | undefined)?.id
       return id
         ? { property: prop.id, operator: exclude ? 'does_not_contain' : 'contains', value: id }
@@ -436,6 +440,7 @@ export function leafFits(prop: Property | undefined, leaf: FilterLeaf): boolean 
     case 'person':
       return value === 'me' || (typeof value === 'string' && UUID.test(value))
     case 'relation':
+    case 'page':
       return typeof value === 'string' && UUID.test(value)
     case 'checkbox':
       return typeof value === 'boolean'

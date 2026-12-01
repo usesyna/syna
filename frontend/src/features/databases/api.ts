@@ -48,6 +48,8 @@ export const databaseKeys = {
     ['databases', databaseId, 'picker', search] as const,
   /** The view of a database block in a page: not among the database's own views. */
   blockView: (viewId: string) => ['databases', 'block-view', viewId] as const,
+  pagePicker: (databaseId: string, search: string) =>
+    ['databases', databaseId, 'page-picker', search] as const,
 }
 
 export function databaseQueryOptions(databaseId: string, { prefetch = false } = {}) {
@@ -152,6 +154,20 @@ export function queryRows(
     api.POST('/api/v1/databases/{database_id}/query', {
       params: { path: { database_id: databaseId } },
       body,
+      signal,
+    }),
+  )
+}
+
+/** Standalone pages of the project of a database that a page property can point at. */
+export function linkablePages(
+  databaseId: string,
+  search: string,
+  signal?: AbortSignal,
+): Promise<Schemas['DatabaseLinkablePage'][]> {
+  return unwrap(
+    api.GET('/api/v1/databases/{database_id}/linkable-pages', {
+      params: { path: { database_id: databaseId }, query: { q: search, limit: 30 } },
       signal,
     }),
   )
