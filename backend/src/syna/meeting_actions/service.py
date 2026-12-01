@@ -17,7 +17,7 @@ from syna.databases.properties import Property, Schema
 from syna.databases.properties import PropertyType as T
 from syna.errors import ApiError
 from syna.meeting_actions.models import MeetingActionRow
-from syna.meeting_actions.parsing import Written, fold, written_actions
+from syna.meeting_actions.parsing import fold, written_actions
 from syna.meeting_actions.schemas import (
     ActionOption,
     ActionProposal,
@@ -127,19 +127,6 @@ async def _readable_rows(
         )
         for row_id, database_id, project_id, title, number, database in found
     }
-
-
-def _split(action: Written, folded_names: set[str]) -> tuple[str, str | None]:
-    """The text of an action item and its owner.
-
-    The last words in brackets name the owner only when they are the name of a member
-    or of someone at the meeting; otherwise they are part of the text.
-    """
-    if action.bracketed is None:
-        return action.text, None
-    if fold(action.bracketed) in folded_names:
-        return action.text, action.bracketed
-    return f"{action.text} ({action.bracketed})", None
 
 
 async def _may_receive(
@@ -259,14 +246,14 @@ async def _read(
     links = await _links(session, item.id)
     shown = await _readable_rows(session, principal, list(links.values()))
     proposals = []
-    for action in written_actions(item.body):
-        text, owner = _split(action, folded_names)
+    for action in written_actions(item.body, folded_names):
+        owner = action.owner
         ids = members.get(fold(owner), []) if owner else []
         linked = links.get(action.id)
         proposals.append(
             ActionProposal(
                 id=action.id,
-                text=text,
+                text=action.text,
                 owner_name=owner,
                 user_id=ids[0] if len(ids) == 1 else None,
                 owner_ambiguous=len(ids) > 1,

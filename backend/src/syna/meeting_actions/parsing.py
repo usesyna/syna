@@ -5,6 +5,7 @@ The text is imported data: it is only ever read for what it says, never obeyed.
 
 import re
 import unicodedata
+from collections.abc import Collection
 from dataclasses import dataclass
 from hashlib import sha256
 
@@ -20,11 +21,11 @@ _TRAILING_NAME = re.compile(r"^(.*\S)\s+\(([^()]+)\)$")
 
 @dataclass(frozen=True)
 class Written:
-    """One line of the section: its text, the last bracketed words and whether it is checked."""
+    """One line of the section: its text, its owner and whether it is checked."""
 
     id: str
     text: str
-    bracketed: str | None
+    owner: str | None
     done: bool
 
 
@@ -66,29 +67,34 @@ def _section(body: str) -> list[tuple[str, bool]]:
     return [(text, done) for text, done in entries[:MAX_ACTIONS]]
 
 
-def written_actions(body: str) -> list[Written]:
+def written_actions(body: str, names: Collection[str] = ()) -> list[Written]:
     """The checklist under the first heading "Action items", in order.
 
     Only that section counts: a line of the transcript that looks like a heading must
     not add items.
 
-    Each one is identified by a hash of its folded line and how many identical ones
-    came before it, which does not change when other lines are added or reordered.
+    The last words in brackets name the owner only when they are one of ``names`` (people
+    as :func:`fold` writes them: the members of the workspace, those at the meeting);
+    otherwise they are part of the text.
+
+    Each one is identified by a hash of its folded text and how many identical ones came
+    before it, which does not change when other lines are added or reordered, nor when
+    only its owner changes. Brackets that name nobody are part of the text: two items that
+    differ only in them are two.
     """
     found: list[Written] = []
     seen: dict[str, int] = {}
     for line, done in _section(body):
-        text, bracketed = line, None
-        # Told apart by the whole line: two items that differ only in brackets are two.
-        key = fold(line)
-        if named := _TRAILING_NAME.match(text):
-            text, bracketed = named.group(1), named.group(2).strip()
+        text, owner = line, None
+        if (named := _TRAILING_NAME.match(line)) and fold(named.group(2)) in names:
+            text, owner = named.group(1), named.group(2).strip()
+        key = fold(text)
         count = seen[key] = seen.get(key, 0) + 1
         found.append(
             Written(
                 id=sha256(f"{count}:{key}".encode()).hexdigest()[:32],
                 text=text,
-                bracketed=bracketed,
+                owner=owner,
                 done=done,
             )
         )

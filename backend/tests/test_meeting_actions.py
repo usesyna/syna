@@ -46,7 +46,12 @@ Hello.
 
 
 async def meeting(
-    db: AsyncSession, project_id: str, *, level_rank: int = 10, body: str = BODY
+    db: AsyncSession,
+    project_id: str,
+    *,
+    level_rank: int = 10,
+    body: str = BODY,
+    external_id: str | None = None,
 ) -> uuid.UUID:
     result = await service.upsert_source_item(
         db,
@@ -55,7 +60,7 @@ async def meeting(
         level_rank=level_rank,
         source_type="transcripts",
         item=SourceItem(
-            external_id=str(uuid.uuid4()),
+            external_id=external_id or str(uuid.uuid4()),
             type="transcript",
             title="Sync export",
             body=body,
@@ -80,18 +85,19 @@ async def approve(actor, item_id, database_id, entries):
 
 
 def test_only_the_first_section_of_a_meeting_counts() -> None:
-    written = written_actions(BODY)
-    assert [(a.text, a.bracketed, a.done) for a in written] == [
+    names = {"olivia owner", "editor", "elena villa"}
+    written = written_actions(BODY, names)
+    assert [(a.text, a.owner, a.done) for a in written] == [
         ("Fix the CSV export", "Olivia Owner", True),
         ("Prepare the answer for support", "Editor", False),
         ("Share a sample file with QA", "Elena Villa", False),
-        ("Review the export", "CSV", False),
-        ("Review the export", "CSV", False),
+        ("Review the export (CSV)", None, False),
+        ("Review the export (CSV)", None, False),
     ]
     # Identical lines are told apart, and an id does not depend on the other lines.
     assert len({a.id for a in written}) == 5
     assert (
-        written_actions(BODY.replace("- [x] Fix the CSV export (Olivia Owner)\n", ""))[0].id
+        written_actions(BODY.replace("- [x] Fix the CSV export (Olivia Owner)\n", ""), names)[0].id
         == written[1].id
     )
 
@@ -332,9 +338,10 @@ async def test_a_long_action_can_be_approved_under_a_shorter_title(world: World,
 
 async def test_an_action_written_on_several_lines_is_one_item() -> None:
     written = written_actions(
-        "## Action items\n- [ ] Send the file\n  with the new header (Olivia Owner)\n\n- [ ] Next"
+        "## Action items\n- [ ] Send the file\n  with the new header (Olivia Owner)\n\n- [ ] Next",
+        {"olivia owner"},
     )
-    assert [(a.text, a.bracketed) for a in written] == [
+    assert [(a.text, a.owner) for a in written] == [
         ("Send the file with the new header", "Olivia Owner"),
         ("Next", None),
     ]
@@ -436,3 +443,30 @@ async def test_an_editor_downgraded_while_approving_creates_nothing(world: World
 
     assert response.status_code in (403, 404), response.text
     assert await db.scalar(select(MeetingActionRow.id)) is None
+
+
+async def test_an_approved_item_keeps_its_link_when_only_its_owner_changes(
+    world: World, db
+) -> None:
+    body = "## Action items\n- [ ] Prepare the answer for support (Editor)"
+    item_id = await meeting(db, world.general, body=body, external_id="sync-1")
+    tracker = await make_preset(world.owner, world.general, "issue-tracker")
+    [first] = (await proposals(world.editor, item_id))["items"]
+    created = await approve(
+        world.editor, item_id, tracker["id"], [{"id": first["id"], "title": "A"}]
+    )
+    assert created.status_code == 201, created.text
+
+    # The next synchronization hands the same action to someone else.
+    again = await meeting(
+        db,
+        world.general,
+        body=body.replace("(Editor)", "(Elena Villa)"),
+        external_id="sync-1",
+    )
+    assert again == item_id
+    [after] = (await proposals(world.editor, item_id))["items"]
+    assert after["owner_name"] == "Elena Villa"
+    assert after["id"] == first["id"]
+    assert after["created"]
+    assert after["row"]["id"] == created.json()["rows"][0]["id"]
