@@ -126,7 +126,7 @@ export function ContradictionsPage() {
                   {history ? t('contradictions.earlier') : t('upNext')}
                 </h3>
                 <ul className="border-t border-border">
-                  {others.slice(0, 20).map((pair) => (
+                  {others.map((pair) => (
                     <li key={pair.id} className="border-b border-border">
                       <PairRow pair={pair} onPick={() => pick(pair.id)} />
                     </li>

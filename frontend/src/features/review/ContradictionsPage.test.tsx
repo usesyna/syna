@@ -177,3 +177,28 @@ it('keeps both facts only with the context in which each holds', async () => {
     },
   ])
 })
+
+it('lists every pair loaded, past the first page', async () => {
+  await i18n.changeLanguage('en')
+  const many = Array.from({ length: 22 }, (_, index) => ({
+    ...pair,
+    id: `pair-${index}`,
+    facts: [fact(`a-${index}`, `Statement ${index}.`, 'ra'), pair.facts[1]!],
+  }))
+  stubApi((request, pathname) => {
+    const cursor = new URL(request.url).searchParams.get('cursor')
+    if (pathname === '/api/v1/memory/contradictions') {
+      return Response.json(
+        cursor
+          ? { items: many.slice(21), next_cursor: null }
+          : { items: many.slice(0, 21), next_cursor: 'next' },
+      )
+    }
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  renderPage()
+
+  expect(await screen.findByRole('button', { name: /Statement 20\./ })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Load the next ones' }))
+  expect(await screen.findByRole('button', { name: /Statement 21\./ })).toBeVisible()
+})
