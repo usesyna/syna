@@ -171,7 +171,34 @@ def _refusal(status_code: int, code: str, detail: str) -> JSONResponse:
     return JSONResponse({"detail": detail, "code": code, "params": {}}, status_code=status_code)
 
 
-@router.put("/mcp/uploads/{link}", include_in_schema=False)
+class UploadedThroughLink(BaseModel):
+    """A file sent to an upload link: in a new block of its page, or in a row's Files cell."""
+
+    attachment_id: uuid.UUID
+    memory_item_id: uuid.UUID
+    url: str
+    page_id: uuid.UUID | None = None
+    block_id: str | None = None
+    row_id: uuid.UUID | None = None
+    property_id: str | None = None
+
+
+@router.put(
+    "/mcp/uploads/{link}",
+    response_model=UploadedThroughLink,
+    responses={
+        **errors.responses(401, 404, 409, 413, 422),
+        400: {"model": errors.ErrorResponse, "description": "The upload was refused: see `code`."},
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            },
+        }
+    },
+)
 async def upload_through_link(link: str, request: Request) -> JSONResponse:
     """The raw bytes of a file sent to a link from ``create_upload_link``, added to its page
     by ``upload_file`` as the token that asked for the link, with every check of a call."""
