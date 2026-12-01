@@ -119,19 +119,22 @@ export function ruleTargets<W extends { id: string; kind: string; role: Role }>(
 }
 
 /**
- * What sent an item where it went: the rule at `position` (from 0) while it is still in the
- * list, else how it got there; `removed` for a rule taken out since.
+ * What sent an item where it went: the rule at `position` (from 0) in the list, else how it
+ * got there; `removed` for a rule taken out since (the log forgets it), `anyRule` for one the
+ * list does not show (yet).
  */
 export type Route =
-  { kind: 'rule'; position: number } | { kind: 'default' | 'parent' | 'manual' | 'removed' }
+  | { kind: 'rule'; position: number }
+  | { kind: 'anyRule' | 'default' | 'parent' | 'manual' | 'removed' }
 
 export function routeOf(
   item: { via: 'rule' | 'default' | 'parent' | 'manual'; rule_id: string | null },
   ruleIds: string[],
 ): Route {
   if (item.via !== 'rule') return { kind: item.via }
-  const position = item.rule_id ? ruleIds.indexOf(item.rule_id) : -1
-  return position < 0 ? { kind: 'removed' } : { kind: 'rule', position }
+  if (!item.rule_id) return { kind: 'removed' }
+  const position = ruleIds.indexOf(item.rule_id)
+  return position < 0 ? { kind: 'anyRule' } : { kind: 'rule', position }
 }
 
 export function routeKey(route: Route): string {
@@ -149,6 +152,6 @@ export function tally(routes: Route[]): { route: Route; count: number }[] {
   const rank = (route: Route) =>
     route.kind === 'rule'
       ? route.position
-      : 1000 + ['default', 'parent', 'manual', 'removed'].indexOf(route.kind)
+      : 1000 + ['anyRule', 'default', 'parent', 'manual', 'removed'].indexOf(route.kind)
   return [...counts.values()].sort((a, b) => rank(a.route) - rank(b.route))
 }

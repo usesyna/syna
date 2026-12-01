@@ -124,10 +124,14 @@ describe('the routing log', () => {
   it('names the rule by its place now, or says how the item got there', () => {
     const ids = ['a', 'b']
     expect(routeOf({ via: 'rule', rule_id: 'b' }, ids)).toEqual({ kind: 'rule', position: 1 })
-    expect(routeOf({ via: 'rule', rule_id: 'gone' }, ids)).toEqual({ kind: 'removed' })
     expect(routeOf({ via: 'rule', rule_id: null }, ids)).toEqual({ kind: 'removed' })
     expect(routeOf({ via: 'default', rule_id: null }, ids)).toEqual({ kind: 'default' })
     expect(routeOf({ via: 'parent', rule_id: 'a' }, ids)).toEqual({ kind: 'parent' })
+  })
+
+  it('never calls removed a rule the list does not show, nor before the list is there', () => {
+    expect(routeOf({ via: 'rule', rule_id: 'c' }, ['a', 'b'])).toEqual({ kind: 'anyRule' })
+    expect(routeOf({ via: 'rule', rule_id: 'a' }, [])).toEqual({ kind: 'anyRule' })
   })
 
   it('counts the rules in their order before the other routes', () => {
@@ -137,11 +141,13 @@ describe('the routing log', () => {
         { kind: 'rule', position: 1 },
         { kind: 'removed' },
         { kind: 'rule', position: 0 },
+        { kind: 'anyRule' },
         { kind: 'rule', position: 1 },
       ]),
     ).toEqual([
       { route: { kind: 'rule', position: 0 }, count: 1 },
       { route: { kind: 'rule', position: 1 }, count: 2 },
+      { route: { kind: 'anyRule' }, count: 1 },
       { route: { kind: 'default' }, count: 1 },
       { route: { kind: 'removed' }, count: 1 },
     ])

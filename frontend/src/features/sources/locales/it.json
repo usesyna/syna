@@ -829,6 +829,7 @@
     "empty": "Nessun elemento è ancora passato dalle regole.",
     "rule": "Regola {{position}}",
     "via": {
+      "anyRule": "Una regola",
       "default": "Nessuna regola",
       "parent": "Con l'elemento a cui appartiene",
       "manual": "Messo a mano",

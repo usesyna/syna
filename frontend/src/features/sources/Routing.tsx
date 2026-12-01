@@ -731,7 +731,7 @@ const RULE_TONES = [
 function toneOf(route: Route): string {
   return route.kind === 'rule'
     ? RULE_TONES[route.position % RULE_TONES.length]!
-    : route.kind === 'removed'
+    : route.kind === 'removed' || route.kind === 'anyRule'
       ? 'bg-fg-subtle'
       : 'bg-border-control'
 }
