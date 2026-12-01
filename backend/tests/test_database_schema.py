@@ -510,6 +510,30 @@ async def test_option_to_person_conversion_counts_two_options_for_one_member_as_
     assert (await get_row(world.editor, row))["values"][prop["id"]] == [str(world.admin.id)]
 
 
+async def test_mapped_person_conversion_counts_merged_options_as_a_loss(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(
+        world.editor,
+        database,
+        "Owner",
+        "multi_select",
+        options=[{"name": "Admin"}, {"name": world.admin.email}, {"name": "Lead"}],
+    )
+    ids = [option_id(prop, name) for name in ("Admin", world.admin.email, "Lead")]
+    row = await create_row(world.editor, database, values={prop["id"]: ids})
+    mapping = {ids[2]: [str(world.editor.id)]}
+
+    preview = await convert(world, database, prop, "person", mapping=mapping, dry_run=True)
+    assert preview["lost"] == 1
+    refused = await world.editor.client.post(
+        f"/databases/{database['id']}/properties/{prop['id']}/convert",
+        json={"type": "person", "mapping": mapping, "preview_token": preview["preview_token"]},
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "database_property.conversion_confirmation_required"
+    assert (await get_row(world.editor, row))["values"][prop["id"]] == ids
+
+
 async def test_automatic_person_conversion_does_not_assign_suspended_members(world: World) -> None:
     database = await create_database(world.editor, world.general)
     prop = await add_property(world.editor, database, "Assignee", "text")

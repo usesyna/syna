@@ -759,6 +759,8 @@ def mapped_conversion(
     unique = list(dict.fromkeys(targets))
     if new.type in (T.SELECT, T.STATUS):
         return (unique[0] if unique else None), lost or len(unique) > 1, True
+    if new.type is T.PERSON and len(unique) < len(sources):
+        lost = True
     if len(unique) > MAX_LIST:
         raise ApiError(
             422,
