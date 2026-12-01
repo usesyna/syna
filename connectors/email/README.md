@@ -17,7 +17,7 @@ The connector itself calls nothing. Syna receives the mail through the inbound w
 | ----------------- | ------------------------------------------------------------- |
 | `sender`          | The address in `From`.                                        |
 | `sender_domain`   | Its domain.                                                   |
-| `sender_known`    | `true` when the sender is in the allowed list.                   |
+| `sender_known`    | `true` when the sender is in the allowed list and verified by the receiving server. |
 | `subject`         | The subject.                                                  |
 | `recipients`      | The addresses in `To` and `Cc`.                               |
 | `attachments`     | The names of the attached files.                              |

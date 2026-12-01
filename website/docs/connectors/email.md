@@ -13,7 +13,7 @@ An E-mail capture address connection gives the workspace a private address, `cap
 3. In **Other senders**, choose what happens to the rest: **Refuse it**, or **Hold it for review**. Held mail is kept at the top level of the workspace, or waits unrouted when the connection routes, until a person decides.
 4. Activate it, then copy the **Capture address** from the connection page and give it to the people or systems that should send to it. **Replace address** makes a new one; the old one stops working at once.
 
-Mail the receiving server judged forged is refused. Refusals appear under **Requests received**, with the sender, a few an hour at most.
+Mail claiming to come from an allowed sender is refused unless the receiving server verified its sender (DMARC, or SPF or DKIM for the domain of the sender); mail from other senders goes by **Other senders**. Refusals appear under **Requests received**, with the sender, a few an hour at most.
 
 ## Routing fields
 
@@ -23,7 +23,7 @@ Rules can test the author (the sender) and these fields:
 | --- | --- |
 | `sender` | The address in From |
 | `sender_domain` | Its domain |
-| `sender_known` | `true` when the sender is allowed |
+| `sender_known` | `true` when the sender is allowed and the receiving server verified it |
 | `subject` | The subject |
 | `recipients` | The addresses in To and Cc |
 | `attachments` | The names of the attached files |

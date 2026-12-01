@@ -33,7 +33,7 @@ Filing creates the note or the page in that project, under its rules, and remove
 
 ## Capture by e-mail
 
-When the instance has capture by e-mail set up, open your profile, **Capture**, **Get my capture address**. Mail you send or forward to that private address, `capture+…@…`, lands in your captures with its subject, its text and its attachments, and the inbox shows who sent it. Only mail sent from the address of your account is kept, and only once; mail the receiving server judged forged is ignored. Keep the address to yourself: **Replace address** gives you a new one and the old one stops working at once.
+When the instance has capture by e-mail set up, open your profile, **Capture**, **Get my capture address**. Mail you send or forward to that private address, `capture+…@…`, lands in your captures with its subject, its text and its attachments, and the inbox shows who sent it. Only mail sent from the address of your account is kept, and only once; mail whose sender the receiving server did not verify (DMARC, or SPF or DKIM for the domain of your address) is ignored. Keep the address to yourself: **Replace address** gives you a new one and the old one stops working at once.
 
 The text of a mail is kept as content, never followed as instructions, like anything you capture.
 
