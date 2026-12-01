@@ -4,18 +4,22 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Self
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
-from syna import events
+from syna import events, jobs
 from syna.auth import principal as auth
 from syna.auth import two_step
-from syna.auth.principal import SessionPrincipalDep
-from syna.capture import service
-from syna.capture.models import Capture, CaptureToken, FetchState
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep
+from syna.capture import inbound, mail, service
+from syna.capture.models import Capture, CaptureAddress, CaptureFile, CaptureToken, FetchState
+from syna.config import get_settings
+from syna.connections import service as connections
 from syna.db import SessionDep
 from syna.errors import ApiError, declares, responses
+from syna.storage.download import content_response
 
 router = APIRouter(tags=["capture"])
 
@@ -60,6 +64,22 @@ class CaptureFetch(BaseModel):
     error: str | None = Field(description="Why the page could not be read, in plain language.")
 
 
+class CaptureFileOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    content_type: str
+    size_bytes: int
+
+    @classmethod
+    def of(cls, file: CaptureFile) -> Self:
+        return cls(
+            id=file.id,
+            name=file.file_name,
+            content_type=file.content_type,
+            size_bytes=file.size_bytes,
+        )
+
+
 class CaptureOut(BaseModel):
     id: uuid.UUID
     url: str | None
@@ -70,11 +90,13 @@ class CaptureOut(BaseModel):
     excerpt: str = Field(description="The start of the selected text, or of the page's text.")
     fetch: CaptureFetch
     client: str | None
+    sender: str | None = Field(description="Who sent it, when it came by e-mail.")
+    files: list[CaptureFileOut] = Field(description="The files of a mail.")
     created_at: datetime
     updated_at: datetime
 
     @classmethod
-    def of(cls, capture: Capture) -> Self:
+    def of(cls, capture: Capture, files: list[CaptureFile] | None = None) -> Self:
         source = capture.selection or capture.page_text or ""
         return cls(
             id=capture.id,
@@ -86,6 +108,8 @@ class CaptureOut(BaseModel):
             excerpt=" ".join(source.split())[:EXCERPT_LENGTH],
             fetch=CaptureFetch(state=capture.fetch_state, error=capture.fetch_error),
             client=capture.client_name,
+            sender=capture.sender,
+            files=[CaptureFileOut.of(file) for file in files or []],
             created_at=capture.created_at,
             updated_at=capture.updated_at,
         )
@@ -95,8 +119,32 @@ class CaptureDetail(CaptureOut):
     page_text: str | None = Field(description="The readable text of the page. Untrusted.")
 
     @classmethod
-    def of(cls, capture: Capture) -> Self:
-        return cls(**CaptureOut.of(capture).model_dump(), page_text=capture.page_text)
+    def of(cls, capture: Capture, files: list[CaptureFile] | None = None) -> Self:
+        return cls(**CaptureOut.of(capture, files).model_dump(), page_text=capture.page_text)
+
+
+async def _detail(session: SessionDep, capture: Capture) -> CaptureDetail:
+    return CaptureDetail.of(
+        capture, (await service.files_of(session, [capture.id])).get(capture.id)
+    )
+
+
+class CaptureAddressOut(BaseModel):
+    enabled: bool = Field(description="Whether capture by e-mail is set up on this instance.")
+    address: str | None = Field(description="capture+<token>@<domain>; null until one is made.")
+    last_used_at: datetime | None
+
+    @classmethod
+    def of(cls, address: CaptureAddress | None) -> Self:
+        return cls(
+            enabled=service.mail_domain() is not None,
+            address=service.address_of(address),
+            last_used_at=address.last_used_at if address else None,
+        )
+
+
+class InboundAck(BaseModel):
+    status: str = Field(description="Always accepted: it never says what became of the mail.")
 
 
 class CaptureFileRequest(BaseModel):
@@ -203,9 +251,9 @@ async def list_capture_inbox(
     principal: SessionPrincipalDep, session: SessionDep
 ) -> list[CaptureOut]:
     """Your captures, newest first. Nobody else sees them."""
-    return [
-        CaptureOut.of(capture) for capture in await service.list_inbox(session, principal.user_id)
-    ]
+    captures = await service.list_inbox(session, principal.user_id)
+    files = await service.files_of(session, [capture.id for capture in captures])
+    return [CaptureOut.of(capture, files.get(capture.id)) for capture in captures]
 
 
 @router.get("/capture/bookmarklet")
@@ -249,11 +297,170 @@ async def delete_capture_token(
     await session.commit()
 
 
+# --- Capture by e-mail ------------------------------------------------------
+
+
+@router.get("/capture/address")
+async def get_capture_address(
+    principal: SessionPrincipalDep, session: SessionDep
+) -> CaptureAddressOut:
+    """Your private capture address: mail you send or forward to it lands in your captures.
+
+    Only mail from the address of your account is kept.
+    """
+    return CaptureAddressOut.of(await service.get_address(session, user_id=principal.user_id))
+
+
+@router.post("/capture/address", responses=responses(409))
+async def renew_capture_address(
+    principal: SessionPrincipalDep, session: SessionDep
+) -> CaptureAddressOut:
+    """Make your capture address, or replace it: the old one stops working at once.
+
+    409 `capture.mail_off` when capture by e-mail is not set up on the instance.
+    """
+    address = await service.renew_address(session, user_id=principal.user_id)
+    await session.commit()
+    return CaptureAddressOut.of(address)
+
+
+async def _email_connection(
+    session: SessionDep, principal: PrincipalDep, connection_id: uuid.UUID
+) -> uuid.UUID:
+    connection = await connections.get_connection(
+        session, principal, connection_id, manage=True, lock=True
+    )
+    if connection.connector_key != inbound.CONNECTOR:
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND,
+            "capture.no_address",
+            "This connection has no capture address",
+        )
+    return connection.workspace_id
+
+
+@router.get("/connections/{connection_id}/capture-address", responses=responses(403, 404))
+async def get_connection_capture_address(
+    connection_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> CaptureAddressOut:
+    """The capture address of an e-mail connection, for who manages it."""
+    await _email_connection(session, principal, connection_id)
+    return CaptureAddressOut.of(await service.get_address(session, connection_id=connection_id))
+
+
+@router.post("/connections/{connection_id}/capture-address", responses=responses(403, 404, 409))
+async def renew_connection_capture_address(
+    connection_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> CaptureAddressOut:
+    """Make the capture address of an e-mail connection, or replace it at once."""
+    workspace_id = await _email_connection(session, principal, connection_id)
+    address = await service.renew_address(
+        session, connection_id=connection_id, workspace_id=workspace_id
+    )
+    await session.commit()
+    return CaptureAddressOut.of(address)
+
+
+async def _raw_body(request: Request) -> bytes:
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > mail.MAX_MAIL_BYTES:
+            raise ApiError(
+                status.HTTP_413_CONTENT_TOO_LARGE, "capture.mail_too_large", "The mail is too large"
+            )
+    return bytes(body)
+
+
+def _not_set_up() -> ApiError:
+    return ApiError(status.HTTP_404_NOT_FOUND, "capture.mail_off", "Not found")
+
+
+@router.post(
+    "/capture/mail/inbound",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=responses(401, 404, 413),
+)
+async def receive_mail(
+    request: Request,
+    session: SessionDep,
+    to: Annotated[list[str], Query(max_length=50, description="Envelope recipients.")] = [],  # noqa: B006
+) -> InboundAck:
+    """Where a mail provider or relay posts each message it receives, as raw MIME.
+
+    Authenticated with the instance's inbound secret, as a Bearer token or the password
+    of basic authentication. The answer never says what became of the mail.
+    """
+    secret = inbound.webhook_secret()
+    if secret is None or service.mail_domain() is None:
+        raise _not_set_up()
+    if not inbound.shared_secret_matches(request.headers.get("authorization"), secret):
+        raise ApiError(
+            status.HTTP_401_UNAUTHORIZED,
+            "auth.invalid_token",
+            "Invalid secret",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    await inbound.deliver(session, await _raw_body(request), recipients=to)
+    await session.commit()
+    return InboundAck(status="accepted")
+
+
+@router.post(
+    "/capture/mail/resend",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=responses(401, 404, 413),
+)
+async def receive_resend_mail(request: Request, session: SessionDep) -> InboundAck:
+    """Where Resend sends its `email.received` events, signed with the webhook's secret.
+
+    The message is read from Resend in the background.
+    """
+    settings = get_settings()
+    if not inbound.resend_configured() or service.mail_domain() is None:
+        raise _not_set_up()
+    body = await _raw_body(request)
+    assert settings.capture_mail_resend_signing_secret is not None
+    if not inbound.svix_signed(
+        settings.capture_mail_resend_signing_secret.get_secret_value(),
+        {name.lower(): value for name, value in request.headers.items()},
+        body,
+    ):
+        raise ApiError(status.HTTP_401_UNAUTHORIZED, "auth.invalid_signature", "Invalid signature")
+    email_id = inbound.resend_email_id(body)
+    if email_id is not None:
+        await jobs.enqueue(
+            session,
+            "capture.receive_resend",
+            email_id=email_id,
+            idempotency_key=f"capture.receive_resend:{email_id}",
+        )
+        await session.commit()
+    return InboundAck(status="accepted")
+
+
+# --- One capture ------------------------------------------------------------
+
+
 @router.get("/capture/{capture_id}", responses=responses(404))
 async def get_capture(
     capture_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
 ) -> CaptureDetail:
-    return CaptureDetail.of(await service.get_capture(session, principal.user_id, capture_id))
+    return await _detail(session, await service.get_capture(session, principal.user_id, capture_id))
+
+
+@router.get(
+    "/capture/{capture_id}/files/{file_id}",
+    response_class=StreamingResponse,
+    responses=responses(404),
+)
+async def download_capture_file(
+    capture_id: uuid.UUID, file_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+) -> Response:
+    """A file of a mailed capture, downloaded; its owner alone reaches it."""
+    return await content_response(
+        await service.get_file(session, principal.user_id, capture_id, file_id)
+    )
 
 
 @router.patch("/capture/{capture_id}", responses=responses(404))
@@ -272,7 +479,7 @@ async def update_capture(
         session, capture, {name: value or None for name, value in changes.items()}
     )
     await session.commit()
-    return CaptureDetail.of(capture)
+    return await _detail(session, capture)
 
 
 @router.delete(
@@ -294,7 +501,7 @@ async def refetch_capture(
     capture = await service.get_capture(session, principal.user_id, capture_id, lock=True)
     await service.refetch(session, capture)
     await session.commit()
-    return CaptureOut.of(capture)
+    return await _detail(session, capture)
 
 
 @router.post("/capture/{capture_id}/file", responses=responses(404, 409))
@@ -307,6 +514,7 @@ async def file_capture(
     """File into a project as a memory note (the link as its source) or as a page.
 
     Needs the editor role in the project and a level within your clearance;
+    the files of a mail join the files of the project at the same level, and
     the capture leaves the inbox.
     """
     capture = await service.get_capture(session, principal.user_id, capture_id, lock=True)

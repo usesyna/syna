@@ -10,6 +10,7 @@ from starlette.types import Receive, Scope, Send
 from syna import errors, openapi
 from syna.api import api_router
 from syna.auth import token_usage
+from syna.capture import mail as capture_mail
 from syna.capture import service as capture_service
 from syna.config import get_settings
 from syna.cross_site import CrossSiteMiddleware
@@ -69,6 +70,8 @@ BODY_LIMITS = (
         rf"{API_PREFIX}/whiteboards/[^/]+/scene",
         lambda: max(get_settings().realtime_max_document_bytes, get_settings().request_max_mb * MB),
     ),
+    # A raw mail posted by a provider, with its files (``syna.capture.inbound``).
+    (rf"{API_PREFIX}/capture/mail/(inbound|resend)", lambda: capture_mail.MAX_MAIL_BYTES),
     # Quick capture takes a selection and a note, never a file: far below the default.
     (rf"{API_PREFIX}/capture(/.*)?", lambda: capture_service.MAX_BODY_BYTES),
 )

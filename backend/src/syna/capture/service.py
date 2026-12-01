@@ -10,19 +10,23 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from urllib.parse import quote, urljoin
 
 import httpx
-from fastapi import status
+from fastapi import UploadFile, status
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import Headers
 
 from syna import events, jobs, limits, net, permissions
 from syna.auth.models import User
+from syna.capture import mail
 from syna.capture.extract import MAX_TEXT_CHARS, Readable, TooComplex, readable
-from syna.capture.models import Capture, CaptureToken, FetchState
+from syna.capture.models import Capture, CaptureAddress, CaptureFile, CaptureToken, FetchState
 from syna.config import get_settings
 from syna.errors import ApiError
+from syna.files import service as files
 from syna.memory import service as memory
 from syna.pages import document
 from syna.pages import service as pages
@@ -31,6 +35,8 @@ from syna.pages.models import PageKind
 from syna.permissions import Principal, Role
 from syna.ratelimit import RateLimiter
 from syna.security import hash_token, new_token
+from syna.storage.backend import get_storage
+from syna.storage.service import write_blob
 
 CAPTURE_TOKEN_PREFIX = "syna_cap_"
 CLIENT_NAME = "capture"
@@ -56,6 +62,7 @@ _TEXT_TYPES = ("text/plain",)
 # Captured pages are on the public internet: no operator allowlist applies.
 _PUBLIC_ONLY = net.Allowlist()
 _FETCH_TASK = "capture.fetch_page"
+_PURGE_TASK = "capture.purge_files"
 _GAVE_UP = "The page could not be read after several attempts: only the link was kept"
 
 # Captures a person adds per hour, counted in the memory of the API process.
@@ -198,8 +205,16 @@ async def update_capture(session: AsyncSession, capture: Capture, changes: dict)
 
 
 async def discard(session: AsyncSession, capture: Capture) -> None:
+    """Remove a capture; the blobs of its files go once the removal is committed."""
+    keys = list(
+        await session.scalars(
+            select(CaptureFile.storage_key).where(CaptureFile.capture_id == capture.id)
+        )
+    )
     await session.delete(capture)
     await session.flush()
+    if keys:
+        await jobs.enqueue(session, _PURGE_TASK, keys=keys)
 
 
 async def refetch(session: AsyncSession, capture: Capture) -> Capture:
@@ -430,6 +445,7 @@ async def file_capture(
     caller's clearance (the project default when none is given).
     """
     title = display_title(capture) or "Captured"
+    attached = await files_of(session, [capture.id])
     if file_as is FileAs.NOTE:
         item = await memory.create_note(
             session,
@@ -443,6 +459,7 @@ async def file_capture(
         )
         filed = Filed(file_as, project_id, item_id=item.id)
         workspace_id, target_type, target_id = item.workspace_id, "memory_item", item.id
+        level = item.level_rank
     else:
         access = await permissions.require_project_access(
             session, principal, project_id, Role.EDITOR
@@ -472,6 +489,17 @@ async def file_capture(
         )
         filed = Filed(file_as, project_id, page_id=page.id)
         workspace_id, target_type, target_id = page.workspace_id, "page", page.id
+        level = page.level_rank
+    if attached.get(capture.id):
+        # The files of a mail join the project next to it, at its level.
+        await files.upload_files(
+            session,
+            principal,
+            project_id,
+            [await _upload(file) for file in attached[capture.id]],
+            level_rank=level,
+            client_name=CLIENT_NAME,
+        )
     await events.emit(
         session,
         "capture.file",
@@ -480,9 +508,138 @@ async def file_capture(
         target_id=target_id,
         metadata={"project_id": project_id, "file_as": file_as},
     )
-    await session.delete(capture)
-    await session.flush()
+    await discard(session, capture)
     return filed
+
+
+# --- Files of a mailed capture ----------------------------------------------
+
+
+async def files_of(
+    session: AsyncSession, capture_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[CaptureFile]]:
+    rows = await session.scalars(
+        select(CaptureFile)
+        .where(CaptureFile.capture_id.in_(capture_ids))
+        .order_by(CaptureFile.created_at, CaptureFile.id)
+    )
+    found: dict[uuid.UUID, list[CaptureFile]] = {}
+    for row in rows:
+        found.setdefault(row.capture_id, []).append(row)
+    return found
+
+
+async def get_file(
+    session: AsyncSession, owner_id: uuid.UUID, capture_id: uuid.UUID, file_id: uuid.UUID
+) -> CaptureFile:
+    found = await session.scalar(
+        select(CaptureFile)
+        .join(Capture, Capture.id == CaptureFile.capture_id)
+        .where(
+            CaptureFile.id == file_id,
+            CaptureFile.capture_id == capture_id,
+            Capture.owner_id == owner_id,
+        )
+    )
+    if found is None:
+        raise _not_found()
+    return found
+
+
+async def add_file(session: AsyncSession, capture: Capture, file: mail.MailFile) -> CaptureFile:
+    """Keep a file of a mail with its capture, in the blob store."""
+    key = f"captures/{capture.owner_id}/{uuid.uuid4().hex}"
+    await write_blob(session, key, file.data)
+    row = CaptureFile(
+        capture_id=capture.id,
+        file_name=file.name,
+        content_type=file.content_type,
+        size_bytes=len(file.data),
+        storage_key=key,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def _upload(file: CaptureFile) -> UploadFile:
+    data = bytearray()
+    async for chunk in await get_storage().open(file.storage_key):
+        data += chunk
+    return UploadFile(
+        BytesIO(bytes(data)),
+        size=len(data),
+        filename=file.file_name,
+        headers=Headers({"content-type": file.content_type}),
+    )
+
+
+async def purge_files(keys: Sequence[str]) -> None:
+    """Delete the blobs of the files of removed captures."""
+    storage = get_storage()
+    for key in keys:
+        await storage.delete(key)
+
+
+# --- Capture addresses ------------------------------------------------------
+
+
+def mail_domain() -> str | None:
+    domain = (get_settings().capture_mail_domain or "").strip().lower().removeprefix("@")
+    return domain or None
+
+
+async def get_address(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID | None = None,
+    connection_id: uuid.UUID | None = None,
+) -> CaptureAddress | None:
+    owner = (
+        CaptureAddress.user_id == user_id
+        if user_id is not None
+        else CaptureAddress.connection_id == connection_id
+    )
+    return await session.scalar(select(CaptureAddress).where(owner).with_for_update())
+
+
+async def renew_address(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID | None = None,
+    connection_id: uuid.UUID | None = None,
+    workspace_id: uuid.UUID | None = None,
+) -> CaptureAddress:
+    """Give a person or a connection a new capture address; the old one stops at once."""
+    if mail_domain() is None:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "capture.mail_off",
+            "Capture by e-mail is not set up on this instance",
+        )
+    address = await get_address(session, user_id=user_id, connection_id=connection_id)
+    if address is None:
+        address = CaptureAddress(user_id=user_id, connection_id=connection_id)
+        session.add(address)
+    address.token = mail.new_token()
+    address.last_used_at = None
+    await session.flush()
+    await events.emit(
+        session,
+        "capture_address.renew",
+        workspace_id=workspace_id,
+        target_type="capture_address",
+        target_id=address.id,
+        metadata={"connection_id": connection_id} if connection_id else {},
+    )
+    return address
+
+
+def address_of(address: CaptureAddress | None) -> str | None:
+    domain = mail_domain()
+    if address is None or domain is None:
+        return None
+    return mail.address(address.token, domain)
 
 
 # --- Capture tokens ---------------------------------------------------------

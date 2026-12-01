@@ -105,6 +105,23 @@ class Settings(BaseSettings):
     # The From address; defaults to Syna <no-reply@<host of SYNA_PUBLIC_BASE_URL>>.
     smtp_sender: str | None = None
     smtp_timeout_seconds: float = Field(default=20, gt=0)
+    # Capture by e-mail (``syna.capture.inbound``). The domain of the capture addresses,
+    # capture+<token>@<domain>; without it nobody has an address and inbound mail is refused.
+    capture_mail_domain: str | None = None
+    # A provider that posts each message as raw MIME authenticates with this secret, as a
+    # Bearer token or the password of basic authentication.
+    capture_mail_webhook_secret: SecretStr | None = None
+    # Resend inbound: the signing secret of the webhook (whsec_...) and an API key that may
+    # read received mail.
+    capture_mail_resend_signing_secret: SecretStr | None = None
+    capture_mail_resend_api_key: SecretStr | None = None
+    # A mailbox the worker polls over IMAP, read-only, for mail sent to capture addresses.
+    capture_mail_imap_host: str | None = None
+    capture_mail_imap_port: int = Field(default=993, gt=0, lt=65536)
+    capture_mail_imap_security: Literal["ssl", "starttls", "none"] = "ssl"
+    capture_mail_imap_username: str | None = None
+    capture_mail_imap_password: SecretStr | None = None
+    capture_mail_imap_folder: str = "INBOX"
     # Push notifications (Web Push): the application server key pair, from `syna push keys`,
     # and a contact for the push services (mailto: or https:). Without the keys push is off.
     vapid_public_key: str | None = None

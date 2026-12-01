@@ -26,6 +26,10 @@ its prefix).
   cross-origin access.
 * The share target of the installed web app points at the same page.
 * Other clients (a phone shortcut, a script) use a capture token.
+* Mail sent or forwarded to the person's private capture address, from the address of
+  their account (``syna.capture.inbound``). Such a capture keeps its sender and its
+  files (``capture_files``, in the blob store); filing it adds the files to the project
+  at the level of what was filed, discarding it purges them.
 
 CSRF and CORS: the session cookie is ``SameSite=Lax``, so a cross-site form or
 script cannot post with it, and ``POST /capture`` takes JSON only. No CORS
