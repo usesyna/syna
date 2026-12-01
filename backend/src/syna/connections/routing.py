@@ -25,7 +25,9 @@ who lost that access pauses the rule with the reason. What a pending or paused
 rule takes waits as unrouted instead of falling through to a later rule, so it
 never reaches people the rule did not mean: a pending rule's in the workspace it files
 into, for its admins to see before they accept it; a paused rule's in the workspace of
-the connection, released to the rule only once it is saved again.
+the connection, released to the rule only once it is saved again, as is what it held
+elsewhere once it is removed. An admin sees what waits where a rule holds it only while
+that rule may still send it there.
 """
 
 import uuid
@@ -358,6 +360,20 @@ async def pause_rule(
         .values(workspace_id=connection.workspace_id, home=True)
     )
     await audit(session, connection, rule, "pause", reason=sentence.code)
+
+
+async def reclaim_holds(session: AsyncSession, connection: Connection, rule: RoutingRule) -> None:
+    """What a rule held in another workspace goes back to the connection's before the rule
+    goes: nobody files there what no rule may send there any more."""
+    await session.execute(
+        update(UnroutedItem)
+        .where(
+            UnroutedItem.rule_id == rule.id,
+            UnroutedItem.workspace_id != connection.workspace_id,
+            ~UnroutedItem.home,
+        )
+        .values(workspace_id=connection.workspace_id, home=True)
+    )
 
 
 def default_destination(connection: Connection) -> Destination | None:

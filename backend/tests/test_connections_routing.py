@@ -2010,14 +2010,19 @@ async def test_what_waits_keeps_the_level_it_was_held_at_once_its_rule_is_gone(
     )
     assert response.status_code == 204
 
-    listed = (await world.owner.client.get(f"/workspaces/{world.other}/unrouted-items")).json()
+    # No rule sends it to Other any more: it waits where its source is managed.
+    other = (await world.owner.client.get(f"/workspaces/{world.other}/unrouted-items")).json()
+    assert other == []
+    listed = (await world.owner.client.get(f"/workspaces/{world.acme}/unrouted-items")).json()
     assert [found["min_level_rank"] for found in listed] == [20]
     file = f"/unrouted-items/{listed[0]['id']}/file"
+    response = await world.owner.client.post(file, json={"project_id": world.other_general})
+    assert response.status_code == 422
     response = await world.owner.client.post(
-        file, json={"project_id": world.other_general, "level_rank": 10}
+        file, json={"project_id": world.general, "level_rank": 10}
     )
     assert response.status_code == 422
-    response = await world.owner.client.post(file, json={"project_id": world.other_general})
+    response = await world.owner.client.post(file, json={"project_id": world.general})
     assert response.status_code == 200, response.text
     assert response.json()["level_rank"] == 20
 
@@ -2343,6 +2348,38 @@ async def test_a_restricted_item_waiting_stays_put_when_the_fallback_moves(
 
     waiting = (await held(db))["1"]
     assert (str(waiting.workspace_id), waiting.item["title"]) == (world.acme, "Again")
+
+
+async def test_an_admin_of_where_a_rule_holds_loses_sight_once_its_author_loses_the_source(
+    db: AsyncSession, world: World, api, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+    both = await api.join(world.owner, world.acme, "both@example.com", role="admin")
+    await api.add(world.owner, world.other, both, role="admin")
+    rule = await add_rule(
+        both, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    await set_state(db, rule, RouteState.PENDING)
+    await sync(connection_id)
+    other_admin = await api.join(
+        world.owner, world.other, "dest@example.com", role="admin", clearance_rank=30
+    )
+    url = f"/workspaces/{world.other}/unrouted-items"
+    assert len((await other_admin.client.get(url)).json()) == 1
+
+    # No longer an admin where the items come from; nothing has written since.
+    await db.execute(
+        update(WorkspaceMember)
+        .where(
+            WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+            WorkspaceMember.user_id == both.id,
+        )
+        .values(role=Role.EDITOR)
+    )
+    await db.commit()
+
+    assert (await other_admin.client.get(url)).json() == []
 
 
 async def test_filing_what_waits_waits_for_a_change_of_the_grants_of_who_files_it(

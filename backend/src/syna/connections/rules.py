@@ -35,7 +35,14 @@ from syna.connections.models import (
     RoutingRule,
     UnroutedItem,
 )
-from syna.connections.routing import Destination, Matcher, RouteConditions, audit
+from syna.connections.routing import (
+    Destination,
+    Matcher,
+    RouteConditions,
+    audit,
+    reclaim_holds,
+    rule_problem,
+)
 from syna.memory import access as memory_access
 from syna.memory.content import Author, SourceItem
 from syna.memory.models import MemoryItem
@@ -343,6 +350,7 @@ async def delete_rule(
     found = await _target_admin_rule(session, principal, connection_id, rule_id)
     connection, rule = found or await _own_rule(session, principal, connection_id, rule_id)
     await audit(session, connection, rule, "delete")
+    await reclaim_holds(session, connection, rule)
     await session.delete(rule)
     await session.flush()
     await _changed(session, connection)
@@ -509,6 +517,7 @@ async def _floors(
     connection's level now and the level of its rule now, when it files there."""
     accesses: dict[uuid.UUID, Any] = {}
     tops: dict[uuid.UUID, int] = {}
+    sends: dict[uuid.UUID, bool] = {}
     rules = {
         rule.id: rule
         for rule in await session.scalars(
@@ -531,10 +540,19 @@ async def _floors(
         private = row.private or connection.audience_id is not None
         if private and connection.owner_id != principal.user_id:
             continue
+        rule = rules.get(row.rule_id) if row.rule_id else None
+        if rule is not None and not row.home and workspace_id != connection.workspace_id:
+            # Held where its rule files: only while that rule may still send it there.
+            if rule.id not in sends:
+                sends[rule.id] = (
+                    rule.state is not RouteState.PAUSED
+                    and await rule_problem(session, rule, connection) is None
+                )
+            if not sends[rule.id]:
+                continue
         levels = [
             level for level in (row.min_level_rank, connection.level_rank) if level is not None
         ]
-        rule = rules.get(row.rule_id) if row.rule_id else None
         if rule is not None and rule.workspace_id == workspace_id:
             levels.append(rule.level_rank)
         # A level asked for in another workspace counts up to the top one of this one.
