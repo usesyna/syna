@@ -532,6 +532,7 @@
     },
     "rows": {
       "meetingLink": "Il tuo link per le riunioni",
+      "googleAccount": "Account Google",
       "theme": "Tema",
       "textSize": "Dimensione del testo",
       "transparency": "Trasparenza",

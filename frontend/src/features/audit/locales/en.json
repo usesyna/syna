@@ -42,6 +42,8 @@
     "passkeyRename": "{{actor}} renamed a passkey from {{from}} to {{to}}",
     "passkeyRemove": "{{actor}} removed the passkey {{name}}",
     "removePasskeys": "The passkeys of {{email}} were removed from the command line",
+    "googleConnect": "{{actor}} connected a Google account",
+    "googleDisconnect": "{{actor}} disconnected their Google account",
     "jobRetry": "{{actor}} retried a failed background job",
     "workspaceCreate": "{{actor}} created the workspace {{name}}",
     "workspaceRename": "{{actor}} renamed the workspace from {{from}} to {{to}}",

@@ -50,6 +50,7 @@ import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { UserMenuSheet } from '@/features/account/status/UserMenu'
 import { useSyncTextSize } from '@/features/account/textSize'
+import { useGoogleReturn } from '@/features/google/useGoogleReturn'
 import { useSyncLanguage } from '@/features/account/useSyncLanguage'
 import { WorkspaceUnavailable } from '@/features/account/WorkspaceUnavailable'
 import { PaletteSearch } from '@/features/search/PaletteSearch'
@@ -150,6 +151,8 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
   const signOut = useSignOut()
   useSyncLanguage()
   useSyncTextSize()
+  // Coming back from connecting a Google account, wherever it was started.
+  useGoogleReturn()
   // Home caches stay current while the person is elsewhere, so going back never shows stale rows.
   useHomeSync(me.user.id)
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)

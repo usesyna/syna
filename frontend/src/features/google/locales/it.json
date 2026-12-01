@@ -1,0 +1,27 @@
+{
+  "connected": "Account Google collegato",
+  "failed": "Non è stato possibile collegare il tuo account Google",
+  "errors": {
+    "notConfigured": "L'accesso con Google non è configurato su questo server. Chiedi a chi gestisce Syna.",
+    "invalidState": "Il tentativo è scaduto o è partito da un altro browser. Riprova da qui.",
+    "denied": "Google non ha completato il collegamento. Non è stato collegato nulla.",
+    "scopeDenied": "Consenti tutto quello che Google chiede, altrimenti non si collega nulla.",
+    "refused": "Google ha rifiutato di collegare il tuo account. Riprova.",
+    "emailMissing": "Google non ha condiviso l'indirizzo dell'account. Riprova.",
+    "unreachable": "Google non ha risposto come previsto. Riprova tra poco.",
+    "unknown": "Qualcosa è andato storto durante il collegamento. Riprova."
+  },
+  "section": {
+    "title": "Account Google",
+    "lead": "Collegalo una volta sola: negli spazi di lavoro che usano Google Meet, ogni chiamata crea una nuova riunione con il tuo account.",
+    "notConnected": "Nessun account Google collegato.",
+    "connect": "Collega Google",
+    "reconnect": "Collega di nuovo",
+    "connected": "Collegato",
+    "since": "Collegato il {{date}}",
+    "meet": "Syna può creare riunioni Google Meet per le tue chiamate.",
+    "privacy": "Syna chiede solo di conoscere il tuo indirizzo e di creare riunioni. L'accesso concesso da Google resta cifrato sul server: Syna non legge mai la tua posta, il calendario o i tuoi file.",
+    "disconnect": "Scollega",
+    "disconnected": "Account Google scollegato"
+  }
+}

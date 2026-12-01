@@ -145,6 +145,11 @@ export function describeEvent(
       return t('events.passkeyRename', { actor, from: text(meta.from), to: text(meta.to) })
     case 'passkey.remove':
       return t('events.passkeyRemove', { actor, name: text(meta.name) })
+    case 'google_account.connect':
+      return t('events.googleConnect', { actor })
+    // Also when an account is deactivated, without an entry of its own.
+    case 'google_account.disconnect':
+      return t('events.googleDisconnect', { actor })
     // Only from the command line, for a lost or stolen device.
     case 'user.remove_passkeys':
       return t('events.removePasskeys', { email })

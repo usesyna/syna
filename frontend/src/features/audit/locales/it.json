@@ -42,6 +42,8 @@
     "passkeyRename": "{{actor}} ha rinominato una passkey da {{from}} a {{to}}",
     "passkeyRemove": "{{actor}} ha rimosso la passkey {{name}}",
     "removePasskeys": "Le passkey di {{email}} sono state rimosse dalla riga di comando",
+    "googleConnect": "{{actor}} ha collegato un account Google",
+    "googleDisconnect": "{{actor}} ha scollegato il proprio account Google",
     "jobRetry": "{{actor}} ha rimesso in coda un'attività in background non riuscita",
     "workspaceCreate": "{{actor}} ha creato lo spazio di lavoro {{name}}",
     "workspaceRename": "{{actor}} ha rinominato lo spazio di lavoro {{from}} in {{to}}",

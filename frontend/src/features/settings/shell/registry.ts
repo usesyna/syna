@@ -184,8 +184,11 @@ interface PageDef {
  */
 const YOU_PAGES: Record<YouSection, PageDef> = {
   profile: {
-    keywords: 'name photo avatar email meeting link nome foto riunione',
-    rows: [{ id: 'meetingLink', keywords: 'call meeting zoom meet link chiamata riunione' }],
+    keywords: 'name photo avatar email meeting link google nome foto riunione',
+    rows: [
+      { id: 'meetingLink', keywords: 'call meeting zoom meet link chiamata riunione' },
+      { id: 'googleAccount', keywords: 'google account meet connect collega' },
+    ],
   },
   appearance: {
     keywords:

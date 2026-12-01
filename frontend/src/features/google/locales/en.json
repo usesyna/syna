@@ -1,0 +1,27 @@
+{
+  "connected": "Google account connected",
+  "failed": "Couldn't connect your Google account",
+  "errors": {
+    "notConfigured": "Google sign-in isn't set up on this server. Ask whoever runs Syna.",
+    "invalidState": "That attempt expired or was started in another browser. Try again from here.",
+    "denied": "Google didn't finish connecting. Nothing was connected.",
+    "scopeDenied": "Allow everything Google asks about, or nothing is connected.",
+    "refused": "Google refused to connect your account. Try again.",
+    "emailMissing": "Google didn't share the account's address. Try again.",
+    "unreachable": "Google didn't answer as expected. Try again in a moment.",
+    "unknown": "Something went wrong while connecting. Try again."
+  },
+  "section": {
+    "title": "Google account",
+    "lead": "Connect it once, and calls in workspaces that use Google Meet create a new meeting with your account.",
+    "notConnected": "No Google account connected.",
+    "connect": "Connect Google",
+    "reconnect": "Connect again",
+    "connected": "Connected",
+    "since": "Connected on {{date}}",
+    "meet": "Syna can create Google Meet meetings for your calls.",
+    "privacy": "Syna only asks to know your address and to create meetings. The access Google gives stays encrypted on the server: Syna never reads your mail, calendar or files.",
+    "disconnect": "Disconnect",
+    "disconnected": "Google account disconnected"
+  }
+}
