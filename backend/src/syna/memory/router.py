@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 from sqlalchemy import ColumnElement, Select, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import limits, permissions
+from syna import limits, openapi, permissions
 from syna.auth.principal import PrincipalDep
 from syna.automations import service as automations
 from syna.db import SessionDep
@@ -166,7 +166,7 @@ async def list_memory_items(
     return MemoryPage(items=await _items_out(session, principal, items), next_cursor=next_cursor)
 
 
-@router.post("/projects/{project_id}/memory/items/move")
+@router.post("/projects/{project_id}/memory/items/move", openapi_extra=openapi.SESSION_ONLY)
 async def move_imported_items(
     project_id: uuid.UUID, payload: MoveImportedItems, principal: PrincipalDep, session: SessionDep
 ) -> ItemsMoved:

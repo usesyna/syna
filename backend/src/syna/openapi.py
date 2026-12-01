@@ -8,7 +8,9 @@ On top of what FastAPI generates:
 * request schemas carry no ``default``, so generators keep those fields
   optional, while every field of a response schema is required, since responses
   always include it. A schema used both ways is split: the request side is
-  ``<Name>Input``.
+  ``<Name>Input``;
+* an operation marked with :data:`SESSION_ONLY` in its ``openapi_extra`` declares the
+  browser session as its only authentication.
 """
 
 import copy
@@ -22,6 +24,8 @@ from fastapi.routing import APIRoute, iter_route_contexts
 from syna.errors import STATUS_DESCRIPTIONS, ErrorResponse
 
 REF_PREFIX = "#/components/schemas/"
+# ``openapi_extra`` of an operation that refuses personal access tokens.
+SESSION_ONLY = {"x-session-only": True}
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 _VALIDATION_SCHEMAS = ("HTTPValidationError", "ValidationError")
 
@@ -146,6 +150,13 @@ def _separate_inputs(document: dict[str, Any]) -> None:
     document["components"]["schemas"] = dict(sorted(schemas.items()))
 
 
+def _declare_session_only(document: dict[str, Any]) -> None:
+    for operations in document["paths"].values():
+        for operation in operations.values():
+            if operation.pop("x-session-only", False):
+                operation["security"] = [{"APIKeyCookie": []}]
+
+
 def openapi(app: FastAPI) -> dict[str, Any]:
     """Replacement of ``app.openapi``: FastAPI's schema with the changes above."""
     document = FastAPI.openapi(app)
@@ -153,5 +164,6 @@ def openapi(app: FastAPI) -> dict[str, Any]:
     if getattr(app.state, "shaped_openapi", None) is not document:
         _declare_errors(app, document)
         _separate_inputs(document)
+        _declare_session_only(document)
         app.state.shaped_openapi = document
     return document

@@ -12,7 +12,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import Capability, ConnectorError, WebhookRequest
 
-from syna import errors, jobs, permissions
+from syna import errors, jobs, openapi, permissions
 from syna import status as status_page
 from syna.auth.principal import Principal, PrincipalDep
 from syna.connections import engine, registry, service, tasks
@@ -196,7 +196,7 @@ async def _manageable(
     return connection
 
 
-@router.post("/connections/{connection_id}/memory/items/move")
+@router.post("/connections/{connection_id}/memory/items/move", openapi_extra=openapi.SESSION_ONLY)
 async def move_connection_imports(
     connection_id: uuid.UUID, payload: MoveDestination, principal: PrincipalDep, session: SessionDep
 ) -> ItemsMoved:
