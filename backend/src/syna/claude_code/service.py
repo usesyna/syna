@@ -295,7 +295,12 @@ async def _save_note(session, principal, access, level_rank, report):
             text=content_text,
             snapshot=snapshot,
             editor_id=access.user_id,
-            agent_revision=pages.AgentRevision(PageRevisionAgent.MCP, "Claude Code session note"),
+            agent_revision=pages.AgentRevision(
+                PageRevisionAgent.MCP,
+                "Claude Code session note",
+                token_id=principal.token_id,
+                client_name="Claude Code",
+            ),
         )
         receipt.page_id = page.id
         await _audit(session, principal, access.workspace_id, "save", "page", page.id)

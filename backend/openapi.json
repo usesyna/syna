@@ -249,11 +249,23 @@
         "type": "object"
       },
       "ActivityWriter": {
+        "description": "The agent that made the last change of a page for a person.",
         "properties": {
           "agent": {
             "$ref": "#/components/schemas/PageRevisionAgent"
           },
-          "created_by_id": {
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Name"
+          },
+          "token_id": {
             "anyOf": [
               {
                 "format": "uuid",
@@ -263,24 +275,26 @@
                 "type": "null"
               }
             ],
-            "title": "Created By Id"
+            "title": "Token Id"
           },
-          "label": {
+          "user_id": {
             "anyOf": [
               {
+                "format": "uuid",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Label"
+            "title": "User Id"
           }
         },
         "required": [
           "agent",
-          "label",
-          "created_by_id"
+          "token_id",
+          "client_name",
+          "user_id"
         ],
         "title": "ActivityWriter",
         "type": "object"
@@ -25702,6 +25716,31 @@
             ],
             "description": "Set when an agent wrote the version for its author, null for their own hand."
           },
+          "agent_client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name the agent's client gave, when it gave one.",
+            "title": "Agent Client"
+          },
+          "agent_token_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The token the agent wrote with, when it used one.",
+            "title": "Agent Token Id"
+          },
           "content": {
             "anyOf": [
               {
@@ -25799,6 +25838,8 @@
           "kind",
           "label",
           "agent",
+          "agent_token_id",
+          "agent_client",
           "title",
           "created_at",
           "created_by_id",
@@ -25832,6 +25873,31 @@
               }
             ],
             "description": "Set when an agent wrote the version for its author, null for their own hand."
+          },
+          "agent_client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name the agent's client gave, when it gave one.",
+            "title": "Agent Client"
+          },
+          "agent_token_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The token the agent wrote with, when it used one.",
+            "title": "Agent Token Id"
           },
           "created_at": {
             "format": "date-time",
@@ -25903,6 +25969,8 @@
           "kind",
           "label",
           "agent",
+          "agent_token_id",
+          "agent_client",
           "title",
           "created_at",
           "created_by_id",

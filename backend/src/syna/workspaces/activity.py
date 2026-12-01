@@ -6,7 +6,7 @@ from math import ceil
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel
-from sqlalchemy import CTE, Select, func, literal, select, tuple_
+from sqlalchemy import CTE, Select, case, func, literal, null, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
@@ -14,7 +14,7 @@ from syna.auth.principal import Principal
 from syna.feed_pagination import FeedCursor
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind
-from syna.pages.models import Page, PageKind, PageRevision, PageRevisionAgent
+from syna.pages.models import Page, PageKind, PageRevisionAgent
 
 ActivityKind = Literal["pages", "facts"]
 WINDOW = timedelta(days=7)
@@ -27,9 +27,12 @@ class ProjectActivity(BaseModel):
 
 
 class ActivityWriter(BaseModel):
+    """The agent that made the last change of a page for a person."""
+
     agent: PageRevisionAgent
-    label: str | None
-    created_by_id: uuid.UUID | None
+    token_id: uuid.UUID | None
+    client_name: str | None
+    user_id: uuid.UUID | None
 
 
 class ActivityItem(BaseModel):
@@ -142,34 +145,17 @@ async def details(
     scope = permissions.access_scope_cte(principal, project_id=project_id)
     items = _items(principal, scope, project_id, kind, datetime.now(UTC))
     if kind == "pages":
-        # Agent edits keep a checkpoint of the resulting version. A later rename
-        # or icon change advances updated_at even when the content version stays put.
-        writer = (
-            select(
-                func.jsonb_build_object(
-                    "agent",
-                    PageRevision.agent,
-                    "label",
-                    PageRevision.label,
-                    "created_by_id",
-                    PageRevision.created_by_id,
-                )
-            )
-            .where(
-                PageRevision.page_id == Page.id,
-                PageRevision.page_version == Page.version,
-                PageRevision.created_at >= Page.updated_at,
-                PageRevision.agent.is_not(None),
-                permissions.content_visible(
-                    principal, scope, Page.project_id, PageRevision.level_rank
+        # The agent that made the last change, shown to who could read the page then.
+        written_at = Page.updated_by_agent["level_rank"].as_integer()
+        items = items.add_columns(
+            case(
+                (
+                    permissions.content_visible(principal, scope, Page.project_id, written_at),
+                    Page.updated_by_agent,
                 ),
-            )
-            .correlate(Page, scope)
-            .order_by(PageRevision.created_at.desc())
-            .limit(1)
-            .scalar_subquery()
+                else_=null(),
+            ).label("writer")
         )
-        items = items.add_columns(writer.label("writer"))
     at, item_id = items.selected_columns.activity_at, items.selected_columns.id
     if cursor is not None:
         after = ActivityCursor.decode(cursor)

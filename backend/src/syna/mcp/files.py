@@ -43,11 +43,10 @@ from syna.mcp.tools import (
     LevelRank,
     Outcome,
     ToolError,
-    _agent_label,
     _audit_write,
     _lines,
     _room_write,
-    revision_agent,
+    agent_revision,
     tool,
 )
 from syna.memory.models import MemoryItem
@@ -379,7 +378,7 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
             workspace_id=page.workspace_id,
             target_type="page",
             editor_id=found.access.user_id,
-            agent_revision=pages.AgentRevision(revision_agent(call), _agent_label(call)),
+            agent_revision=agent_revision(call),
             draft_change=insert,
             committed_result=lambda _: result,
         )

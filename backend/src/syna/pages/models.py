@@ -228,6 +228,12 @@ class Page(ChangeSequence, Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), sort_order=101
     )
+    # The agent that made the change of ``updated_at`` for a person, null when they made it
+    # by hand: its kind, token, client name and user, and the level of the page then.
+    # Deferred so that earlier data migrations can still load a page.
+    updated_by_agent: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), deferred=True
+    )
     # Pages trashed together share the same value: the subtree is restored as one.
     trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set in the transaction of a content change; the job that refreshes the memory
@@ -262,6 +268,13 @@ class PageRevision(Base):
     # The author of the content change captured by the checkpoint, if known.
     content_author_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
+    )
+    # The token and the client name of the agent that wrote it: one agent's writes
+    # go together in the history, another token's or client's do not. Deferred, like
+    # every column added since, so that earlier data migrations can still load a revision.
+    agent_token_id: Mapped[uuid.UUID | None] = mapped_column(deferred=True, deferred_group="agent")
+    agent_client: Mapped[str | None] = mapped_column(
+        String(120), deferred=True, deferred_group="agent"
     )
 
 

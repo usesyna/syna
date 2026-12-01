@@ -13,11 +13,10 @@ from syna.mcp.tools import (
     Outcome,
     Title,
     ToolError,
-    _agent_label,
     _audit_write,
     _capped,
     _max_chars,
-    revision_agent,
+    agent_revision,
     tool,
 )
 from syna.pages import service as pages
@@ -89,7 +88,7 @@ async def create_html_page(call: Call, args: CreateHtmlPage) -> Outcome:
         call.session,
         found,
         args.html,
-        agent_revision=pages.AgentRevision(revision_agent(call), _agent_label(call)),
+        agent_revision=agent_revision(call),
     )
     await _audit_write(call, workspace_id=page.workspace_id, target_type="page", target_id=page.id)
     return Outcome(
@@ -136,7 +135,7 @@ async def update_html_page(call: Call, args: UpdateHtmlPage) -> Outcome:
         found,
         args.html,
         base_revision=args.base_revision,
-        agent_revision=pages.AgentRevision(revision_agent(call), _agent_label(call)),
+        agent_revision=agent_revision(call),
     )
     await _audit_write(
         call, workspace_id=found.page.workspace_id, target_type="page", target_id=args.id

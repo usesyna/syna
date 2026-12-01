@@ -2487,6 +2487,17 @@ def _new_state(page_content: Json) -> tuple[bytes, str, Json | None]:
     return doc.get_update(), text, snapshot
 
 
+def agent_revision(call: Call, **fields: Any) -> pages.AgentRevision:
+    """What a page write of the call records of the agent making it."""
+    return pages.AgentRevision(
+        revision_agent(call),
+        _agent_label(call),
+        token_id=call.principal.token_id,
+        client_name=None if isinstance(call.actor, AssistantActor) else call.client_name,
+        **fields,
+    )
+
+
 def _agent_label(call: Call) -> str:
     if isinstance(call.actor, AssistantActor):
         return f"Written by {ASSISTANT_CLIENT_NAME}, as confirmed by the person"
@@ -2530,7 +2541,7 @@ async def create_page(call: Call, args: CreatePage) -> Outcome:
         text=text,
         snapshot=snapshot,
         editor_id=access.user_id,
-        agent_revision=pages.AgentRevision(revision_agent(call), _agent_label(call)),
+        agent_revision=agent_revision(call),
         has_inserted_answer=has_inserted_answer,
     )
     page = (await pages.get_page(call.session, call.principal, page.id, in_trash=False)).page
@@ -2789,9 +2800,8 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
                 "mode": args.mode,
                 **({"block_id": args.block_id} if args.block_id is not None else {}),
             },
-            agent_revision=pages.AgentRevision(
-                revision_agent(call),
-                _agent_label(call),
+            agent_revision=agent_revision(
+                call,
                 title=args.title,
                 renamed_by_id=found.access.user_id if args.title is not None else None,
                 authorize_rename_retry=authorize_rename_retry,

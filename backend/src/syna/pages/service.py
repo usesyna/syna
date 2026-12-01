@@ -46,7 +46,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased, undefer, with_expression
+from sqlalchemy.orm import aliased, undefer, undefer_group, with_expression
 
 from syna import events, permissions
 from syna.audiences import service as audiences
@@ -1222,6 +1222,7 @@ async def set_cover_image(
     page.cover_offset = DEFAULT_COVER_OFFSET
     page.updated_at = datetime.now(UTC)
     page.updated_by_id = found.access.user_id
+    page.updated_by_agent = None
     await session.flush()
     await _record_cover(session, page, {"from": before, "to": "image"})
     return page
@@ -1268,6 +1269,7 @@ async def update_page(
     changes: dict[str, Any],
     *,
     advance_row_version: bool = True,
+    agent: "AgentRevision | None" = None,
 ) -> None:
     """Rename, change the icon, the width, the sections under the text or the cover.
 
@@ -1296,6 +1298,7 @@ async def update_page(
         return
     page.updated_at = datetime.now(UTC)
     page.updated_by_id = found.access.user_id
+    page.updated_by_agent = agent.writer(found.access.user_id, page.level_rank) if agent else None
     await session.flush()
     if display_changes:
         await events.emit(
@@ -2079,6 +2082,21 @@ class AgentRevision:
     expected_title: str | None = None
     authorize_rename_retry: Callable[[AsyncSession], Awaitable[bool]] | None = None
     retry: bool = False
+    # Who the agent is: its token (none for the assistant) and the client it named.
+    token_id: uuid.UUID | None = None
+    client_name: str | None = None
+
+    def writer(self, user_id: uuid.UUID | None, level_rank: int) -> dict[str, Any] | None:
+        """What ``Page.updated_by_agent`` keeps of the change the agent makes."""
+        if self.agent is None:
+            return None
+        return {
+            "agent": self.agent.value,
+            "token_id": str(self.token_id) if self.token_id else None,
+            "client_name": self.client_name,
+            "user_id": str(user_id) if user_id else None,
+            "level_rank": level_rank,
+        }
 
 
 async def _add_revision(
@@ -2095,6 +2113,8 @@ async def _add_revision(
     content_author_id: uuid.UUID | None,
     label: str | None = None,
     agent: PageRevisionAgent | None = None,
+    agent_token_id: uuid.UUID | None = None,
+    agent_client: str | None = None,
     restored_from_id: uuid.UUID | None = None,
     via_cli: bool = False,
 ) -> PageRevision:
@@ -2103,6 +2123,8 @@ async def _add_revision(
         kind=kind,
         label=label,
         agent=agent,
+        agent_token_id=agent_token_id if agent else None,
+        agent_client=agent_client if agent else None,
         title=title,
         state=state,
         page_version=page_version,
@@ -2240,6 +2262,11 @@ async def store_content(
             version=version,
             updated_at=now,
             updated_by_id=editor_id or page.updated_by_id,
+            updated_by_agent=(
+                agent_revision.writer(editor_id or page.updated_by_id, page.level_rank)
+                if agent_revision
+                else None
+            ),
             content_author_id=content_author_id,
             has_inserted_answer=Page.has_inserted_answer | has_inserted_answer,
         )
@@ -2273,6 +2300,8 @@ async def store_content(
             content_author_id=content_author_id,
             label=agent_revision.label if agent_revision else None,
             agent=agent_revision.agent if agent_revision else None,
+            agent_token_id=agent_revision.token_id if agent_revision else None,
+            agent_client=agent_revision.client_name if agent_revision else None,
             restored_from_id=restored_from_id,
             via_cli=restore_via_cli,
         )
@@ -2463,6 +2492,7 @@ def _revisions(principal: Principal, page_id: uuid.UUID) -> Select:
         .outerjoin(User, User.id == PageRevision.created_by_id)
         .outerjoin(author, author.id == PageRevision.content_author_id)
         .where(PageRevision.page_id == page_id)
+        .options(undefer_group("agent"))
     )
 
 
@@ -2474,6 +2504,8 @@ def revision_out(
         kind=revision.kind,
         label=revision.label,
         agent=revision.agent,
+        agent_token_id=revision.agent_token_id,
+        agent_client=revision.agent_client,
         title=revision.title,
         created_at=revision.created_at,
         created_by_id=revision.created_by_id,

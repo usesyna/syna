@@ -357,6 +357,12 @@ class PageRevisionOut(BaseModel):
     agent: PageRevisionAgent | None = Field(
         description="Set when an agent wrote the version for its author, null for their own hand."
     )
+    agent_token_id: uuid.UUID | None = Field(
+        default=None, description="The token the agent wrote with, when it used one."
+    )
+    agent_client: str | None = Field(
+        default=None, description="The name the agent's client gave, when it gave one."
+    )
     title: str = Field(description="Title of the page when the revision was kept.")
     created_at: datetime
     created_by_id: uuid.UUID | None

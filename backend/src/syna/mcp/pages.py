@@ -32,6 +32,7 @@ from syna.mcp.tools import (
     _page_line,
     _readable_summary,
     _render,
+    agent_revision,
     tool,
 )
 from syna.pages import document, duplicate, service
@@ -94,7 +95,7 @@ async def set_page_icon(call: Call, args: SetPageIcon) -> Outcome:
     found = await service.get_page(
         call.session, call.principal, args.id, Role.EDITOR, in_trash=False
     )
-    await service.update_page(call.session, found, {"icon": args.icon})
+    await service.update_page(call.session, found, {"icon": args.icon}, agent=agent_revision(call))
     await _audit_write(
         call, workspace_id=found.page.workspace_id, target_type="page", target_id=args.id
     )
@@ -135,7 +136,7 @@ async def set_page_cover(call: Call, args: SetPageCover) -> Outcome:
         call.session, call.principal, args.id, Role.EDITOR, in_trash=False
     )
     cover = args.model_dump(include={"token", "offset"}, exclude_none=True) or None
-    await service.update_page(call.session, found, {"cover": cover})
+    await service.update_page(call.session, found, {"cover": cover}, agent=agent_revision(call))
     await _audit_write(
         call, workspace_id=found.page.workspace_id, target_type="page", target_id=args.id
     )

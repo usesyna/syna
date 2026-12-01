@@ -10,17 +10,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import realtime
 from syna.db import engine
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, ReviewStatus, TrashReason
-from syna.pages.models import Page, PageKind, PageRevision, PageRevisionAgent
-from syna.pages.service import AgentRevision
+from syna.pages.models import Page, PageKind
 from syna.workspaces.models import Project, Workspace
 
 from .conftest import Actor, Api, Streams, World
 from .database_support import create_database, create_row
+from .mcp_support import connect, ok
 from .messaging import create_channel
 from .test_guests import invite_guest
 from .test_memory_api import fact, imported
 from .test_page_memory import mirror_of
-from .test_pages import create, revision_block, store_revision_blocks, write
+from .test_pages import create, write
 
 
 async def verify(actor: Actor, body: str, **fields) -> dict:
@@ -144,36 +144,48 @@ async def test_activity_obeys_levels_audiences_and_trash(world: World, db: Async
             assert {item["id"] for item in items} == {item["id"] for item in visible}
 
 
-async def test_page_writer_comes_from_the_current_readable_revision(world: World, db: AsyncSession):
+async def test_page_writer_is_the_agent_of_the_last_change_at_its_level(world: World, api: Api):
     owner, viewer = world.owner, world.viewer
-    page = await create(owner, world.general, "Handbook", level_rank=0)
-    label = "Written by an agent through MCP (Import agent)"
-    await store_revision_blocks(
-        db,
-        owner,
-        page,
-        revision_block("policy", "Expenses"),
-        agent_revision=AgentRevision(PageRevisionAgent.MCP, label),
+    handbook = await create(owner, world.general, "Handbook", level_rank=20)
+    notes = await create(owner, world.general, "Notes", level_rank=0)
+    _, created = await api.token(owner)
+    async with connect(created["token"]) as client:
+        # An icon keeps no revision: the change is still the agent's.
+        for page in (handbook, notes):
+            await ok(client, "set_page_icon", id=page["id"], icon="📚")
+        runbook = await ok(client, "create_page", project_id=world.general, title="Runbook")
+
+    async def writers(actor: Actor):
+        items = (await activity(actor, world.general, "pages"))["items"]
+        return {item["id"]: item["writer"] for item in items}
+
+    seen = await writers(owner)
+    assert seen[handbook["id"]] == seen[notes["id"]]
+    assert seen[notes["id"]]["agent"] == "mcp"
+    assert seen[notes["id"]]["token_id"] == created["id"]
+    assert seen[notes["id"]]["user_id"] == str(owner.id)
+    assert "level_rank" not in seen[notes["id"]]
+    assert seen[notes["id"]]["client_name"]
+    # The history of a page keeps the same identity on the version the agent saved.
+    runbook_id = runbook.data["page"]["id"]
+    revisions = (await owner.client.get(f"/pages/{runbook_id}/revisions")).json()
+    [saved] = [revision for revision in revisions if revision["agent"] == "mcp"]
+    assert saved["agent_token_id"] == created["id"]
+    assert saved["agent_client"] == seen[notes["id"]]["client_name"]
+    assert seen[runbook_id] == seen[notes["id"]]
+
+    # Lowered since: who reads it now but not then does not learn who wrote it.
+    lowered = await owner.client.put(
+        f"/pages/{handbook['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
     )
+    assert lowered.status_code == 200, lowered.text
+    seen = await writers(viewer)
+    assert seen[handbook["id"]] is None
+    assert seen[notes["id"]] is not None
 
-    async def writer(actor: Actor):
-        [item] = (await activity(actor, world.general, "pages"))["items"]
-        return item["writer"]
-
-    expected = {"agent": "mcp", "label": label, "created_by_id": str(owner.id)}
-    assert await writer(viewer) == expected
-    await db.execute(
-        update(PageRevision)
-        .where(PageRevision.page_id == uuid.UUID(page["id"]))
-        .values(level_rank=30)
-    )
-    await db.commit()
-    assert await writer(viewer) is None
-    assert await writer(owner) == expected
-
-    renamed = await owner.client.patch(f"/pages/{page['id']}", json={"title": "New handbook"})
+    renamed = await owner.client.patch(f"/pages/{notes['id']}", json={"title": "New notes"})
     assert renamed.status_code == 200
-    assert await writer(owner) is None
+    assert (await writers(owner))[notes["id"]] is None
 
 
 async def test_activity_pages_exclude_database_rows(world: World):
@@ -286,6 +298,8 @@ async def test_activity_queries_seek_the_project_time_indexes(world: World, db: 
     ):
         result = await conn.exec_driver_sql(f"EXPLAIN (ANALYZE, FORMAT JSON) {statement}", params)
         plan = list(nodes(result.scalar_one()[0]["Plan"]))
+        # The writer of a page is read from its row: no history is scanned once per page.
+        assert all(node.get("Relation Name") != "page_revisions" for node in plan), plan
         for table in tables:
             [scan] = [
                 node for node in plan if node.get("Index Name") == f"ix_{table}_project_activity"
