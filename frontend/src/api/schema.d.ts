@@ -21522,7 +21522,7 @@ export interface components {
       response: string | null
       /**
        * User Id
-       * @description The member of the workspace with this email, when there is one.
+       * @description The member of the workspace with this email, when there is one and the caller is a member too: a guest is told names and addresses only.
        */
       user_id: string | null
     }
