@@ -946,14 +946,12 @@ def _files_in(
     values: Mapping[str, Any] | None, properties: Sequence[Mapping[str, Any]] | None
 ) -> set[uuid.UUID]:
     """The attachments in the Files cells of a database row."""
+    from syna.databases.compute import _uuids
+
     found = set()
     for prop in properties or ():
         if prop.get("type") == "files":
-            for value in (values or {}).get(prop.get("id"), None) or ():
-                try:
-                    found.add(uuid.UUID(str(value)))
-                except ValueError:
-                    continue
+            found.update(_uuids((values or {}).get(prop.get("id"))))
     return found
 
 

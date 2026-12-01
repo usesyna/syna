@@ -948,3 +948,10 @@ async def test_the_undo_token_stays_short_however_much_a_move_carries(
     assert undone.status_code == 200, undone.text
     assert (await where(db, ours["attachment_id"]))[0] == world.general
     assert taken_back == [{uuid.UUID(ours["item"]["id"]), *many}]
+
+
+def test_a_files_cell_that_is_not_a_list_holds_no_file() -> None:
+    files = {"id": "photos", "type": "files"}
+    kept = uuid.uuid4()
+    assert service._files_in({"photos": 5}, [files]) == set()
+    assert service._files_in({"photos": [str(kept), "x"]}, [files]) == {kept}
