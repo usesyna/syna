@@ -237,6 +237,8 @@ async def _upload_target(call: Call, args: UploadTarget) -> pages.PageAccess:
         "attachment_id": "attachment",
         "memory_item_id": "memory_item",
         "block_id": "part",
+        "row_id": "page",
+        "property_id": "part",
     },
     description=(
         "Upload a file to a page you can edit. Give either content_base64 with filename "

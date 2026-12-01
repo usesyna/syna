@@ -23,6 +23,7 @@ from syna.whiteboards import service as board_service
 from syna.whiteboards.realtime import rooms as board_rooms
 
 from .conftest import Api, World, wait_for_waiters
+from .database_support import add_property, create_database, create_row
 from .mcp_support import call, connect, ok
 
 
@@ -471,6 +472,35 @@ async def test_an_upload_lost_after_its_room_commit_is_replayed(
     [attachment] = await db.scalars(select(Attachment).where(Attachment.file_name == "lost.txt"))
     assert again.data["replayed"] is True
     assert again.data["attachment_id"] == str(attachment.id)
+
+
+async def test_an_upload_to_a_row_cell_replays_its_row_while_the_caller_reads_it(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.editor, world.general, level_rank=0)
+    prop = (await add_property(world.editor, database, "Photos", "files"))["id"]
+    row = await create_row(world.editor, database, level_rank=0)
+    arguments = {
+        "page_id": row["id"],
+        "property_id": prop,
+        "filename": "cell.txt",
+        "content_base64": base64.b64encode(b"hello").decode(),
+        "idempotency_key": "cell",
+    }
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        first = await ok(client, "upload_file", **arguments)
+        again = await ok(client, "upload_file", **arguments)
+    await _raise_the_page(world, db, row)
+    await db.commit()
+    async with connect(token["token"]) as client:
+        hidden = await call(client, "upload_file", **arguments)
+
+    assert again.data["replayed"] is True
+    assert (again.data["row_id"], again.data["property_id"]) == (row["id"], prop)
+    assert again.data["attachment_id"] == first.data["attachment_id"]
+    assert hidden.error is not None
+    assert row["id"] not in hidden.text + repr(hidden.raw.structured_content)
 
 
 async def test_a_csv_preview_leaves_its_key_to_the_import(api: Api, world: World) -> None:
