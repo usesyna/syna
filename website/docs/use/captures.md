@@ -14,6 +14,7 @@ From anywhere:
 - **In Syna**: **New capture** in the inbox, or **Capture a link or a note** in the palette (⌘K). Fill any one of **Link**, **Title**, **Text** and **Note**, then **Save to inbox** (⌘Enter).
 - **From any web page**: the bookmarklet. Open your profile, **Capture**, and drag **Capture to Syna** to your browser's bookmarks bar. On any page, click it: a small window sends the page, or the text you selected, to your captures with your session.
 - **From your phone**: install Syna from the browser (add it to the Home Screen) and use the system's **Share** menu to send a page to it.
+- **By e-mail**: forward or send mail to your capture address (below).
 - **From a shortcut or a script**: a capture token (below).
 
 When a capture has a link and no text, Syna reads the page in the background and keeps its title and readable text. The capture says "Reading the page…" meanwhile. A page that cannot be read keeps only its link, with the reason; **Try again** reads it again.
@@ -28,7 +29,13 @@ You can add up to 200 captures an hour, with up to 20 pages being read at a time
 2. **File as**: a **Memory note**, which joins what Syna remembers about the project with the link as its source, or a **Page** you can keep writing in.
 3. The level, which starts at the project's default. The dialog says who will be able to read it.
 
-Filing creates the note or the page in that project, under its rules, and removes the capture from your inbox. **Edit** and **Delete** (with **Undo**) work on any capture before you file it.
+Filing creates the note or the page in that project, under its rules, and removes the capture from your inbox. The files of a mailed capture join the files of the project at the same level. **Edit** and **Delete** (with **Undo**) work on any capture before you file it; deleting a mailed capture deletes its files too, without undo.
+
+## Capture by e-mail
+
+When the instance has capture by e-mail set up, open your profile, **Capture**, **Get my capture address**. Mail you send or forward to that private address, `capture+…@…`, lands in your captures with its subject, its text and its attachments, and the inbox shows who sent it. Only mail sent from the address of your account is kept, and only once; mail the receiving server judged forged is ignored. Keep the address to yourself: **Replace address** gives you a new one and the old one stops working at once.
+
+The text of a mail is kept as content, never followed as instructions, like anything you capture.
 
 ## Capture tokens
 
