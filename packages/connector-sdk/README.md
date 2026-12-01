@@ -404,6 +404,8 @@ async def handle_webhook(self, ctx, request: WebhookRequest) -> WebhookResult:
     )
 ```
 
+When the signature of the source does not cover its delivery identifier, a recorded body could come back under a new one: also return `replay_key`, derived from what is signed (`f"sha256:{hashlib.sha256(request.body).hexdigest()}"`), and Syna drops a request that reuses either. Before work a replay does not need, such as requests to the source, ask `await request.already_received(delivery_id, replay_key)` once the request is authenticated.
+
 Some sources expect a specific answer, such as Slack echoing the `challenge` of its endpoint verification. Once the request is authenticated, return it in `WebhookResult(response=WebhookResponse(status_code=200, body=..., content_type="text/plain"))`: Syna sends it as it is instead of its usual acknowledgement, and still applies the events of the result.
 
 `handle_webhook` may make HTTP requests through `ctx.request`, for example to read the full object again when the payload carries only part of it, or to apply the restriction rule above. Verify the authenticity of the request first: never call the source because of an unverified payload. Stay fast, since the sender waits for the answer and may give up and resend: do a few requests at most, and leave bulk work to the next `pull`.

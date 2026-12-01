@@ -10,7 +10,7 @@ import logging
 import re
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from importlib.metadata import entry_points
 from typing import Any, ClassVar
 from uuid import uuid4
@@ -241,7 +241,8 @@ class ConnectorTester:
         self.secrets = dict(secrets or {})
         self.sleeps: list[float] = []
         self.logs: list[str] = []
-        #: Delivery identifiers dropped by ``webhook`` because they had been seen before.
+        #: Delivery identifiers dropped by ``webhook`` because they, or their replay key,
+        #: had been seen before.
         self.replayed: list[str] = []
         self._deliveries: set[str] = set()
 
@@ -280,15 +281,21 @@ class ConnectorTester:
         return result
 
     async def webhook(self, request: WebhookRequest) -> WebhookResult:
-        """Deliver a request. A delivery identifier seen before yields no events."""
+        """Deliver a request. A delivery identifier or replay key seen before yields no
+        events, like the engine; the request answers ``already_received`` the same way."""
+
+        async def received(delivery_id: str | None, replay_key: str | None) -> bool:
+            return bool(({delivery_id, replay_key} - {None}) & self._deliveries)
+
+        request = replace(request, received=received)
         result: WebhookResult = await self._run(
             lambda ctx: self.connector.handle_webhook(ctx, request)
         )
-        if result.delivery_id is not None:
-            if result.delivery_id in self._deliveries:
-                self.replayed.append(result.delivery_id)
-                return WebhookResult(delivery_id=result.delivery_id)
-            self._deliveries.add(result.delivery_id)
+        keys = {result.delivery_id, result.replay_key} - {None}
+        if keys & self._deliveries:
+            self.replayed.append(result.delivery_id or result.replay_key or "")
+            return WebhookResult(delivery_id=result.delivery_id, replay_key=result.replay_key)
+        self._deliveries.update(key for key in keys if key)
         return result
 
     async def action(self, name: str, data: Mapping[str, Any] | BaseModel) -> BaseModel:
