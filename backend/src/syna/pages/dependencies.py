@@ -155,8 +155,8 @@ async def check_records(
             )
     if (
         set(current) != inputs
-        or await check_target(session, principal, present, placement)
-        or await check_target(session, principal, provenance, placement)
+        or await check_target(session, principal, present, placement, arriving=arriving)
+        or await check_target(session, principal, provenance, placement, arriving=arriving)
     ):
         raise ApiError(409, "content.source_audience", "This audience cannot read every source")
 

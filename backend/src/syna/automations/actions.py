@@ -12,7 +12,7 @@ import logging
 import re
 import uuid
 from collections import Counter
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -1186,10 +1186,14 @@ async def page_scope(
     return PageScope(projects if project_id in projects else frozenset(), level_rank, page_id)
 
 
-def in_scope(item: MemoryItem, scope: PageScope) -> bool:
+def in_scope(
+    item: MemoryItem, scope: PageScope, *, at: tuple[uuid.UUID, int] | None = None
+) -> bool:
+    """``at`` is the project and level the item is about to have, judged in their place."""
+    project_id, level_rank = at or (item.project_id, item.level_rank)
     return (
-        item.project_id in scope.project_ids
-        and item.level_rank <= scope.level_rank
+        project_id in scope.project_ids
+        and level_rank <= scope.level_rank
         and item.audience_id is None
         and item.trashed_at is None
         and not (item.kind is MemoryKind.PAGE and item.external_id == str(scope.page_id))
@@ -1214,9 +1218,17 @@ async def _page_rows(session: AsyncSession, items: list[MemoryItem]) -> dict[str
 
 
 async def inputs_in_scope(
-    session: AsyncSession, input_ids: Collection[uuid.UUID], scope: PageScope
+    session: AsyncSession,
+    input_ids: Collection[uuid.UUID],
+    scope: PageScope,
+    *,
+    arriving: Mapping[uuid.UUID, tuple[uuid.UUID, int]] | None = None,
 ) -> bool:
-    """Whether every input, as it is now, is still in the scope of the page's readers."""
+    """Whether every input, as it is now, is still in the scope of the page's readers.
+
+    ``arriving`` are items and mirrored pages about to have another project and level (a
+    move checked before it happens): they are judged there."""
+    arriving = arriving or {}
     inputs = set(input_ids)
     items = list(
         await session.scalars(
@@ -1229,13 +1241,18 @@ async def inputs_in_scope(
         return False  # Purged.
     mirrored = await _page_rows(session, items)
     for item in items:
-        if not in_scope(item, scope):
+        if not in_scope(item, scope, at=arriving.get(item.id)):
             return False
         source_page = mirrored.get(item.external_id or "") if item.kind is MemoryKind.PAGE else None
-        if source_page is not None and (
+        if source_page is None:
+            continue
+        project_id, level_rank = arriving.get(
+            source_page.id, (source_page.project_id, source_page.level_rank)
+        )
+        if (
             source_page.trashed_at is not None
-            or source_page.project_id not in scope.project_ids
-            or source_page.level_rank > scope.level_rank
+            or project_id not in scope.project_ids
+            or level_rank > scope.level_rank
         ):
             return False
     return True

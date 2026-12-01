@@ -723,6 +723,37 @@ async def test_a_saved_page_moving_with_its_source_stays_and_one_left_behind_is_
     assert (await world.editor.client.get(f"/pages/{behind['id']}")).status_code in (403, 404)
 
 
+async def test_a_saved_page_moves_with_its_source_between_private_projects(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    vault = (await api.create_project(world.owner, world.acme, "Vault", visibility="private"))["id"]
+    [report] = await upload(world.owner.client, world.secret, ("report.txt", b"r"), level_rank="0")
+    answer = await create(world.owner, world.secret, "Answer", level_rank=0)
+    await dependencies.record(
+        db,
+        uuid.UUID(world.acme),
+        "page",
+        uuid.UUID(answer["id"]),
+        [uuid.UUID(report["item"]["id"])],
+    )
+    await db.commit()
+    await store(answer["id"], shows(report["attachment_id"]))
+
+    # The source is judged in Vault, where it goes with the page, not in Secret.
+    preview = await move(world.owner, answer["id"], vault, dry_run=True)
+    assert preview["move_change"]["files_staying"] == []
+    await move(world.owner, answer["id"], vault)
+
+    assert (await where(db, report["attachment_id"]))[0] == vault
+    assert str((await item(db, report["item"]["id"])).project_id) == vault
+    closed = await db.scalar(
+        select(Page.audience_id)
+        .where(Page.id == uuid.UUID(answer["id"]))
+        .execution_options(populate_existing=True)
+    )
+    assert closed is None
+
+
 async def test_a_child_saved_from_its_page_stays_open_when_the_move_raises_both(
     api: Api, world: World, db: AsyncSession
 ) -> None:

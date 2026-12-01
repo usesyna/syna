@@ -39,7 +39,7 @@ import dataclasses
 import enum
 import itertools
 import uuid
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -395,12 +395,19 @@ class Refusal:
 
 
 async def check_target(
-    session: AsyncSession, principal: Principal, provenance: Provenance, target: Target
+    session: AsyncSession,
+    principal: Principal,
+    provenance: Provenance,
+    target: Target,
+    *,
+    arriving: Mapping[uuid.UUID, int] | None = None,
 ) -> Refusal | None:
     """Why what a turn derived from ``provenance`` may not be written to ``target``; None
     when it may (the trust rule "derived content never widens the audience"). An input read
     in a private project since opened to the workspace has ``changed``: what was read then
-    may no longer be in it, and is judged by nothing but the project as it is now."""
+    may no longer be in it, and is judged by nothing but the project as it is now.
+    ``arriving`` are inputs about to go to the project of a :class:`Place` with it, each at
+    its level there: looked up as they are now, they are judged where they will be."""
     opened = await _opened(session, provenance)
     if opened:
         return Refusal("changed", _keys(opened))
@@ -412,7 +419,7 @@ async def check_target(
             or access.clearance_rank < target.level_rank
         ):
             return Refusal("target")
-        return await _check_place(session, provenance, target)
+        return await _check_place(session, provenance, target, arriving or {})
     found = await conversation_access.get_access(session, principal, target.conversation_id)
     if found is None or found.conversation.archived_at is not None:
         return Refusal("target")
@@ -471,7 +478,7 @@ _NO_PAGE = uuid.UUID(int=0)
 
 
 async def _check_place(
-    session: AsyncSession, provenance: Provenance, target: Place
+    session: AsyncSession, provenance: Provenance, target: Place, arriving: Mapping[uuid.UUID, int]
 ) -> Refusal | None:
     sources = list(provenance.sources.values())
     refusal = _common(sources, target.workspace_id, None, target.level_rank)
@@ -484,7 +491,10 @@ async def _check_place(
     if wider:
         return Refusal("project", _keys(wider))
     items = [source for source in sources if source.kind is SourceKind.ITEM]
-    if items and not await inputs_in_scope(session, [item.id for item in items], scope):
+    placed = {id_: (target.project_id, rank) for id_, rank in arriving.items()}
+    if items and not await inputs_in_scope(
+        session, [item.id for item in items], scope, arriving=placed
+    ):
         return Refusal("changed", _keys(items))
     return None
 
