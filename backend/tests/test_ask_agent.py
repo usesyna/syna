@@ -950,21 +950,43 @@ async def test_my_tasks_are_the_rows_assigned_to_the_asker_they_can_read(
     await create_row(world.owner, database, "Above clearance", values=mine, level_rank=20)
     await create_row(world.owner, database, "Unassigned")
 
-    def cite(body: dict) -> Reply:
-        [result] = tool_results(body)
-        assert "Write the brief" in result
-        assert not {"Admin only task", "Above clearance", "Unassigned"} & set(result.split("\n"))
-        for hidden in ("Admin only task", "Above clearance", "Unassigned"):
-            assert hidden not in result
-        return "You have one task."
-
-    agent.script = [("", [("list_my_tasks", {})]), cite]
+    agent.script = [("", [("list_my_tasks", {})]), "You have one task."]
 
     events = await ask_stream(world.editor.client, "What are my tasks?", workspace_id=world.acme)
 
     defined = {tool["function"]["name"] for tool in agent.requests[0]["tools"]}
     assert "list_my_tasks" in defined
     assert _result(events)["steps"][0]["outcome"] == "ok"
+    [result] = tool_results(agent.requests[1])
+    assert "Write the brief" in result
+    for hidden in ("Admin only task", "Above clearance", "Unassigned"):
+        assert hidden not in result
+
+
+async def test_my_tasks_past_the_limit_are_not_cited(world: World, agent: ScriptedAgent) -> None:
+    """The extra row read to tell there is more is neither shown nor a source."""
+    database = await create_database(world.owner, world.general, "Studio", level_rank=0)
+    reviewer = await add_property(world.owner, database, "Reviewer", "person")
+    mine = {reviewer["id"]: [str(world.editor.id)]}
+    other = await create_database(world.owner, world.general, "Backlog", level_rank=0)
+    other_reviewer = await add_property(world.owner, other, "Reviewer", "person")
+    await create_row(world.owner, database, "A first task", values=mine)
+    await create_row(
+        world.owner, other, "B second task", values={other_reviewer["id"]: [str(world.editor.id)]}
+    )
+    agent.script = [("", [("list_my_tasks", {"limit": 1})]), "You have tasks."]
+
+    result = _result(
+        await ask_stream(world.editor.client, "What are my tasks?", workspace_id=world.acme)
+    )
+
+    [shown] = tool_results(agent.requests[1])
+    # The newest comes first: the other is the extra row, in the other database.
+    assert "B second task" in shown
+    assert "A first task" not in shown
+    assert "Studio" not in shown
+    assert [source["page_id"] for source in result["sources"]] != [database["id"]]
+    assert result["steps"][0]["outcome"] == "ok"
 
 
 async def test_my_tasks_above_the_ceiling_are_left_out(world: World, agent: ScriptedAgent) -> None:

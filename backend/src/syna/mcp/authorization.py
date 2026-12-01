@@ -308,6 +308,13 @@ class Authorization:
         rows = [tuple(row) for row in await session.execute(query)]
         self.recheck(query, rows, refusal)
 
+    def demote(self, workspaces: dict[Any, uuid.UUID]) -> None:
+        """Rows the call loaded but does not return (the extra one that tells there is
+        more) move from what it follows to what it depends on. ``workspaces`` maps their
+        ids to their workspaces."""
+        for key in [key for key in self.loaded if key[1][0] in workspaces]:
+            self.depends[key] = {**self.loaded.pop(key), "workspace_id": workspaces[key[1][0]]}
+
     def rebase(self) -> None:
         """Forget the content loaded so far: for a tool that reads again what it returns and
         leaves out what changed (``ask``), after expiring the session."""

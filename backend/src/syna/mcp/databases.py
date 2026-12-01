@@ -699,13 +699,17 @@ async def list_my_tasks(call: Call, args: ListMyTasks) -> Outcome:
         limit=args.limit + 1,
     )
     page = tasks[: args.limit]
-    # The rows and their databases are followed as they were read, like the rows of a query.
-    followed = {task.id for task in page} | {task.database_id for task in page}
-    if followed:
-        for found_id, project_id, level_rank in await call.session.execute(
-            select(Page.id, Page.project_id, Page.level_rank).where(Page.id.in_(followed))
-        ):
-            call.authorization.follow(Page, found_id, project_id=project_id, level_rank=level_rank)
+    # The rows and their databases were loaded as objects, so they are followed already; the
+    # extra one only tells there is more, and what is left of it is a dependency.
+    kept = {task.id for task in page} | {task.database_id for task in page}
+    call.authorization.demote(
+        {
+            found_id: task.workspace_id
+            for task in tasks
+            for found_id in (task.id, task.database_id)
+            if found_id not in kept
+        }
+    )
     out = [
         dict(task.model_dump(mode="json"), uri=content.page_uri(task.id), untrusted=True)
         for task in page
