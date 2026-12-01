@@ -214,5 +214,12 @@
       "review": "To review",
       "message": "Messages"
     }
+  },
+  "excerpt": {
+    "user": "@someone",
+    "channel": "#channel",
+    "whiteboard": "a whiteboard",
+    "memory": "a source",
+    "page": "a page"
   }
 }

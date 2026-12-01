@@ -16,6 +16,7 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
+import { ExcerptText } from './ExcerptText'
 import { BRIEF_ROWS, dueDay, eventKey, localDay } from './feed'
 import type { BriefGroup, HomeItem } from './feed'
 import { primary } from './HomeQueue'
@@ -91,7 +92,13 @@ function Row({ item, today, actions }: { item: HomeItem; today: string; actions:
         className="grid min-h-11 min-w-0 flex-1 basis-64 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-xs py-1.5 hover:bg-subtle focus-visible:bg-subtle focus-visible:shadow-focus sm:px-2"
       >
         <span className="min-w-0">
-          <span className="block text-sm font-semibold wrap-anywhere">{title}</span>
+          <span className="block text-sm font-semibold wrap-anywhere">
+            {item.kind === 'mention' || item.kind === 'reply' ? (
+              <ExcerptText text={title} />
+            ) : (
+              title
+            )}
+          </span>
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg-subtle">
             <WorkspaceMark workspace={item.workspace} />
             <span className="truncate">

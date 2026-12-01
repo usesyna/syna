@@ -214,5 +214,12 @@
       "review": "Da rivedere",
       "message": "Messaggi"
     }
+  },
+  "excerpt": {
+    "user": "@qualcuno",
+    "channel": "#canale",
+    "whiteboard": "una lavagna",
+    "memory": "una fonte",
+    "page": "una pagina"
   }
 }

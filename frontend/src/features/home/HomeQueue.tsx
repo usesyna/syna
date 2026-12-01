@@ -15,6 +15,7 @@ import { notificationKeys } from '@/features/notifications/api'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
+import { ExcerptText } from './ExcerptText'
 import { dueDay, localDay, prioritise } from './feed'
 import type { HomeItem } from './feed'
 import { WorkspaceMark } from './WorkspaceMark'
@@ -216,7 +217,11 @@ export function HomeQueue({
             className="line-clamp-2 rounded-xs text-sm font-semibold hover:underline focus-visible:shadow-focus"
             to={item.href}
           >
-            {item.title || t('recent.untitled')}
+            {item.kind === 'mention' && item.title ? (
+              <ExcerptText text={item.title} />
+            ) : (
+              item.title || t('recent.untitled')
+            )}
           </Link>
           <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-fg-subtle">
             <WorkspaceMark workspace={item.workspace} />
