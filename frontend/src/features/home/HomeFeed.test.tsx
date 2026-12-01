@@ -793,10 +793,8 @@ it('writes the summary when first opened, citing only what the briefing lists', 
       expect(url.searchParams.getAll('snoozed')).toEqual(['memo'])
       if (request.method === 'GET') return Response.json({ state: 'available', sentences: [] })
       written.push(url.searchParams.get('language') ?? '')
-      // Today and what is due are the server's to read, in the zone Home uses.
-      expect(url.searchParams.get('time_zone')).toBe(
-        Intl.DateTimeFormat().resolvedOptions().timeZone,
-      )
+      // Today and what is due are the server's to read, in the zone the person saved.
+      expect(url.searchParams.has('time_zone')).toBe(false)
       expect(url.searchParams.has('day')).toBe(false)
       return Response.json({
         state: 'ready',

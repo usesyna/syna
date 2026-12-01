@@ -24,9 +24,6 @@ export function homeFeedQuery(userId: string, workspaceId?: string) {
 export type BriefingSummary = Schemas['BriefingSummaryOut']
 type SummaryLanguage = 'en' | 'it'
 
-/** The server reads today and what is due in the zone Home uses for them: the browser's. */
-const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
-
 export type SummaryRequest = {
   userId: string
   day: string
@@ -55,7 +52,7 @@ export function useBriefingSummary(request: SummaryRequest, enabled: boolean) {
     queryFn: ({ signal }) =>
       unwrap(
         api.GET('/api/v1/me/home/briefing/summary', {
-          params: { query: { time_zone: timeZone(), language, snoozed: [...snoozed] } },
+          params: { query: { language, snoozed: [...snoozed] } },
           signal,
         }),
       ),
@@ -72,7 +69,7 @@ export function useWriteBriefingSummary() {
     mutationFn: ({ language, snoozed }: SummaryRequest) =>
       unwrap(
         api.POST('/api/v1/me/home/briefing/summary', {
-          params: { query: { time_zone: timeZone(), language, snoozed: [...snoozed] } },
+          params: { query: { language, snoozed: [...snoozed] } },
         }),
       ),
     // A failed attempt keeps nothing: the summary can still be written.
