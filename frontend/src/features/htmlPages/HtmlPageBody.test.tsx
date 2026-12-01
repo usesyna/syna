@@ -81,6 +81,60 @@ it('shows a full-width sandboxed document for a viewer without fetching the sour
   expect(fetch).not.toHaveBeenCalled()
 })
 
+it('gives the title its keys back while the source failed to load, until a retry loads it', async () => {
+  const loading = deferred()
+  const retrying = deferred()
+  let fail = true
+  vi.stubGlobal('fetch', async () => {
+    if (fail) {
+      await loading.promise
+      return Response.json({ detail: 'Unavailable' }, { status: 503 })
+    }
+    await retrying.promise
+    return Response.json({ html: '<p>Original</p>', revision: 1 })
+  })
+
+  function Page() {
+    const { requestFocus, onEditorReady } = useTitleFocus()
+    return (
+      <>
+        <TitleField
+          page={page as PageOut}
+          editable
+          onEnter={requestFocus}
+          onPendingChange={vi.fn()}
+        />
+        <HtmlPageBody page={page} canEdit onReady={onEditorReady} />
+      </>
+    )
+  }
+
+  const user = userEvent.setup()
+  renderPage(<Page />)
+  const title = screen.getByRole('textbox')
+  await user.click(title)
+  await user.keyboard('{Enter}x')
+  loading.resolve()
+  await screen.findByRole('alert')
+  expect(title).toHaveFocus()
+  expect([...document.querySelectorAll('textarea')]).toEqual([title])
+
+  await user.keyboard('{Enter}')
+  expect(title).toHaveFocus()
+  expect([...document.querySelectorAll('textarea')]).toEqual([title])
+
+  // While the retry is under way, the keys are held for the editor again.
+  fail = false
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  await user.click(title)
+  await user.keyboard('{Enter}y')
+  expect(title).toHaveValue(page.title)
+  retrying.resolve()
+  const source = await screen.findByRole('textbox', { name: 'HTML source' })
+  await waitFor(() => expect(source).toHaveFocus())
+  expect(EditorView.findFromDOM(source)!.state.doc.toString()).toBe('y<p>Original</p>')
+})
+
 it('replays typing after Enter in the title when the source loads and saves it', async () => {
   const loading = deferred()
   const original = '<p>Original</p>'

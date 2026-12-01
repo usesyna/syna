@@ -109,11 +109,14 @@ function Editor({
     return () => window.removeEventListener('beforeunload', warn)
   }, [draft])
 
-  useEffect(() => {
-    if (viewOnly) return onReady?.(null)
-  }, [onReady, viewOnly])
-
   const stored = source.data
+  // An error in place of the editor gives the title its keys back. Retrying a first load goes
+  // back to pending, so the keys are held for the editor again.
+  const noEditor = viewOnly || (!stored && source.isError) || accessLost
+  useEffect(() => {
+    if (noEditor) return onReady?.(null)
+  }, [noEditor, onReady])
+
   if (!stored) {
     return source.isError ? (
       <LoadError error={source.error} onRetry={source.refetch} />
