@@ -162,6 +162,8 @@ class Project(UpdatedAtMixin, Base):
     # What the admins of the project tell the agents that work in it, as Markdown
     # (``syna.agent_guides``): a setting, never indexed for search or the memory.
     agent_guide: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    # When the guide was last cleared (``syna.mcp.guides``), None while it has one.
+    agent_guide_withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ProjectMember(Base):

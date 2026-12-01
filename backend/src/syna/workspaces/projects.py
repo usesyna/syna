@@ -318,6 +318,7 @@ async def update_project_agent_guide(
     project = await session.get_one(Project, access.project_id, with_for_update=True)
     if markdown != project.agent_guide:
         project.agent_guide = markdown
+        project.agent_guide_withdrawn_at = None if markdown else func.now()
         await events.emit(
             session,
             "project.change_agent_guide",

@@ -23,6 +23,7 @@ import re
 import uuid
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from mcp.types import CallToolResult, TextContent
@@ -82,6 +83,8 @@ class Guide:
     markdown: str
     project_id: uuid.UUID | None = None
     project_name: str | None = None
+    # When an empty guide was cleared (``Project.agent_guide_withdrawn_at``).
+    withdrawn_at: datetime | None = None
 
     def text(self) -> str:
         """The guide as an agent reads it: from the people who manage the place, not stored

@@ -11,10 +11,12 @@ Who has a guide is remembered per reader (:class:`Reader`): the token and the se
 transport. Without a session id (the server is stateless), two agents with the same token
 cannot be told apart, so every result in a project brings its guide. With one, the guide
 comes once per session, again once it changed or after :data:`SESSION_IDLE` without a call in
-the project. A guide that was cleared is followed by a notice that it was withdrawn, to the
-readers that were sent it. What was sent lives in the memory of each process
-(:data:`deliveries`); another process may send a guide once more. ``get_agent_guide`` reads
-both guides at any time.
+the project. What was sent lives in the memory of each process (:data:`deliveries`); another
+process may send a guide once more. A guide that was cleared is followed by a notice that it
+was withdrawn: to the readers this process sent it, and, since when it was cleared is kept
+with the project, for :data:`WITHDRAWAL_NOTICE` after to every reader that works there and
+was not told yet, whichever process sent it the guide (once per session, with every result
+without one). ``get_agent_guide`` reads both guides at any time.
 
 A guide is written by the people who manage the place for the agents working there, so it
 travels apart from the untrusted text of a result (``content.tool_result``). It reaches only
@@ -26,6 +28,7 @@ import logging
 import time
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 
 from pydantic import Field
@@ -43,6 +46,8 @@ logger = logging.getLogger(__name__)
 
 # Without a call in a project for this long, the next one brings its guide again.
 SESSION_IDLE = 3600.0
+# For this long after a guide was cleared, the agents working in the project are told.
+WITHDRAWAL_NOTICE = timedelta(days=1)
 
 
 def instructions(fixed: str, guide: str) -> str:
@@ -83,18 +88,20 @@ class Deliveries:
         assert guide.project_id is not None
         sent = self._recent(reader, guide.project_id)
         if not guide.markdown:
-            return sent is not None and sent[1] != ""
+            if sent is not None and sent[1]:
+                return True
+            withdrawn = guide.withdrawn_at
+            if withdrawn is None or datetime.now(UTC) - withdrawn >= WITHDRAWAL_NOTICE:
+                return False
+            # Who had the guide may have got it from another process, or before its record
+            # here expired.
+            return reader.session_id is None or sent is None
         return reader.session_id is None or sent is None or sent[1] != guide.markdown
 
     def note(self, reader: Reader, guide: Guide) -> None:
         """Remember that ``reader`` works in the project of ``guide`` and was sent it."""
         assert guide.project_id is not None
         markdown = guide.markdown
-        if not markdown and reader.session_id is None:
-            # Another agent with the same token may still follow the guide: the notice goes
-            # with every result in the project until it is idle.
-            sent = self._recent(reader, guide.project_id)
-            markdown = sent[1] if sent is not None else ""
         now = time.monotonic()
         if len(self._sent) >= self._PRUNE_THRESHOLD:
             kept = {
@@ -123,13 +130,16 @@ async def project_guides(
         return []
     reachable = permissions.access_scope(principal).subquery()
     rows = await session.execute(
-        select(Project.id, Project.name, Project.agent_guide)
+        select(Project.id, Project.name, Project.agent_guide, Project.agent_guide_withdrawn_at)
         .join(reachable, reachable.c.project_id == Project.id)
         .where(Project.id.in_(ids))
         .distinct()
         .order_by(Project.name, Project.id)
     )
-    return [Guide(markdown, project_id, name) for project_id, name, markdown in rows]
+    return [
+        Guide(markdown, project_id, name, withdrawn_at)
+        for project_id, name, markdown, withdrawn_at in rows
+    ]
 
 
 def worked_in(call: Call, arguments: Mapping[str, Any] | None) -> set[uuid.UUID]:

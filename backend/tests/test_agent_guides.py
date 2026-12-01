@@ -1,6 +1,7 @@
 """Agent guides: the instance's and a project's, kept as settings and sent to MCP agents."""
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
@@ -329,8 +330,26 @@ def test_a_withdrawn_guide_is_announced_to_who_had_it() -> None:
     sessionless = Reader(holder)
     deliver(sessionless, [Guide(PROJECT_GUIDE, project, "General")])
     assert deliver(sessionless, [withdrawn]) == [withdrawn]
-    assert deliver(sessionless, [withdrawn]) == [withdrawn]
     assert deliver(Reader(uuid.uuid4()), [withdrawn]) == []
+
+
+def test_a_withdrawal_is_announced_whichever_process_sent_the_guide() -> None:
+    """When the guide was cleared is kept with the project: a reader this process has no
+    record of (another process sent it the guide, or the record expired) is told too."""
+    project = uuid.uuid4()
+    now = datetime.now(UTC)
+    withdrawn = Guide("", project, "General", now - timedelta(minutes=5))
+    session, sessionless = Reader(uuid.uuid4(), "one"), Reader(uuid.uuid4())
+
+    assert deliver(session, [withdrawn]) == [withdrawn]
+    assert deliver(session, [withdrawn]) == []
+    # Without a session, with every result while the notice lasts.
+    assert deliver(sessionless, [withdrawn]) == [withdrawn]
+    assert deliver(sessionless, [withdrawn]) == [withdrawn]
+
+    long_ago = Guide("", project, "General", now - guides.WITHDRAWAL_NOTICE)
+    assert deliver(Reader(uuid.uuid4(), "two"), [long_ago]) == []
+    assert deliver(Reader(uuid.uuid4()), [long_ago]) == []
 
 
 async def test_an_agent_learns_that_a_guide_was_withdrawn(api: Api, world: World) -> None:
@@ -348,6 +367,23 @@ async def test_an_agent_learns_that_a_guide_was_withdrawn(api: Api, world: World
         # A project that never had a guide brings no notice.
         other = await ok(client, "list_pages", project_id=world.other_general)
         assert len(other.raw.content) == 1
+
+
+async def test_another_process_announces_a_withdrawn_guide(api: Api, world: World) -> None:
+    await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+    async with connect(await token(api, world.editor)) as client:
+        listed = await ok(client, "list_pages", project_id=world.general)
+        assert listed.raw.content[1].text.endswith(PROJECT_GUIDE)
+        # The next request reaches a process that never sent the guide.
+        deliveries.clear()
+        await set_project_guide(world, world.general, markdown="")
+        listed = await ok(client, "list_pages", project_id=world.general)
+        assert f"id={world.general} was withdrawn" in listed.raw.content[1].text
+        # A new guide ends the notice.
+        await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+        deliveries.clear()
+        listed = await ok(client, "list_pages", project_id=world.general)
+        assert listed.raw.content[1].text.endswith(PROJECT_GUIDE)
 
 
 async def test_a_project_name_is_never_part_of_the_guide(api: Api, world: World) -> None:
