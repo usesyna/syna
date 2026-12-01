@@ -1962,12 +1962,18 @@ async def _prepare_page_draft(
     )
 
 
-async def publish_draft(ctx: RunContext, draft: AutomationPublication) -> None:
+async def publish_draft(
+    ctx: RunContext,
+    draft: AutomationPublication,
+    *,
+    receipt: Callable[[AsyncSession], Awaitable[None]] | None = None,
+) -> None:
     """Publish an approved digest as its rule's run would have, with the checks made now.
 
     ``ctx.caller`` is the approver: what is published is read by them too. The rule, the
     grants and what the draft read as it was read are checked and held by the caller
-    (``publications``).
+    (``publications``), who commits the message of a channel with the outcome; the
+    change of a page commits itself, with ``receipt``.
     """
     statements = [(text, [uuid.UUID(item) for item in cited]) for text, cited in draft.statements]
     inputs = list(draft.input_ids)
@@ -1995,7 +2001,6 @@ async def publish_draft(ctx: RunContext, draft: AutomationPublication) -> None:
                 provenance=draft.provenance,
             )
         ctx.written += 1
-        await ctx.session.commit()
         return
     assert draft.page_id is not None
     if not await _caller_reads_page(ctx, draft.page_id):
@@ -2013,7 +2018,9 @@ async def publish_draft(ctx: RunContext, draft: AutomationPublication) -> None:
             AutomationPageBlock.page_id == page.id,
         )
     )
-    await _record_write(ctx, binding, page, statements, NOTHING_CHANGED, inputs, draft.provenance)
+    await _record_write(
+        ctx, binding, page, statements, NOTHING_CHANGED, inputs, draft.provenance, receipt=receipt
+    )
 
 
 PAGE_ACTIONS = {"living_block": living_block, "digest": digest}

@@ -15,6 +15,7 @@ Events
 ``.reject``, ``.expire`` and ``.publish`` (its outcome says whether it was published) are audited.
 """
 
+import functools
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -24,9 +25,10 @@ from pydantic import BaseModel
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions
+from syna import events, jobs, permissions
 from syna.ask.provenance import recorded_sources_readable
 from syna.auth.models import User
+from syna.auth.principal import principal_of_user
 from syna.automations.models import AutomationPublication, AutomationRule, PublicationState
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -49,6 +51,9 @@ Reason = Literal[
     "failed",
 ]
 EXPIRE_BATCH = 500
+PUBLISH_TASK = "automations.publish_draft"
+# When the job of an approval publishes the draft, should its request end first.
+RECOVERY_DELAY = timedelta(minutes=2)
 LOCK_PREFIX = "automations.publication:"
 
 
@@ -251,9 +256,14 @@ def pending_drafts(principal: Principal):
 
 
 async def _pending(
-    session: AsyncSession, principal: Principal, publication_id: uuid.UUID
+    session: AsyncSession,
+    principal: Principal,
+    publication_id: uuid.UUID,
+    *,
+    approved: bool = False,
 ) -> AutomationPublication:
-    """The caller's draft, locked, while it can still be decided."""
+    """The caller's draft, locked, while it can still be decided; with ``approved`` also
+    once they approved it, until it is published or fails."""
     draft = await session.scalar(
         select(AutomationPublication)
         .where(
@@ -267,6 +277,8 @@ async def _pending(
         or await permissions.get_workspace_access(session, principal, draft.workspace_id) is None
     ):
         raise ApiError(404, "inbox.publication_not_found", "Draft not found")
+    if approved and draft.state is PublicationState.APPROVED:
+        return draft
     if draft.state is not PublicationState.PENDING:
         raise ApiError(409, "inbox.publication_decided", "This draft was already decided")
     if draft.expires_at <= datetime.now(UTC):
@@ -330,22 +342,57 @@ async def reject(session: AsyncSession, principal: Principal, publication_id: uu
 async def approve(
     session: AsyncSession, principal: Principal, publication_id: uuid.UUID
 ) -> PublicationOutcome:
-    """Approve the draft and publish it now, as its rule would have."""
-    draft = await _pending(session, principal, publication_id)
-    await _require_editor(session, principal, draft)
-    draft.state = PublicationState.APPROVED
-    draft.decided_at = datetime.now(UTC)
-    draft.decided_by = principal.user_id
-    await _emit(session, "approve", draft)
-    # Committed before publishing: a second approval finds it decided.
+    """Approve the draft and publish it now, as its rule would have.
+
+    The approval is committed with a job that publishes the draft should this request
+    end before its outcome; approving again a draft approved but not finished finishes
+    it, or waits for the publication in progress, and answers its outcome.
+    """
+    draft = await _pending(session, principal, publication_id, approved=True)
+    if draft.state is PublicationState.PENDING:
+        await _require_editor(session, principal, draft)
+        draft.state = PublicationState.APPROVED
+        draft.decided_at = datetime.now(UTC)
+        draft.decided_by = principal.user_id
+        await _emit(session, "approve", draft)
+        await jobs.enqueue(
+            session,
+            PUBLISH_TASK,
+            idempotency_key=f"{PUBLISH_TASK}:{draft.id}",
+            delay=RECOVERY_DELAY,
+            publication_id=draft.id,
+        )
     await session.commit()
-    reason = await _publish(draft.id, principal)
-    return PublicationOutcome(state="failed" if reason else "published", reason=reason)
+    return await finish(draft.id, principal)
 
 
-async def _publish(publication_id: uuid.UUID, approver: Principal) -> Reason | None:
-    """Publish an approved draft, with the checks of a run made under locks held until
-    it is written or posted.
+def _outcome(draft: AutomationPublication | None) -> PublicationOutcome:
+    if draft is not None and draft.state is PublicationState.PUBLISHED:
+        return PublicationOutcome(state="published")
+    if draft is not None and draft.state is PublicationState.FAILED:
+        return PublicationOutcome(state="failed", reason=draft.reason)
+    # Gone with its rule.
+    return PublicationOutcome(state="failed", reason="rule_changed")
+
+
+async def _receipt(publication_id: uuid.UUID, session: AsyncSession) -> None:
+    """The draft is published: recorded with the change of the page that publishes it."""
+    draft = await session.get_one(
+        AutomationPublication, publication_id, with_for_update=True, populate_existing=True
+    )
+    if draft.state is PublicationState.APPROVED:
+        draft.state = PublicationState.PUBLISHED
+        await _emit(session, "publish", draft, reason=None)
+
+
+async def finish(
+    publication_id: uuid.UUID, approver: Principal | None = None
+) -> PublicationOutcome:
+    """Publish an approved draft once, with the checks of a run made under locks held
+    until it is written or posted. Its outcome is committed with the message of a
+    channel, and with the change of a page (:func:`_receipt`); a draft already finished
+    answers its outcome. ``approver`` is the person who approved it, read again when
+    not given (the job of a request that ended first).
 
     A guard transaction keeps the rule (``FOR NO KEY UPDATE``: its changes, disabling and
     change of owner wait), the tenancy and the grants of its owner and of the approver as
@@ -354,10 +401,23 @@ async def _publish(publication_id: uuid.UUID, approver: Principal) -> Reason | N
     from syna.automations import actions, engine
 
     async with SessionLocal() as guard, SessionLocal() as session:
-        draft = await guard.get_one(AutomationPublication, publication_id)
-        reason, owner = await _check(guard, draft, approver)
+        draft = await guard.get(AutomationPublication, publication_id)
+        if draft is None or draft.state is not PublicationState.APPROVED:
+            return _outcome(draft)
+        if approver is None and draft.decided_by is not None:
+            approver = await principal_of_user(guard, draft.decided_by)
+        reason, owner = (
+            await _check(guard, draft, approver)
+            if approver is not None
+            else ("approver_lost_access", None)
+        )
+        # Under the rule's lock: another publication of it may have finished it meanwhile.
+        await guard.refresh(draft)
+        if draft.state is not PublicationState.APPROVED:
+            return _outcome(draft)
         if reason is None:
             assert owner is not None
+            assert approver is not None
             rule = await session.get_one(AutomationRule, draft.rule_id)
             workspace = await session.get_one(Workspace, rule.workspace_id)
             ctx = await engine._context(session, rule, owner, workspace, ready=False, dry_run=False)
@@ -365,7 +425,9 @@ async def _publish(publication_id: uuid.UUID, approver: Principal) -> Reason | N
             ctx.caller = approver
             try:
                 await actions.publish_draft(
-                    ctx, await session.get_one(AutomationPublication, publication_id)
+                    ctx,
+                    await session.get_one(AutomationPublication, publication_id),
+                    receipt=functools.partial(_receipt, publication_id),
                 )
             except actions.SourcesChanged:
                 reason = "sources_changed"
@@ -379,19 +441,24 @@ async def _publish(publication_id: uuid.UUID, approver: Principal) -> Reason | N
                     reason = "destination_unavailable"
             if reason is not None:
                 await session.rollback()
-        draft = await session.get_one(AutomationPublication, publication_id, populate_existing=True)
-        draft.state = PublicationState.FAILED if reason else PublicationState.PUBLISHED
-        draft.reason = reason
-        await _emit(
-            session,
-            "publish",
-            draft,
-            outcome="failure" if reason else "success",
-            reason=reason,
+        stored = await session.get(
+            AutomationPublication, publication_id, populate_existing=True, with_for_update=True
         )
+        # Unless the change of its page recorded it published.
+        if stored is not None and stored.state is PublicationState.APPROVED:
+            stored.state = PublicationState.FAILED if reason else PublicationState.PUBLISHED
+            stored.reason = reason
+            await _emit(
+                session,
+                "publish",
+                stored,
+                outcome="failure" if reason else "success",
+                reason=reason,
+            )
+        outcome = _outcome(stored)
         await session.commit()
         await guard.commit()
-        return reason
+        return outcome
 
 
 async def _check(

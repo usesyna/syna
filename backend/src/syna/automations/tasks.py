@@ -48,6 +48,13 @@ async def run_rule(
         logger.info("Rule %s was deleted while it ran", rule_id)
 
 
+@jobs.task(publications.PUBLISH_TASK, retries=4)
+async def publish_draft(*, publication_id: str) -> None:
+    """Publish an approved draft whose approval ended before its outcome; nothing when it
+    is finished already."""
+    await publications.finish(uuid.UUID(publication_id))
+
+
 @jobs.task(triggers.REPLAY_IMPORT_TASK, retries=4)
 async def replay_imported_row(*, page_id: str, runs: list[tuple[str, int, str, str]]) -> None:
     """Queue the creation event's matched rules in the transaction that mirrors the row."""

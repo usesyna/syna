@@ -339,6 +339,64 @@ async def test_a_rule_change_waits_for_the_publication_in_progress(
     assert len(await rule_messages(db, channel)) == 1
 
 
+async def test_an_approval_that_ends_before_its_outcome_is_finished_once(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor)
+    await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+    [draft] = await drafts(rule)
+
+    async def ended(*args, **kwargs):
+        raise RuntimeError("the worker stopped")
+
+    monkeypatch.setattr(publications, "finish", ended)
+    async with SessionLocal() as session:
+        with pytest.raises(RuntimeError):
+            await publications.approve(session, world.editor.principal, draft.id)
+    monkeypatch.undo()
+    [draft] = await drafts(rule)
+    assert draft.state is PublicationState.APPROVED
+    assert await rule_messages(db, channel) == []
+
+    # Approving again finishes it; the job left with the approval then finds it done.
+    again = await world.editor.client.post(f"/me/inbox/publications/{draft.id}/approve")
+    assert again.json() == {"state": "published", "reason": None}, again.text
+    await run_due()
+    assert len(await rule_messages(db, channel)) == 1
+    assert [action for action, _ in await audited(draft.id)].count(
+        "automation_publication.publish"
+    ) == 1
+
+
+async def test_the_job_of_an_approval_publishes_it_when_its_request_ended(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.admin, world.general, "Customer page")
+    rule = await page_rule(world, page, world.editor)
+    visible = await note(db, world.admin, world.general, "Roadmap", "Q3 roadmap.")
+    await run(world.admin, rule)
+    [draft] = await drafts(rule)
+
+    async def ended(*args, **kwargs):
+        raise RuntimeError("the worker stopped")
+
+    monkeypatch.setattr(publications, "finish", ended)
+    async with SessionLocal() as session:
+        with pytest.raises(RuntimeError):
+            await publications.approve(session, world.editor.principal, draft.id)
+    monkeypatch.undo()
+    await run_due()
+
+    [draft] = await drafts(rule)
+    assert draft.state is PublicationState.PUBLISHED
+    assert citations((await content(world.admin, page))["content"]) == {str(visible.id)}
+    assert ("automation_publication.publish", "success") in await audited(draft.id)
+
+
 async def test_a_draft_whose_source_was_raised_is_withheld_and_never_posted(
     world: World, db: AsyncSession
 ) -> None:
