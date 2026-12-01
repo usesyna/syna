@@ -3,6 +3,8 @@ import { Video } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
+import { hasCapability, useInstance } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { Button, IconButton } from '@/components/ui/Button'
 import {
@@ -18,6 +20,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import type { Conversation } from '@/features/conversations/api'
 import { applyMessage } from '@/features/conversations/events'
+import { googleConnectUrl } from '@/features/google/links'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useToast } from '@/lib/toast'
 import { callError, isCode, startCall, useSaveMeetingLink } from './api'
@@ -32,6 +35,9 @@ interface StartCall {
   dialog: ReactNode
 }
 
+/** Why the dialog asks: a host the workspace refused (`''` for none), or Google. */
+type Asking = { host: string } | { google: 'connect' | 'reconnect' }
+
 /**
  * Starting a call in a conversation, or in one of its threads: the server picks the link
  * (a fresh room, or the person's own); when it needs the person's own link first, a small
@@ -42,14 +48,16 @@ export function useStartCall(conversation: Conversation, threadRootId?: string):
   const workspace = useCurrentWorkspace()
   const queryClient = useQueryClient()
   const notify = useToast()
-  // Null: closed; a string: open, with the host the workspace refused ('' for none).
-  const [asking, setAsking] = useState<string | null>(null)
+  const [asking, setAsking] = useState<Asking | null>(null)
   const start = useMutation({
     mutationFn: () => startCall(conversation.id, threadRootId),
     onSuccess: (message) => applyMessage(queryClient, message),
     onError: (error) => {
-      if (isCode(error, 'call.link_required')) setAsking('')
-      else if (isCode(error, 'call.host_not_allowed')) setAsking(String(error.params.host ?? ''))
+      if (isCode(error, 'call.link_required')) setAsking({ host: '' })
+      else if (isCode(error, 'call.host_not_allowed'))
+        setAsking({ host: String(error.params.host ?? '') })
+      else if (isCode(error, 'call.google_required')) setAsking({ google: 'connect' })
+      else if (isCode(error, 'call.google_reconnect')) setAsking({ google: 'reconnect' })
       else notify({ tone: 'error', title: t('start.failed'), description: callError(error, t) })
     },
   })
@@ -68,7 +76,8 @@ export function useStartCall(conversation: Conversation, threadRootId?: string):
     dialog: (
       <MeetingLinkDialog
         open={asking !== null}
-        refusedHost={asking || null}
+        refusedHost={asking && 'host' in asking ? asking.host || null : null}
+        google={asking && 'google' in asking ? asking.google : null}
         workspaceId={workspace.id}
         onOpenChange={(open) => !open && setAsking(null)}
         onSaved={() => {
@@ -124,17 +133,22 @@ export function StartCallMenuItem({ call, className }: { call: StartCall; classN
 function MeetingLinkDialog({
   open,
   refusedHost,
+  google,
   workspaceId,
   onOpenChange,
   onSaved,
 }: {
   open: boolean
   refusedHost: string | null
+  /** Calls here create Google Meet meetings: connecting Google comes first. */
+  google: 'connect' | 'reconnect' | null
   workspaceId: string
   onOpenChange: (open: boolean) => void
   onSaved: () => void
 }) {
   const { t } = useTranslation('calls')
+  const { pathname, search } = useLocation()
+  const canConnect = hasCapability(useInstance().data, 'google_sign_in')
   const save = useSaveMeetingLink()
   const [url, setUrl] = useState('')
   const [showErrors, setShowErrors] = useState(false)
@@ -160,11 +174,29 @@ function MeetingLinkDialog({
     >
       <DialogContent>
         <form onSubmit={submit} noValidate>
-          <DialogHeader title={t('link.dialogTitle')} />
+          <DialogHeader title={google ? t('google.dialogTitle') : t('link.dialogTitle')} />
           <DialogBody>
             <DialogDescription className="text-sm">
-              {refusedHost ? t('link.notAllowedLead', { host: refusedHost }) : t('link.dialogLead')}
+              {google === 'reconnect'
+                ? t('google.reconnectLead')
+                : google
+                  ? t('google.connectLead')
+                  : refusedHost
+                    ? t('link.notAllowedLead', { host: refusedHost })
+                    : t('link.dialogLead')}
             </DialogDescription>
+            {google && canConnect ? (
+              <div className="grid gap-3 border-b border-border pb-4">
+                <div>
+                  <Button asChild variant="primary">
+                    <a href={googleConnectUrl(pathname + search)}>
+                      {google === 'reconnect' ? t('google.reconnect') : t('google.connect')}
+                    </a>
+                  </Button>
+                </div>
+                <p className="text-sm text-fg-muted">{t('google.orLink')}</p>
+              </div>
+            ) : null}
             {save.isError && !fieldError(save.error) ? (
               <FormAlert>{callError(save.error, t)}</FormAlert>
             ) : null}
@@ -197,7 +229,11 @@ function MeetingLinkDialog({
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               {t('link.cancel')}
             </Button>
-            <Button type="submit" variant="primary" loading={save.isPending}>
+            <Button
+              type="submit"
+              variant={google && canConnect ? 'secondary' : 'primary'}
+              loading={save.isPending}
+            >
               {t('link.saveAndStart')}
             </Button>
           </DialogFooter>

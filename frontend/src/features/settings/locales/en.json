@@ -697,7 +697,8 @@
         "off": "Off: nobody sees the call button",
         "rooms": "A fresh room on the company's server",
         "personal": "Each person's own meeting link",
-        "both": "Each person's own link, otherwise a fresh room"
+        "both": "Each person's own link, otherwise a fresh room",
+        "google_meet": "A new Google Meet meeting of each person's Google account"
       },
       "yourLevel": "You see up to",
       "yourLevelAll": "Everything, as an owner",

@@ -38,7 +38,10 @@
     "hostNotAllowed": "Questo spazio di lavoro non accetta link di {{host}}.",
     "linkRequired": "Prima aggiungi il tuo link per le riunioni.",
     "off": "In questo spazio di lavoro le chiamate sono disattivate.",
-    "rateLimited": "Troppe chiamate in poco tempo. Riprova tra un momento."
+    "rateLimited": "Troppe chiamate in poco tempo. Riprova tra un momento.",
+    "googleRequired": "Collega il tuo account Google, oppure aggiungi il tuo link per le riunioni, per avviare una chiamata.",
+    "googleReconnect": "Google non permette più a Syna di creare riunioni per te. Collega di nuovo il tuo account Google.",
+    "googleFailed": "Google non è riuscito a creare la riunione. Riprova tra poco."
   },
   "settings": {
     "title": "Chiamate",
@@ -48,13 +51,15 @@
       "off": "Disattivate",
       "rooms": "Stanze su un server",
       "personal": "Link personali di ciascuno",
-      "both": "Entrambi"
+      "both": "Entrambi",
+      "google_meet": "Google Meet"
     },
     "modeHelp": {
       "off": "Nessuno vede «Avvia chiamata».",
       "rooms": "Ogni chiamata ha una stanza nuova, con un nome casuale, sul server che scegli, per esempio Jitsi.",
       "personal": "Ciascuno salva il proprio link una volta (Zoom, Google Meet, Teams…) e Syna lo pubblica.",
-      "both": "Una stanza nuova sul server che scegli, a meno che la persona non abbia salvato il proprio link."
+      "both": "Una stanza nuova sul server che scegli, a meno che la persona non abbia salvato il proprio link.",
+      "google_meet": "Ogni chiamata crea una nuova riunione Google Meet con l'account Google di chi la avvia. Chi non ne ha collegato uno usa il proprio link."
     },
     "template": "Modello del link",
     "templateHelp": "Un indirizzo https con {room} dove va il nome della stanza.",
@@ -79,6 +84,16 @@
     "honestTitle": "Cosa esce da Syna",
     "honest": "Syna non trasporta la chiamata: audio e video passano dal servizio che scegli, con le sue regole. Chi ha il link di una chiamata può provare a entrare secondo quelle regole, quindi un link è riservato solo quanto lo rende il servizio, e i livelli di riservatezza non valgono dentro la chiamata.",
     "honestKept": "Dentro Syna il link resta nella sua conversazione: memoria, ricerca, e-mail e notifiche push dicono solo che qualcuno ha avviato una chiamata. I bot aggiunti a una conversazione la leggono come chiunque altro, quindi ricevono anche il link.",
-    "confidential": "Per il lavoro riservato usa un server Jitsi dell'azienda oppure link con sala d'attesa."
+    "confidential": "Per il lavoro riservato usa un server Jitsi dell'azienda oppure link con sala d'attesa.",
+    "googleMeet": "Ognuno collega il proprio account Google una volta sola, nel profilo. Syna chiede a Google solo una nuova riunione, non invia nulla della conversazione, e la riunione segue le regole dell'organizzazione Google di chi chiama.",
+    "googleUnavailable": "L'accesso con Google non è più configurato su questo server: finché non lo sarà di nuovo, le chiamate usano i link personali."
+  },
+  "google": {
+    "dialogTitle": "Collega Google per avviare le chiamate",
+    "connectLead": "Qui ogni chiamata crea una nuova riunione Google Meet con il tuo account Google. Collegalo una volta sola e Syna fa il resto.",
+    "reconnectLead": "Google non permette più a Syna di creare riunioni per te, forse perché l'accesso è stato rimosso da Google. Collega di nuovo il tuo account.",
+    "connect": "Collega Google",
+    "reconnect": "Collega di nuovo",
+    "orLink": "Oppure usa un tuo link per le riunioni:"
   }
 }

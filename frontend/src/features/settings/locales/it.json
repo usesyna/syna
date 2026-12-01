@@ -697,7 +697,8 @@
         "off": "Spente: nessuno vede il pulsante di chiamata",
         "rooms": "Una stanza nuova sul server dell'azienda",
         "personal": "Il link per le riunioni di ciascuno",
-        "both": "Il link di ciascuno, altrimenti una stanza nuova"
+        "both": "Il link di ciascuno, altrimenti una stanza nuova",
+        "google_meet": "Una nuova riunione Google Meet dell'account Google di ciascuno"
       },
       "yourLevel": "Tu vedi fino a",
       "yourLevelAll": "Tutto, come proprietario",

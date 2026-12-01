@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { ApiError, api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
-import { queryKeys } from '@/api/hooks'
+import { hasCapability, queryKeys, useInstance } from '@/api/hooks'
 import { ChoiceList } from '@/components/ChoiceList'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
@@ -22,7 +22,7 @@ import { JITSI_TEMPLATE, parseHosts, templateHost, templateProblem, validHost } 
 import type { TemplateProblem } from './links'
 
 type Mode = WorkspaceSettings['calls']
-const MODES: Mode[] = ['off', 'rooms', 'personal', 'both']
+const MODES: Mode[] = ['off', 'rooms', 'personal', 'both', 'google_meet']
 
 /** Calls in conversations: how a link comes to exist, and what leaves Syna. For admins. */
 export function CallsSettingsPage() {
@@ -63,9 +63,15 @@ function CallsForm({ settings }: { settings: WorkspaceSettings }) {
   const [template, setTemplate] = useState(settings.call_link_template ?? '')
   const [hosts, setHosts] = useState(settings.call_link_hosts.join(', '))
   const [showErrors, setShowErrors] = useState(false)
+  // Google Meet needs Google sign-in on the server; a mode saved before stays shown.
+  const google = hasCapability(useInstance().data, 'google_sign_in')
+  const modes = MODES.filter(
+    (value) => value !== 'google_meet' || google || settings.calls === 'google_meet',
+  )
 
   const rooms = mode === 'rooms' || mode === 'both'
-  const personal = mode === 'personal' || mode === 'both'
+  // Google Meet falls back to the person's own link.
+  const personal = mode === 'personal' || mode === 'both' || mode === 'google_meet'
   const trimmed = template.trim()
   const problem: TemplateProblem | 'required' | null = rooms
     ? trimmed
@@ -128,7 +134,7 @@ function CallsForm({ settings }: { settings: WorkspaceSettings }) {
         legend={t('settings.mode')}
         value={mode}
         onValueChange={setMode}
-        choices={MODES.map((value) => ({
+        choices={modes.map((value) => ({
           value,
           label: t(`settings.modes.${value}`),
           description: t(`settings.modeHelp.${value}`),
@@ -164,6 +170,11 @@ function CallsForm({ settings }: { settings: WorkspaceSettings }) {
           )}
           {host ? <p className="text-sm text-fg-muted">{t('settings.goesTo', { host })}</p> : null}
         </div>
+      ) : null}
+      {mode === 'google_meet' ? (
+        <p className="text-sm text-fg-muted">
+          {google ? t('settings.googleMeet') : t('settings.googleUnavailable')}
+        </p>
       ) : null}
       {personal ? (
         <FormField

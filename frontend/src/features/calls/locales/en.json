@@ -38,7 +38,10 @@
     "hostNotAllowed": "This workspace doesn't accept links from {{host}}.",
     "linkRequired": "Add your meeting link first.",
     "off": "Calls are turned off in this workspace.",
-    "rateLimited": "Too many calls in a short time. Try again in a moment."
+    "rateLimited": "Too many calls in a short time. Try again in a moment.",
+    "googleRequired": "Connect your Google account, or add your meeting link, to start a call.",
+    "googleReconnect": "Google no longer lets Syna create meetings for you. Connect your Google account again.",
+    "googleFailed": "Google couldn't create the meeting. Try again in a moment."
   },
   "settings": {
     "title": "Calls",
@@ -48,13 +51,15 @@
       "off": "Off",
       "rooms": "Rooms on a server",
       "personal": "People's own meeting links",
-      "both": "Both"
+      "both": "Both",
+      "google_meet": "Google Meet"
     },
     "modeHelp": {
       "off": "Nobody sees “Start a call”.",
       "rooms": "Each call gets a new room with a random name on a server you choose, such as Jitsi.",
       "personal": "Each person saves their own link once (Zoom, Google Meet, Teams…) and Syna posts it.",
-      "both": "A new room on your server, unless the person saved their own link."
+      "both": "A new room on your server, unless the person saved their own link.",
+      "google_meet": "Each call creates a new Google Meet meeting with the Google account of the person who starts it. People who haven't connected one use their own link."
     },
     "template": "Link template",
     "templateHelp": "An https address with {room} where the room name goes.",
@@ -79,6 +84,16 @@
     "honestTitle": "What leaves Syna",
     "honest": "Syna doesn't carry the call: audio and video go through the service you choose, under its own rules. Anyone who has a call's link can try to join as that service allows, so a link is only as private as the service makes it, and confidentiality levels don't apply inside the call.",
     "honestKept": "Inside Syna the link stays in its conversation: the memory, search, e-mails and push notifications only say that someone started a call. Bots added to a conversation read it like anyone else there, so they receive the link too.",
-    "confidential": "For confidential work, run your own Jitsi server or use links with a waiting room."
+    "confidential": "For confidential work, run your own Jitsi server or use links with a waiting room.",
+    "googleMeet": "Everyone connects their Google account once, in their profile. Syna asks Google only for a new meeting, never sends anything about the conversation, and the meeting follows the rules of the caller's Google organisation.",
+    "googleUnavailable": "Google sign-in is no longer set up on this server: calls use people's own links until it is again."
+  },
+  "google": {
+    "dialogTitle": "Connect Google to start calls",
+    "connectLead": "Calls here create a new Google Meet meeting with your Google account. Connect it once and Syna does the rest.",
+    "reconnectLead": "Google no longer lets Syna create meetings for you, perhaps because the access was removed at Google. Connect your account again.",
+    "connect": "Connect Google",
+    "reconnect": "Connect again",
+    "orLink": "Or use a meeting link of your own instead:"
   }
 }
