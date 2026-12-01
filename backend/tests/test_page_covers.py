@@ -26,7 +26,7 @@ from syna.sharing.limits import public_limiter
 from syna.storage import service as storage
 from syna.storage.models import Attachment
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_for_waiters
 from .test_pages import create
 from .test_sharing import allow, publish, read
 
@@ -194,7 +194,7 @@ async def test_purging_the_page_deletes_the_image(db: AsyncSession, world: World
 
     # Hidden at once, deleted for good by the storage job.
     assert [await attachment_status(world.owner, i) for i in (top, below)] == [404, 404]
-    assert await storage.purge_trashed(db) == 2
+    assert (await storage.purge_trashed(db)).deleted == 2
     await db.commit()
     assert not (await db.scalars(select(Attachment.id))).all()
 
@@ -213,7 +213,7 @@ async def test_the_trash_job_deletes_the_images_of_expired_pages(
 
     assert await service.purge_expired_trash(db) == 2
     await db.commit()
-    assert await storage.purge_trashed(db) == 2
+    assert (await storage.purge_trashed(db)).deleted == 2
     await db.commit()
     assert not (await db.scalars(select(Attachment.id))).all()
 
@@ -347,12 +347,40 @@ async def test_clearing_an_expired_cover_and_the_purge_do_not_deadlock(
         await service._lock_cover(clearing, row)
         purge = asyncio.create_task(storage.purge_trashed(purging))
         # Let the purge reach the page lock this transaction holds.
-        await asyncio.sleep(0.5)
+        await wait_for_waiters(1)
         await service._change_cover(clearing, row, None)
         await clearing.commit()
-        assert await asyncio.wait_for(purge, 10) == 1
+        assert (await asyncio.wait_for(purge, 10)).deleted == 1
         await purging.commit()
 
     assert not (await db.scalars(select(Attachment.id))).all()
     assert (await world.editor.client.get(f"/pages/{page['id']}")).json()["cover"] is None
     assert attachment_id
+
+
+async def test_a_locked_attachment_does_not_hide_the_ones_behind_it(
+    db: AsyncSession, world: World
+) -> None:
+    for title in ("One", "Two", "Three"):
+        page = await create(world.editor, world.general, title, level_rank=0)
+        await set_image(world.editor, page["id"])
+    long_ago = datetime.now(UTC) - timedelta(days=60)
+    await db.execute(update(Attachment).values(trashed_at=long_ago))
+    await db.commit()
+    first = (
+        await db.scalars(select(Attachment.id).order_by(Attachment.trashed_at, Attachment.id))
+    ).first()
+
+    async with SessionLocal() as holding, SessionLocal() as purging:
+        await holding.execute(select(Attachment.id).where(Attachment.id == first).with_for_update())
+        deleted, cursor = 0, None
+        while True:
+            batch = await storage.purge_trashed(purging, limit=2, after=cursor)
+            deleted += batch.deleted
+            cursor = batch.cursor
+            if batch.scanned < 2:
+                break
+        await purging.commit()
+
+    assert deleted == 2
+    assert (await db.scalars(select(Attachment.id))).all() == [first]
