@@ -11,7 +11,7 @@ from syna import permissions
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.files.library import _credential_holds
-from syna.pages import document
+from syna.pages import dependencies, document
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageReference, ReferenceTarget
 from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
@@ -399,7 +399,9 @@ async def detach(
     edit, and checked right before the change, under the locks it holds until it commits:
     the caller's credential and grants, their right to edit the page and to read the block,
     the block still at ``base_version`` (the content they saw) and still shown there, and
-    the rule of :func:`_refusal`, publication of the page included.
+    the rule of :func:`_refusal`, publication of the page included. The page then keeps the
+    original as the source of what it holds (``syna.pages.dependencies``): it is judged as a
+    copy of it when moved, lowered or published, whatever version of it is restored later.
     """
     found = await find(session, principal, block_id)
     host = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
@@ -430,6 +432,8 @@ async def detach(
                 "synced_block.placement_missing",
                 "The page no longer shows the synced block there",
             )
+        if fresh_host.page.id != fresh.source.page.id:
+            await dependencies.inherit(locked, fresh.source.page, fresh_host.page.id)
 
     try:
         return await rooms.write(

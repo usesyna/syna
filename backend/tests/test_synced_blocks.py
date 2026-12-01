@@ -13,7 +13,7 @@ from syna.db import SessionLocal
 from syna.mcp import content as mcp_content
 from syna.pages import document
 from syna.pages.markdown import page_content_to_markdown
-from syna.pages.models import Page, PageReference, ReferenceTarget
+from syna.pages.models import ContentDependency, Page, PageReference, ReferenceTarget
 from syna.sharing.limits import public_limiter
 from syna.workspaces.models import Project
 
@@ -469,6 +469,26 @@ async def test_detaching_writes_the_text_in_place_and_keeps_where_it_came_from(
     # What the host wrote under the synced block stays, after the text and in order.
     assert "Written on the host" in str(blocks[2]["content"][1])
     assert SECRET in str(blocks[2]["content"][0])
+
+    # The page keeps the original as the source of the text, as a copy would.
+    sources = await db.scalars(
+        select(ContentDependency.source_ids).where(ContentDependency.target_id == host["id"])
+    )
+    assert sources.all() == [[uuid.UUID(origin["id"])]]
+    lowered = await world.editor.client.put(
+        f"/pages/{host['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert (lowered.status_code, lowered.json()["code"]) == (409, "content.source_audience")
+    public_limiter.clear()
+    await allow(world)
+    published = await world.editor.client.post(
+        f"/pages/{host['id']}/public-link", json={"confirm": True}
+    )
+    assert (published.status_code, published.json()["code"]) == (
+        403,
+        "public_link.source_audience",
+    )
+    public_limiter.clear()
 
 
 async def test_detaching_rechecks_who_reads_the_page_at_the_change(
