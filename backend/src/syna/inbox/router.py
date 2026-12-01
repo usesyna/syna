@@ -1,5 +1,6 @@
 """The person's outstanding work, projected from sources under their current access."""
 
+import hashlib
 import uuid
 from datetime import datetime
 from typing import Annotated, Literal
@@ -413,6 +414,14 @@ async def get_inbox(
         offset=offset if cursor is None else 0,
         after=after,
     )
+    drafts: dict[uuid.UUID, InboxPublication] = {}
+    if principal.token_id is None and kind in (None, "approval"):
+        # A draft withheld or redacted since keeps its entry: the revision says it changed.
+        drafts = await publications.shown_drafts(session, principal, workspace_id, hidden)
+        shown = "".join(
+            card.model_dump_json() for _, card in sorted(drafts.items(), key=lambda c: str(c[0]))
+        )
+        revision = hashlib.md5(f"{revision}:{shown}".encode(), usedforsecurity=False).hexdigest()
     next_cursor = None
     if len(rows) > limit:
         last = rows[limit - 1]
@@ -462,9 +471,7 @@ async def get_inbox(
         captures=[CaptureOut.of(c) for c in await session.scalars(captures)]
         if "capture" in ids
         else [],
-        publications=await publications.inbox_items(session, principal, ids["publication"])
-        if "publication" in ids
-        else [],
+        publications=[drafts[i] for i in ids.get("publication", []) if i in drafts],
         has_more=next_cursor is not None,
         next_cursor=next_cursor,
         revision=revision,

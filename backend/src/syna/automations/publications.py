@@ -539,6 +539,23 @@ async def readable_by(
     )
 
 
+async def shown_drafts(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID | None,
+    hidden: list[uuid.UUID] | None,
+) -> dict[uuid.UUID, InboxPublication]:
+    """Every draft waiting for the caller, as the inbox shows it now: what it shows changes
+    when a source, the rule or the destination does, not only when a draft comes or goes."""
+    stmt = pending_drafts(principal).with_only_columns(AutomationPublication.id)
+    if workspace_id is not None:
+        stmt = stmt.where(AutomationPublication.workspace_id == workspace_id)
+    if hidden:
+        stmt = stmt.where(AutomationPublication.id.not_in(hidden))
+    ids = list(await session.scalars(stmt))
+    return {card.id: card for card in await inbox_items(session, principal, ids)} if ids else {}
+
+
 async def inbox_items(
     session: AsyncSession, principal: Principal, ids: list[uuid.UUID]
 ) -> list[InboxPublication]:

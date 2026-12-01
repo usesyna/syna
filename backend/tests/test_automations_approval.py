@@ -406,15 +406,19 @@ async def test_a_draft_whose_source_was_raised_is_withheld_and_never_posted(
     rule = await channel_rule(world, channel, world.editor)
     item = await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
     await run(world.admin, rule)
+    shown = (await inbox(world.editor))["revision"]
     async with SessionLocal() as session:
         await session.execute(
             update(MemoryItem).where(MemoryItem.id == item.id).values(level_rank=20)
         )
         await session.commit()
 
-    [card] = (await inbox(world.editor))["publications"]
+    feed = await inbox(world.editor)
+    [card] = feed["publications"]
     assert card["withheld"]
     assert card["statements"] == []
+    # A page of the feed loaded before shows it no longer.
+    assert feed["revision"] != shown
     response = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
     assert response.json() == {"state": "failed", "reason": "sources_changed"}
     assert await rule_messages(db, channel) == []
