@@ -795,3 +795,37 @@ async def test_a_drawing_that_fails_after_its_room_commit_answers_with_ids_only(
     for shown in (str(data), text):
         assert "my-ref-box" not in shown
         assert "my-node-" not in shown
+
+
+async def test_a_drawing_kept_under_the_earlier_shape_replays_its_ids_only(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        board = (await ok(client, "create_whiteboard", project_id=world.general, title="W")).data[
+            "whiteboard"
+        ]
+        arguments = {
+            "whiteboard_id": board["id"],
+            "nodes": [{"id": "my-node-a", "label": "A"}, {"id": "my-node-b", "label": "B"}],
+            "edges": [{"from": "my-node-a", "to": "my-node-b"}],
+            "idempotency_key": "old",
+        }
+        drawn = await ok(client, "add_whiteboard_diagram", **arguments)
+        # As it was kept before: the nodes by the caller's names, the edges by theirs.
+        legacy = {
+            "whiteboard": {"id": board["id"]},
+            "nodes": drawn.data["nodes"],
+            "edges": drawn.data["edges"],
+        }
+        await db.execute(
+            update(McpIdempotencyKey).where(McpIdempotencyKey.key == "old").values(result=legacy)
+        )
+        await db.commit()
+        again = await ok(client, "add_whiteboard_diagram", **arguments)
+
+    assert again.data["replayed"] is True
+    assert again.data["nodes"] == list(drawn.data["nodes"].values())
+    assert again.data["edges"] == [{"id": edge["id"]} for edge in drawn.data["edges"]]
+    assert "my-node-" not in str(again.data)
+    assert "my-node-" not in again.text
