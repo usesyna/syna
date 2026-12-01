@@ -17,7 +17,7 @@ from syna.pages import mirror
 from syna.pages import service as pages_service
 from syna.permissions import Role
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_for_waiters
 from .mcp_support import call, connect, ok
 from .search_support import run_jobs
 from .test_mcp_conversations import revoke
@@ -362,7 +362,7 @@ async def test_a_clear_that_read_the_old_cover_removes_the_image_uploaded_meanwh
             uploading, fresh, _Upload(PNG), file_name="new.png", content_type="image/png"
         )
         clear = asyncio.create_task(pages_service.update_page(clearing, stale, {"cover": None}))
-        await asyncio.sleep(0.5)
+        await wait_for_waiters(1)
         assert not clear.done()
         await uploading.commit()
         await asyncio.wait_for(clear, 10)

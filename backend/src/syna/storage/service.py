@@ -446,7 +446,7 @@ async def set_attachment_level(
 
 
 class PurgeBatch(BaseModel):
-    """One batch of :func:`purge_trashed`: how many rows it scanned and deleted, and where it stopped."""
+    """One batch of :func:`purge_trashed`: rows scanned and deleted, and where it stopped."""
 
     scanned: int
     deleted: int
