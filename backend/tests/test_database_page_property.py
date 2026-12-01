@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases.models import DatabaseRow
 
-from .conftest import Actor, World
+from .conftest import Actor, Api, World
 from .database_support import (
     add_property,
     create_database,
@@ -18,6 +18,7 @@ from .database_support import (
     run_query,
     update_row,
 )
+from .mcp_support import connect, ok
 from .test_page_memory import mirror_of, settle
 
 
@@ -377,3 +378,34 @@ async def test_an_export_imports_back_to_the_same_pages(world: World) -> None:
     assert preview.status_code == 200, preview.text
     column = next(item for item in preview.json()["columns"] if item["name"] == "Docs")
     assert column["invalid"] == 1
+
+
+async def test_a_link_stored_by_a_reader_with_more_access_leaves_nothing_for_another(
+    api: Api, world: World
+) -> None:
+    owner, editor = world.owner, world.editor
+    database = await create_database(owner, world.general, "Tasks", level_rank=0)
+    prop = await add_property(owner, database, "Docs", "page")
+    titles = await add_property(owner, database, "Titles", "formula", expression='prop("Docs")')
+    handbook = await page(owner, world.general, "Handbook", level_rank=0)
+    minutes = await page(owner, world.general, "Board minutes", level_rank=20)
+    # At the editor's level, but in the audience of its author alone.
+    notes = await page(owner, world.general, "Private notes", level_rank=0, private=True)
+    row = await create_row(owner, database, "Launch", level_rank=0)
+    await update_row(owner, row, {prop["id"]: [handbook["id"], minutes["id"], notes["id"]]})
+    assert len((await get_row(owner, row))["values"][prop["id"]]) == 3
+
+    detail = await editor.client.get(f"/database-rows/{row['id']}")
+    exported = await editor.client.get(f"/databases/{database['id']}/export")
+    text = await editor.client.get(f"/database-rows/{row['id']}/text")
+    _, created = await api.token(editor)
+    async with connect(created["token"]) as client:
+        markdown = await ok(client, "get_page", id=row["id"])
+        listed = await ok(client, "query_database", database_id=database["id"])
+    outputs = [detail.text, exported.text, text.text, markdown.dump(), listed.dump()]
+    assert all("Handbook" in output for output in outputs)
+    for output in outputs:
+        for hidden in (minutes, notes):
+            assert hidden["id"] not in output
+            assert hidden["title"] not in output
+    assert detail.json()["values"][titles["id"]]["value"] == ["Handbook"]

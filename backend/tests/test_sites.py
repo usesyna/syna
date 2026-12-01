@@ -352,7 +352,10 @@ async def test_page_cells_link_published_pages_only(world: World, api: Api):
     docs = await add_property(editor, database, "Docs", "page")
     shown = await page(editor, world.general, "Published brief", level_rank=0)
     hidden = await page(editor, world.general, "Internal plan", level_rank=10)
-    await create_row(editor, database, "Launch", values={docs["id"]: [shown["id"], hidden["id"]]})
+    # At the published level, but in the audience of its author alone.
+    private = await page(editor, world.general, "Private notes", level_rank=0, private=True)
+    linked = [shown["id"], hidden["id"], private["id"]]
+    await create_row(editor, database, "Launch", values={docs["id"]: linked})
     views = (await editor.client.get(f"/databases/{database['id']}/views")).json()
     configured = await editor.client.patch(
         f"/database-views/{views[0]['id']}",
@@ -367,8 +370,11 @@ async def test_page_cells_link_published_pages_only(world: World, api: Api):
     assert [(cell["text"], cell["target"]) for cell in cells[:1]] == [
         ("Published brief", shown["id"])
     ]
+    assert len(cells) == 2
     assert cells[1]["placeholder"]
-    assert "Internal plan" not in item.text
+    for unpublished in (hidden, private):
+        assert unpublished["title"] not in item.text
+        assert unpublished["id"] not in item.text
 
 
 async def test_search_stops_reading_snapshots_at_the_result_limit(
