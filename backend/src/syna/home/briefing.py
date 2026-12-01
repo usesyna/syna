@@ -387,7 +387,11 @@ async def _write(plan: _Plan, principal: Principal, language: Language) -> list[
         # A sentence citing anything but an item it was given is dropped, not trimmed.
         if not all(type(n) is int and n in numbered for n in cites):
             continue
-        text = _MARKERS.sub("", str(raw.get("text") or "")).strip()[:MAX_TEXT]
+        # Only text is shown: an object or a list in its place is no sentence.
+        text = raw.get("text")
+        if not isinstance(text, str):
+            continue
+        text = _MARKERS.sub("", text).strip()[:MAX_TEXT]
         cited = [numbered[n] for n in dict.fromkeys(cites)]
         if text:
             sentences.append(

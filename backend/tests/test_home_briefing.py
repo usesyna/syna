@@ -110,7 +110,7 @@ async def test_the_model_gets_only_numbers_kinds_and_own_titles(
     assert not model.sent("fact body")
 
 
-def answer(fake: FakeChat, *sentences: tuple[str, list]) -> None:
+def answer(fake: FakeChat, *sentences: tuple[object, list]) -> None:
     reply = {"sentences": [{"text": text, "cites": cites} for text, cites in sentences]}
     fake._text = lambda body: json.dumps(reply)  # type: ignore[method-assign]
 
@@ -286,6 +286,10 @@ async def test_a_failed_answer_is_not_kept(world: World, model: FakeChat) -> Non
     assert await summary(world.owner, "POST") == {"state": "failed", "sentences": []}
     model.status = 200
     answer(model, ("Nothing it was given.", [7]))
+    assert await summary(world.owner, "POST") == {"state": "failed", "sentences": []}
+    assert await summary(world.owner) == {"state": "available", "sentences": []}
+    # Valid citations with something other than text in place of the sentence.
+    answer(model, ({"note": "not a sentence"}, [1]), (["a", "list"], [1]))
     assert await summary(world.owner, "POST") == {"state": "failed", "sentences": []}
     assert await summary(world.owner) == {"state": "available", "sentences": []}
     echo(model)
