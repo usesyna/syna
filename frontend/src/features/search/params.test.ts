@@ -97,6 +97,8 @@ describe('typed operators', () => {
       q: 'okta source:jira, source:9x',
       filters: {},
     })
+    // A source the filter does not offer is a word to search for, not an empty filter.
+    expect(parseOperators('okta source:nope')).toEqual({ q: 'okta source:nope', filters: {} })
   })
 
   it('leaves the word still being typed alone', () => {
