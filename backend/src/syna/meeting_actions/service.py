@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.ask.provenance import Place, Provenance, check_target, marked
 from syna.auth.models import User, UserKind
 from syna.databases import rows
 from syna.databases import service as databases
@@ -15,7 +16,7 @@ from syna.databases.properties import Property, Schema
 from syna.databases.properties import PropertyType as T
 from syna.errors import ApiError
 from syna.meeting_actions.models import MeetingActionRow
-from syna.meeting_actions.parsing import MAX_TEXT, Written, fold, written_actions
+from syna.meeting_actions.parsing import Written, fold, written_actions
 from syna.meeting_actions.schemas import (
     ActionOption,
     ActionProposal,
@@ -28,15 +29,27 @@ from syna.meeting_actions.schemas import (
 from syna.memory import access
 from syna.memory.errors import ItemNotFound
 from syna.memory.models import MemoryItem, MemoryKind
-from syna.pages import document
+from syna.pages import dependencies, document
 from syna.pages import service as pages
 from syna.pages.models import Page
-from syna.permissions import Principal
-from syna.workspaces.models import MembershipStatus, Role, WorkspaceMember
+from syna.permissions import Principal, get_project_access
+from syna.workspaces.models import (
+    MembershipStatus,
+    Project,
+    ProjectVisibility,
+    Role,
+    WorkspaceMember,
+)
 
 TRANSCRIPT = "transcript"
 # The name of the "type" property of a tracker, in the languages of the presets.
 _TYPE_NAMES = frozenset({"type", "tipo"})
+
+
+def _provenance(item: MemoryItem) -> Provenance:
+    provenance = Provenance()
+    provenance.add(item)
+    return provenance
 
 
 def _is_meeting(item: MemoryItem) -> bool:
@@ -121,12 +134,28 @@ def _split(action: Written, folded_names: set[str]) -> tuple[str, str | None]:
     return f"{action.text} ({action.bracketed})", None
 
 
+async def _may_receive(
+    session: AsyncSession, principal: Principal, item: MemoryItem, page: Page, level: int
+) -> bool:
+    """Whether the text of the meeting may be written into a database page at ``level``:
+    its readers must already read the meeting (derived content never widens the audience)."""
+    refusal = await check_target(
+        session,
+        principal,
+        _provenance(item),
+        Place(item.workspace_id, page.project_id, level),
+    )
+    return refusal is None
+
+
 async def _targets(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+    session: AsyncSession, principal: Principal, item: MemoryItem
 ) -> list[ActionTarget]:
-    """The databases of the workspace the caller can add rows to and that look like a tracker:
-    they have a person property to assign and a status."""
-    candidates = await databases.list_databases(session, principal, workspace_id)
+    """The databases the caller can add rows to, that look like a tracker (they have a person
+    property to assign and a status) and that may hold the text of this meeting."""
+    if item.audience_id is not None:
+        return []
+    candidates = await databases.list_databases(session, principal, item.workspace_id)
     schemas = dict(
         (
             await session.execute(
@@ -136,11 +165,20 @@ async def _targets(
             )
         ).all()
     )
+    editable: dict[uuid.UUID, bool] = {}
     targets = []
     for page in candidates:
         active = Schema(schemas.get(page.id, [])).active
         assignee = _first(active, T.PERSON)
         if assignee is None or _first(active, T.STATUS) is None:
+            continue
+        if page.project_id not in editable:
+            project = await get_project_access(session, principal, page.project_id)
+            editable[page.project_id] = project is not None and project.role.at_least(Role.EDITOR)
+        if not editable[page.project_id]:
+            continue
+        level = max(page.level_rank, item.level_rank)
+        if not await _may_receive(session, principal, item, page, level):
             continue
         try:
             await get_database(session, principal, page.id, Role.EDITOR)
@@ -199,6 +237,7 @@ async def _read(
                 text=text,
                 owner_name=owner,
                 user_id=ids[0] if len(ids) == 1 else None,
+                owner_ambiguous=len(ids) > 1,
                 done=action.done,
                 row=shown.get(linked) if linked else None,
                 created=linked is not None,
@@ -214,7 +253,7 @@ async def proposals(
     if not _is_meeting(item):
         return MeetingActions(items=[], targets=[])
     items = await _read(session, principal, item)
-    targets = await _targets(session, principal, item.workspace_id) if items else []
+    targets = await _targets(session, principal, item) if items else []
     return MeetingActions(items=items, targets=targets)
 
 
@@ -243,6 +282,15 @@ async def approve(
     item_id: uuid.UUID,
     payload: MeetingActionsApprove,
 ) -> MeetingActionsApproved:
+    await access.get_readable(session, principal, item_id)
+    # One approval at a time per meeting: two people never create the same row. What the
+    # meeting says and where it stands are read again once the lock is held.
+    await session.execute(
+        select(MemoryItem.id)
+        .where(MemoryItem.id == item_id)
+        .with_for_update(of=MemoryItem)
+        .execution_options(populate_existing=True)
+    )
     item = await access.get_readable(session, principal, item_id)
     if not _is_meeting(item):
         raise ItemNotFound()
@@ -251,10 +299,9 @@ async def approve(
     found = await get_database(session, principal, payload.database_id, Role.EDITOR)
     if found.page.workspace_id != item.workspace_id:
         raise ItemNotFound()
-    # One approval at a time per meeting: two people never create the same row.
-    await session.execute(
-        select(MemoryItem.id).where(MemoryItem.id == item.id).with_for_update(of=MemoryItem)
-    )
+    level = max(found.page.level_rank, item.level_rank)
+    if not await _may_receive(session, principal, item, found.page, level):
+        raise ApiError(409, "content.source_audience", "This audience cannot read the meeting")
     wanted = {proposal.id: proposal for proposal in await _read(session, principal, item)}
     chosen = [approval.id for approval in payload.items]
     if len(set(chosen)) != len(chosen) or any(key not in wanted for key in chosen):
@@ -267,18 +314,33 @@ async def approve(
             MeetingActionRow.item_id == item.id, MeetingActionRow.fingerprint.in_(chosen)
         )
     )
-    level = max(found.page.level_rank, item.level_rank)
+    private = list(
+        await session.scalars(
+            select(Project.id).where(
+                Project.id == item.project_id, Project.visibility == ProjectVisibility.PRIVATE
+            )
+        )
+    )
     created: list[uuid.UUID] = []
     for approval in payload.items:
         row_id = await rows.create_row(
             session,
             principal,
             found,
-            title=approval.title[:MAX_TEXT],
+            title=approval.title,
             values=approval.values,
             level_rank=level,
         )
         await _cite(session, row_id, item.id, principal.user_id)
+        # The row keeps the meeting as an input: it cannot be moved where the meeting is not read.
+        await dependencies.record(
+            session,
+            item.workspace_id,
+            "page",
+            row_id,
+            [item.id],
+            provenance=marked(_provenance(item), private).dump(),
+        )
         session.add(
             MeetingActionRow(
                 item_id=item.id,

@@ -3,8 +3,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from syna.meeting_actions.parsing import MAX_ACTIONS
-
+MAX_APPROVALS = 50
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 
 
@@ -25,6 +24,7 @@ class ActionProposal(BaseModel):
     user_id: uuid.UUID | None = Field(
         description="The only workspace member with that name; null when none or several match."
     )
+    owner_ambiguous: bool = Field(description="Whether several members have that name.")
     done: bool
     row: ActionRow | None = None
     created: bool = Field(
@@ -64,7 +64,7 @@ class ActionApproval(BaseModel):
 
 class MeetingActionsApprove(BaseModel):
     database_id: uuid.UUID
-    items: list[ActionApproval] = Field(min_length=1, max_length=MAX_ACTIONS)
+    items: list[ActionApproval] = Field(min_length=1, max_length=MAX_APPROVALS)
 
 
 class MeetingActionsApproved(BaseModel):

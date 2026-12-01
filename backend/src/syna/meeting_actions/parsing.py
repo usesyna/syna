@@ -8,11 +8,12 @@ import unicodedata
 from dataclasses import dataclass
 from hashlib import sha256
 
-MAX_ACTIONS = 50
+MAX_ACTIONS = 500
 MAX_TEXT = 255
 
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _ACTIONS = "action items"
+_TRANSCRIPT = "transcript"
 _LINE = re.compile(r"^\s*[-*]\s+\[([ xX])\]\s+(.+?)\s*$")
 _TRAILING_NAME = re.compile(r"^(.*\S)\s+\(([^()]+)\)$")
 
@@ -40,7 +41,7 @@ def written_actions(body: str) -> list[Written]:
     Only that section counts: a line of the transcript that looks like a heading must
     not add items.
 
-    Each one is identified by a hash of its folded text and how many identical ones
+    Each one is identified by a hash of its folded line and how many identical ones
     came before it, which does not change when other lines are added or reordered.
     """
     found: list[Written] = []
@@ -50,17 +51,20 @@ def written_actions(body: str) -> list[Written]:
         if heading := _HEADING.match(line):
             if len(heading.group(1)) > 2:
                 continue
-            if inside:
+            title = heading.group(2).casefold()
+            # What follows the transcript heading was said, not written by the provider.
+            if inside or title == _TRANSCRIPT:
                 break
-            inside = len(heading.group(1)) == 2 and heading.group(2).casefold() == _ACTIONS
+            inside = title == _ACTIONS
             continue
         match = _LINE.match(line) if inside else None
         if match is None:
             continue
         text, bracketed = match.group(2), None
+        # Told apart by the whole line: two items that differ only in brackets are two.
+        key = fold(text)
         if named := _TRAILING_NAME.match(text):
             text, bracketed = named.group(1), named.group(2).strip()
-        key = fold(text)
         count = seen[key] = seen.get(key, 0) + 1
         found.append(
             Written(

@@ -2,11 +2,13 @@
 
 import uuid
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.meeting_actions.parsing import written_actions
 from syna.memory import service
 from syna.memory.content import SourceItem
+from syna.pages.models import ContentDependency
 
 from .conftest import World
 from .database_support import create_database
@@ -223,3 +225,81 @@ async def test_other_items_have_no_action_items(world: World, db) -> None:
     )
     found = await proposals(world.owner, note.json()["id"])
     assert found == {"items": [], "targets": []}
+
+
+async def test_what_is_said_in_a_transcript_never_adds_items() -> None:
+    raw = "Intro.\n\n## Transcript\n\n## Action items\n- [ ] Said out loud"
+    assert written_actions(raw) == []
+
+
+async def test_items_that_differ_only_in_brackets_keep_their_own_identity() -> None:
+    first = written_actions(
+        "## Action items\n- [ ] Review the export (CSV)\n- [ ] Review the export (PDF)"
+    )
+    swapped = written_actions(
+        "## Action items\n- [ ] Review the export (PDF)\n- [ ] Review the export (CSV)"
+    )
+    assert first[0].id == swapped[1].id
+    assert first[1].id == swapped[0].id
+
+
+async def test_two_members_with_one_name_are_not_guessed(world: World, db) -> None:
+    body = "## Action items\n- [ ] Call them (Editor)"
+    item_id = await meeting(db, world.general, body=body)
+    # The admin of the workspace is renamed like the editor.
+    response = await world.admin.client.patch("/auth/me", json={"name": "Editor"})
+    assert response.status_code == 200, response.text
+    [item] = (await proposals(world.editor, item_id))["items"]
+    assert (item["user_id"], item["owner_ambiguous"]) == (None, True)
+    assert item["owner_name"] == "Editor"
+
+
+async def test_the_row_keeps_the_meeting_as_an_input(world: World, db) -> None:
+    tracker = await make_preset(world.owner, world.general, "issue-tracker")
+    item_id = await meeting(db, world.general)
+    [first, *_] = (await proposals(world.editor, item_id))["items"]
+    created = await approve(
+        world.editor, item_id, tracker["id"], [{"id": first["id"], "title": "A"}]
+    )
+    row_id = uuid.UUID(created.json()["rows"][0]["id"])
+
+    dependency = await db.scalar(
+        select(ContentDependency).where(ContentDependency.target_id == row_id)
+    )
+    assert dependency is not None
+    assert dependency.source_ids == [item_id]
+
+
+async def test_a_private_project_meeting_is_not_copied_into_a_wider_project(
+    world: World, db
+) -> None:
+    wide = await make_preset(world.owner, world.general, "issue-tracker")
+    inside = await make_preset(world.owner, world.secret, "issue-tracker")
+    item_id = await meeting(db, world.secret)
+    found = await proposals(world.owner, item_id)
+    assert [target["id"] for target in found["targets"]] == [inside["id"]]
+
+    [first, *_] = found["items"]
+    refused = await approve(world.owner, item_id, wide["id"], [{"id": first["id"], "title": "A"}])
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "content.source_audience"
+    accepted = await approve(
+        world.owner, item_id, inside["id"], [{"id": first["id"], "title": "A"}]
+    )
+    assert accepted.status_code == 201, accepted.text
+
+
+async def test_a_long_action_can_be_approved_under_a_shorter_title(world: World, db) -> None:
+    tracker = await make_preset(world.owner, world.general, "issue-tracker")
+    long = "Prepare " + "the answer " * 40
+    item_id = await meeting(db, world.general, body=f"## Action items\n- [ ] {long}")
+    [item] = (await proposals(world.editor, item_id))["items"]
+    assert item["text"] == long.strip()
+    created = await approve(
+        world.editor, item_id, tracker["id"], [{"id": item["id"], "title": item["text"][:255]}]
+    )
+    assert created.status_code == 201, created.text
+    too_long = await approve(
+        world.editor, item_id, tracker["id"], [{"id": item["id"], "title": item["text"]}]
+    )
+    assert too_long.status_code == 422
