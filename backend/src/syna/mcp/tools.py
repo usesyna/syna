@@ -33,8 +33,23 @@ from pydantic import (
     model_validator,
 )
 from pydantic_core import to_json
-from sqlalchemy import BigInteger, Select, String, case, event, func, or_, select, tuple_, update
+from sqlalchemy import (
+    BigInteger,
+    Select,
+    String,
+    Uuid,
+    any_,
+    case,
+    event,
+    func,
+    literal,
+    or_,
+    select,
+    tuple_,
+    update,
+)
 from sqlalchemy import text as sql_text
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto, events, permissions
@@ -520,13 +535,14 @@ def depend_on(call: Call, used: Used, workspace_id: uuid.UUID) -> None:
         )
     if used.pages:
         # A page a cell or a filter named leaves only while still readable where it was read
-        # (raised, made private, trashed or moved meanwhile: ``server.busy``).
+        # (raised, made private, trashed or moved meanwhile: ``server.busy``). The ids go as
+        # one array: a statement takes at most 65,535 parameters.
         visible = Reader(call.principal).page_visible(
             Page.id, Page.project_id, Page.level_rank, Page.audience_id
         )
         call.authorization.recheck(
             select(Page.id, Page.project_id).where(
-                Page.id.in_(used.pages),
+                Page.id == any_(literal(sorted(used.pages), ARRAY(Uuid))),
                 Page.kind == PageKind.DOC,
                 Page.trashed_at.is_(None),
                 visible,

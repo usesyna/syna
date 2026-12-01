@@ -3,11 +3,15 @@
 import csv
 import io
 import uuid
+from types import SimpleNamespace
+from typing import Any
 
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.databases.compute import Used
 from syna.databases.models import DatabaseRow
+from syna.mcp.tools import depend_on
 
 from .conftest import Actor, Api, World
 from .database_support import (
@@ -549,3 +553,25 @@ async def test_a_view_filter_tried_with_a_hidden_page_finds_what_the_saved_one_f
         },
     )
     assert refused.status_code == 422, refused.text
+
+
+async def test_the_pages_an_agent_answer_names_are_checked_again_in_one_statement(
+    world: World, db: AsyncSession
+) -> None:
+    handbook = await page(world.owner, world.general, "Handbook", level_rank=0)
+    general = uuid.UUID(world.general)
+    used = Used()
+    # More pages than a statement takes parameters, as an is_not_empty filter can read.
+    used.pages = {uuid.uuid4(): (general, 0) for _ in range(70_000)}
+    used.pages[uuid.UUID(handbook["id"])] = (general, 0)
+    rechecks: list[tuple[Any, frozenset]] = []
+    authorization = SimpleNamespace(
+        depend=lambda *args, **kwargs: None,
+        recheck=lambda query, rows, refusal: rechecks.append((query, frozenset(rows))),
+    )
+    call: Any = SimpleNamespace(principal=world.owner.principal, authorization=authorization)
+
+    depend_on(call, used, uuid.UUID(world.acme))
+    [(query, expected)] = rechecks
+    assert len(expected) == 70_001
+    assert set(await db.execute(query)) == {(uuid.UUID(handbook["id"]), general)}
