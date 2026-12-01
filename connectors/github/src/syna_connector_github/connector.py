@@ -246,14 +246,17 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
                 "The signature of the request does not match the webhook secret.",
                 fix="Check that the webhook on GitHub uses the secret saved in the connection.",
             )
-        if not request.header("X-GitHub-Delivery"):
+        delivery = request.header("X-GitHub-Delivery")
+        if not delivery:
             raise WebhookRejectedError(
                 "The request has no X-GitHub-Delivery header.", status_code=400
             )
         # The signature covers the body alone, so the delivery header could be changed to
-        # replay a body signed long ago: the replay key is the signed content instead. A
-        # true redelivery carries the same body, so it is recognised too.
-        delivery = f"sha256:{hashlib.sha256(request.body).hexdigest()}"
+        # replay a body signed long ago: the signed content is a replay key of its own.
+        replay_key = f"sha256:{hashlib.sha256(request.body).hexdigest()}"
+        if await request.already_received(delivery, replay_key):
+            # Nothing to ask GitHub for a replay: the engine drops it.
+            return WebhookResult(delivery_id=delivery, replay_key=replay_key)
         try:
             event, payload = request.header("X-GitHub-Event"), request.json()
             if event == "push":
@@ -264,7 +267,7 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
             raise WebhookRejectedError(
                 "The request does not look like a GitHub event.", status_code=400
             ) from exc
-        return WebhookResult(events=events, delivery_id=delivery)
+        return WebhookResult(events=events, delivery_id=delivery, replay_key=replay_key)
 
     @action(description="Create an issue in one of the repositories of the connection.")
     async def create_issue(self, ctx: GitHubContext, input: CreateIssueInput) -> CreatedIssue:

@@ -24,7 +24,9 @@ async def test_issue_event_becomes_an_upsert():
     run = receiver()
     request = delivery("issues", {"action": "opened", "issue": issue(1)})
     result = await run.webhook(request)
-    assert result.delivery_id == f"sha256:{hashlib.sha256(request.body).hexdigest()}"
+    # The delivery of GitHub, as recorded before, and the signed body, for a replay.
+    assert result.delivery_id == request.header("X-GitHub-Delivery")
+    assert result.replay_key == f"sha256:{hashlib.sha256(request.body).hexdigest()}"
     (event,) = result.events
     assert isinstance(event, ItemUpsert)
     assert event.item.external_id == f"{REPO_ID}#1"

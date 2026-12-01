@@ -66,13 +66,17 @@ async def test_a_push_to_the_branch_updates_the_files_it_changed():
 
 
 async def test_a_replayed_push_is_applied_once():
-    run = connect_all(pushed_source())
+    source = pushed_source()
+    run = connect_all(source)
     request = push()
     first = await run.webhook(request)
+    asked = len(source.requests)
     again = await run.webhook(request)
     assert first.events
     assert again.events == ()
     assert run.replayed == [first.delivery_id]
+    # Recognised before GitHub is asked anything again.
+    assert len(source.requests) == asked
 
 
 async def test_a_push_is_described_like_the_sync_describes_the_same_file():
