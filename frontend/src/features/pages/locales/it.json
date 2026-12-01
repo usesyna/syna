@@ -345,27 +345,27 @@
     "calloutDefault": "Segui il tipo",
     "calloutAuto": "Auto",
     "icons": {
-      "note": "nota",
-      "flag": "bandiera",
-      "alert": "avviso",
-      "idea": "idea",
-      "info": "info",
-      "check": "fatto",
-      "star": "stella",
-      "question": "domanda"
+      "note": "Nota",
+      "flag": "Bandiera",
+      "alert": "Avviso",
+      "idea": "Idea",
+      "info": "Info",
+      "check": "Fatto",
+      "star": "Stella",
+      "question": "Domanda"
     },
     "colors": {
-      "gray": "grigio",
-      "green": "verde",
-      "amber": "ambra",
-      "red": "rosso",
-      "blue": "blu",
-      "orange": "arancio"
+      "gray": "Grigio",
+      "green": "Verde",
+      "amber": "Ambra",
+      "red": "Rosso",
+      "blue": "Blu",
+      "orange": "Arancio"
     },
     "tones": {
-      "note": "nota",
-      "decision": "decisione",
-      "warning": "avviso"
+      "note": "Nota",
+      "decision": "Decisione",
+      "warning": "Avviso"
     },
     "turnInto": "Trasforma in",
     "duplicate": "Duplica",

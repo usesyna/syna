@@ -17,6 +17,8 @@ export { CALLOUT_TONES }
 export type { CalloutTone }
 
 const choice = 'flex size-7 items-center justify-center rounded-xs enabled:cursor-pointer'
+// The chosen option reads in both themes: the secondary colour, not a faint grey.
+const chosen = 'bg-secondary-soft text-secondary-text ring-1 ring-secondary-text ring-inset'
 
 /** One thing in a page that must not be skimmed past: a note, a decision or a warning. */
 export const calloutBlock = createReactBlockSpec(
@@ -94,8 +96,8 @@ export function CalloutView({
                 aria-pressed={tone === value}
                 onClick={() => update({ tone: value })}
                 className={cn(
-                  'rounded-xs px-2 py-1 text-xs enabled:cursor-pointer hover:bg-muted',
-                  tone === value && 'bg-muted font-medium',
+                  'rounded-xs px-2 py-1 text-xs enabled:cursor-pointer',
+                  tone === value ? cn(chosen, 'font-medium') : 'hover:bg-muted',
                 )}
               >
                 {t(`editor.tones.${value}`)}
@@ -139,13 +141,15 @@ export function CalloutView({
                 active={color === key}
                 onClick={() => update({ color: key })}
               >
+                {/* The soft fill of the callout, ringed in its text colour to tell hues apart in dark. */}
                 <span
                   aria-hidden
                   style={{
                     background: CALLOUT_COLORS[key].soft,
+                    borderColor: CALLOUT_COLORS[key].text,
                     color: CALLOUT_COLORS[key].text,
                   }}
-                  className="flex size-5 items-center justify-center rounded-full border border-border"
+                  className="flex size-5 items-center justify-center rounded-full border-2"
                 >
                   {color === key && <Check className="size-3" />}
                 </span>
@@ -186,7 +190,7 @@ function Choice({
       title={label}
       aria-pressed={active}
       onClick={onClick}
-      className={cn(choice, 'hover:bg-muted', active && 'bg-muted')}
+      className={cn(choice, active ? chosen : 'hover:bg-muted')}
     >
       {children}
     </button>

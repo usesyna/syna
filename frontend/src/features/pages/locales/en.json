@@ -345,27 +345,27 @@
     "calloutDefault": "Follow the type",
     "calloutAuto": "Auto",
     "icons": {
-      "note": "note",
-      "flag": "flag",
-      "alert": "alert",
-      "idea": "idea",
-      "info": "info",
-      "check": "done",
-      "star": "star",
-      "question": "question"
+      "note": "Note",
+      "flag": "Flag",
+      "alert": "Alert",
+      "idea": "Idea",
+      "info": "Info",
+      "check": "Done",
+      "star": "Star",
+      "question": "Question"
     },
     "colors": {
-      "gray": "gray",
-      "green": "green",
-      "amber": "amber",
-      "red": "red",
-      "blue": "blue",
-      "orange": "orange"
+      "gray": "Gray",
+      "green": "Green",
+      "amber": "Amber",
+      "red": "Red",
+      "blue": "Blue",
+      "orange": "Orange"
     },
     "tones": {
-      "note": "note",
-      "decision": "decision",
-      "warning": "warning"
+      "note": "Note",
+      "decision": "Decision",
+      "warning": "Warning"
     },
     "turnInto": "Turn into",
     "duplicate": "Duplicate",
