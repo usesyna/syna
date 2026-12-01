@@ -1106,7 +1106,7 @@ async def test_reference_target_checks_match_the_models(table: str) -> None:
 
 
 SYNCED_BLOCKS = "2a37d0f453d1"
-SYNCED_BLOCKS_PARENT = "482b5b0efb85"
+SYNCED_BLOCKS_PARENT = "df579cbc818e"
 
 
 async def test_synced_blocks_upgrade_runs_again_after_an_interruption() -> None:
