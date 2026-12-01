@@ -249,37 +249,46 @@ class Writer:
     that a sweep keeps it, and goes up to the top level at once when the source
     now restricts it. Any other failure raises :class:`NotStored`, so the caller
     rolls back what it has not committed and tries it all again later: nothing
-    is skipped for good. The caller owns the transaction.
+    is skipped for good. The caller owns the transaction, and calls :meth:`release`
+    once it ends: the routing rules are loaded again, their authors checked again,
+    in each transaction that writes.
 
-    With ``routes``, a new item goes where they decide, and one they cannot place yet
-    waits as an unrouted item (counted as skipped); an item already imported keeps its
-    place either way.
+    A connection that routes (see ``syna.connections.routing``) sends a new item where
+    its rules decide, and keeps one they cannot place yet waiting as an unrouted item
+    (counted as skipped). An item already imported keeps its place either way. The
+    writers of one item, from a pull and from a webhook, take turns on it, so it is
+    either imported or waiting, never both.
     """
 
-    def __init__(
-        self,
-        connection: Connection,
-        top_rank: int,
-        seen_at: datetime,
-        routes: Routes | None = None,
-    ) -> None:
+    def __init__(self, connection: Connection, top_rank: int, seen_at: datetime) -> None:
+        self.connection = connection
         self.connection_id = connection.id
         self.workspace_id = connection.workspace_id
         self.project_id = connection.project_id
         self.level_rank = connection.level_rank
         self.audience_id = connection.audience_id
         self.source_type = connection.connector_key
-        self.top_rank = top_rank
         self.seen_at = seen_at
-        self.routes = routes
+        self.routes: Routes | None = None
         self.counts = Counts()
+        self._prepared = False
         self._has_restrictions: bool | None = None
 
     @classmethod
     async def of(cls, session: AsyncSession, connection: Connection, seen_at: datetime) -> "Writer":
-        """A writer with the routing rules of the connection, their authors checked."""
         top_rank = await top_level_rank(session, connection.workspace_id)
-        return cls(connection, top_rank, seen_at, await Routes.load(session, connection))
+        return cls(connection, top_rank, seen_at)
+
+    def release(self) -> None:
+        """The transaction ended: the next write loads the rules and checks them again."""
+        self._prepared = False
+        self._has_restrictions = None
+
+    async def prepare(self, session: AsyncSession) -> Routes | None:
+        if not self._prepared:
+            self.routes = await Routes.load(session, self.connection)
+            self._prepared = True
+        return self.routes
 
     async def _top(self, session: AsyncSession, workspace_id: uuid.UUID | None = None) -> int:
         """The top level now: one added while the import runs is above the one it began with."""
@@ -289,6 +298,7 @@ class Writer:
         self.counts.seen += 1
         external_id = event.item.external_id if isinstance(event, ItemUpsert) else None
         try:
+            await self.prepare(session)
             async with session.begin_nested():
                 if isinstance(event, ItemUpsert):
                     try:
@@ -307,12 +317,18 @@ class Writer:
             logger.exception("Could not store an item of connection %s", self.connection_id)
             raise NotStored(external_id) from exc
 
+    async def _lock_item(self, session: AsyncSession, external_id: str) -> None:
+        """Take turns with the other writers of this item until the transaction ends."""
+        key = f"connection-item:{self.connection_id}:{external_id}"
+        await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+
     async def _invalid(self, session: AsyncSession, item: Item) -> None:
         """The source still has the item, although its new version cannot be stored.
 
         The stored version stays and counts as seen; when the source now restricts the
         item, it goes up at once, so it is never more readable than the source says.
         """
+        await self._lock_item(session, item.external_id)
         stored = (
             await session.execute(
                 update(MemoryItem)
@@ -326,22 +342,24 @@ class Writer:
         ).one_or_none()
         if stored is not None and item.restricted:
             await self._restrict(session, stored.id, await self._top(session, stored.workspace_id))
-        if self.routes is not None:
-            await session.execute(
-                update(UnroutedItem)
-                .where(
-                    UnroutedItem.connection_id == self.connection_id,
-                    UnroutedItem.external_id == item.external_id,
-                )
-                .values(
-                    last_seen_at=self.seen_at,
-                    restricted=UnroutedItem.restricted | item.restricted,
-                )
+        await session.execute(
+            update(UnroutedItem)
+            .where(
+                UnroutedItem.connection_id == self.connection_id,
+                UnroutedItem.external_id == item.external_id,
             )
+            .values(
+                last_seen_at=self.seen_at,
+                restricted=UnroutedItem.restricted | item.restricted,
+            )
+        )
 
     async def _upsert(self, session: AsyncSession, item: Item, source: SourceItem) -> None:
+        held_restricted = False
         if self.routes is None:
             top_rank = await self._top(session)
+            assert self.project_id is not None
+            assert self.level_rank is not None
             result = await memory.upsert_source_item(
                 session,
                 connection_id=self.connection_id,
@@ -356,36 +374,49 @@ class Writer:
             routed = await self._routed(session, self.routes, item, source)
             if routed is None:
                 return
-            result, top_rank = routed
+            result, held_restricted = routed
+        self._count(result)
+        await self._after_write(session, result, item.restricted, held_restricted)
+
+    def _count(self, result: memory.UpsertResult) -> None:
         if result.outcome is UpsertOutcome.CREATED:
             self.counts.created += 1
         elif result.outcome is UpsertOutcome.UPDATED:
             self.counts.updated += 1
         else:
             self.counts.skipped += 1
-        if item.restricted:
+
+    async def _after_write(
+        self, session: AsyncSession, result: memory.UpsertResult, restricted: bool, held: bool
+    ) -> None:
+        """Restrict what the source restricts, at the top level of the workspace the item is
+        in (the stored one, whoever wrote it first). One restricted while it waited stays
+        so until a person agrees to lower it."""
+        if restricted or held:
+            top_rank = await self._top(session, result.item.workspace_id)
             await self._restrict(session, result.item.id, top_rank)
-        elif await self._any_restriction(session):
+        if not restricted and (held or await self._any_restriction(session)):
             await self._flag_lifted(session, result.item.id)
 
     async def _routed(
         self, session: AsyncSession, routes: Routes, item: Item, source: SourceItem
-    ) -> tuple[memory.UpsertResult, int] | None:
-        """Write the item where it is or where the rules send it; None when it waits."""
+    ) -> tuple[memory.UpsertResult, bool] | None:
+        """Write the item where it is or where the rules send it; None when it waits.
+
+        Returns whether it was restricted while it waited."""
+        await self._lock_item(session, item.external_id)
         stored = (
             await session.execute(
-                select(
-                    MemoryItem.workspace_id,
-                    MemoryItem.project_id,
-                    MemoryItem.level_rank,
-                    MemoryItem.audience_id,
-                ).where(
+                select(MemoryItem.project_id, MemoryItem.level_rank, MemoryItem.audience_id).where(
                     MemoryItem.connection_id == self.connection_id,
                     MemoryItem.external_id == item.external_id,
                 )
             )
         ).one_or_none()
+        held = await self._held(session, item.external_id)
         if stored is not None:
+            if held is not None:
+                await session.delete(held)
             # Imported already: it keeps its place, its level and its audience.
             result = await memory.upsert_source_item(
                 session,
@@ -397,22 +428,63 @@ class Writer:
                 seen_at=self.seen_at,
                 audience_id=stored.audience_id,
             )
-            return result, await self._top(session, stored.workspace_id)
-        decision = await routes.decide(session, source)
+            return result, False
+        held_restricted = held is not None and held.restricted
+        if held is not None and _older(source, held):
+            # An older delivery than what waits: what waits stays the content.
+            source = SourceItem.model_validate(held.item)
+        restricted = item.restricted or held_restricted
+        decision = self._guard(await routes.decide(session, source), restricted, held)
         if isinstance(decision, Hold):
-            await self._hold(session, item, source, decision)
+            await self._hold(session, source, decision, restricted, held)
             return None
-        return await self._create(session, item, source, decision)
+        return await self._create(session, source, decision, restricted), held_restricted
+
+    async def _held(self, session: AsyncSession, external_id: str) -> UnroutedItem | None:
+        return await session.scalar(
+            select(UnroutedItem)
+            .where(
+                UnroutedItem.connection_id == self.connection_id,
+                UnroutedItem.external_id == external_id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+    def _guard(
+        self, decision: Destination | Hold, restricted: bool, held: UnroutedItem | None
+    ) -> Destination | Hold:
+        """What the rules decided, within the limits of where the item already waits.
+
+        An item that waits in a workspace is filed there or nowhere: a later rule never
+        moves it to another one. What the source restricts never leaves the workspace of
+        the connection through a rule: it waits there for a person.
+        """
+        pinned = held is not None and not held.awaiting_parent
+        if isinstance(decision, Destination):
+            if pinned and decision.workspace_id != held.workspace_id:
+                return Hold(held.workspace_id, held.rule_id)
+            if restricted and decision.workspace_id != self.workspace_id:
+                return Hold(self.workspace_id, decision.rule_id)
+            return decision
+        if decision.awaiting_parent:
+            return decision
+        if restricted:
+            return Hold(self.workspace_id, decision.rule_id)
+        if pinned and decision.workspace_id != held.workspace_id:
+            return Hold(held.workspace_id, held.rule_id)
+        return decision
 
     async def _create(
-        self, session: AsyncSession, item: Item, source: SourceItem, destination: Destination
-    ) -> tuple[memory.UpsertResult, int]:
+        self, session: AsyncSession, source: SourceItem, destination: Destination, restricted: bool
+    ) -> memory.UpsertResult:
+        assert source.external_id is not None
         top_rank = await self._top(session, destination.workspace_id)
         result = await memory.upsert_source_item(
             session,
             connection_id=self.connection_id,
             project_id=destination.project_id,
-            level_rank=top_rank if item.restricted else destination.level_rank,
+            level_rank=top_rank if restricted else destination.level_rank,
             source_type=self.source_type,
             item=source,
             seen_at=self.seen_at,
@@ -428,43 +500,109 @@ class Writer:
                     level_rank=destination.level_rank,
                 )
             )
-            await session.execute(
-                delete(UnroutedItem).where(
-                    UnroutedItem.connection_id == self.connection_id,
-                    UnroutedItem.external_id == item.external_id,
-                )
-            )
-            await session.flush()
-        return result, top_rank
-
-    async def _hold(
-        self, session: AsyncSession, item: Item, source: SourceItem, hold: Hold
-    ) -> None:
-        """Keep the item out of the memory until a person or a rule files it."""
-        values = {
-            "workspace_id": hold.workspace_id,
-            "rule_id": hold.rule_id,
-            "parent_external_id": source.parent_external_id,
-            "item": source.model_dump(mode="json"),
-            "restricted": item.restricted,
-            "last_seen_at": self.seen_at,
-        }
         await session.execute(
-            insert(UnroutedItem)
-            .values(connection_id=self.connection_id, external_id=item.external_id, **values)
-            .on_conflict_do_update(
-                index_elements=[UnroutedItem.connection_id, UnroutedItem.external_id],
-                set_={**values, "updated_at": func.now()},
+            delete(UnroutedItem).where(
+                UnroutedItem.connection_id == self.connection_id,
+                UnroutedItem.external_id == source.external_id,
             )
         )
+        await session.flush()
+        await self._adopt(session, source.external_id)
+        return result
+
+    async def _hold(
+        self,
+        session: AsyncSession,
+        source: SourceItem,
+        hold: Hold,
+        restricted: bool,
+        held: UnroutedItem | None,
+    ) -> None:
+        """Keep the item out of the memory until a person or a rule files it."""
+        assert source.external_id is not None
+        if held is None:
+            held = UnroutedItem(connection_id=self.connection_id, external_id=source.external_id)
+            session.add(held)
+        held.workspace_id = hold.workspace_id
+        held.rule_id = hold.rule_id
+        held.awaiting_parent = hold.awaiting_parent
+        held.parent_external_id = source.parent_external_id
+        held.item = source.model_dump(mode="json")
+        held.source_updated_at = source.updated_at
+        held.restricted = restricted
+        held.last_seen_at = self.seen_at
+        await session.flush()
         self.counts.skipped += 1
+        if not hold.awaiting_parent:
+            # The children waiting for it wait with it.
+            await session.execute(
+                update(UnroutedItem)
+                .where(
+                    UnroutedItem.connection_id == self.connection_id,
+                    UnroutedItem.parent_external_id == source.external_id,
+                    UnroutedItem.awaiting_parent,
+                )
+                .values(workspace_id=hold.workspace_id, rule_id=hold.rule_id, awaiting_parent=False)
+            )
+
+    async def _adopt(self, session: AsyncSession, external_id: str) -> None:
+        """The parent some items waited for is imported: they follow it now."""
+        children = await session.scalars(
+            select(UnroutedItem.external_id)
+            .where(
+                UnroutedItem.connection_id == self.connection_id,
+                UnroutedItem.parent_external_id == external_id,
+                UnroutedItem.awaiting_parent,
+            )
+            .order_by(UnroutedItem.external_id)
+        )
+        for child in list(children):
+            await self.file_waiting(session, child, awaiting=True)
+
+    async def file_waiting(
+        self,
+        session: AsyncSession,
+        external_id: str,
+        *,
+        awaiting: bool = False,
+        orphan: bool = False,
+    ) -> bool:
+        """Route an item that waits, from the content it was kept with; True once filed.
+
+        ``awaiting``: one waiting for its parent; otherwise one waiting for a rule or a
+        person. ``orphan``: its parent is not coming, so its own rules decide.
+        """
+        routes = await self.prepare(session)
+        if routes is None:
+            return False
+        await self._lock_item(session, external_id)
+        held = await self._held(session, external_id)
+        if held is None or held.awaiting_parent is not awaiting:
+            return False  # Filed or deleted meanwhile, or waiting for something else now.
+        source = SourceItem.model_validate(held.item)
+        restricted = held.restricted
+        decision = self._guard(
+            routes.match(source) if orphan else await routes.decide(session, source),
+            restricted,
+            held,
+        )
+        if isinstance(decision, Hold):
+            if not (decision.awaiting_parent and held.awaiting_parent):
+                held.workspace_id = decision.workspace_id
+                held.rule_id = decision.rule_id
+                held.awaiting_parent = decision.awaiting_parent
+            await session.flush()
+            return False
+        result = await self._create(session, source, decision, restricted)
+        self._count(result)
+        await self._after_write(session, result, restricted, restricted)
+        return True
 
     async def _delete(self, session: AsyncSession, external_id: str, *, prefix: bool) -> None:
         removed = await memory.delete_source_item(
             session, connection_id=self.connection_id, external_id=external_id, prefix=prefix
         )
-        if self.routes is not None:
-            removed += await _drop_unrouted(session, self.connection_id, external_id, prefix=prefix)
+        removed += await _drop_unrouted(session, self.connection_id, external_id, prefix=prefix)
         if removed:
             self.counts.deleted += 1
         else:
@@ -504,6 +642,15 @@ class Writer:
             )
             .values(state=RestrictionState.LIFTED, lifted_at=func.now())
         )
+
+
+def _older(source: SourceItem, held: UnroutedItem) -> bool:
+    """Whether the source sent an older version than the one that waits."""
+    return (
+        source.updated_at is not None
+        and held.source_updated_at is not None
+        and source.updated_at < held.source_updated_at
+    )
 
 
 async def _drop_unrouted(
@@ -871,6 +1018,7 @@ async def run_sync(
                 async for event in stream:
                     if isinstance(event, Checkpoint):
                         await _checkpoint(session, run, event.cursor, writer.counts)
+                        writer.release()
                         cursor = event.cursor
                         committed = writer.counts.copy()
                     else:
@@ -887,18 +1035,22 @@ async def run_sync(
         except Exception as exc:
             await session.rollback()
             outcome = problem_of(exc)
-    await _finish(run, committed, outcome)
+    if await _finish(run, committed, outcome):
+        # The whole run went by: a parent still missing is not coming from this source.
+        await file_waiting(run.connection.id, orphans_before=run.started_at)
     return run.id
 
 
-async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) -> None:
-    """Close the run, release the lease, plan the next one and audit the totals."""
+async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) -> bool:
+    """Close the run, release the lease, plan the next one and audit the totals.
+
+    Returns whether it succeeded while it owned the connection."""
     now = _now()
     async with SessionLocal() as session:
         connection = await session.get(Connection, run.connection.id, with_for_update=True)
         record = await session.get(ConnectionRun, run.id, with_for_update=True)
         if connection is None or record is None:
-            return  # Removed meanwhile, with its runs.
+            return False  # Removed meanwhile, with its runs.
         owns = connection.lease_token == run.token
         if not await target_is_active(session, connection):
             outcome = _lost(None)
@@ -972,6 +1124,7 @@ async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) ->
             },
         )
         await session.commit()
+        return owns and outcome is None
 
 
 def _stopped(stop: _Stop) -> dict[str, Any]:
@@ -1253,10 +1406,12 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
         )
         if delivery is None:
             return
+        # A share lock: a change of its target or of its rules waits until what this
+        # delivery writes with the current ones is committed, or this waits for it.
         connection = await session.scalar(
             select(Connection)
             .where(Connection.id == delivery.connection_id)
-            .with_for_update(read=True, key_share=True)
+            .with_for_update(read=True)
         )
         if connection is not None and not await target_is_active(session, connection):
             return  # Pending deliveries are retried after restore.
@@ -1318,6 +1473,81 @@ async def pending_deliveries(session: AsyncSession, older_than: timedelta) -> li
         .limit(500)
     )
     return list(rows)
+
+
+# --- Items waiting for a destination ---------------------------------------
+
+#: Items one call files at most; the job runs again for the rest.
+FILE_BATCH = 200
+
+
+async def file_waiting(
+    connection_id: uuid.UUID, *, orphans_before: datetime | None = None
+) -> tuple[int, bool]:
+    """File what waits and the rules may now place, from the content kept with it.
+
+    Without ``orphans_before``: items held for a rule or for no rule, after a rule was
+    accepted, saved or reordered. With it: items still waiting for a parent since before
+    then, or sent by a run that started then and ended without their parent; they go
+    where their own rules send them. Returns how many were filed and
+    whether some are left for another call.
+    """
+    orphans = orphans_before is not None
+    async with SessionLocal() as session:
+        connection = await session.scalar(
+            select(Connection).where(Connection.id == connection_id).with_for_update(read=True)
+        )
+        if (
+            connection is None
+            or connection.state is ConnectionState.DISABLED
+            or not await target_is_active(session, connection)
+        ):
+            return 0, False
+        waiting = select(UnroutedItem.external_id).where(
+            UnroutedItem.connection_id == connection.id,
+            UnroutedItem.awaiting_parent.is_(orphans),
+        )
+        if orphans_before is not None:
+            # Waiting since before, or sent by the run that started then and went by.
+            waiting = waiting.where(
+                or_(
+                    UnroutedItem.updated_at < orphans_before,
+                    UnroutedItem.last_seen_at == orphans_before,
+                )
+            )
+        batch = list(
+            await session.scalars(
+                waiting.order_by(UnroutedItem.created_at, UnroutedItem.id).limit(FILE_BATCH + 1)
+            )
+        )
+        writer = await Writer.of(session, connection, _now())
+        filed = 0
+        for external_id in batch[:FILE_BATCH]:
+            async with session.begin_nested():
+                filed += await writer.file_waiting(
+                    session, external_id, awaiting=orphans, orphan=orphans
+                )
+        await session.commit()
+        return filed, len(batch) > FILE_BATCH
+
+
+async def orphans_due(session: AsyncSession, older_than: timedelta) -> list[uuid.UUID]:
+    """Connections that only receive webhooks, with items waiting too long for a parent;
+    a pull settles those of the others when it ends."""
+    rows = await session.scalars(
+        select(Connection)
+        .where(
+            Connection.state.in_((ConnectionState.ACTIVE, ConnectionState.ERROR)),
+            permissions.active_tenancy(Connection.workspace_id, Connection.project_id),
+            exists().where(
+                UnroutedItem.connection_id == Connection.id,
+                UnroutedItem.awaiting_parent,
+                UnroutedItem.updated_at < func.now() - older_than,
+            ),
+        )
+        .limit(500)
+    )
+    return [connection.id for connection in rows if not has_capability(connection, Capability.PULL)]
 
 
 # --- Removal ----------------------------------------------------------------

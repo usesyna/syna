@@ -26,7 +26,7 @@ from typing import Annotated, Any, Self
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -35,6 +35,7 @@ from syna.auth.principal import Principal, principal_of_user
 from syna.connections.errors import Sentence
 from syna.connections.models import (
     Connection,
+    RoutedItem,
     RouteState,
     RouteVia,
     RoutingRule,
@@ -201,10 +202,15 @@ class Destination:
 
 @dataclass(frozen=True, slots=True)
 class Hold:
-    """No destination yet: the item waits, unrouted, in this workspace."""
+    """No destination yet: the item waits, unrouted, in this workspace.
+
+    ``awaiting_parent``: the item names a parent the connection has not imported yet; it
+    waits for it, and goes where its own rules send it once it is clear none is coming.
+    """
 
     workspace_id: uuid.UUID
     rule_id: uuid.UUID | None = None
+    awaiting_parent: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -345,11 +351,21 @@ class Routes:
         self.workspace_id = connection.workspace_id
         self.default = default_destination(connection)
         self.rules = rules
+        # Where the connection may file right now: a child follows its parent only there.
+        self.destinations = [
+            destination
+            for destination in (*(rule.destination for rule in rules), self.default)
+            if destination is not None
+        ]
 
     @classmethod
     async def load(cls, session: AsyncSession, connection: Connection) -> "Routes | None":
-        """The rules, with their authors checked; None when the connection has none and
-        writes everything to its own target, as connections always did."""
+        """The rules, with their authors checked; None when the connection never routed
+        anything and writes everything to its own target, as connections always did.
+
+        Once it has, it keeps routing without rules too: what waits, and what follows a
+        parent filed elsewhere, still need it.
+        """
         rules = list(
             await session.scalars(
                 select(RoutingRule)
@@ -358,7 +374,14 @@ class Routes:
             )
         )
         if not rules and connection.project_id is not None:
-            return None
+            routed = await session.scalar(
+                select(
+                    exists().where(RoutedItem.connection_id == connection.id)
+                    | exists().where(UnroutedItem.connection_id == connection.id)
+                )
+            )
+            if not routed:
+                return None
         loaded = []
         for rule in rules:
             try:
@@ -383,19 +406,24 @@ class Routes:
             loaded.append(_Loaded(rule.id, rule.workspace_id, matcher, destination))
         return cls(connection, loaded)
 
-    async def decide(self, session: AsyncSession, item: SourceItem) -> Destination | Hold:
-        """Where a new item goes."""
-        if item.parent_external_id is not None:
-            parent = await self._parent(session, item.parent_external_id)
-            if parent is not None:
-                return parent
+    def match(self, item: SourceItem) -> Destination | Hold:
+        """Where the rules send the item, its parent aside: the first that takes it."""
         for rule in self.rules:
             if rule.matcher is None or rule.matcher.matches(item):
                 return rule.destination or Hold(rule.workspace_id, rule.id)
         return self.default or Hold(self.workspace_id)
 
-    async def _parent(self, session: AsyncSession, external_id: str) -> Destination | Hold | None:
-        row = (
+    async def decide(self, session: AsyncSession, item: SourceItem) -> Destination | Hold:
+        """Where a new item goes.
+
+        A child goes where its parent is, at the stricter of the two places, as long as
+        the connection may still file there; it waits with a parent that waits, and for a
+        parent not imported yet.
+        """
+        own = self.match(item)
+        if item.parent_external_id is None:
+            return own
+        parent = (
             await session.execute(
                 select(
                     MemoryItem.workspace_id,
@@ -404,25 +432,50 @@ class Routes:
                     MemoryItem.audience_id,
                 ).where(
                     MemoryItem.connection_id == self.connection_id,
-                    MemoryItem.external_id == external_id,
+                    MemoryItem.external_id == item.parent_external_id,
                 )
             )
         ).one_or_none()
-        if row is not None:
-            return Destination(
-                row.workspace_id, row.project_id, row.level_rank, row.audience_id, RouteVia.PARENT
-            )
+        if parent is not None:
+            return self._follow(parent, own)
         held = (
             await session.execute(
                 select(UnroutedItem.workspace_id, UnroutedItem.rule_id).where(
                     UnroutedItem.connection_id == self.connection_id,
-                    UnroutedItem.external_id == external_id,
+                    UnroutedItem.external_id == item.parent_external_id,
                 )
             )
         ).one_or_none()
         if held is not None:
             return Hold(held.workspace_id, held.rule_id)
-        return None
+        return Hold(self.workspace_id, awaiting_parent=True)
+
+    def without_parent(self, item: SourceItem) -> Destination | Hold:
+        """Where a child goes once its parent is clearly not coming: where its rules say."""
+        return self.match(item)
+
+    def _follow(self, parent: Any, own: Destination | Hold) -> Destination | Hold:
+        if isinstance(own, Hold):
+            # The rule that takes the child cannot file: it waits, whatever its parent did.
+            return own
+        allowed = [
+            destination
+            for destination in self.destinations
+            if destination.project_id == parent.project_id
+        ]
+        if not allowed:
+            # Nothing the connection may still file with goes there any more.
+            return Hold(parent.workspace_id, own.rule_id)
+        same = [*allowed, own] if own.workspace_id == parent.workspace_id else allowed
+        audiences = [parent.audience_id, *(destination.audience_id for destination in same)]
+        return Destination(
+            parent.workspace_id,
+            parent.project_id,
+            max(parent.level_rank, *(destination.level_rank for destination in same)),
+            next((audience for audience in audiences if audience is not None), None),
+            RouteVia.PARENT,
+            own.rule_id,
+        )
 
 
 async def _project_active(session: AsyncSession, project_id: uuid.UUID | None) -> bool:

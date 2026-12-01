@@ -11,13 +11,16 @@ from pydantic import ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
+from syna_connector_sdk import ItemUpsert
 
 from syna.audiences.models import AudienceMember
-from syna.connections import engine, service
+from syna.connections import engine, service, tasks
 from syna.connections.models import (
     Connection,
     ConnectionScope,
     ConnectionState,
+    RestrictedItem,
+    RestrictionState,
     RoutedItem,
     RouteState,
     RouteVia,
@@ -275,10 +278,28 @@ async def test_an_imported_item_keeps_its_place_and_children_follow_their_parent
     assert via is RouteVia.PARENT
 
 
-async def test_a_restricted_item_goes_to_the_top_level_of_the_workspace_it_is_filed_in(
+async def test_a_restricted_item_goes_to_the_top_level_of_the_workspace_of_its_connection(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
     install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",), restricted=True)]]))
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.secret
+    )
+
+    await sync(connection_id)
+
+    stored = (await items_of(db, connection_id))["1"]
+    assert (str(stored.project_id), stored.level_rank) == (world.secret, 30)
+    routed = await db.scalar(select(RoutedItem.level_rank).where(RoutedItem.item_id == stored.id))
+    assert routed == 10
+
+
+async def test_a_rule_never_takes_a_restricted_item_to_another_workspace(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    # The admin of Acme is cleared up to 20 there: the item is above what they read.
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",), restricted=True)]]))
     connection_id = await connect(db, world)
     await add_rule(
         world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
@@ -286,10 +307,17 @@ async def test_a_restricted_item_goes_to_the_top_level_of_the_workspace_it_is_fi
 
     await sync(connection_id)
 
-    stored = (await items_of(db, connection_id))["1"]
-    assert (str(stored.workspace_id), stored.level_rank) == (world.other, 30)
-    routed = await db.scalar(select(RoutedItem.level_rank).where(RoutedItem.item_id == stored.id))
-    assert routed == 10
+    # It waits in the workspace of the connection for a person who reads it there.
+    assert await items_of(db, connection_id) == {}
+    waiting = (await held(db))["1"]
+    assert (str(waiting.workspace_id), waiting.restricted) == (world.acme, True)
+
+    # The source stops restricting it: it still waits, restricted, until someone decides.
+    scenario.pages.append([item(1, labels=("ops",), title="Open now")])
+    await sync(connection_id)
+    assert await items_of(db, connection_id) == {}
+    waiting = (await held(db))["1"]
+    assert (waiting.restricted, waiting.item["title"]) == (True, "Open now")
 
 
 async def test_reordering_rules_changes_which_one_wins(
@@ -321,6 +349,267 @@ async def test_reordering_rules_changes_which_one_wins(
     assert (str(stored.project_id), stored.level_rank) == (world.general, 20)
     listed = await world.admin.client.get(f"/connections/{connection_id}/routing-rules")
     assert [rule["id"] for rule in listed.json()] == [general["id"], secret["id"]]
+
+
+async def test_a_child_follows_its_parent_at_the_stricter_level_while_that_project_is_allowed(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",)), item(2)]]))
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.admin, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
+    )
+    await sync(connection_id)
+    # The connection rises to 20: a child of the item filed at 10 goes at 20.
+    response = await world.admin.client.patch(
+        f"/connections/{connection_id}", json={"level_rank": 20}
+    )
+    assert response.status_code == 200, response.text
+    scenario.pages.append([item(3, type="comment", parent_external_id="2")])
+    await sync(connection_id)
+    stored = await items_of(db, connection_id)
+    assert (stored["2"].level_rank, stored["3"].level_rank) == (10, 20)
+    assert str(stored["3"].project_id) == world.general
+
+    # The rule that filed the parent is paused now (below the level of the connection):
+    # nothing the connection may still file with goes to General at its level... but
+    # the default does, so a child of item 1 still follows it, at 20.
+    scenario.pages.append([item(4, type="comment", parent_external_id="1")])
+    await sync(connection_id)
+    stored = await items_of(db, connection_id)
+    assert (str(stored["4"].project_id), stored["4"].level_rank) == (world.general, 20)
+    paused = await db.get(RoutingRule, uuid.UUID(rule["id"]), populate_existing=True)
+    assert paused.state is RouteState.PAUSED
+
+
+async def test_a_child_waits_when_its_parent_went_where_nothing_files_any_more(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.admin, connection_id, conditions={"labels": ["ops"]}, project_id=world.secret
+    )
+    await sync(connection_id)
+    assert str((await items_of(db, connection_id))["1"].project_id) == world.secret
+    await db.execute(
+        update(WorkspaceMember)
+        .where(
+            WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+            WorkspaceMember.user_id == world.admin.id,
+        )
+        .values(role=Role.EDITOR)
+    )
+    await db.commit()
+
+    scenario.pages.append([item(2, type="comment", parent_external_id="1")])
+    await sync(connection_id)
+
+    # Not into Secret, which no rule may file into now, nor elsewhere: it waits.
+    assert set(await items_of(db, connection_id)) == {"1"}
+    waiting = (await held(db))["2"]
+    assert (str(waiting.workspace_id), waiting.awaiting_parent) == (world.acme, False)
+    paused = await db.get(RoutingRule, uuid.UUID(rule["id"]), populate_existing=True)
+    assert paused.state is RouteState.PAUSED
+
+
+async def test_a_child_sent_before_its_parent_waits_for_it_and_follows_it(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(
+        monkeypatch,
+        Scenario(
+            pages=[
+                [item(2, type="comment", parent_external_id="1")],
+                [item(1, labels=("ops",))],
+            ]
+        ),
+    )
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.secret
+    )
+    hold = asyncio.Event()
+    scenario.hold_at[1] = hold
+    task = asyncio.create_task(sync(connection_id))
+    await scenario.holding.wait()
+
+    # The comment came first: it waits instead of landing in General.
+    assert await items_of(db, connection_id) == {}
+    assert (await held(db))["2"].awaiting_parent is True
+
+    hold.set()
+    await task
+
+    stored = await items_of(db, connection_id)
+    assert (str(stored["1"].project_id), str(stored["2"].project_id)) == (
+        world.secret,
+        world.secret,
+    )
+    assert stored["2"].parent_id == stored["1"].id
+    assert await held(db) == {}
+
+
+async def test_a_child_of_a_parent_never_imported_goes_where_its_rules_say_after_the_run(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(
+        monkeypatch,
+        Scenario(pages=[[item(1, parent_external_id="repository:7", labels=("ops",)), item(2)]]),
+    )
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.secret
+    )
+
+    run = await sync(connection_id)
+
+    # A scope the source names as parent is no item: once the run is over, it is filed.
+    stored = await items_of(db, connection_id)
+    assert (str(stored["1"].project_id), str(stored["2"].project_id)) == (
+        world.secret,
+        world.general,
+    )
+    assert run.status.value == "succeeded"
+    assert await held(db) == {}
+
+
+async def test_a_webhook_child_waits_for_its_parent_until_the_sweeper_settles_it(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch)
+    connection_id = await instance_connection(db, world)
+    await add_rule(world.owner, connection_id, project_id=world.general)
+    connection = await load(db, connection_id)
+    writer = await engine.Writer.of(db, connection, datetime.now(UTC))
+    await writer.apply(db, ItemUpsert(item(2, type="comment", parent_external_id="1")))
+    await db.commit()
+    assert (await held(db))["2"].awaiting_parent is True
+
+    # A pull settles it when it ends; for a source that only sends webhooks, the sweeper
+    # does once it has waited long enough.
+    filed, more = await engine.file_waiting(
+        connection_id, orphans_before=datetime.now(UTC) + timedelta(seconds=1)
+    )
+    assert (filed, more) == (1, False)
+    assert str((await items_of(db, connection_id))["2"].project_id) == world.general
+
+
+async def test_without_rules_left_a_connection_that_routed_keeps_routing(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(
+        monkeypatch, Scenario(pages=[[item(1, labels=("ops",)), item(2, labels=("infra",))]])
+    )
+    connection_id = await connect(db, world)
+    other = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    pending = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["infra"]}, project_id=world.secret
+    )
+    await db.execute(
+        update(RoutingRule)
+        .where(RoutingRule.id == uuid.UUID(pending["id"]))
+        .values(state=RouteState.PENDING)
+    )
+    await db.commit()
+    await sync(connection_id)
+    assert set(await held(db)) == {"2"}
+    for rule in (other, pending):
+        response = await world.owner.client.delete(
+            f"/connections/{connection_id}/routing-rules/{rule['id']}"
+        )
+        assert response.status_code == 204
+
+    scenario.pages.append([item(1, labels=("ops",), restricted=True), "2"])
+    await sync(connection_id)
+
+    # Restricted where it is, in the other workspace, at the top level there.
+    stored = (await items_of(db, connection_id))["1"]
+    assert (str(stored.workspace_id), stored.level_rank) == (world.other, 30)
+    # The source deleted what waited: it does not wait any more.
+    assert await held(db) == {}
+
+
+async def test_a_restriction_seen_while_an_item_waited_follows_it_into_the_memory(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    newer = datetime(2026, 4, 1, tzinfo=UTC)
+    scenario = install(
+        monkeypatch,
+        Scenario(
+            pages=[
+                [item(1, labels=("ops",), restricted=True, updated_at=newer, title="Newer")],
+                [item(1, labels=("ops",), title="Older")],
+            ]
+        ),
+    )
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.secret
+    )
+    await db.execute(
+        update(RoutingRule)
+        .where(RoutingRule.id == uuid.UUID(rule["id"]))
+        .values(state=RouteState.PENDING)
+    )
+    await db.commit()
+
+    await sync(connection_id)
+
+    # An older version sent later replaces neither the content nor the restriction.
+    waiting = (await held(db))["1"]
+    assert (waiting.item["title"], waiting.restricted) == ("Newer", True)
+
+    response = await world.owner.client.post(
+        f"/connections/{connection_id}/routing-rules/{rule['id']}/accept"
+    )
+    assert response.status_code == 200, response.text
+    scenario.pages.append([item(1, labels=("ops",), updated_at=newer, title="Newer")])
+    await sync(connection_id)
+
+    # Filed restricted, at the top level, and offered for review since the source lifted it.
+    stored = (await items_of(db, connection_id))["1"]
+    assert (str(stored.project_id), stored.level_rank, stored.title) == (
+        world.secret,
+        30,
+        "Newer",
+    )
+    state = await db.scalar(select(RestrictedItem.state).where(RestrictedItem.item_id == stored.id))
+    assert state is RestrictionState.LIFTED
+
+
+async def test_what_waits_is_forgotten_when_the_source_stops_sending_it(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1)]]))
+    connection_id = await instance_connection(db, world)
+    await sync(connection_id)
+    await db.execute(
+        update(UnroutedItem).values(
+            last_seen_at=datetime.now(UTC) - tasks.UNROUTED_RETENTION - timedelta(days=1)
+        )
+    )
+    await db.commit()
+
+    await tasks.prune.func()
+
+    assert await held(db) == {}
+
+
+async def test_writers_of_one_item_take_turns(db: AsyncSession, world: World, monkeypatch) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1)]]))
+    connection_id = await instance_connection(db, world)
+    key = f"connection-item:{connection_id}:1"
+    async with engine.SessionLocal() as other:
+        await other.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+        task = asyncio.create_task(sync(connection_id))
+        await wait_for_waiters(1)
+        assert not task.done()
+        await other.rollback()
+    await task
+    assert set(await held(db)) == {"1"}
 
 
 # --- Who decides ------------------------------------------------------------

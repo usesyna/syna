@@ -344,9 +344,11 @@ class UnroutedItem(UpdatedAtMixin, Base):
     """An item of a connection that waits for a destination, kept out of the memory.
 
     It waits in ``workspace_id``: the workspace of the rule that took it (pending or
-    paused), or the connection's workspace when nothing took it. ``item`` is the
-    content as the memory would store it, so it can be filed without asking the
-    source again.
+    paused), or the connection's workspace when nothing took it, when the source
+    restricts it, or while it waits for its parent. It is filed there or nowhere.
+    ``item`` is the content as the memory would store it, so it can be filed
+    without asking the source again; it is forgotten when the source has not sent
+    it for a while (see ``syna.connections.tasks``).
     """
 
     __tablename__ = "connection_unrouted_items"
@@ -366,8 +368,13 @@ class UnroutedItem(UpdatedAtMixin, Base):
     external_id: Mapped[str] = mapped_column(String(512))
     parent_external_id: Mapped[str | None] = mapped_column(String(512))
     item: Mapped[dict[str, Any]] = mapped_column(JSONB)
-    # The source restricts it: filed at the top level of its workspace.
+    # When the source last changed ``item``: an older delivery never replaces it.
+    source_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The source restricted it while it waited: filed at the top level of the connection's
+    # workspace, until a person agrees to lower it.
     restricted: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # It names a parent not imported yet, and waits for it in the connection's workspace.
+    awaiting_parent: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
