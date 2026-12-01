@@ -108,11 +108,11 @@ SESSION_ONLY = frozenset(
 async def shown_to(
     session: AsyncSession, principal: Principal, found: NotificationPreferences
 ) -> NotificationPreferences:
-    """The person's choices as the caller sees them: a token sees only the projects it
-    reaches among those left out of the briefing."""
-    if principal.token_id is None or not found.briefing_hidden_projects:
+    """The person's choices as the caller sees them: among the projects left out of the
+    briefing, only those the caller reaches now, a browser session as a token."""
+    if not found.briefing_hidden_projects:
         return found
-    scope = permissions.access_scope(principal, include_trashed_projects=True).subquery()
+    scope = permissions.access_scope(principal).subquery()
     reached = set(await session.scalars(select(scope.c.project_id)))
     kept = [project for project in found.briefing_hidden_projects if project in reached]
     return found.model_copy(update={"briefing_hidden_projects": kept})

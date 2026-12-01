@@ -14,6 +14,7 @@ from syna import llm
 from syna.home import briefing
 from syna.llm.models import LlmUsage
 from syna.pages.models import Page
+from syna.workspaces.models import Project
 
 from .ask_support import FakeChat, install_models
 from .conftest import Actor, Api, World, wait_for_waiters
@@ -359,3 +360,28 @@ async def test_a_token_sees_and_replaces_no_hidden_project_beyond_its_reach(
     assert response.json()["briefing_hidden_projects"] == [world.general]
     settings = (await world.owner.client.get("/notifications/settings")).json()
     assert settings["briefing_hidden_projects"] == hidden
+
+
+async def test_settings_list_only_hidden_projects_the_caller_reaches_now(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    gone = (await api.create_project(world.owner, world.acme, "Gone"))["id"]
+    hidden = [world.general, world.other_general, gone]
+    await settle(world.editor, briefing_hidden_projects=hidden)
+    scoped, _ = await api.token(world.editor, project_ids=[world.general, gone])
+    await db.execute(
+        update(Project).where(Project.id == uuid.UUID(gone)).values(trashed_at=func.now())
+    )
+    await db.commit()
+    removed = await world.owner.client.delete(
+        f"/workspaces/{world.other}/members/{world.editor.id}"
+    )
+    assert removed.status_code == 204, removed.text
+    # A trashed project and a workspace left behind are listed to no caller.
+    for client in (world.editor.client, scoped):
+        settings = (await client.get("/notifications/settings")).json()
+        assert settings["briefing_hidden_projects"] == [world.general]
+    response = await world.editor.client.patch(
+        "/notifications/settings", json={"briefing_enabled": False}
+    )
+    assert response.json()["briefing_hidden_projects"] == [world.general]

@@ -101,8 +101,8 @@ async def mark_centre_notifications_read(
 async def get_notification_settings(
     principal: PrincipalDep, session: SessionDep
 ) -> NotificationSettingsOut:
-    """The caller's settings. An access token sees only the projects it reaches among those
-    the briefing leaves out."""
+    """The caller's settings. Among the projects the briefing leaves out, only those the
+    caller reaches now are listed."""
     found = await preferences.get_preferences(session, principal.user_id)
     found = await preferences.shown_to(session, principal, found)
     return NotificationSettingsOut(**found.model_dump(), **channels.available())
@@ -116,8 +116,8 @@ async def update_notification_settings(
 
     `push_enabled` and `message_text` decide what leaves the server towards devices,
     `paused_until` who is interrupted, and `briefing_hidden_projects` spans every workspace:
-    a browser session only (403 `auth.session_required` for an access token). An access
-    token sees only the projects it reaches among those the briefing leaves out. A change of
+    a browser session only (403 `auth.session_required` for an access token). Among the
+    projects the briefing leaves out, only those the caller reaches now are listed. A change of
     `paused_until` is shown to the people who see the caller (`status.changed`) and counts
     towards the changes of status (429 `status.rate_limited`)."""
     if payload.model_fields_set & preferences.SESSION_ONLY:
