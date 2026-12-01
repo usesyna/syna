@@ -123,6 +123,8 @@ async def _search(
         filters=search.SearchFilters(kinds=kinds),
         limit=limit + 5,
         match=match,
+        # The words come from the event, at its level: they never go to an embedding model.
+        lexical_only=True,
     )
     skipped = set(skip)
     hits = [hit for hit in found.hits if hit.item_type != EVENT and hit.item_id not in skipped]

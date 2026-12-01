@@ -919,14 +919,17 @@ async def search(
     limit: int = 20,
     cursor: str | None = None,
     match: Match = "all",
+    lexical_only: bool = False,
 ) -> SearchResults:
     """Items matching ``query`` that the caller can read, best first, one hit per item.
 
     ``workspace_ids`` and ``project_ids`` narrow the search; without them it
     spans every workspace of the caller. A workspace or project the caller
     cannot reach simply yields nothing. ``match="any"`` treats the query as a
-    question (see :func:`retrieve`); the search box keeps every word. Raises
-    :class:`InvalidCursor`.
+    question (see :func:`retrieve`); the search box keeps every word. With
+    ``lexical_only`` the query is matched by its words alone and never sent to an
+    embedding model: for a query made of stored content, whose level the model
+    provider may not be allowed to see. Raises :class:`InvalidCursor`.
     """
     query = _clean(query)
     fingerprint = _fingerprint(
@@ -954,6 +957,7 @@ async def search(
         filters,
         within_ceiling=False,
         match=match,
+        lexical_only=lexical_only,
     )
     best: dict[uuid.UUID, _Scored] = {}
     for entry in scored:

@@ -4,6 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_google_calendar import SCOPE as CALENDAR_SCOPE
@@ -15,6 +16,7 @@ from syna.memory.content import SourceItem
 from syna.memory.models import MemoryItem
 from syna.notifications.email import headline
 from syna.notifications.models import Notification
+from syna.search import service as search_service
 
 from .calendar_support import (
     calendar,
@@ -65,8 +67,13 @@ async def add_fact(db: AsyncSession, world: World, project_id: str, body: str) -
 
 
 async def test_the_prep_gathers_only_what_the_reader_can_read(
-    db: AsyncSession, world: World, google: None
+    db: AsyncSession, world: World, google: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    async def never_embedded(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the words of an event went to an embedding model")
+
+    # The words of the event are looked up as words: they never leave for a model.
+    monkeypatch.setattr(search_service, "_query_vectors", never_embedded)
     await connect_google(db, world.editor, CALENDAR_SCOPE)
     start = datetime.now(UTC) + timedelta(days=1)
     connection = await synced_calendar(db, world, calendar(event(world.editor, start)))
