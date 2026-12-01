@@ -61,6 +61,7 @@ PHRASES = {
         "database_form_submission": "submitted a form",
         "page_verification_expired": "needs to be verified again",
         "assigned_row_due": "is due",
+        "meeting_prep": "starts soon: its prep is ready",
     },
     "it": {
         "mention": "ti ha menzionato",
@@ -77,6 +78,7 @@ PHRASES = {
         "database_form_submission": "ha inviato una risposta al modulo",
         "page_verification_expired": "va verificata di nuovo",
         "assigned_row_due": "è in scadenza",
+        "meeting_prep": "inizia a breve: la preparazione è pronta",
     },
 }
 
@@ -87,8 +89,11 @@ _TEXT = {
         "database_form_submission": "New form response",
         "the_page": "The page",
         "the_task": "Your task",
+        "the_meeting": "Your meeting",
         "assigned_row_due": "Task due",
         "task_due_named": "“{place}” is due",
+        "meeting_prep": "Your meeting prep is ready",
+        "meeting_prep_named": "Prep for “{place}” is ready",
         "default_phrase": "notified you",
         "in": " in {place}",
         "title_many": "{count} updates are waiting for you",
@@ -114,8 +119,11 @@ _TEXT = {
         "database_form_submission": "Nuova risposta al modulo",
         "the_page": "La pagina",
         "the_task": "La tua attività",
+        "the_meeting": "La tua riunione",
         "assigned_row_due": "Attività in scadenza",
         "task_due_named": "“{place}” è in scadenza",
+        "meeting_prep": "La preparazione della riunione è pronta",
+        "meeting_prep_named": "La preparazione di “{place}” è pronta",
         "default_phrase": "ti ha notificato",
         "in": " in {place}",
         "title_many": "Ti aspettano {count} novità",
@@ -348,6 +356,8 @@ def headline(language: str, who: str | None, kind: str, place: str | None) -> st
         return text["page_verification"] + where
     if kind == "assigned_row_due":
         return text["task_due_named"].format(place=place) if place else text[kind]
+    if kind == "meeting_prep":
+        return text["meeting_prep_named"].format(place=place) if place else text[kind]
     if kind == "database_form_submission":
         return text[kind] + where
     return f"{who or text['someone']} {_phrase(language, kind)}{where}"
@@ -498,6 +508,8 @@ async def _send(
             who = text["the_task"]
         elif row.kind == "page_verification_expired":
             who = text["the_page"]
+        elif row.kind == "meeting_prep":
+            who = text["the_meeting"]
         else:
             who = names.get(row.actor_id, text["someone"])
         items.append(
