@@ -1759,7 +1759,11 @@ async def test_update_rows_locks_workspaces_then_projects_then_databases(
     monkeypatch.setattr(mcp_databases.pages, "lock_tree", tree)
     monkeypatch.setattr(mcp_databases.rows, "lock_batch_with_partners", databases)
     async with connect(await token(api, world.editor)) as client:
-        await ok(client, "update_rows", rows=[{"row_id": tasks["spec"]["id"], "title": "Spec"}])
+        await ok(
+            client,
+            "update_rows",
+            rows=[{"row_id": tasks["spec"]["id"], "base_version": 0, "title": "Spec"}],
+        )
     assert order[:3] == ["workspace", "project", "databases"]
 
 
@@ -1824,8 +1828,8 @@ async def test_update_rows_locks_every_database_and_partner_in_one_ordered_pass(
                     client,
                     "update_rows",
                     rows=[
-                        {"row_id": first["id"], "title": "One!"},
-                        {"row_id": second["id"], "title": "Two!"},
+                        {"row_id": first["id"], "base_version": 0, "title": "One!"},
+                        {"row_id": second["id"], "base_version": 0, "title": "Two!"},
                     ],
                 )
             )
@@ -1929,6 +1933,44 @@ async def test_update_row_without_base_version_merges_the_values_given(
     assert values[tasks["points"]["id"]]["value"] == 8
 
 
+async def test_a_rename_needs_the_version_read_in_update_row_and_update_rows(
+    api: Api, world: World, tasks: dict
+) -> None:
+    spec, ship = tasks["spec"]["id"], tasks["ship"]["id"]
+    async with connect(await token(api, world.editor)) as client:
+        by_title = await call(client, "update_row", row_id=spec, title="Specification")
+        by_property = await call(client, "update_row", row_id=spec, values={"title": "Specs"})
+        by_name = await call(client, "update_row", row_id=spec, values={"name": "Specs"})
+        batch_by_title = await call(
+            client,
+            "update_rows",
+            rows=[{"row_id": ship, "values": {"Points": 2}}, {"row_id": spec, "title": "Spec 2"}],
+        )
+        batch_by_property = await call(
+            client, "update_rows", rows=[{"row_id": spec, "values": {"title": "Spec 3"}}]
+        )
+        untouched = [await ok(client, "get_row", row_id=row_id) for row_id in (spec, ship)]
+        merged = await ok(client, "update_row", row_id=spec, values={"Points": 4})
+        renamed = await ok(client, "update_row", row_id=spec, base_version=1, title="Specs")
+        batch = await ok(
+            client,
+            "update_rows",
+            rows=[{"row_id": spec, "base_version": 2, "values": {"title": "Spec 4"}}],
+        )
+
+    for refusal in (by_title, by_property, by_name, batch_by_title, batch_by_property):
+        assert refusal.error["code"] == "request.invalid"
+        assert "base_version" in refusal.error["message"]
+    # Nothing of the refused calls was written, not even the values of the batch before.
+    assert [(row.data["row"]["title"], row.data["row"]["version"]) for row in untouched] == [
+        ("Write spec", 0),
+        ("Ship", 0),
+    ]
+    assert merged.data["row"]["version"] == 1
+    assert renamed.data["row"]["title"] == "Specs"
+    assert batch.data["rows"] == [{"id": spec, "version": 3}]
+
+
 async def test_update_rows_changes_a_batch_or_nothing(api: Api, world: World, tasks: dict) -> None:
     spec, ship = tasks["spec"]["id"], tasks["ship"]["id"]
     points = tasks["points"]["id"]
@@ -1938,7 +1980,12 @@ async def test_update_rows_changes_a_batch_or_nothing(api: Api, world: World, ta
             "update_rows",
             rows=[
                 {"row_id": spec, "base_version": 0, "values": {"Points": 13}},
-                {"row_id": ship, "title": "Shipped", "values": {"Status": "Todo"}},
+                {
+                    "row_id": ship,
+                    "base_version": 0,
+                    "title": "Shipped",
+                    "values": {"Status": "Todo"},
+                },
             ],
         )
         stale = await call(

@@ -127,6 +127,24 @@ def _property_id(schema: Schema, key: Any) -> Any:
     return prop.id if prop is not None else key
 
 
+def _require_version_to_rename(
+    schema: Schema, title: str | None, values: Mapping[str, Any], base_version: int | None
+) -> None:
+    """A rename, given as ``title`` or as the title property, is written over the title the
+    row has: it needs the version read, so that a rename made since is not overwritten.
+    Values alone are merged and need none."""
+    renames = title is not None or any(
+        (prop := schema.get(_property_id(schema, key))) is not None and prop.type is T.TITLE
+        for key in values
+    )
+    if renames and base_version is None:
+        raise ToolError(
+            "request.invalid",
+            "Renaming a row needs base_version: read the row again with get_row and pass its "
+            "version, so that a rename made since is not overwritten",
+        )
+
+
 async def _row_values(
     call: Call, schema: Schema, workspace_id: uuid.UUID, entries: Iterable[Mapping[str, Any]]
 ) -> list[Json]:
@@ -1121,7 +1139,7 @@ class UpdateRow(Arguments):
         ge=0,
         description="The version get_row, query_database or create_rows returned: if the row "
         "changed since, nothing is written. Leave it out to write only the values given on "
-        "top of the row as it is now.",
+        "top of the row as it is now; a new title needs it.",
     )
     title: str | None = Field(default=None, max_length=255)
     values: dict[str, Any] = Field(default_factory=dict, max_length=100, description=VALUES_HELP)
@@ -1137,13 +1155,15 @@ class UpdateRow(Arguments):
         "the base_version you read it fails with database.conflict when someone changed the "
         "row since (linking rows through a two-way relation changes the rows on the other "
         "side): read it again with get_row and retry. Without base_version the values given "
-        "are written over the row as it is, which suits properties nobody else edits. Its body "
+        "are written over the row as it is, which suits properties nobody else edits. A new "
+        "title, given as title or as the title property, always needs base_version. Its body "
         "is changed with update_page."
     ),
 )
 async def update_row(call: Call, args: UpdateRow) -> Outcome:
     found = await get_row_access(call.session, call.principal, args.row_id, Role.EDITOR)
     schema = Schema((await load_database(call.session, found.database_id)).properties)
+    _require_version_to_rename(schema, args.title, args.values, args.base_version)
     [values] = await _row_values(call, schema, found.page.workspace_id, [args.values])
     await rows.update_row(
         call.session,
@@ -1172,7 +1192,7 @@ class RowUpdate(Arguments):
         default=None,
         ge=0,
         description="The version of this row you read: if it changed since, nothing is "
-        "written. Leave it out to write only the values given.",
+        "written. Leave it out to write only the values given; a new title needs it.",
     )
     title: str | None = Field(default=None, max_length=255)
     values: dict[str, Any] = Field(default_factory=dict, max_length=100, description=VALUES_HELP)
@@ -1189,7 +1209,8 @@ class UpdateRows(Arguments):
     writes=True,
     description=(
         f"Change values or the title of from 1 to {MAX_BATCH} rows you can edit, each with its "
-        "own values and optional base_version, as update_row does for one. Nothing is changed "
+        "own values and optional base_version (needed to give a new title), as update_row does "
+        "for one. Nothing is changed "
         "when one row is not valid, is not yours to edit or has changed since its "
         "base_version (database.conflict: read the rows again). Each row appears once. Bodies "
         "are changed with update_page."
@@ -1204,6 +1225,14 @@ async def update_rows(call: Call, args: UpdateRows) -> Outcome:
         entry.row_id: await get_row_access(call.session, call.principal, entry.row_id, Role.EDITOR)
         for entry in args.rows
     }
+    named: dict[uuid.UUID, Schema] = {}
+    for entry in args.rows:
+        database_id = accesses[entry.row_id].database_id
+        if database_id not in named:
+            named[database_id] = Schema((await load_database(call.session, database_id)).properties)
+        _require_version_to_rename(
+            named[database_id], entry.title, entry.values, entry.base_version
+        )
     # Lock in one order whatever the request's, so two batches cannot wait on each other:
     # the workspaces (trash takes the workspace before its projects), the projects as
     # create_rows does, then every database and partner in one pass, then the rows by id.
