@@ -26,6 +26,9 @@ _TARGETS_BEFORE = ("memory_item", "page", "whiteboard", "attachment")
 _TARGETS_AFTER = (*_TARGETS_BEFORE, "synced_block")
 
 
+_VALIDATE = "ALTER TABLE page_references VALIDATE CONSTRAINT ck_page_references_target_type"
+
+
 def _reference_targets(values: tuple[str, ...]) -> None:
     op.execute(
         "ALTER TABLE page_references DROP CONSTRAINT IF EXISTS ck_page_references_target_type"
@@ -35,7 +38,6 @@ def _reference_targets(values: tuple[str, ...]) -> None:
         "ALTER TABLE page_references ADD CONSTRAINT ck_page_references_target_type "
         f"CHECK (target_type IN ({listed})) NOT VALID"
     )
-    op.execute("ALTER TABLE page_references VALIDATE CONSTRAINT ck_page_references_target_type")
 
 
 def upgrade() -> None:
@@ -123,11 +125,17 @@ def upgrade() -> None:
         unique=False,
     )
     _reference_targets(_TARGETS_AFTER)
+    # The replacement is short and committed first; the scan that validates it runs on
+    # its own, under a lock that lets pages keep storing their references.
+    with op.get_context().autocommit_block():
+        op.execute(_VALIDATE)
 
 
 def downgrade() -> None:
+    # In the downgrade's own transaction: a later step that refuses rolls it back whole.
     op.execute("DELETE FROM page_references WHERE target_type = 'synced_block'")
     _reference_targets(_TARGETS_BEFORE)
+    op.execute(_VALIDATE)
     op.drop_index(
         op.f("ix_synced_block_revisions_block_id_created_at"), table_name="synced_block_revisions"
     )
