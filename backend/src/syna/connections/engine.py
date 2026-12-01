@@ -659,7 +659,7 @@ class Writer:
         held.restricted = restricted
         held.source_restricted = latest
         held.last_seen_at = self.seen_at
-        self._keep_floor(held, hold)
+        await self._keep_floor(session, held, hold)
         await session.flush()
         self.counts.skipped += 1
         self.counts.holds.add((held.workspace_id, held.private))
@@ -684,11 +684,15 @@ class Writer:
                 )
             )
 
-    def _keep_floor(self, held: UnroutedItem, hold: Hold) -> None:
+    async def _keep_floor(self, session: AsyncSession, held: UnroutedItem, hold: Hold) -> None:
         """Raise the floor and the privacy the item waits with to what held it and to the
-        connection's own; they never go down."""
+        connection's own; they never go down. A level asked for elsewhere is kept up to the
+        top level of the workspace it waits in."""
         levels = [held.min_level_rank, hold.level_rank, self.level_rank]
-        held.min_level_rank = max((level for level in levels if level is not None), default=None)
+        floor = max((level for level in levels if level is not None), default=None)
+        if floor is not None:
+            floor = min(floor, await self._top(session, held.workspace_id))
+        held.min_level_rank = floor
         held.private = bool(held.private) or hold.private or self.audience_id is not None
 
     async def _adopt(self, session: AsyncSession, external_id: str) -> None:
@@ -734,7 +738,7 @@ class Writer:
                 held.workspace_id = decision.workspace_id
                 held.rule_id = decision.rule_id
                 held.awaiting_parent = decision.awaiting_parent
-            self._keep_floor(held, decision)
+            await self._keep_floor(session, held, decision)
             await session.flush()
             return False
         result = await self._create(session, source, decision, restricted)
@@ -848,6 +852,17 @@ class Writer:
             )
             .values(state=RestrictionState.LIFTED, lifted_at=func.now())
         )
+
+
+def _waits(
+    workspace_id: uuid.UUID, rule_id: uuid.UUID | None, decision: Destination | Hold
+) -> Hold:
+    """A hold instead of what was decided, with the level and the privacy it asked for."""
+    if isinstance(decision, Hold):
+        level_rank, private = decision.level_rank, decision.private
+    else:
+        level_rank, private = decision.level_rank, decision.audience_id is not None
+    return Hold(workspace_id, rule_id, level_rank=level_rank, private=private)
 
 
 def _parent_of(source: SourceItem) -> str | None:

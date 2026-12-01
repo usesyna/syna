@@ -537,8 +537,10 @@ async def _floors(
         rule = rules.get(row.rule_id) if row.rule_id else None
         if rule is not None and rule.workspace_id == workspace_id:
             levels.append(rule.level_rank)
-        minimum = tops[workspace_id] if row.restricted else max(levels, default=0)
-        floor = tops[workspace_id] if row.restricted or not levels else minimum
+        # A level asked for in another workspace counts up to the top one of this one.
+        top = tops[workspace_id]
+        minimum = top if row.restricted else min(max(levels, default=0), top)
+        floor = top if row.restricted or not levels else minimum
         if access.clearance_rank >= floor:
             seen.append(Waiting(row, connection, floor, minimum, private))
     return seen

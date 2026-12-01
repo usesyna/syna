@@ -436,10 +436,11 @@ class Routes:
             # manages the connection saves the rule again.
             authorized = rule.state is not RouteState.PAUSED and matcher is not None
             workspace_id = rule.workspace_id if authorized else connection.workspace_id
+            # It keeps the level and the privacy of its rule wherever it waits.
             hold = Hold(
                 workspace_id,
                 rule.id,
-                level_rank=rule.level_rank if workspace_id == rule.workspace_id else None,
+                level_rank=rule.level_rank,
                 private=rule.audience_id is not None,
             )
             loaded.append(_Loaded(rule.id, matcher, destination, hold))
@@ -491,15 +492,30 @@ class Routes:
             )
         ).one_or_none()
         if held is not None:
+            floor = _highest(held.min_level_rank, own.level_rank)
+            if isinstance(own, Hold):
+                # The rule that takes the child cannot send it anywhere: it waits where
+                # that rule holds it, at the floor of both.
+                return Hold(
+                    own.workspace_id,
+                    own.rule_id,
+                    level_rank=floor,
+                    private=own.private or held.private,
+                )
             # It waits with its parent, at the floor of both.
-            levels = [held.min_level_rank, _level_of(own, held.workspace_id)]
             return Hold(
                 held.workspace_id,
                 held.rule_id,
-                level_rank=max((level for level in levels if level is not None), default=None),
+                level_rank=floor,
                 private=held.private or _private(own),
             )
-        return Hold(self.workspace_id, awaiting_parent=True)
+        # It waits for its parent with what its own rule asks for.
+        return Hold(
+            self.workspace_id,
+            awaiting_parent=True,
+            level_rank=own.level_rank,
+            private=_private(own),
+        )
 
     async def _follow(
         self, session: AsyncSession, parent: Any, own: Destination | Hold
@@ -548,9 +564,8 @@ class Routes:
         return next((level for level in self._levels[workspace_id] if level >= rank), None)
 
 
-def _level_of(place: Destination | Hold, workspace_id: uuid.UUID) -> int | None:
-    """The level a destination or a hold asks for, when it is in that workspace."""
-    return place.level_rank if place.workspace_id == workspace_id else None
+def _highest(*levels: int | None) -> int | None:
+    return max((level for level in levels if level is not None), default=None)
 
 
 def _private(place: Destination | Hold) -> bool:

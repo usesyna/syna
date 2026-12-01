@@ -2104,6 +2104,103 @@ async def test_the_upgrade_records_where_past_runs_went_only_since_the_last_chan
 # --- Holds keep what their rule asks for ------------------------------------
 
 
+async def personal(world: World, db: AsyncSession) -> uuid.UUID:
+    """An active personal connection of the owner in Acme that shares what it imports."""
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/connections",
+        json={
+            "connector": "fake",
+            "name": "Mine",
+            "scope": "personal",
+            "private": False,
+            "secrets": {"token": TOKEN},
+        },
+    )
+    assert response.status_code == 201, response.text
+    connection_id = uuid.UUID(response.json()["id"])
+    await service.activate(db, world.owner.principal, connection_id)
+    await db.commit()
+    return connection_id
+
+
+async def test_a_child_waiting_for_its_parent_keeps_the_level_and_privacy_of_its_rule(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(2, type="comment", parent_external_id="1")]]))
+    connection_id = await personal(world, db)
+    await add_rule(
+        world.owner,
+        connection_id,
+        conditions={"item_types": ["comment"]},
+        project_id=world.general,
+        level_rank=20,
+        private=True,
+    )
+
+    await sync(connection_id)
+
+    waiting = (await held(db))["2"]
+    assert (waiting.awaiting_parent, waiting.min_level_rank, waiting.private) == (True, 20, True)
+
+
+async def test_a_child_whose_rule_cannot_send_it_never_follows_a_parent_waiting_elsewhere(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(
+        monkeypatch,
+        Scenario(
+            pages=[[item(1, labels=("ops",)), item(2, type="comment", parent_external_id="1")]]
+        ),
+    )
+    connection_id = await connect(db, world)
+    issues = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    comments = await add_rule(
+        world.owner,
+        connection_id,
+        conditions={"item_types": ["comment"]},
+        project_id=world.secret,
+        level_rank=30,
+    )
+    await set_state(db, issues, RouteState.PENDING)
+    await set_state(db, comments, RouteState.PAUSED)
+
+    await sync(connection_id)
+
+    waiting = await held(db)
+    assert str(waiting["1"].workspace_id) == world.other
+    # Its own rule holds it where the source is managed, at the level it asks for.
+    assert (str(waiting["2"].workspace_id), str(waiting["2"].rule_id)) == (
+        world.acme,
+        comments["id"],
+    )
+    assert waiting["2"].min_level_rank == 30
+
+
+async def test_what_a_paused_rule_into_another_workspace_holds_keeps_its_level(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.owner,
+        connection_id,
+        conditions={"labels": ["ops"]},
+        project_id=world.other_general,
+        level_rank=30,
+    )
+    await set_state(db, rule, RouteState.PAUSED)
+
+    await sync(connection_id)
+
+    waiting = (await held(db))["1"]
+    assert (str(waiting.workspace_id), waiting.min_level_rank) == (world.acme, 30)
+    # Out of reach of an admin of Acme cleared below that level.
+    listed = await world.admin.client.get(f"/workspaces/{world.acme}/unrouted-items")
+    assert listed.json() == []
+
+
 async def test_an_older_version_than_a_withheld_restriction_never_lifts_it(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
