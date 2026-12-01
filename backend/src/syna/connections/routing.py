@@ -7,16 +7,19 @@ connection's workspace when it has none (an instance connection). A connection
 without rules writes exactly as before.
 
 Routing only places new items: an item already imported keeps its place, and an
-item whose parent was imported goes where its parent went, at least at its level,
-so parents and children share a project.
+item whose parent was imported goes where its parent went, at the stricter level
+of the two, as long as the connection may still file there; one whose parent is
+not imported yet waits for it. An item that waits is filed in the workspace it
+waits in or nowhere, and what the source restricts never leaves the connection's
+workspace through a rule (see ``syna.connections.engine.Writer``).
 
-A rule files with the access of its author: they must administer the target
-project and be cleared for its level, never below the level of the connection,
-checked when the rule is saved
-(``syna.connections.rules``) and here on every run. An author who lost that
-access pauses the rule with the reason. What a pending or paused rule takes waits
-as unrouted instead of falling through to a later rule, so it never reaches
-people the rule did not mean.
+A rule files with the access of its author: they must manage the connection,
+administer the target project and be cleared for its level, never below the
+level of the connection, checked when the rule is saved
+(``syna.connections.rules``) and here in every transaction that writes. An author
+who lost that access pauses the rule with the reason. What a pending or paused
+rule takes waits as unrouted instead of falling through to a later rule, so it
+never reaches people the rule did not mean.
 """
 
 import uuid
@@ -449,10 +452,6 @@ class Routes:
         if held is not None:
             return Hold(held.workspace_id, held.rule_id)
         return Hold(self.workspace_id, awaiting_parent=True)
-
-    def without_parent(self, item: SourceItem) -> Destination | Hold:
-        """Where a child goes once its parent is clearly not coming: where its rules say."""
-        return self.match(item)
 
     def _follow(self, parent: Any, own: Destination | Hold) -> Destination | Hold:
         if isinstance(own, Hold):

@@ -43,11 +43,14 @@ repository, channel or mailbox, text); the first that matches wins and what none
 takes goes to the connection's own target, so a connection without rules works
 as it always did. A rule files with the access of its author (administer the
 project, cleared for the level, never below the connection's level), checked
-when saved and on every run; one into a workspace its author does not administer
-waits for an owner or admin there to accept it. An instance connection, managed
-by instance admins, may have no project: what no rule takes, and what a pending
-or paused rule takes, waits as an unrouted item outside the memory. Each routed
-item is logged with the rule that placed it.
+when saved and in every transaction that writes; one into a workspace its author
+does not administer waits for an owner or admin there to accept it. A change of
+the rules stops the sync running with the old ones. An instance connection,
+managed by instance admins in a browser session, may have no project: what no
+rule takes, and what a pending or paused rule takes, waits as an unrouted item
+outside the memory, in one workspace, until a rule or an admin there files it
+(``rules.file_waiting_item``); it is forgotten after 30 days without news from
+the source. Each routed item is logged with the rule that placed it.
 
 For other domains
 -----------------
@@ -67,8 +70,8 @@ after with the audience sizes), ``activate``, ``request_sync``, ``pause``,
 ``resume``, ``retry``, ``delete``, ``purge``, ``sync`` (one per run, with its
 totals), ``run_action``, ``accept_unrestricted``, ``keep_restricted``,
 ``rule_create``, ``rule_update``, ``rule_delete``, ``rule_accept``, ``rule_pause``
-(in the workspace of the connection and in the one the rule files into) and
-``rule_reorder``.
+(in the workspace of the connection and in the one the rule files into),
+``rule_reorder`` and ``file_waiting`` (in the workspace the item was filed in).
 """
 
 CAPABILITIES = ("connections",)
