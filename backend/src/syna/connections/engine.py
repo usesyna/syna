@@ -25,7 +25,7 @@ from typing import Any
 
 import httpx
 from pydantic import ValidationError
-from sqlalchemy import delete, exists, func, or_, select, update
+from sqlalchemy import case, delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import (
@@ -413,7 +413,14 @@ class Writer:
         await self._lock_item(session, item.external_id)
         stored = (
             await session.execute(
-                select(MemoryItem.project_id, MemoryItem.level_rank, MemoryItem.audience_id).where(
+                select(
+                    MemoryItem.id,
+                    MemoryItem.workspace_id,
+                    MemoryItem.project_id,
+                    MemoryItem.level_rank,
+                    MemoryItem.audience_id,
+                    MemoryItem.source_updated_at,
+                ).where(
                     MemoryItem.connection_id == self.connection_id,
                     MemoryItem.external_id == item.external_id,
                 )
@@ -423,6 +430,23 @@ class Writer:
         if stored is not None:
             if held is not None:
                 await session.delete(held)
+            if (
+                item.restricted
+                and stored.workspace_id != self.workspace_id
+                and not _stale(source, stored.source_updated_at)
+            ):
+                # A rule filed it in another workspace, where what the source restricts
+                # never goes: the copy there keeps its content and rises to the top level.
+                await session.execute(
+                    update(MemoryItem)
+                    .where(MemoryItem.id == stored.id)
+                    .values(last_seen_at=self.seen_at, updated_at=MemoryItem.updated_at)
+                )
+                await self._restrict(
+                    session, stored.id, await self._top(session, stored.workspace_id)
+                )
+                self.counts.skipped += 1
+                return None
             # Imported already: it keeps its place, its level and its audience.
             result = await memory.upsert_source_item(
                 session,
@@ -566,7 +590,10 @@ class Writer:
                     UnroutedItem.awaiting_parent,
                 )
                 .values(
-                    workspace_id=hold.workspace_id,
+                    # What the source restricts stays in the connection's workspace.
+                    workspace_id=case(
+                        (UnroutedItem.restricted, self.workspace_id), else_=hold.workspace_id
+                    ),
                     rule_id=hold.rule_id,
                     awaiting_parent=False,
                     min_level_rank=func.greatest(UnroutedItem.min_level_rank, held.min_level_rank),
@@ -721,11 +748,12 @@ def _below(destination: Destination, held: UnroutedItem) -> bool:
 
 def _older(source: SourceItem, held: UnroutedItem) -> bool:
     """Whether the source sent an older version than the one that waits."""
-    return (
-        source.updated_at is not None
-        and held.source_updated_at is not None
-        and source.updated_at < held.source_updated_at
-    )
+    return _stale(source, held.source_updated_at)
+
+
+def _stale(source: SourceItem, kept: datetime | None) -> bool:
+    """Whether the source sent an older version than the one kept."""
+    return source.updated_at is not None and kept is not None and source.updated_at < kept
 
 
 async def _drop_unrouted(

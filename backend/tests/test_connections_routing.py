@@ -329,6 +329,55 @@ async def test_a_rule_never_takes_a_restricted_item_to_another_workspace(
     assert (waiting.restricted, waiting.item["title"]) == (True, "Open now")
 
 
+async def test_what_the_source_restricts_later_never_reaches_a_copy_in_another_workspace(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    await sync(connection_id)
+    scenario.pages.append([item(1, labels=("ops",), restricted=True, title="Secret plan")])
+
+    run = await sync(connection_id)
+
+    # The copy in Other keeps what it said, at the top level there.
+    stored = (await items_of(db, connection_id))["1"]
+    assert (str(stored.workspace_id), stored.title, stored.level_rank) == (
+        world.other,
+        "Item 1",
+        30,
+    )
+    assert run.skipped == 1
+
+
+async def test_a_restricted_child_never_follows_its_waiting_parent_to_another_workspace(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    # The comment comes first and waits for its issue, which then waits in Other.
+    install(
+        monkeypatch,
+        Scenario(
+            pages=[
+                [item(2, type="comment", parent_external_id="1", restricted=True)],
+                [item(1, labels=("ops",))],
+            ]
+        ),
+    )
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    await set_state(db, rule, RouteState.PENDING)
+
+    await sync(connection_id)
+
+    waiting = await held(db)
+    assert str(waiting["1"].workspace_id) == world.other
+    assert (str(waiting["2"].workspace_id), waiting["2"].awaiting_parent) == (world.acme, False)
+
+
 async def test_reordering_rules_changes_which_one_wins(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
