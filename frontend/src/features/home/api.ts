@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
@@ -34,6 +35,18 @@ export type SummaryRequest = {
 
 function summaryKey({ userId, day, language, snoozed }: SummaryRequest) {
   return ['briefing-summary', userId, day, language, snoozed] as const
+}
+
+/** Counts the changes of access: a summary written before the last one is not kept. */
+let accessChanges = 0
+
+/**
+ * Forgets every summary when access changes: a sentence may name what the person can no
+ * longer read, so the next one shown is the server's, filtered anew.
+ */
+export function forgetBriefingSummaries(client: QueryClient) {
+  accessChanges++
+  void client.resetQueries({ queryKey: ['briefing-summary'] })
 }
 
 /** The language the summary is written in: the interface's. */
@@ -72,9 +85,14 @@ export function useWriteBriefingSummary() {
           params: { query: { language, snoozed: [...snoozed] } },
         }),
       ),
-    // A failed attempt keeps nothing: the summary can still be written.
-    onSuccess: (summary, request) => {
-      if (summary.state !== 'failed') queryClient.setQueryData(summaryKey(request), summary)
+    onMutate: () => ({ accessChanges }),
+    // A failed attempt keeps nothing: the summary can still be written. One begun before a
+    // change of access is read again from the server instead.
+    onSuccess: (summary, request, started) => {
+      if (summary.state === 'failed') return
+      if (started?.accessChanges !== accessChanges)
+        void queryClient.invalidateQueries({ queryKey: summaryKey(request) })
+      else queryClient.setQueryData(summaryKey(request), summary)
     },
   })
 }

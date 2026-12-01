@@ -2,6 +2,7 @@ import { dropIdleDocuments } from '@/api/documentCache'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { statusKeys } from '@/features/account/status/api'
 import { notificationKeys } from '@/features/notifications/api'
+import { forgetBriefingSummaries } from '@/features/home/api'
 import { type QueryKey, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -155,6 +156,7 @@ export function useSidebarContents(
       notificationKeys.counts,
     ])
       void client.resetQueries({ queryKey })
+    forgetBriefingSummaries(client)
     // Recheck open documents in place so the route can report a revocation.
     // Inactive documents must be loaded again before they are shown.
     for (const queryKey of [['pages'], ['databases'], ['whiteboards']]) {
