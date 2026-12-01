@@ -1013,9 +1013,11 @@ async def _thread_root(
 ) -> Message:
     """Lock and return the first message of the thread a reply goes to."""
     root = await find_thread_root(session, conversation, message_id)
-    if root is None:
+    if root is not None:
+        await session.refresh(root, with_for_update=ROW_LOCK)
+    # Read again once locked: a deletion that held the thread may have ended it meanwhile.
+    if root is None or (root.deleted_at is not None and root.reply_count == 0):
         raise ApiError(status.HTTP_404_NOT_FOUND, "message.thread_not_found", "Thread not found")
-    await session.refresh(root, with_for_update=ROW_LOCK)
     return root
 
 

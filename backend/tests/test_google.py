@@ -26,7 +26,7 @@ from syna.db import SessionLocal
 from syna.google import accounts, meet, oauth
 from syna.google.models import GoogleAccount, GoogleRevocation
 from syna.messaging import calls, throttle
-from syna.messaging.models import Conversation, ConversationMember, NotifyLevel
+from syna.messaging.models import Conversation, ConversationMember, Message, NotifyLevel
 from syna.ratelimit import RateLimiter
 
 from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
@@ -1282,6 +1282,34 @@ async def test_a_call_joining_a_channel_locks_it_as_a_first_post_does(
     assert len(google.spaces) == 1
     members = await world.admin.client.get(f"/conversations/{channel['id']}/members")
     assert str(world.admin.id) in {member["user_id"] for member in members.json()}
+
+
+async def test_a_thread_deleted_before_the_call_locks_it_creates_no_meeting(
+    world: World, google: FakeGoogle
+) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    root = await post(world.editor, channel, "plan")
+    google.requests.clear()
+    async with SessionLocal() as deleting:
+        # Deleting the first message of a thread without replies ends the thread; it holds
+        # the message, not yet committed.
+        await deleting.execute(
+            update(Message).where(Message.id == root["id"]).values(deleted_at=func.now())
+        )
+        call = asyncio.create_task(
+            world.editor.client.post(
+                f"/conversations/{channel['id']}/calls", json={"thread_root_id": root["id"]}
+            )
+        )
+        await wait_until_blocked(call)
+        assert not call.done()
+        await deleting.commit()
+    response = await call
+    assert response.status_code == 404, response.text
+    assert response.json()["code"] == "message.thread_not_found"
+    # Google is not even asked for an access token.
+    assert google.requests == []
 
 
 async def test_meet_calls_stop_when_the_instance_loses_its_client(
