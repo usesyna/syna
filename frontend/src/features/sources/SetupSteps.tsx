@@ -20,6 +20,7 @@ import {
   checkConnection,
   connectionCall,
   createConnection,
+  createInstanceConnection,
   discoverConnection,
   estimateConnection,
   hasCapability,
@@ -104,11 +105,21 @@ export function ConnectStep({
         private: basics.scope === 'personal' ? basics.target.private : undefined,
       }
       let connection = draft
-      if (!connection) {
+      const instance = basics.scope === 'instance'
+      if (!connection && instance) {
+        // Everything waits in this workspace to be sorted until rules are written.
+        connection = await createInstanceConnection({
+          connector: connector.key,
+          name: basics.name.trim(),
+          workspace_id: workspace.id,
+          config: payload,
+          secrets: typedSecrets,
+        })
+      } else if (!connection) {
         connection = await createConnection(workspace.id, {
           connector: connector.key,
           name: basics.name.trim(),
-          scope: basics.scope,
+          scope: basics.scope === 'personal' ? 'personal' : 'shared',
           ...target,
           config: payload,
           secrets: typedSecrets,
@@ -116,7 +127,7 @@ export function ConnectStep({
       } else if (connection.state === 'draft') {
         connection = await updateConnection(connection.id, {
           name: basics.name.trim(),
-          ...target,
+          ...(instance ? {} : target),
           config: payload,
           ...(Object.keys(typedSecrets).length ? { secrets: typedSecrets } : {}),
         })
@@ -609,7 +620,9 @@ export function ReviewStep({
     enabled: pull,
     retry: false,
   })
-  const audience = useAudience(draft.id)
+  // An instance source without a default project has no audience yet: its rules give one.
+  const fallback = draft.project_id === null
+  const audience = useAudience(draft.id, undefined, !fallback)
   const field = connector.discovery_field
   const chosen =
     field && Array.isArray(draft.config[field]) ? (draft.config[field] as unknown[]) : []
@@ -671,7 +684,11 @@ export function ReviewStep({
             : name}
         </ReviewRow>
         <ReviewRow label={t('review.where')} onEdit={() => onEdit('basics')}>
-          <TargetLine connection={draft} projects={projects} levels={levels} />
+          {fallback ? (
+            t('review.toSort', { workspace: workspace.name })
+          ) : (
+            <TargetLine connection={draft} projects={projects} levels={levels} />
+          )}
         </ReviewRow>
         <ReviewRow label={t('review.how')}>
           {estimate.isPending && pull ? (
@@ -691,7 +708,9 @@ export function ReviewStep({
         <h3 id="review-audience" className="text-sm font-semibold">
           {t('review.audience')}
         </h3>
-        {audience.isError ? (
+        {fallback ? (
+          <p className="max-w-(--measure) text-sm text-fg-muted">{t('review.fallback')}</p>
+        ) : audience.isError ? (
           <FormAlert>{errorMessage(audience.error)}</FormAlert>
         ) : (
           <AudiencePanel audience={audience.data} levels={levels} workspace={workspace} />

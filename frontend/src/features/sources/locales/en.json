@@ -195,9 +195,12 @@
       "shared": "The workspace",
       "sharedHelp": "Admins manage it; what it imports follows the project and the level below.",
       "personal": "Just me",
-      "personalHelp": "You manage it with your own credentials. It stops if you leave the workspace."
+      "personalHelp": "You manage it with your own credentials. It stops if you leave the workspace.",
+      "instance": "The whole instance",
+      "instanceHelp": "Only instance admins manage it. Its routing rules send each item to a workspace and project; what none takes waits in this workspace to be sorted."
     },
     "personalOnly": "As an editor you connect personal sources: you manage them with your own credentials.",
+    "instanceFallback": "{{workspace}} is its fallback workspace: until you write the rules, and whenever none takes an item, items wait there to be sorted by its owners and admins. They are not in the memory until someone files them.",
     "sensitive": "Meetings often hold more than anyone would write down, so a higher level is suggested.",
     "draftNote": "Saved as a draft: you can leave and come back."
   },
@@ -293,7 +296,9 @@
     "change": "Change {{what}}",
     "changeShort": "Change",
     "start": "Start importing",
-    "fix": "Back to the settings"
+    "fix": "Back to the settings",
+    "fallback": "Nobody reads what it imports until a rule or a person files it: items wait to be sorted first.",
+    "toSort": "To sort, in {{workspace}}"
   },
   "audience": {
     "total_one": "{{formatted}} person will be able to read what this source imports.",

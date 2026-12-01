@@ -10,8 +10,8 @@ export type ConnectorAction = Schemas['ConnectorActionSpec']
 export type SecretField = Schemas['ConnectorSecretField']
 export type Connection = Schemas['ConnectionOut']
 export type ConnectionState = Schemas['ConnectionState']
-// The kinds a person creates in a workspace; instance connections are not among them.
-export type ConnectionScope = Schemas['ConnectionCreate']['scope']
+// The kinds a person creates in a workspace; instance admins also create instance ones.
+export type ConnectionScope = Schemas['ConnectionCreate']['scope'] | 'instance'
 export type Overview = Schemas['ConnectionsOverviewOut']
 export type SetupStep = Schemas['SetupStepOut']
 export type Discovery = Schemas['DiscoveryOut']
@@ -234,7 +234,11 @@ export function useUnrestricted(connectionId: string, enabled = true) {
   })
 }
 
-export function useAudience(connectionId: string | undefined, target?: AudienceTarget) {
+export function useAudience(
+  connectionId: string | undefined,
+  target?: AudienceTarget,
+  enabled = true,
+) {
   return useQuery({
     queryKey: sourceKeys.audience(connectionId ?? '', target),
     queryFn: () =>
@@ -243,7 +247,7 @@ export function useAudience(connectionId: string | undefined, target?: AudienceT
           params: { path: { connection_id: connectionId! }, query: target },
         }),
       ),
-    enabled: Boolean(connectionId),
+    enabled: Boolean(connectionId) && enabled,
   })
 }
 
@@ -281,6 +285,11 @@ export function createConnection(workspaceId: string, body: ConnectionCreate) {
       body,
     }),
   )
+}
+
+/** For instance admins: a source for the whole instance, with this workspace as fallback. */
+export function createInstanceConnection(body: Schemas['InstanceConnectionCreate']) {
+  return unwrap(api.POST('/api/v1/instance/connections', { body }))
 }
 
 export function updateConnection(connectionId: string, body: ConnectionUpdate) {

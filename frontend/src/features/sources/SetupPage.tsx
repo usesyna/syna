@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router'
-import { useLevels, useProjects } from '@/api/hooks'
+import { isAdminRole, useLevels, useMe, useProjects } from '@/api/hooks'
 import type { Level, Project, Workspace } from '@/api/hooks'
 import { ChoiceList } from '@/components/ChoiceList'
 import { LoadError } from '@/components/LoadError'
@@ -193,7 +193,7 @@ function initialBasics(
   if (draft) {
     return {
       name: draft.name,
-      scope: draft.scope === 'personal' ? 'personal' : 'shared',
+      scope: draft.scope,
       target: {
         projectId: draft.project_id ?? '',
         levelRank: draft.level_rank ?? 0,
@@ -510,10 +510,16 @@ function BasicsStep({
 }) {
   const { t } = useTranslation('sources')
   const place = useSourceProject()
-  const scopes = creatableScopes(workspace)
+  const companySpace = workspace.kind === 'company'
+  const instanceAdmin = Boolean(useMe().data?.user.is_instance_admin)
+  // An instance admin who administers this workspace may make it the fallback of a source
+  // for the whole instance.
+  const scopes: ConnectionScope[] = [
+    ...creatableScopes(workspace),
+    ...(instanceAdmin && companySpace && isAdminRole(workspace.role) ? ['instance' as const] : []),
+  ]
   const [error, setError] = useState(false)
   const sensitive = guideOf(connector.key)?.sensitive
-  const companySpace = workspace.kind === 'company'
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!value.name.trim()) {
@@ -574,15 +580,22 @@ function BasicsStep({
       ) : companySpace && !draft ? (
         <p className="text-sm text-fg-muted">{t('basics.personalOnly')}</p>
       ) : null}
-      <TargetFields
-        workspace={workspace}
-        projects={projects}
-        levels={levels}
-        value={value.target}
-        onChange={(target) => onChange({ ...value, target })}
-        canBePrivate={value.scope === 'personal'}
-        levelNote={sensitive ? t('basics.sensitive') : undefined}
-      />
+      {value.scope === 'instance' ? (
+        <p className="max-w-(--measure) text-sm text-fg-muted">
+          {t('basics.instanceFallback', { workspace: workspace.name })}
+        </p>
+      ) : null}
+      {value.scope === 'instance' ? null : (
+        <TargetFields
+          workspace={workspace}
+          projects={projects}
+          levels={levels}
+          value={value.target}
+          onChange={(target) => onChange({ ...value, target })}
+          canBePrivate={value.scope === 'personal'}
+          levelNote={sensitive ? t('basics.sensitive') : undefined}
+        />
+      )}
     </StepFrame>
   )
 }

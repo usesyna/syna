@@ -103,6 +103,11 @@ describe('access', () => {
     expect(canManage(mine, { ...viewer, userId: 'u2', role: 'owner' })).toBe(false)
   })
 
+  it('lets the instance admins who receive an instance connection manage it', () => {
+    const instance = connection({ scope: 'instance', project_id: null, level_rank: null })
+    expect(canManage(instance, { kind: 'company', userId: 'u1', role: 'viewer' })).toBe(true)
+  })
+
   it('offers the kinds of connection a role may create', () => {
     expect(creatableScopes({ role: 'owner', kind: 'company' })).toEqual(['shared', 'personal'])
     expect(creatableScopes({ role: 'editor', kind: 'company' })).toEqual(['personal'])

@@ -10,10 +10,12 @@ interface Viewer {
 
 /**
  * Shared connections are managed by workspace admins; a personal one by its
- * owner, while they can still edit. Others may see a shared connection (the
+ * owner, while they can still edit; an instance one by the instance admins who see it. Others may see a shared connection (the
  * editors of its project) but not change it.
  */
 export function canManage(connection: Connection, viewer: Viewer): boolean {
+  // Only instance admins, in a browser session, ever receive an instance connection.
+  if (connection.scope === 'instance') return true
   if (connection.scope === 'personal') {
     return connection.owner_id === viewer.userId && viewer.role !== 'viewer'
   }

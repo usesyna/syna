@@ -195,9 +195,12 @@
       "shared": "Il workspace",
       "sharedHelp": "La gestiscono gli admin; ciò che importa segue il progetto e il livello qui sotto.",
       "personal": "Solo per me",
-      "personalHelp": "La gestisci tu con le tue credenziali. Si ferma se lasci il workspace."
+      "personalHelp": "La gestisci tu con le tue credenziali. Si ferma se lasci il workspace.",
+      "instance": "Tutto il server",
+      "instanceHelp": "La gestiscono solo gli amministratori del server. Le regole mandano ogni elemento in uno spazio e un progetto; quello che nessuna prende aspetta, da smistare, in questo spazio."
     },
     "personalOnly": "Come editor puoi collegare fonti personali: le gestisci con le tue credenziali.",
+    "instanceFallback": "{{workspace}} è il suo spazio di riserva: finché non scrivi le regole, e ogni volta che nessuna prende un elemento, gli elementi aspettano lì, da smistare, per i suoi proprietari e admin. Non entrano in memoria finché qualcuno non li mette in un progetto.",
     "sensitive": "Le riunioni contengono spesso più di quanto qualcuno scriverebbe, quindi ti suggeriamo un livello più alto.",
     "draftNote": "Salvata come bozza: puoi uscire e riprendere più tardi."
   },
@@ -293,7 +296,9 @@
     "change": "Cambia {{what}}",
     "changeShort": "Cambia",
     "start": "Avvia l'importazione",
-    "fix": "Torna alle impostazioni"
+    "fix": "Torna alle impostazioni",
+    "fallback": "Nessuno legge quello che importa finché una regola o una persona non lo mette in un progetto: prima gli elementi aspettano, da smistare.",
+    "toSort": "Da smistare, in {{workspace}}"
   },
   "audience": {
     "total_one": "{{formatted}} persona potrà leggere ciò che questa fonte importa.",
