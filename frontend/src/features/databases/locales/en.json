@@ -183,7 +183,9 @@
     "missingPropertiesLabel": "Missing properties",
     "missingProperties": "This view’s settings refer to properties that are no longer available.",
     "repair": "Remove missing references",
-    "repaired": "Missing references removed from the view."
+    "repaired": "Missing references removed from the view.",
+    "forThisPage": "A view for this page only",
+    "useDatabaseViews": "Use the database's views"
   },
   "toolbar": {
     "label": "View options",

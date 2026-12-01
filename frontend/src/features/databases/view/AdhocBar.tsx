@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, TriangleAlert, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
-import { useDatabaseContext } from '../context'
+import { useCanEditView, useDatabaseContext } from '../context'
 import { countLeaves, filterNeedsRepair } from '../model/filters'
 import { hasIncompleteRepair, isAdhocEmpty, needsFilterReview } from '../model/viewState'
 import { useViewControls } from '../viewContext'
@@ -12,7 +12,8 @@ import { useViewControls } from '../viewContext'
  */
 export function AdhocBar() {
   const { t } = useTranslation('databases')
-  const { canEdit, database } = useDatabaseContext()
+  const { database } = useDatabaseContext()
+  const canEdit = useCanEditView()
   const controls = useViewControls()
   const { adhoc, config } = controls
   const nameOf = (id: string) => database.properties.find((prop) => prop.id === id)?.name ?? '?'

@@ -73,8 +73,8 @@
     "databaseTitle": "Show a view of a database",
     "databaseLead": "Pick a database you can read. Its rows stay in the database: the page only shows them.",
     "noDatabases": "There are no databases you can read yet.",
-    "viewLead": "Pick the view to show, or start a new one.",
-    "newView": "New table view",
+    "viewLead": "Pick one of the database's views, or start one that belongs to this page.",
+    "newView": "New view for this page",
     "newViewFailed": "The view couldn't be created",
     "back": "All databases"
   },

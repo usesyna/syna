@@ -30,7 +30,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover
 import { cn } from '@/lib/cn'
 import { useSearchParams } from 'react-router'
 import { TypeIcon } from '../components/look'
-import { useDatabaseContext } from '../context'
+import { useCanEditView, useDatabaseContext } from '../context'
 import { countLeaves } from '../model/filters'
 import {
   DATE_TYPES,
@@ -65,6 +65,7 @@ export function Toolbar({
 } = {}) {
   const { t } = useTranslation('databases')
   const { canEdit } = useDatabaseContext()
+  const canEditView = useCanEditView()
   const controls = useViewControls()
   const { config, view } = controls
   const { filterOpen, setFilterOpen } = controls
@@ -96,7 +97,7 @@ export function Toolbar({
         </PopoverTrigger>
         <PopoverContent align="start" className="w-[min(44rem,calc(100vw-1rem))]">
           <FilterBuilder filter={config.filter} onChange={controls.setFilter} />
-          {canEdit && needsFilterReview(controls.adhoc) ? (
+          {canEditView && needsFilterReview(controls.adhoc) ? (
             <Button
               size="sm"
               variant="secondary"
@@ -132,7 +133,7 @@ export function Toolbar({
         <GroupMenu />
       ) : null}
       {view.layout === 'chart' ? (
-        canEdit && chartSettings ? (
+        canEditView && chartSettings ? (
           <Button
             size="sm"
             variant="ghost"
@@ -400,7 +401,8 @@ function GroupMenu() {
 
 function PropertiesMenu() {
   const { t } = useTranslation('databases')
-  const { database, canEdit, actions } = useDatabaseContext()
+  const { database, actions } = useDatabaseContext()
+  const canEdit = useCanEditView()
   const controls = useViewControls()
   const { visible } = controls
   if (!canEdit) return null
@@ -504,7 +506,8 @@ function PropertiesMenu() {
 
 function SettingsMenu() {
   const { t } = useTranslation('databases')
-  const { database, canEdit, actions } = useDatabaseContext()
+  const { database, actions } = useDatabaseContext()
+  const canEdit = useCanEditView()
   const controls = useViewControls()
   const { view, saved } = controls
   const [open, setOpen] = useState(false)

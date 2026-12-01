@@ -3,12 +3,13 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { useAnnounce } from '../components/Announcer'
-import { useDatabaseContext } from '../context'
+import { useCanEditView, useDatabaseContext } from '../context'
 import { useViewControls } from '../viewContext'
 
 export function ViewRepairNotice() {
   const { t } = useTranslation('databases')
-  const { canEdit, actions } = useDatabaseContext()
+  const { actions } = useDatabaseContext()
+  const canEdit = useCanEditView()
   const { view } = useViewControls()
   const announce = useAnnounce()
   const [repairing, setRepairing] = useState(false)

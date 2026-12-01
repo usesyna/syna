@@ -379,7 +379,7 @@ function WhiteboardPicker({
   )
 }
 
-/** A database this person can read, then one of its views or a new one. */
+/** A database this person can read, then one of its views or a new one for this page. */
 function DatabasePicker({
   onClose,
   onPick,
@@ -399,23 +399,26 @@ function DatabasePicker({
   const database = useDatabase(chosen ?? undefined)
   const [creating, setCreating] = useState(false)
 
+  const pageId = host.references?.pageId
   if (chosen) {
     const views = database.data?.views ?? []
+    // The new view belongs to the page: it stays out of the database's own views.
     const newView = async () => {
-      if (!database.data) return
+      if (!database.data || !pageId) return
       setCreating(true)
       try {
         const view = await unwrap(
           api.POST('/api/v1/databases/{database_id}/views', {
             params: { path: { database_id: database.data.id } },
             body: {
-              name: tDb('layouts.table'),
+              name: database.data.title || tDb('layouts.table'),
               layout: 'table',
               config: initialConfig('table', database.data) as Record<string, unknown>,
+              page_id: pageId,
             },
           }),
         )
-        void queryClient.invalidateQueries({ queryKey: databaseKeys.detail(database.data.id) })
+        queryClient.setQueryData(databaseKeys.blockView(view.id), view)
         onPick(database.data.id, view.id)
       } catch (error) {
         notify({
@@ -457,7 +460,7 @@ function DatabasePicker({
                   />
                 )
               })}
-            {database.data && database.data.role !== 'viewer' ? (
+            {database.data && pageId ? (
               <div
                 className={cn('mt-1 border-t border-glass-divider pt-1', creating && 'opacity-60')}
               >

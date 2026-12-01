@@ -1,10 +1,12 @@
 /*
  * A database shown in a page (layout in backend pages/document.py): a
- * `databaseView` block that keeps the database's id and one of its views. It
- * draws the same view components as the database's own page, with the view's
- * unsaved filter and the open row kept per block instead of in the address.
+ * `databaseView` block that keeps the database's id and one of its views, or a
+ * view of its own that belongs to the page. It draws the same view components as
+ * the database's own page, with the view's unsaved filter and the open row kept
+ * per block instead of in the address.
  */
 import { createReactBlockSpec } from '@blocknote/react'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,7 +18,7 @@ import type { Project, Workspace } from '@/api/hooks'
 import { IconButton } from '@/components/ui/Button'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { databaseKeys } from '@/features/databases/api'
+import { databaseKeys, useBlockView } from '@/features/databases/api'
 import { Announcer } from '@/features/databases/components/Announcer'
 import { DatabaseContext, databaseUndoScope } from '@/features/databases/context'
 import type { DatabaseContextValue } from '@/features/databases/context'
@@ -29,6 +31,7 @@ import type {
   Property,
   Row,
   Sort,
+  View,
   ViewConfig,
 } from '@/features/databases/model/types'
 import { personNameLookup } from '@/features/databases/model/values'
@@ -125,6 +128,10 @@ interface EmbedProps {
   editable: boolean
   onViewChange: (viewId: string) => void
   onRemove: () => void
+  /** The page the block is in: the owner of the block's own view. */
+  pageId?: string
+  /** The block's own view, when it shows one. */
+  ownView?: View
 }
 
 function DatabaseEmbed(props: EmbedProps) {
@@ -149,10 +156,26 @@ function DatabaseEmbed(props: EmbedProps) {
     if (state === 'available' && !listed) expectReference?.(databaseId)
   }, [databaseId, expectReference, listed, state])
   const project = projects.data?.find((item) => item.id === database.data?.project_id)
+  // A view that is not among the database's is the block's own, read on its own.
+  const pageId = host.references?.pageId
+  const wantsOwn =
+    database.data !== undefined &&
+    Boolean(props.viewId && pageId) &&
+    !database.data.views.some((view) => view.id === props.viewId)
+  const ownQuery = useBlockView(props.viewId, near && wantsOwn)
+  const ownView =
+    wantsOwn && ownQuery.data?.database_id === databaseId && ownQuery.data.page_id === pageId
+      ? ownQuery.data
+      : undefined
 
   let body
   // Not read before it comes near: many blocks on a page don't load all at once.
-  if (!near || state === 'loading' || (state === 'available' && !project)) {
+  if (
+    !near ||
+    state === 'loading' ||
+    (state === 'available' && !project) ||
+    (wantsOwn && ownQuery.isLoading)
+  ) {
     body = <EmbedSkeleton />
   } else if (state === 'restricted') {
     body = <Restricted />
@@ -185,6 +208,8 @@ function DatabaseEmbed(props: EmbedProps) {
     body = (
       <EmbeddedView
         {...props}
+        pageId={pageId}
+        ownView={ownView}
         workspace={host.workspace!}
         project={project!}
         database={database.data!}
@@ -233,6 +258,8 @@ function noteSeen(): boolean {
 export function EmbeddedView({
   blockId,
   viewId: savedViewId,
+  pageId,
+  ownView,
   workspace,
   project,
   database,
@@ -247,6 +274,8 @@ export function EmbeddedView({
   const { t, i18n } = useTranslation('embeds')
   const { t: tDb } = useTranslation('databases')
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const notify = useToast()
   const me = useMe().data!.user
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const baseActions = useDatabaseActions(database)
@@ -270,6 +299,7 @@ export function EmbeddedView({
   const [filterOpen, setFilterOpen] = useState(false)
 
   // The first change to a view's settings from a page says it is the same view everywhere.
+  const ownId = ownView?.id
   const noteChange = useCallback(() => {
     if (noteSeen()) return
     try {
@@ -283,11 +313,12 @@ export function EmbeddedView({
     () => ({
       ...baseActions,
       updateView: (...args: Parameters<typeof baseActions.updateView>) => {
-        noteChange()
+        // The block's own view is not shown anywhere else.
+        if (args[0] !== ownId) noteChange()
         return baseActions.updateView(...args)
       },
     }),
-    [baseActions, noteChange],
+    [baseActions, noteChange, ownId],
   )
 
   // --- People, as the database's page knows them ----------------------------------
@@ -316,7 +347,13 @@ export function EmbeddedView({
 
   const views = database.views
   const wanted = ui.viewId ?? savedViewId
-  const view = views.find((item) => item.id === wanted) ?? views[0]!
+  const view =
+    (ownView?.id === wanted ? ownView : undefined) ??
+    views.find((item) => item.id === wanted) ??
+    views[0]!
+  // The block's own view is changed by the editors of the page, the others as the database.
+  const own = Boolean(view.page_id)
+  const canEditView = own ? canEditPage && database.trashed_at === null : canEdit
   const saved = useMemo(() => viewConfig(view), [view])
   const draftContext = useMemo(
     () => ({
@@ -356,7 +393,7 @@ export function EmbeddedView({
       setUi({ adhoc: latest.current })
     }
     const saveConfig = (patch: Partial<ViewConfig>) => {
-      if (!canEdit) return
+      if (!canEditView) return
       return actions.updateView(view.id, {
         config: patch,
         ...(patch.filter !== undefined
@@ -421,7 +458,7 @@ export function EmbeddedView({
     spec,
     visible,
     search,
-    canEdit,
+    canEditView,
     actions,
     database.properties,
     draftContext,
@@ -506,6 +543,7 @@ export function EmbeddedView({
       project,
       database,
       canEdit,
+      canEditView,
       actions,
       me: { id: me.id, name: me.name },
       members: memberList,
@@ -519,6 +557,7 @@ export function EmbeddedView({
       project,
       database,
       canEdit,
+      canEditView,
       actions,
       me.id,
       me.name,
@@ -543,9 +582,33 @@ export function EmbeddedView({
     }
   }
 
+  // A view of the block alone, from the view shown with its unsaved changes.
+  const newOwnView = async () => {
+    if (!pageId) return
+    const changes = adhocPatch(saved, latest.current || null, draftContext) ?? {}
+    try {
+      const created = await unwrap(
+        api.POST('/api/v1/databases/{database_id}/views', {
+          params: { path: { database_id: database.id } },
+          body: {
+            name: view.name,
+            layout: view.layout,
+            config: { ...view.config, ...changes } as Record<string, unknown>,
+            page_id: pageId,
+          },
+        }),
+      )
+      queryClient.setQueryData(databaseKeys.blockView(created.id), created)
+      selectView(created.id)
+    } catch (error) {
+      notify({ tone: 'error', title: t('picker.newViewFailed'), description: errorMessage(error) })
+    }
+  }
+  const mayOwnView = canEditPage && Boolean(pageId) && database.trashed_at === null
+
   const href = pagePaths.page(workspace.slug, project.slug, database.id)
   const title = database.title || tDb('untitled')
-  const chartSettingsOpen = canEdit && chartSettingsView === view.id
+  const chartSettingsOpen = canEditView && chartSettingsView === view.id
 
   return (
     <DatabaseContext.Provider value={context}>
@@ -558,7 +621,7 @@ export function EmbeddedView({
           >
             <div className="flex min-h-8 items-center gap-2">
               <PageIcon kind="database" icon={database.icon} className="text-fg-subtle" />
-              {canEdit ? (
+              {canEditView ? (
                 <EmbedTitle
                   key={view.id}
                   name={view.name}
@@ -582,7 +645,14 @@ export function EmbeddedView({
                 <ArrowUpRight aria-hidden className={iconSm} />
               </Link>
             </div>
-            <ViewTabs view={view} onSelect={selectView} />
+            <ViewTabs
+              view={view}
+              onSelect={selectView}
+              onNewOwnView={
+                mayOwnView && view.layout !== 'form' ? () => void newOwnView() : undefined
+              }
+              onLeaveOwnView={mayOwnView ? () => selectView(views[0]!.id) : undefined}
+            />
             {view.layout !== 'form' && (
               <>
                 <Toolbar

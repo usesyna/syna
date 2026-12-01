@@ -9,6 +9,7 @@ const { state, updateView } = vi.hoisted(() => ({
 
 vi.mock('../context', () => ({
   useDatabaseContext: () => ({ canEdit: state.canEdit, actions: { updateView } }),
+  useCanEditView: () => state.canEdit,
 }))
 
 vi.mock('../viewContext', () => ({

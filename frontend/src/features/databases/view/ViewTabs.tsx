@@ -2,6 +2,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  FileText,
+  Layers,
   PencilLine,
   Plus,
   Trash2,
@@ -20,16 +22,33 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { cn } from '@/lib/cn'
 import { useAnnounce } from '../components/Announcer'
-import { useDatabaseContext } from '../context'
+import { useCanEditView, useDatabaseContext } from '../context'
 import type { Layout, View } from '../model/types'
 import { initialConfig, LAYOUT_ICONS, LAYOUTS } from './layouts'
 
-/** The views of the database as tabs: switch, add, rename, duplicate, reorder, delete. */
-export function ViewTabs({ view, onSelect }: { view: View; onSelect: (id: string) => void }) {
+/**
+ * The views of the database as tabs: switch, add, rename, duplicate, reorder, delete. The view
+ * of a block in a page stands alone: it is renamed, or left for the database's views.
+ */
+export function ViewTabs({
+  view,
+  onSelect,
+  onNewOwnView,
+  onLeaveOwnView,
+}: {
+  view: View
+  onSelect: (id: string) => void
+  /** Makes a view that belongs to the page from the view shown. */
+  onNewOwnView?: () => void
+  /** Goes back from the page's own view to the database's views. */
+  onLeaveOwnView?: () => void
+}) {
   const { t } = useTranslation('databases')
   const { database, canEdit, actions } = useDatabaseContext()
+  const canEditView = useCanEditView()
   const announce = useAnnounce()
-  const views = database.views
+  const own = Boolean(view.page_id)
+  const views = own ? [view] : database.views
   const [renaming, setRenaming] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [dragging, setDragging] = useState<string | null>(null)
@@ -104,7 +123,7 @@ export function ViewTabs({ view, onSelect }: { view: View; onSelect: (id: string
               role="tab"
               aria-selected={active}
               tabIndex={active ? 0 : -1}
-              draggable={canEdit}
+              draggable={canEdit && !own}
               onDragStart={(event) => {
                 setDragging(item.id)
                 event.dataTransfer.effectAllowed = 'move'
@@ -152,11 +171,33 @@ export function ViewTabs({ view, onSelect }: { view: View; onSelect: (id: string
               ) : null}
             </button>
           )
-          if (!canEdit || !active)
+          if (!(own ? canEditView : canEdit) || !active)
             return (
               <span key={item.id} className="contents">
                 {tab}
               </span>
+            )
+          if (own)
+            return (
+              <DropdownMenu key={item.id}>
+                <DropdownMenuTrigger asChild>{tab}</DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuItem
+                    icon={<PencilLine aria-hidden />}
+                    onSelect={() => setRenaming(item.id)}
+                  >
+                    {t('view.rename')}
+                  </DropdownMenuItem>
+                  {onLeaveOwnView ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem icon={<Layers aria-hidden />} onSelect={onLeaveOwnView}>
+                        {t('view.useDatabaseViews')}
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
             )
           const index = views.findIndex((other) => other.id === item.id)
           return (
@@ -205,7 +246,7 @@ export function ViewTabs({ view, onSelect }: { view: View; onSelect: (id: string
           )
         })}
       </div>
-      {canEdit ? (
+      {!own && (canEdit || onNewOwnView) ? (
         <Popover open={adding} onOpenChange={setAdding}>
           <PopoverTrigger asChild>
             <button
@@ -217,29 +258,51 @@ export function ViewTabs({ view, onSelect }: { view: View; onSelect: (id: string
             </button>
           </PopoverTrigger>
           <PopoverContent className="w-56 p-1" align="start">
-            <p className="px-2 pt-1 pb-1.5 text-xs font-semibold text-fg-subtle">
-              {t('view.addLead')}
-            </p>
-            {LAYOUTS.map((layout) => {
-              const Icon = LAYOUT_ICONS[layout]
-              return (
+            {canEdit ? (
+              <>
+                <p className="px-2 pt-1 pb-1.5 text-xs font-semibold text-fg-subtle">
+                  {t('view.addLead')}
+                </p>
+                {LAYOUTS.map((layout) => {
+                  const Icon = LAYOUT_ICONS[layout]
+                  return (
+                    <button
+                      key={layout}
+                      type="button"
+                      onClick={() => void create(layout)}
+                      className={addClasses}
+                    >
+                      <Icon aria-hidden className="size-4 text-fg-subtle" />
+                      {t(`layouts.${layout}`)}
+                    </button>
+                  )
+                })}
+              </>
+            ) : null}
+            {onNewOwnView ? (
+              <div className={cn(canEdit && 'mt-1 border-t border-glass-divider pt-1')}>
                 <button
-                  key={layout}
                   type="button"
-                  onClick={() => void create(layout)}
-                  className="flex h-(--row-height) w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-glass-hover focus-visible:bg-glass-hover focus-visible:outline-none"
+                  onClick={() => {
+                    setAdding(false)
+                    onNewOwnView()
+                  }}
+                  className={addClasses}
                 >
-                  <Icon aria-hidden className="size-4 text-fg-subtle" />
-                  {t(`layouts.${layout}`)}
+                  <FileText aria-hidden className="size-4 text-fg-subtle" />
+                  {t('view.forThisPage')}
                 </button>
-              )
-            })}
+              </div>
+            ) : null}
           </PopoverContent>
         </Popover>
       ) : null}
     </div>
   )
 }
+
+const addClasses =
+  'flex h-(--row-height) w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-glass-hover focus-visible:bg-glass-hover focus-visible:outline-none'
 
 function RenameTab({ view, onDone }: { view: View; onDone: (name: string) => void }) {
   const { t } = useTranslation('databases')

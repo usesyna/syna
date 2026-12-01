@@ -9,7 +9,7 @@ import type { Project, Workspace } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { databaseKeys } from '@/features/databases/api'
 import { DatabaseScreen } from '@/features/databases/DatabaseScreen'
-import type { Database, QueryResult, Row } from '@/features/databases/model/types'
+import type { Database, QueryResult, Row, View } from '@/features/databases/model/types'
 import type { PageOut } from '@/features/pages/api'
 import { peopleKeys } from '@/features/people/api'
 import i18n from '@/i18n'
@@ -58,10 +58,17 @@ function setup(
     failPage = false,
     role = 'guest',
     configure,
+    own,
+    onViewChange = () => {},
+    canEditPage = Boolean(own),
   }: {
     failPage?: boolean
     role?: Database['role']
     configure?: (client: QueryClient, database: Database, workspace: Workspace) => void
+    /** The block shows a view of its own, in a page its reader may edit. */
+    own?: View
+    onViewChange?: (viewId: string) => void
+    canEditPage?: boolean
   } = {},
 ) {
   const workspace = { id: 'workspace', slug: 'workspace', kind: 'personal' } as Workspace
@@ -109,6 +116,7 @@ function setup(
         config: { ...(all && { row_limit: null }), ...(grouped && { group_by: 'stage' }) },
         filter_revision: 0,
         has_missing_properties: false,
+        page_id: null,
         created_at: date,
         updated_at: date,
       },
@@ -156,15 +164,17 @@ function setup(
             <TooltipProvider>
               {embedded ? (
                 <EmbeddedView
-                  blockId="block"
+                  blockId={own ? 'own-block' : 'block'}
                   databaseId={database.id}
-                  viewId="view"
+                  viewId={own?.id ?? 'view'}
+                  pageId="page"
+                  ownView={own}
                   database={database}
                   workspace={workspace}
                   project={project}
-                  canEditPage={false}
-                  editable={false}
-                  onViewChange={() => {}}
+                  canEditPage={canEditPage}
+                  editable={canEditPage}
+                  onViewChange={onViewChange}
                   onRemove={() => {}}
                 />
               ) : (
@@ -292,6 +302,64 @@ it('renames the active view from the embed heading', async () => {
   expect(patch).toHaveBeenCalledExactlyOnceWith('/api/v1/database-views/{view_id}', {
     params: { path: { view_id: 'view' } },
     body: { name: 'Backlog' },
+  })
+})
+
+const ownView: View = {
+  id: 'own',
+  name: 'This page',
+  layout: 'list',
+  database_id: 'db',
+  position: 0,
+  config: {},
+  filter_revision: 0,
+  has_missing_properties: false,
+  page_id: 'page',
+  created_at: date,
+  updated_at: date,
+}
+
+it('shows the own view of the block alone and lets the editors of the page change it', async () => {
+  const onViewChange = vi.fn()
+  setup(true, 'list', false, false, { own: ownView, onViewChange })
+  patch.mockResolvedValue({ data: { ...ownView, name: 'Mine' }, response: { ok: true } })
+  // Its name heads the block, and it is the only tab: the database's views stay apart.
+  const heading = screen.getByRole('textbox', { name: 'View name' })
+  expect(heading).toHaveValue('This page')
+  expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['This page'])
+  const user = userEvent.setup()
+  await user.clear(heading)
+  await user.type(heading, 'Mine{Enter}')
+  // Saved to the block's own view, although the reader cannot change the database's views.
+  expect(patch).toHaveBeenCalledExactlyOnceWith('/api/v1/database-views/{view_id}', {
+    params: { path: { view_id: 'own' } },
+    body: { name: 'Mine' },
+  })
+  expect(screen.queryByText(/same view as on the database's page/)).toBeNull()
+
+  await user.click(screen.getByRole('tab', { name: 'This page' }))
+  await user.click(await screen.findByRole('menuitem', { name: "Use the database's views" }))
+  expect(onViewChange).toHaveBeenCalledExactlyOnceWith('view')
+})
+
+it('makes a view of the block alone from a view of the database', async () => {
+  const onViewChange = vi.fn()
+  setup(true, 'list', false, false, { onViewChange, canEditPage: true })
+  const query = post.getMockImplementation()!
+  post.mockImplementation((path: string, init: never) =>
+    path === '/api/v1/databases/{database_id}/views'
+      ? Promise.resolve({ data: { ...ownView, id: 'new' }, response: { ok: true } })
+      : query(path, init),
+  )
+  const user = userEvent.setup()
+  // The reader cannot add views to the database, only one for this page.
+  await user.click(screen.getByRole('button', { name: 'Add a view' }))
+  expect(screen.queryByRole('button', { name: 'Table' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'A view for this page only' }))
+  await waitFor(() => expect(onViewChange).toHaveBeenCalledExactlyOnceWith('new'))
+  expect(post).toHaveBeenCalledWith('/api/v1/databases/{database_id}/views', {
+    params: { path: { database_id: 'db' } },
+    body: { name: 'Items', layout: 'list', config: {}, page_id: 'page' },
   })
 })
 

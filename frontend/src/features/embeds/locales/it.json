@@ -73,8 +73,8 @@
     "databaseTitle": "Mostra una vista di un database",
     "databaseLead": "Scegli un database che puoi leggere. Le righe restano nel database: la pagina le mostra soltanto.",
     "noDatabases": "Non ci sono ancora database che puoi leggere.",
-    "viewLead": "Scegli la vista da mostrare, oppure creane una nuova.",
-    "newView": "Nuova vista a tabella",
+    "viewLead": "Scegli una vista del database, oppure creane una che appartiene a questa pagina.",
+    "newView": "Nuova vista per questa pagina",
     "newViewFailed": "Non è stato possibile creare la vista",
     "back": "Tutti i database"
   },

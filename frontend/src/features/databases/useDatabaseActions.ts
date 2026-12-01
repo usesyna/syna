@@ -441,17 +441,25 @@ export function useDatabaseActions(database: Database) {
 
     // --- Views -----------------------------------------------------------------
 
+    // The view of a block in a page is not among the database's views: it has its own entry.
+    const findView = (viewId: string) =>
+      current()?.views.find((view) => view.id === viewId) ??
+      queryClient.getQueryData<View>(databaseKeys.blockView(viewId))
     const setView = (view: View, position?: number) =>
-      setDetail((db) => ({
-        ...db,
-        views: db.views.some((item) => item.id === view.id)
-          ? db.views.map((item) =>
-              item.id === view.id && item.filter_revision <= view.filter_revision ? view : item,
-            )
-          : position === undefined
-            ? db.views
-            : [...db.views.slice(0, position), view, ...db.views.slice(position)],
-      }))
+      view.page_id
+        ? queryClient.setQueryData<View>(databaseKeys.blockView(view.id), (item) =>
+            item && item.filter_revision > view.filter_revision ? item : view,
+          )
+        : setDetail((db) => ({
+            ...db,
+            views: db.views.some((item) => item.id === view.id)
+              ? db.views.map((item) =>
+                  item.id === view.id && item.filter_revision <= view.filter_revision ? view : item,
+                )
+              : position === undefined
+                ? db.views
+                : [...db.views.slice(0, position), view, ...db.views.slice(position)],
+          }))
 
     async function createView(
       name: string,
@@ -496,7 +504,7 @@ export function useDatabaseActions(database: Database) {
     async function updateView(viewId: string, body: ViewPatch): Promise<View | null> {
       const savesFilter = body.config?.filter !== undefined
       if (savesFilter && isFilterSavePending(viewId)) return null
-      const before = current()?.views.find((view) => view.id === viewId)
+      const before = findView(viewId)
       if (
         before &&
         !savesFilter &&
@@ -533,7 +541,7 @@ export function useDatabaseActions(database: Database) {
         return view
       } catch (error) {
         if (before && body.config?.row_open) {
-          const currentView = current()?.views.find((view) => view.id === viewId)
+          const currentView = findView(viewId)
           if (currentView?.config.row_open === body.config.row_open) {
             setView({
               ...currentView,

@@ -183,7 +183,9 @@
     "missingPropertiesLabel": "Proprietà mancanti",
     "missingProperties": "Le impostazioni di questa vista fanno riferimento a proprietà non più disponibili.",
     "repair": "Rimuovi i riferimenti mancanti",
-    "repaired": "Riferimenti mancanti rimossi dalla vista."
+    "repaired": "Riferimenti mancanti rimossi dalla vista.",
+    "forThisPage": "Una vista solo per questa pagina",
+    "useDatabaseViews": "Usa le viste del database"
   },
   "toolbar": {
     "label": "Opzioni della vista",

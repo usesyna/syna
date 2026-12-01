@@ -26,6 +26,7 @@ import type {
   QueryResult,
   Row,
   RowDetail,
+  View,
 } from './model/types'
 import type { QuerySpec } from './model/viewState'
 import { cellValue } from './model/values'
@@ -45,6 +46,8 @@ export const databaseKeys = {
   filterSave: (databaseId: string) => ['databases', databaseId, 'filterSave'] as const,
   picker: (databaseId: string, search: string) =>
     ['databases', databaseId, 'picker', search] as const,
+  /** The view of a database block in a page: not among the database's own views. */
+  blockView: (viewId: string) => ['databases', 'block-view', viewId] as const,
 }
 
 export function databaseQueryOptions(databaseId: string, { prefetch = false } = {}) {
@@ -65,6 +68,23 @@ export function useDatabase(databaseId: string | undefined) {
   return useQuery({
     ...databaseQueryOptions(databaseId ?? ''),
     enabled: Boolean(databaseId),
+  })
+}
+
+/** The view of a database block in a page, kept apart from the database's own views. */
+export function useBlockView(viewId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: databaseKeys.blockView(viewId),
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.GET('/api/v1/database-views/{view_id}', {
+          params: { path: { view_id: viewId } },
+          signal,
+        }),
+      ),
+    enabled: enabled && Boolean(viewId),
+    retry: false,
+    staleTime: 15_000,
   })
 }
 
@@ -129,6 +149,15 @@ async function refreshViewOnRevision<T extends { filter_revision?: number | null
     ?.views.find((item) => item.id === spec.view_id)
   if (view && result.filter_revision != null && result.filter_revision > view.filter_revision) {
     void queryClient.invalidateQueries({ queryKey: detailKey }, { cancelRefetch: false })
+  }
+  const own = spec.view_id
+    ? queryClient.getQueryData<View>(databaseKeys.blockView(spec.view_id))
+    : undefined
+  if (own && result.filter_revision != null && result.filter_revision > own.filter_revision) {
+    void queryClient.invalidateQueries(
+      { queryKey: databaseKeys.blockView(own.id) },
+      { cancelRefetch: false },
+    )
   }
   return result
 }
@@ -562,7 +591,14 @@ export function refreshCalculations(queryClient: QueryClient, databaseId: string
 }
 
 export function invalidateDatabase(queryClient: QueryClient, databaseId: string): Promise<void> {
-  return queryClient.invalidateQueries({ queryKey: databaseKeys.detail(databaseId) })
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: databaseKeys.detail(databaseId) }),
+    // The views of blocks in pages follow the schema like the database's own.
+    queryClient.invalidateQueries({
+      queryKey: ['databases', 'block-view'],
+      predicate: (query) => (query.state.data as View | undefined)?.database_id === databaseId,
+    }),
+  ]).then(() => undefined)
 }
 
 // --- Row writes ----------------------------------------------------------------
