@@ -81,7 +81,7 @@
     "sourceExample": "source:jira",
     "source": "Solo ciò che arriva da una fonte",
     "dateExample": "date:month",
-    "date": "Solo ultima settimana, mese o anno",
+    "date": "Solo l'ultima settimana, l'ultimo mese o l'ultimo anno",
     "verifiedExample": "verified:yes",
     "verified": "Solo fatti verificati"
   },
