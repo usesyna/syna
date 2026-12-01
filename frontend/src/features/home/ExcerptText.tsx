@@ -5,14 +5,35 @@ import { usePage } from '@/features/pages/api'
 // References as messages write them (backend messaging/references.py).
 const REFERENCE =
   /\[\[(?:(user|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here|syna))\]\]/g
-// A reference the excerpt cut in two at its end.
-const CUT_REFERENCE = /\[\[[^\]]*\]?$/
+const KINDS = ['user:', 'channel:', 'page:', 'whiteboard:', 'memory:']
+const BROADCASTS = ['everyone]]', 'here]]', 'syna]]']
 
-/** The server leaves only pages this person can read in an excerpt: their titles are theirs. */
+/** The excerpt without a reference its end cut in two; other text with brackets stays. */
+function withoutCutReference(text: string): string {
+  const start = text.lastIndexOf('[[')
+  const rest = start < 0 ? '' : text.slice(start + 2)
+  const cut =
+    rest !== '' &&
+    !rest.includes(']]') &&
+    (KINDS.some(
+      (kind) =>
+        kind.startsWith(rest) ||
+        (rest.startsWith(kind) && /^[0-9a-fA-F-]{0,36}\]?$/.test(rest.slice(kind.length))),
+    ) ||
+      BROADCASTS.some((broadcast) => broadcast.startsWith(rest)))
+  return cut ? `${text.slice(0, start)}…` : text
+}
+
+/**
+ * The server leaves only pages this person can read in an excerpt: their titles are theirs.
+ * A page they can no longer open, or one in the trash, keeps no title from before.
+ */
 function PageTitle({ pageId }: { pageId: string }) {
   const { t } = useTranslation('home')
   const page = usePage(pageId)
-  return page.data ? page.data.title || t('recent.untitled') : t('excerpt.page')
+  return page.data && !page.isError && !page.data.trashed_at
+    ? page.data.title || t('recent.untitled')
+    : t('excerpt.page')
 }
 
 /**
@@ -21,7 +42,7 @@ function PageTitle({ pageId }: { pageId: string }) {
  */
 export function ExcerptText({ text }: { text: string }) {
   const { t } = useTranslation('home')
-  const body = text.replace(CUT_REFERENCE, '…')
+  const body = withoutCutReference(text)
   const parts: ReactNode[] = []
   let last = 0
   for (const match of body.matchAll(REFERENCE)) {

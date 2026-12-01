@@ -6,8 +6,12 @@ import { ExcerptText } from './ExcerptText'
 const PAGE = '349f36f8-1c2d-4e5f-8a9b-0c1d2e3f4a5b'
 const BOARD = '11111111-2222-4333-8444-555555555555'
 
+const lookup = vi.hoisted(() => ({ isError: false }))
 vi.mock('@/features/pages/api', () => ({
-  usePage: (id: string) => ({ data: id === PAGE ? { title: 'Launch plan' } : undefined }),
+  usePage: (id: string) => ({
+    data: id === PAGE ? { title: 'Launch plan', trashed_at: null } : undefined,
+    isError: lookup.isError,
+  }),
 }))
 
 it('reads page references as their titles and other references as words, never as codes', async () => {
@@ -21,6 +25,18 @@ it('reads page references as their titles and other references as words, never a
   rerender(<ExcerptText text={`Notes on [[page:${PAGE.slice(0, 12)}`} />)
   expect(container).toHaveTextContent('Notes on …')
   expect(container.textContent).not.toContain('[[')
+
+  // Brackets of ordinary prose are not a reference.
+  rerender(<ExcerptText text="Use [[ for links" />)
+  expect(container).toHaveTextContent('Use [[ for links')
+  rerender(<ExcerptText text="Ends with [[note" />)
+  expect(container).toHaveTextContent('Ends with [[note')
+
+  // Access lost since: the title seen before is not shown again.
+  lookup.isError = true
+  rerender(<ExcerptText text={`See [[page:${PAGE}]]`} />)
+  expect(container).toHaveTextContent('See a page')
+  lookup.isError = false
 
   await i18n.changeLanguage('it')
   rerender(<ExcerptText text={`Vedi [[whiteboard:${BOARD}]]`} />)
