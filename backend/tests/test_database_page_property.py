@@ -649,3 +649,26 @@ async def test_an_export_names_the_same_pages_for_an_importer_who_reads_more(
     rows = (await run_query(owner, target))["rows"]
     by_hand = next(row for row in rows if row["title"] == "By hand")
     assert [item["id"] for item in by_hand["values"][copied_key]] == [older["id"]]
+
+
+async def test_a_copy_takes_every_stored_link_past_what_one_chooses_at_a_time(
+    world: World,
+) -> None:
+    owner, editor = world.owner, world.editor
+    database = await create_database(owner, world.general, level_rank=0)
+    key = (await add_property(owner, database, "Docs", "page"))["id"]
+    hidden = [
+        (await page(owner, world.general, f"Minutes {index}", level_rank=20))["id"]
+        for index in range(100)
+    ]
+    handbook = await page(owner, world.general, "Handbook", level_rank=0)
+    row = await create_row(owner, database, "Launch", level_rank=0)
+    await update_row(owner, row, {key: hidden})
+    assert await write(editor, row, {key: [handbook["id"]]}) == 200
+    stored = [item["id"] for item in (await get_row(owner, row))["values"][key]]
+    assert len(stored) == 101
+
+    copied = await owner.client.post(f"/database-rows/{row['id']}/duplicate")
+    assert copied.status_code in (200, 201), copied.text
+    copy = await get_row(owner, {"id": copied.json()["id"]})
+    assert [item["id"] for item in copy["values"][key]] == stored

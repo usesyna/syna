@@ -112,9 +112,10 @@ _UNSET: Any = object()
 
 
 def clean_input(
-    schema: Schema, raw: Mapping[str, Any], *, skip_unknown: bool = False
+    schema: Schema, raw: Mapping[str, Any], *, skip_unknown: bool = False, stored: bool = False
 ) -> tuple[dict[str, Any], str | None]:
-    """Values written by a client, keyed by property id (or exact name), and the title if any."""
+    """Values written by a client, keyed by property id (or exact name), and the title if any.
+    With ``stored``, values already stored (see :func:`clean_value`)."""
     cleaned: dict[str, Any] = {}
     title = None
     for key, value in raw.items():
@@ -126,7 +127,7 @@ def clean_input(
         if prop.type is T.TITLE:
             title = clean_value(prop, value) if value is not None else ""
         else:
-            cleaned[prop.id] = clean_value(prop, value)
+            cleaned[prop.id] = clean_value(prop, value, stored=stored)
     return cleaned, title
 
 
@@ -846,12 +847,15 @@ async def create_row(
     author_id: uuid.UUID | None = None,
     public_form_submission: bool = False,
     apply_status_defaults: bool = True,
+    copied: bool = False,
 ) -> uuid.UUID:
     """Create a row; returns its id.
 
     ``values`` are keyed by property id (or exact name). A template gives the
     defaults for the title, icon, values and body; what is passed wins. The row
-    takes the level of the database unless a higher one is given.
+    takes the level of the database unless a higher one is given. ``copied`` values are
+    those stored in a row being copied: their links, checked again, are taken past the
+    limit of what one chooses at a time, like those a template gives.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
     if found.page.trashed_at is not None:
@@ -877,8 +881,8 @@ async def create_row(
                 template.values,
                 project_id=found.page.project_id,
             )
-            raw.update(clean_input(schema, shown, skip_unknown=True)[0])
-        cleaned, value_title = clean_input(schema, values or {})
+            raw.update(clean_input(schema, shown, skip_unknown=True, stored=True)[0])
+        cleaned, value_title = clean_input(schema, values or {}, stored=copied)
         return {**raw, **cleaned}, value_title
 
     # The title is known before the page exists; the values are checked again below.
@@ -1387,6 +1391,7 @@ async def duplicate_row(
         values=values,
         level_rank=level,
         after_id=found.id,
+        copied=True,
     )
     # Creating the copy locked the tree: the source as it is now decides.
     now = await get_row(session, principal, found.id, Role.EDITOR)

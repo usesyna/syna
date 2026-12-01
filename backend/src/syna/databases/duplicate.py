@@ -153,6 +153,7 @@ async def _copy_rows(
             values=values,
             level_rank=row_page.level_rank,
             full_width=row_page.full_width,
+            copied=True,
         )
         copy = await session.get_one(Page, row_id)
         copy.show_subpages = row_page.show_subpages

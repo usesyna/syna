@@ -423,10 +423,10 @@ def _option_id(prop: Property, value: Any) -> str:
     raise invalid(f"{prop.name}: unknown option {value!r}")
 
 
-def _id_list(prop: Property, value: Any, limit: int) -> list[str]:
+def _id_list(prop: Property, value: Any, limit: int | None) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise invalid(f"{prop.name}: expected a list of ids")
-    if len(value) > limit:
+    if limit is not None and len(value) > limit:
         raise invalid(f"{prop.name}: at most {limit} items")
     unique = list(dict.fromkeys(item.lower() for item in value))
     if not all(_UUID.fullmatch(item) for item in unique):
@@ -434,10 +434,12 @@ def _id_list(prop: Property, value: Any, limit: int) -> list[str]:
     return [str(uuid.UUID(item)) for item in unique]
 
 
-def clean_value(prop: Property, value: Any) -> Any:
+def clean_value(prop: Property, value: Any, *, stored: bool = False) -> Any:
     """The stored form of a value written by a client; ``None`` means empty.
 
-    Raises 422 with the name of the property when the value does not fit.
+    Raises 422 with the name of the property when the value does not fit. With ``stored``
+    the value is one already stored (a row or a template copied): its references are taken
+    however many, since a cell keeps those hidden from an editor on top of its choice.
     """
     kind = prop.type
     if kind in COMPUTED or kind in AUTOMATIC or kind in (T.SUB_PAGES, T.BUTTON):
@@ -494,6 +496,8 @@ def clean_value(prop: Property, value: Any) -> Any:
         if not isinstance(value, list) or len(value) > MAX_LIST:
             raise invalid(f"{prop.name}: expected a list of at most {MAX_LIST} options")
         return list(dict.fromkeys(_option_id(prop, item) for item in value))
+    if stored and kind in REFERENCE_TYPES:
+        return _id_list(prop, value, None)
     if kind is T.RELATION:
         return _id_list(prop, value, MAX_RELATIONS)
     return _id_list(prop, value, MAX_LIST)
