@@ -582,7 +582,7 @@ export function EmbeddedView({
     }
   }
 
-  // A view of the block alone, from the view shown with its unsaved changes.
+  // A view of the block alone, from the view shown as it is saved, with its unsaved changes.
   const newOwnView = async () => {
     if (!pageId) return
     const changes = adhocPatch(saved, latest.current || null, draftContext) ?? {}
@@ -593,8 +593,15 @@ export function EmbeddedView({
           body: {
             name: view.name,
             layout: view.layout,
-            config: { ...view.config, ...changes } as Record<string, unknown>,
+            config: changes as Record<string, unknown>,
             page_id: pageId,
+            source_view_id: view.id,
+            ...(changes.filter !== undefined
+              ? {
+                  filter_revision: draftContext.filterRevision,
+                  schema_version: draftContext.schemaVersion,
+                }
+              : {}),
           },
         }),
       )

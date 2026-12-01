@@ -359,7 +359,8 @@ it('makes a view of the block alone from a view of the database', async () => {
   await waitFor(() => expect(onViewChange).toHaveBeenCalledExactlyOnceWith('new'))
   expect(post).toHaveBeenCalledWith('/api/v1/databases/{database_id}/views', {
     params: { path: { database_id: 'db' } },
-    body: { name: 'Items', layout: 'list', config: {}, page_id: 'page' },
+    // Started from the view shown as it is saved: no settings sent back as new ones.
+    body: { name: 'Items', layout: 'list', config: {}, page_id: 'page', source_view_id: 'view' },
   })
 })
 
