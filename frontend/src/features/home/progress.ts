@@ -23,16 +23,20 @@ export function useProgress(userId: string, workspaceId: string, what: Progress)
 
 /**
  * Notes that the person got here: call it from the screen itself, so it counts on arrival from
- * any entry point and only once that screen has loaded (`when`).
+ * any entry point and only once that screen has loaded (`when`). A screen that lists several
+ * workspaces notes each one it showed.
  */
-export function useRecordProgress(workspaceId: string, what: Progress, when = true) {
+export function useRecordProgress(workspaceIds: string | string[], what: Progress, when = true) {
   const userId = useMe().data?.user.id
+  const ids = JSON.stringify([workspaceIds].flat())
   useEffect(() => {
     if (!when || !userId) return
     try {
-      localStorage.setItem(key(userId, workspaceId, what), 'yes')
+      for (const workspaceId of JSON.parse(ids) as string[]) {
+        localStorage.setItem(key(userId, workspaceId, what), 'yes')
+      }
     } catch {
       // Storage unavailable: the guide cannot tell, and a reader can still do the step again.
     }
-  }, [when, userId, workspaceId, what])
+  }, [when, userId, ids, what])
 }

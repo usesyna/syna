@@ -41,7 +41,6 @@ function ProjectDirectory({ all }: { all: boolean }) {
   const workspace = useCurrentWorkspace()
   const shell = useContext(ShellPageContext)
   const me = useMe().data!
-  useRecordProgress(workspace.id, 'browsed')
   const label = useWorkspaceLabel()
   const [search, setSearch] = useState('')
   const [workspaceFilter, setWorkspaceFilter] = useState('')
@@ -84,6 +83,12 @@ function ProjectDirectory({ all }: { all: boolean }) {
   usePageTitle(t('all.title'))
 
   const spaces = all ? me.workspaces.filter((w) => w.role !== 'guest') : [workspace]
+  // Browsing counts once the directory has loaded, for the workspaces it listed.
+  useRecordProgress(
+    all ? (workspaceFilter ? [workspaceFilter] : spaces.map((w) => w.id)) : workspace.id,
+    'browsed',
+    query.isSuccess,
+  )
   const byId = new Map(spaces.map((w) => [w.id, w]))
   const rows: DirectoryRow[] = names(query.data?.pages.flat() ?? []).flatMap((p) => {
     const ws = byId.get(p.workspace_id)
