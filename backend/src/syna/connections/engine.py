@@ -249,6 +249,7 @@ class Writer:
 
     def __init__(self, connection: Connection, top_rank: int, seen_at: datetime) -> None:
         self.connection_id = connection.id
+        self.workspace_id = connection.workspace_id
         self.project_id = connection.project_id
         self.level_rank = connection.level_rank
         self.audience_id = connection.audience_id
@@ -303,7 +304,7 @@ class Writer:
             session,
             connection_id=self.connection_id,
             project_id=self.project_id,
-            level_rank=self.top_rank if item.restricted else self.level_rank,
+            level_rank=await self._top(session) if item.restricted else self.level_rank,
             source_type=self.source_type,
             item=source,
             seen_at=self.seen_at,
@@ -336,9 +337,13 @@ class Writer:
             )
         return self._has_restrictions
 
+    async def _top(self, session: AsyncSession) -> int:
+        """The top level now: one added while the import runs is above the one it began with."""
+        return await top_level_rank(session, self.workspace_id)
+
     async def _restrict(self, session: AsyncSession, item_id: uuid.UUID) -> None:
         """Keep the item at the top level, whatever level it had before."""
-        await memory.restrict_source_item(session, item_id, self.top_rank)
+        await memory.restrict_source_item(session, item_id, await self._top(session))
         await session.execute(
             insert(RestrictedItem)
             .values(
