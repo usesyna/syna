@@ -27,6 +27,7 @@ from syna.memory.models import (
     ReviewStatus,
 )
 from syna.pages.models import Page
+from syna.pages.realtime import rooms
 
 from .automation_support import create_rule, only_defaults, run_due, runs_of
 from .conftest import Actor, Api, World
@@ -587,6 +588,39 @@ async def test_a_page_digest_is_written_only_once_approved(world: World, db: Asy
     approved = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
     assert approved.json() == {"state": "published", "reason": None}, approved.text
     assert citations((await content(world.admin, page))["content"]) == {str(visible.id)}
+
+
+async def test_a_failed_store_of_an_approved_page_digest_leaves_nothing_to_write_later(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.admin, world.general, "Customer page")
+    rule = await page_rule(world, page, world.editor)
+    await note(db, world.admin, world.general, "Roadmap", "Q3 roadmap.")
+    await run(world.admin, rule)
+    [card] = (await inbox(world.editor))["publications"]
+    receipt = publications._receipt
+    failures = [RuntimeError("the store failed")]
+
+    async def fails_once(*args, **kwargs):
+        if failures:
+            raise failures.pop()
+        return await receipt(*args, **kwargs)
+
+    monkeypatch.setattr(publications, "_receipt", fails_once)
+    approved = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert approved.json() == {"state": "failed", "reason": "failed"}, approved.text
+
+    # A later save of the page writes nothing of it.
+    await rooms.flush(uuid.UUID(page["id"]))
+    stored = (await content(world.admin, page))["content"]
+    assert citations(stored) == set()
+    assert living_blocks(stored) == []
+    [draft] = await drafts(rule)
+    assert draft.state is PublicationState.FAILED
+    assert [action for action, _ in await audited(draft.id)].count(
+        "automation_publication.publish"
+    ) == 1
 
 
 async def page_rule(world: World, page: dict, approver: Actor, **action) -> dict:

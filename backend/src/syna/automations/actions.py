@@ -1327,7 +1327,8 @@ async def _record_write(
 
     Without ``binding`` the block is added to the page with its content and its binding
     is created with that change, once every check passed. ``receipt`` runs in the
-    transaction that stores the change.
+    transaction that stores the change, which then reaches the room only once
+    committed: a failed store leaves nothing waiting there to be written later.
     """
     from syna.ask.provenance import Place, Provenance, check_target
 
@@ -1386,6 +1387,7 @@ async def _record_write(
         digest=digest,
         record=record,
         insert=binding is None,
+        transactional=receipt is not None,
     )
     if outcome == "written":
         ctx.written += 1

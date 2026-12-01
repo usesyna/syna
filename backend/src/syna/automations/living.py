@@ -331,12 +331,26 @@ def _detach(doc: Doc, rule_id: uuid.UUID) -> bool:
 # --- Writing through the room -----------------------------------------------
 
 
-async def _write(page_id: uuid.UUID, change: Any, *, record: Record | None = None) -> Any:
+class _NothingToStore(Exception):
+    """A change made on a copy of the document left it as it was."""
+
+
+async def _write(
+    page_id: uuid.UUID,
+    change: Any,
+    *,
+    record: Record | None = None,
+    transactional: bool = False,
+) -> Any:
     """Apply ``change(doc)`` to the page through its room and store it; returns its result.
 
     Through ``rooms.write``: edits waiting in the room are stored first, as their
     own change, and what another process stored is merged before ``change``
     looks at the document. Only the rule's own change is stored as a rule write.
+
+    ``transactional``: the change is made on a copy of the document and reaches the
+    room only once it is committed with ``record``; when that transaction fails,
+    nothing of it stays in the room for a later save to write.
     """
     outcome: Any = None
 
@@ -345,8 +359,19 @@ async def _write(page_id: uuid.UUID, change: Any, *, record: Record | None = Non
         outcome = change(doc)
         return outcome not in (False, None, "missing", "unchanged")
 
+    async def on_copy(session: AsyncSession, doc: Doc) -> None:
+        if not apply(doc):
+            raise _NothingToStore()
+
     try:
-        await rooms.write(page_id, apply, store_context=rule_writes, record=record)
+        if transactional:
+            await rooms.write(
+                page_id, None, draft_change=on_copy, store_context=rule_writes, record=record
+            )
+        else:
+            await rooms.write(page_id, apply, store_context=rule_writes, record=record)
+    except _NothingToStore:
+        pass
     except PageGone:
         return "gone"
     except DocumentTooLarge:
@@ -396,11 +421,14 @@ async def write_block(
     digest: str,
     record: Record | None = None,
     insert: bool = False,
+    transactional: bool = False,
 ) -> WriteOutcome:
     """Replace the content of the rule's block; nothing is written when it is unchanged.
 
     With ``insert`` a block that is not there yet is added at the end of the page with
-    its content, in the same change: the page never shows it being prepared.
+    its content, in the same change: the page never shows it being prepared. With
+    ``transactional`` the change reaches the room only with ``record`` committed
+    (:func:`_write`).
     """
 
     def change(doc: Doc) -> WriteOutcome:
@@ -421,7 +449,7 @@ async def write_block(
         return "written"
 
     await _record_state(page_id, rule_id, status)
-    outcome = await _write(page_id, change, record=record)
+    outcome = await _write(page_id, change, record=record, transactional=transactional)
     if outcome == "too_large":
         # What it shows is from before.
         await _record_state(page_id, rule_id, "failed")
