@@ -36,6 +36,7 @@ export interface SiteRows {
 const CHIP_LIMIT = 2
 const CHIP_ICONS = {
   relation: FileText,
+  page: FileText,
   sub_pages: FileText,
   person: UserRound,
   files: Paperclip,
@@ -77,6 +78,7 @@ function columnWidth(column: SiteColumn) {
   const minimum =
     type === 'title' ||
     type === 'relation' ||
+    type === 'page' ||
     type === 'multi_select' ||
     type === 'files' ||
     type === 'person'
