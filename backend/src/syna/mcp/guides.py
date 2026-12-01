@@ -1,13 +1,18 @@
 """The agent guides on the MCP server (``syna.agent_guides``).
 
 The guide of the instance follows the server instructions (:func:`instructions`), which
-every client reads when it connects. The guide of a project comes with the first result of
-a call that works in that project: one that names it (``project_id``) or loads content of
-it, read inside the call before its final check (:func:`collect`). It comes again after
-:data:`SESSION_IDLE` without a call in the project, or once it has changed: the server keeps
-no sessions, so a pause stands for a new one. What was sent is
-remembered per token in the memory of each process (:data:`deliveries`); another process
-may send a guide once more. ``get_agent_guide`` reads both guides at any time.
+every client reads when it connects. The guide of a project comes with the result of a call
+that works in that project: one that names it (``project_id``) or loads content of it. The
+guides are read inside the call (:func:`collect`), before its final check, so they leave only
+while the call is still allowed what it read.
+
+Who has a guide is remembered per reader (:class:`Reader`): the token and the session of the
+transport. Without a session id (the server is stateless), two agents with the same token
+cannot be told apart, so every result in a project brings its guide. With one, the guide
+comes once per session, again once it changed or after :data:`SESSION_IDLE` without a call in
+the project. What was sent lives in the memory of each process
+(:data:`deliveries`); another process may send a guide once more. ``get_agent_guide`` reads
+both guides at any time.
 
 A guide is written by the people who manage the place for the agents working there, so it
 travels apart from the untrusted text of a result (``content.tool_result``). It reaches only
@@ -19,7 +24,7 @@ import logging
 import time
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import Field
 from sqlalchemy import select
@@ -47,40 +52,61 @@ def instructions(fixed: str, guide: str) -> str:
     return f"{fixed}\n\n{Guide(guide).text()}"
 
 
+class Reader(NamedTuple):
+    """Who reads a result: the token (or the person) and the session of the transport."""
+
+    holder: uuid.UUID
+    session_id: str | None = None
+
+
+def reader(principal: Principal, session_id: str | None) -> Reader:
+    return Reader(principal.token_id or principal.user_id, session_id or None)
+
+
 class Deliveries:
-    """When each token last worked in each project, and the guide it was sent there."""
+    """When each reader last got the guide of each project, and which guide it was."""
 
     _PRUNE_THRESHOLD = 10_000
 
     def __init__(self) -> None:
-        self._sent: dict[tuple[uuid.UUID, uuid.UUID], tuple[float, str]] = {}
+        self._sent: dict[tuple[Reader, uuid.UUID], tuple[float, str]] = {}
 
-    def due(self, holder: uuid.UUID, guide: Guide) -> bool:
+    def _recent(self, reader: Reader, project_id: uuid.UUID) -> tuple[float, str] | None:
+        sent = self._sent.get((reader, project_id))
+        if sent is None or time.monotonic() - sent[0] >= SESSION_IDLE:
+            return None
+        return sent
+
+    def due(self, reader: Reader, guide: Guide) -> bool:
+        """Whether ``guide`` goes to ``reader``."""
         assert guide.project_id is not None
-        sent = self._sent.get((holder, guide.project_id))
-        return (
-            sent is None or time.monotonic() - sent[0] >= SESSION_IDLE or sent[1] != guide.markdown
-        )
+        sent = self._recent(reader, guide.project_id)
+        return reader.session_id is None or sent is None or sent[1] != guide.markdown
 
-    def note(self, holder: uuid.UUID, guide: Guide) -> None:
-        """Remember that ``holder`` works in the project of ``guide`` and has it."""
+    def last_sent(self, reader: Reader, guide: Guide) -> float:
+        assert guide.project_id is not None
+        sent = self._recent(reader, guide.project_id)
+        return sent[0] if sent is not None else 0.0
+
+    def note(self, reader: Reader, guide: Guide) -> None:
+        """Remember that ``reader`` works in the project of ``guide`` and was sent it."""
         assert guide.project_id is not None
         now = time.monotonic()
         if len(self._sent) >= self._PRUNE_THRESHOLD:
-            self._sent = {
+            kept = {
                 key: value for key, value in self._sent.items() if now - value[0] < SESSION_IDLE
             }
-        self._sent[(holder, guide.project_id)] = (now, guide.markdown)
+            if len(kept) >= self._PRUNE_THRESHOLD // 2:
+                newest = sorted(kept.items(), key=lambda item: item[1][0])
+                kept = dict(newest[-(self._PRUNE_THRESHOLD // 2) :])
+            self._sent = kept
+        self._sent[(reader, guide.project_id)] = (now, guide.markdown)
 
     def clear(self) -> None:
         self._sent.clear()
 
 
 deliveries = Deliveries()
-
-
-def _holder(principal: Principal) -> uuid.UUID:
-    return principal.token_id or principal.user_id
 
 
 async def project_guides(
@@ -130,18 +156,19 @@ async def collect(
         return []
 
 
-def deliver(principal: Principal, found: Sequence[Guide]) -> list[Guide]:
-    """The guides of ``found`` that this token is still to read."""
-    holder = _holder(principal)
-    due: list[Guide] = []
-    for guide in found:
-        if deliveries.due(holder, guide):
-            if len(due) == MAX_PER_RESULT:
-                # Left to the next result: not noted as sent.
-                continue
-            due.append(guide)
-        deliveries.note(holder, guide)
-    return due
+def deliver(reader: Reader, found: Sequence[Guide], given: Sequence[Guide] = ()) -> list[Guide]:
+    """The guides of ``found`` to send ``reader`` now, those it waited for longest first;
+    ``given`` were sent already (``get_agent_guide``)."""
+    for guide in given:
+        if guide.project_id is not None:
+            deliveries.note(reader, guide)
+    due = [guide for guide in found if deliveries.due(reader, guide)]
+    due.sort(key=lambda guide: deliveries.last_sent(reader, guide))
+    # The others are left to the next results: not noted as sent.
+    sent = due[:MAX_PER_RESULT]
+    for guide in sent:
+        deliveries.note(reader, guide)
+    return sent
 
 
 class GetAgentGuide(Arguments):
@@ -154,8 +181,8 @@ class GetAgentGuide(Arguments):
     target="project",
     description=(
         "Read the agent guides: the one of this instance (also in the server instructions) "
-        "and, with project_id, the one of that project (also sent with your first result "
-        "in it). The people who manage them write there where things live and how they work."
+        "and, with project_id, the one of that project (also sent with your results in it). "
+        "The people who manage them write there where things live and how they work."
     ),
 )
 async def get_agent_guide(call: Call, args: GetAgentGuide) -> Outcome:
@@ -168,8 +195,6 @@ async def get_agent_guide(call: Call, args: GetAgentGuide) -> Outcome:
     if args.project_id is not None:
         await permissions.require_project_access(call.session, call.principal, args.project_id)
         found = await project_guides(call.session, call.principal, [args.project_id])
-        for guide in found:
-            deliveries.note(_holder(call.principal), guide)
         guides += found
         lines.append(f"Project {args.project_id}: " + ("guide below." if found else "no guide."))
     data = {

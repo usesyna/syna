@@ -1,12 +1,15 @@
 """Agent guides: the instance's and a project's, kept as settings and sent to MCP agents."""
 
+import uuid
+
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
 from syna import agent_guides
 from syna.agent_guides import MAX_LENGTH
 from syna.mcp import guides
-from syna.mcp.guides import deliveries
+from syna.mcp.content import Guide
+from syna.mcp.guides import Reader, deliver, deliveries
 from syna.mcp.server import INSTRUCTIONS, rate_limit
 
 from .conftest import Api, World
@@ -214,11 +217,11 @@ async def test_the_instructions_end_with_the_instance_guide(
         assert "Agent guide of this Syna instance" in client.instructions
 
 
-async def test_the_first_result_in_a_project_brings_its_guide(api: Api, world: World) -> None:
+async def test_a_result_in_a_project_brings_its_guide(api: Api, world: World) -> None:
     await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
     async with connect(await token(api, world.editor)) as client:
         created = await ok(client, "create_page", project_id=world.general, title="Plan")
-        # Apart from the untrusted part of the result, once.
+        # Apart from the untrusted part of the result.
         assert len(created.raw.content) == 2
         assert PROJECT_GUIDE not in created.raw.content[0].text
         assert created.raw.content[1].text.endswith(PROJECT_GUIDE)
@@ -227,12 +230,11 @@ async def test_the_first_result_in_a_project_brings_its_guide(api: Api, world: W
             {"project_id": world.general, "name": "General", "guide": PROJECT_GUIDE}
         ]
 
+        # Without a session of the transport, every result in the project brings it.
         page_id = created.data["page"]["id"]
         read = await ok(client, "get_page", id=page_id)
-        assert len(read.raw.content) == 1
-        assert "agent_guides" not in read.data
+        assert read.raw.content[1].text.endswith(PROJECT_GUIDE)
 
-        # A changed guide comes again with the next result in the project.
         await set_project_guide(world, world.general, markdown="Ask before you trash a page.")
         reread = await ok(client, "get_page", id=page_id)
         assert reread.raw.content[1].text.endswith("Ask before you trash a page.")
@@ -250,6 +252,33 @@ async def test_the_first_result_in_a_project_brings_its_guide(api: Api, world: W
         ]
         assert both.data["instance_guide"] == INSTANCE_GUIDE
         assert both.data["project_guide"] == "Ask before you trash a page."
+
+
+async def test_two_agents_with_one_token_both_get_the_guide(api: Api, world: World) -> None:
+    await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+    value = await token(api, world.editor)
+    async with connect(value) as first, connect(value) as second:
+        for client in (first, second, first, second):
+            listed = await ok(client, "list_pages", project_id=world.general)
+            assert listed.raw.content[-1].text.endswith(PROJECT_GUIDE)
+
+
+def test_a_session_gets_a_guide_once_and_each_session_its_own() -> None:
+    holder, project = uuid.uuid4(), uuid.uuid4()
+    first, second = Reader(holder, "one"), Reader(holder, "two")
+    guide = Guide(PROJECT_GUIDE, project, "General")
+
+    assert deliver(first, [guide]) == [guide]
+    assert deliver(first, [guide]) == []
+    # Another agent with the same token, in a session of its own.
+    assert deliver(second, [guide]) == [guide]
+    # Without a session the agents of a token cannot be told apart: it always comes.
+    assert deliver(Reader(holder), [guide]) == [guide]
+    assert deliver(Reader(holder), [guide]) == [guide]
+
+    changed = Guide("Ask before you trash a page.", project, "General")
+    assert deliver(first, [changed]) == [changed]
+    assert deliver(first, [changed]) == []
 
 
 async def test_a_guide_leaves_only_while_the_token_holds(

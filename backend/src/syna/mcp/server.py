@@ -153,6 +153,13 @@ def _error(code: str, message: str, params: dict[str, Any] | None = None) -> Cal
     return result
 
 
+def _session_id(ctx: ServerRequestContext) -> str | None:
+    """The session the transport gave this connection, None on a stateless one."""
+    connection = getattr(ctx.session, "_connection", None)
+    session_id = getattr(connection, "session_id", None)
+    return session_id if isinstance(session_id, str) else None
+
+
 async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
     principal = _principal(ctx)
     found: list[content.Guide] = []
@@ -172,7 +179,9 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
     if invoked.error is not None:
         return _error(invoked.error.code, invoked.error.message, invoked.error.params)
     assert invoked.outcome is not None
-    return _result(invoked.outcome, tuple(guides.deliver(principal, found)))
+    reader = guides.reader(principal, _session_id(ctx))
+    sent = guides.deliver(reader, found, invoked.outcome.guides)
+    return _result(invoked.outcome, tuple(sent))
 
 
 # --- Resources: pages and memory items an agent can attach ------------------

@@ -802,7 +802,7 @@
   "agentGuide": {
     "title": "Agent guide",
     "instanceHelp": "What every agent connected to this server reads before it starts: where things live, which conventions you follow. It is a setting, not a page: search and the memory never see it.",
-    "projectHelp": "What agents read the first time they work in this project: which databases hold what, the conventions of the team. Everyone who can open the project can read it; search and the memory never see it.",
+    "projectHelp": "What agents read when they work in this project: which databases hold what, the conventions of the team. Everyone who can open the project can read it; search and the memory never see it.",
     "empty": "No guide yet.",
     "save": "Save guide",
     "saved": "Guide saved",
