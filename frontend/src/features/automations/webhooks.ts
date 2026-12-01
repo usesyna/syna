@@ -20,6 +20,9 @@ export type WebhookField = NonNullable<Schemas['RuleWebhookAction']['fields']>[n
 
 /** What a rule may send of an item besides its ids, in the order they are offered. */
 export const WEBHOOK_FIELDS: readonly WebhookField[] = [
+  'rule_name',
+  'kind',
+  'level_rank',
   'title',
   'url',
   'source_type',

@@ -1014,6 +1014,9 @@
     "webhookHelp": "Gli id della riga, del suo database e della regola partono sempre. Aggiungi solo ciò che serve a chi riceve.",
     "webhookAdminOnly": "Solo gli admin scelgono cosa le regole inviano fuori da Syna.",
     "webhookFieldNames": {
+      "rule_name": "Nome della regola",
+      "kind": "Genere",
+      "level_rank": "Livello",
       "title": "Titolo",
       "url": "Link",
       "source_type": "Fonte",

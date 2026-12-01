@@ -1014,6 +1014,9 @@
     "webhookHelp": "The ids of the row, its database and the rule always go. Add only what the receiver needs.",
     "webhookAdminOnly": "Only admins choose what rules send out of Syna.",
     "webhookFieldNames": {
+      "rule_name": "Rule name",
+      "kind": "Kind",
+      "level_rank": "Level",
       "title": "Title",
       "url": "Link",
       "source_type": "Source",
