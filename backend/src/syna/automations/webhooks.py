@@ -565,7 +565,9 @@ async def check_rule(
     return webhook
 
 
-def _item_part(item: MemoryItem, fields: list[str]) -> dict[str, Any]:
+def _item_part(item: MemoryItem, fields: list[str], body: str | None = None) -> dict[str, Any]:
+    """The ids of the item and the chosen fields. ``body``: the text to send instead of the
+    item's (a row's own text, as its mirror holds every value of the row too)."""
     part: dict[str, Any] = {"id": str(item.id), "project_id": str(item.project_id)}
     if item.kind is MemoryKind.PAGE and item.external_id:
         part["page_id"] = item.external_id
@@ -582,7 +584,7 @@ def _item_part(item: MemoryItem, fields: list[str]) -> dict[str, Any]:
         "occurred_at": item.occurred_at.isoformat() if item.occurred_at else None,
         "labels": list(item.labels),
         "summary": item.summary,
-        "body": (item.body or "")[:MAX_BODY_CHARS],
+        "body": (item.body or "" if body is None else body)[:MAX_BODY_CHARS],
     }
     for name in fields:
         if name in values:
@@ -597,6 +599,7 @@ def payload_of(
     item: MemoryItem,
     action: RuleWebhookAction,
     row: dict[str, Any] | None = None,
+    body: str | None = None,
 ) -> dict[str, Any]:
     """The body of a request, without its delivery id and time."""
     fields = list(action.fields)
@@ -608,7 +611,7 @@ def payload_of(
         "workspace_id": str(webhook.workspace_id),
         "webhook_id": str(webhook.id),
         "rule": rule_part,
-        "item": _item_part(item, fields),
+        "item": _item_part(item, fields, body),
     }
     if row is not None:
         payload["row"] = row
@@ -622,8 +625,11 @@ async def send_for(
     step: RowWebhookStep | None = None,
     index: int | None = None,
     row: dict[str, Any] | None = None,
+    body: str | None = None,
 ) -> None:
     """Record a delivery of the item for the run (``actions.RunContext``), when it may go out.
+
+    A row step gives the row's part of the request and the row's own text (``body``).
 
     The delivery is part of the run's transaction: a run done again records it once.
     """
@@ -644,7 +650,7 @@ async def send_for(
     if not within(webhook, item):
         ctx.skip("confidentiality")
         return
-    payload = payload_of(ctx.rule, ctx.definition.trigger.type, webhook, item, action, row)
+    payload = payload_of(ctx.rule, ctx.definition.trigger.type, webhook, item, action, row, body)
     if ctx.dry_run:
         ctx.preview["webhook_payload"] = payload
         ctx.written += 1

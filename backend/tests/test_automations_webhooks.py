@@ -594,6 +594,51 @@ async def test_a_row_step_sends_the_chosen_properties_of_the_row(
     assert "private notes" not in json.dumps(body)
 
 
+async def test_the_body_of_a_row_is_its_own_text_without_its_values(
+    world: World, receiver: Receiver
+) -> None:
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world, project_id=world.general)
+    database = await create_database(world.editor, world.general)
+    stage = (await add_property(world.editor, database, "Stage", "text"))["id"]
+    notes = (await add_property(world.editor, database, "Salary", "text"))["id"]
+    row = await create_row(
+        world.editor, database, "Ship it", values={stage: "open", notes: "95000 EUR"}
+    )
+    await run_due()
+    step = {
+        "type": "webhook",
+        "webhook_id": webhook["id"],
+        "properties": [stage],
+        "fields": ["title", "body"],
+    }
+    rule_fields = {
+        "project_id": world.general,
+        "name": "Done to n8n",
+        "trigger": {"type": "property_changed", "property": stage, "to": "done"},
+        "action": {
+            "type": "database_action",
+            "database_id": database["id"],
+            "operation": "steps",
+            "steps": [step],
+        },
+    }
+    summary = {
+        **rule_fields,
+        "action": {**rule_fields["action"], "steps": [{**step, "fields": ["summary"]}]},
+    }
+    url = f"/workspaces/{world.acme}/automation-rules"
+    assert (await world.admin.client.post(url, json=summary)).status_code == 422
+    await create_rule(world.admin, world.acme, **rule_fields)
+    await update_row(world.editor, row, {stage: "done"})
+    await run_due()
+    await attempt_all(webhook)
+    [body] = receiver.bodies()
+    assert body["item"]["title"] == "Ship it"
+    assert "95000" not in json.dumps(body)
+    assert "Salary" not in json.dumps(body)
+
+
 async def test_a_webhook_used_only_by_row_steps_is_counted_and_kept(world: World) -> None:
     webhook = await create_webhook(world, project_id=world.general)
     database = await create_database(world.editor, world.general)

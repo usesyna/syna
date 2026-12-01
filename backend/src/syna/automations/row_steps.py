@@ -540,6 +540,9 @@ async def _apply(
                     step=step,
                     index=index,
                     row=_webhook_row(database, row, schema, current, step.properties),
+                    # The page's own text: its mirror also holds every value of the row.
+                    body=await session.scalar(select(Page.content_text).where(Page.id == row.id))
+                    or "",
                 )
             else:
                 property_inputs = {

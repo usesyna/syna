@@ -415,7 +415,10 @@ class RowConnectionStep(RuleConnectionAction):
 
 
 class RowWebhookStep(RuleWebhookAction):
-    """A webhook step of a row rule: also the values of these properties of the row."""
+    """A webhook step of a row rule: also the values of these properties of the row.
+
+    ``body`` is the row page's own text, without its values; a ``summary`` is not
+    offered, as it is written from every value of the row."""
 
     properties: list[Annotated[str, StringConstraints(min_length=1, max_length=64)]] = Field(
         default_factory=list, max_length=30
@@ -425,6 +428,8 @@ class RowWebhookStep(RuleWebhookAction):
     def _distinct_properties(self) -> "RowWebhookStep":
         if len(set(self.properties)) != len(self.properties):
             raise ValueError("Properties must be distinct")
+        if "summary" in self.fields:
+            raise ValueError("A row step sends chosen values, not a summary of every value")
         return self
 
 
