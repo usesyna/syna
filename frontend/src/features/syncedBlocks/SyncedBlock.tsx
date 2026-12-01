@@ -33,7 +33,7 @@ import type { PageEditor } from '@/features/pages/editor/schema'
 import i18n from '@/i18n'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
-import { useSyncedBlock, useUpdateSyncedBlock } from './api'
+import { useSyncedBlock, useSyncedBlocksEnabled, useUpdateSyncedBlock } from './api'
 import type { SyncedBlock } from './api'
 import { splitLine } from './content'
 import { SyncedDialogs } from './SyncedDialogs'
@@ -54,7 +54,7 @@ export const syncedBlockSpec = createReactBlockSpec(
   {
     meta: { selectable: false },
     render: ({ block, editor }) => (
-      <SyncedBlockView
+      <SyncedBlockSlot
         blockId={block.id}
         id={block.props.syncedBlockId}
         editor={editor as unknown as PageEditor}
@@ -64,6 +64,26 @@ export const syncedBlockSpec = createReactBlockSpec(
     toExternalHTML: () => <p>{i18n.t('label', { ns: 'syncedBlocks' })}</p>,
   },
 )
+
+/** The block as the page shows it: a reference only, asking nothing, while the instance
+ * keeps synced blocks off. */
+export function SyncedBlockSlot(props: { blockId: string; id: string; editor: PageEditor }) {
+  const { t } = useTranslation('syncedBlocks')
+  const enabled = useSyncedBlocksEnabled()
+  if (!enabled) {
+    return (
+      <div data-synced-block="" className="my-2 w-full" contentEditable={false}>
+        <SyncedNote
+          role="note"
+          icon={<RefreshCw aria-hidden />}
+          title={t('label')}
+          body={t('inert.disabled')}
+        />
+      </div>
+    )
+  }
+  return <SyncedBlockView {...props} />
+}
 
 export function SyncedContent({ title, lines }: Pick<SyncedBlock, 'title' | 'lines'>) {
   const { t } = useTranslation('syncedBlocks')

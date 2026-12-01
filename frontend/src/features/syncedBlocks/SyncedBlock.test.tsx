@@ -8,7 +8,7 @@ import i18n from '@/i18n'
 import type { SyncedBlock } from './api'
 import { syncedBlockKeys } from './api'
 import { changedLines, splitLine } from './content'
-import { syncedBlockSpec, SyncedBlockView } from './SyncedBlock'
+import { syncedBlockSpec, SyncedBlockSlot, SyncedBlockView } from './SyncedBlock'
 import { forSession, setSyncedUi } from './state'
 
 const block: SyncedBlock = {
@@ -297,4 +297,20 @@ it('shows a content read long ago only once the server confirms it again', async
   expect(screen.queryByText('Status on 20 November')).toBeNull()
   expect(await screen.findByText('Not available to you')).toBeInTheDocument()
   expect(screen.queryByText('Status on 20 November')).toBeNull()
+})
+
+it('shows only a reference, asking nothing, while the instance keeps synced blocks off', () => {
+  vi.stubGlobal('fetch', async (request: Request) => {
+    requests.push({ method: request.method, path: new URL(request.url).pathname, body: null })
+    return Response.json({ capabilities: [] })
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(queryKeys.instance, { capabilities: [] })
+  render(
+    <QueryClientProvider client={client}>
+      <SyncedBlockSlot blockId="container" id="block" editor={{} as PageEditor} />
+    </QueryClientProvider>,
+  )
+  expect(screen.getByText('Synced blocks are turned off on this instance.')).toBeInTheDocument()
+  expect(requests.filter((request) => request.path.includes('synced-blocks'))).toEqual([])
 })

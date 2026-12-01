@@ -11,6 +11,9 @@
     "title": "Not available to you",
     "body": "You don't have access to what is shown here."
   },
+  "inert": {
+    "disabled": "Synced blocks are turned off on this instance."
+  },
   "failed": {
     "title": "Couldn't load the content",
     "body": "Check your connection and try again.",
