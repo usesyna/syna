@@ -29,7 +29,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs, mail, permissions, realtime, weblinks
 from syna.auth.models import User
-from syna.auth.principal import principal_of_user
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.notifications import preferences, registry, service
@@ -442,7 +441,7 @@ async def _send(
     )
     shown = {}
     if enabled and ready_at <= now and not online:
-        shown = await service.render(session, await principal_of_user(session, user_id), pending)
+        shown = await service.render_for_email(session, user_id, pending)
 
     if not await _lock_source_tenancy(session, source_type, source_id):
         return 0

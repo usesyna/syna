@@ -14,6 +14,7 @@ from sqlalchemy import ColumnElement, and_, func, or_, select, true, tuple_, upd
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import realtime
+from syna.auth.principal import principal_of_user, still_valid
 from syna.claude_code.models import ClaudeCodeTaskReport
 from syna.claude_code.notifications import TASK_REPORT
 from syna.errors import ApiError
@@ -137,6 +138,25 @@ async def render(
     return rendered
 
 
+async def render_for_email(
+    session: AsyncSession, user_id: uuid.UUID, rows: list[Notification]
+) -> dict[uuid.UUID, registry.Rendered]:
+    """Due reminders follow the active sessions considered by the assignment sweep."""
+    from syna.databases.tasks import DUE_REMINDER
+
+    groups: dict[bool, list[Notification]] = {}
+    for row in rows:
+        groups.setdefault(row.kind == DUE_REMINDER, []).append(row)
+    shown = {}
+    for include_active_sessions, group in groups.items():
+        principal = await principal_of_user(
+            session, user_id, include_active_sessions=include_active_sessions
+        )
+        if await still_valid(session, principal):
+            shown.update(await render(session, principal, group))
+    return shown
+
+
 async def recheck_delivery(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -146,7 +166,6 @@ async def recheck_delivery(
 ) -> dict[uuid.UUID, registry.Rendered]:
     """Hold the recipient's grants through the handoff of the rendered notification."""
     from syna.audiences.models import Audience
-    from syna.auth.principal import principal_of_user, still_valid
     from syna.messaging.access import lock_person
     from syna.messaging.models import Message
     from syna.messaging.references import page_ids
@@ -191,10 +210,11 @@ async def recheck_delivery(
         if set(after) != before:
             return {}
     if principal is None:
-        principal = await principal_of_user(session, user_id)
-    if not await still_valid(session, principal):
+        current = await render_for_email(session, user_id, rows)
+    elif await still_valid(session, principal):
+        current = await render(session, principal, rows)
+    else:
         return {}
-    current = await render(session, principal, rows)
     return {key: value for key, value in current.items() if value == shown[key]}
 
 

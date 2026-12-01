@@ -1,21 +1,27 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid5
 
 import pytest
-from sqlalchemy import select, update
+from alembic import command
+from sqlalchemy import func, select, update
 
 from syna.auth.models import SessionMethod, User, UserSession
 from syna.auth.service import create_session
+from syna.backup import alembic_config
 from syna.databases.models import CalendarFeed, DatabaseRow, ReminderSweep
 from syna.databases.tasks import remind_due_rows
+from syna.notifications import email
 from syna.notifications.models import Notification
 from syna.security import hash_token
 
 from .automation_support import waiting_jobs
 from .conftest import PASSWORD
 from .database_support import add_property, create_database, create_row, update_row
+from .migration_support import historical_downgrade
+from .test_comments import mention, open_thread
 from .test_mail import rita, send_due, smtp  # noqa: F401
-from .test_notifications import centre
+from .test_notifications import centre, total
 from .test_push import device, service, subscribe  # noqa: F401 - push service fixture
 from .test_two_step_domains import require_two_step
 
@@ -52,6 +58,27 @@ def unfolded_calendar(response):
     assert physical[-1] == b""
     assert all(len(line) <= 75 and b"\r" not in line and b"\n" not in line for line in physical)
     return response.text.replace("\r\n ", "")
+
+
+async def test_upgrade_round_one_calendar_preserves_feed(world, db, anonymous, assignments):
+    row, _ = assignments
+    assigned = await row("Existing assignment", "2026-12-01")
+    issued = await world.editor.client.post(MANAGE)
+    assert issued.status_code == 201
+    url = issued.json()["url"]
+    sweep_table = select(func.to_regclass("reminder_sweeps"))
+    config = alembic_config()
+    try:
+        await asyncio.to_thread(historical_downgrade, config, "0361caa99e72")
+        assert await db.scalar(sweep_table) is None
+        assert assigned["id"] in (await anonymous.get(url)).text
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    assert await db.scalar(sweep_table) is not None
+    assert assigned["id"] in (await anonymous.get(url)).text
+    assert await remind_due_rows(db, NOW) == 1
 
 
 async def test_calendar_uses_current_access_and_valid_ical(world, anonymous, assignments):
@@ -147,7 +174,10 @@ async def test_calendar_and_reminders_follow_oidc_session_expiry(world, anonymou
     await check_assignment(False)
 
 
-async def test_assignments_use_first_populated_date(world, anonymous, db):
+@pytest.mark.parametrize(
+    "invalid", ["2026-02-31", "2026-11-30T24:00:00Z", "9999-12-31T23:59:59-01:00"]
+)
+async def test_assignments_use_first_populated_date(world, anonymous, db, invalid):
     table = await create_database(world.owner, world.general, level_rank=0)
     person = await add_property(world.owner, table, "Assignee", "person")
     first = await add_property(world.owner, table, "Due", "date")
@@ -164,24 +194,32 @@ async def test_assignments_use_first_populated_date(world, anonymous, db):
     )
     undated = await create_row(world.owner, table, "Undated", values=assigned)
 
+    fallback = await create_row(
+        world.owner, table, "Bad first date", values={**assigned, second["id"]: "2026-12-01"}
+    )
+    record = await db.get(DatabaseRow, UUID(fallback["id"]))
+    record.values = {**record.values, first["id"]: {"start": invalid}}
+    await db.commit()
+
     issued = await world.editor.client.post(MANAGE)
     assert issued.status_code == 201
     calendar = await anonymous.get(issued.json()["url"])
     assert calendar.status_code == 200
     events = calendar.text.split("BEGIN:VEVENT")[1:]
-    assert len(events) == 2
-    for row, start in ((second_only, "20261201"), (both, "20261205")):
+    assert len(events) == 3
+    for row, start in ((second_only, "20261201"), (fallback, "20261201"), (both, "20261205")):
         event = next(event for event in events if f"UID:{row['id']}@syna" in event)
         assert f"DTSTART;VALUE=DATE:{start}\r\n" in event
 
-    assert await remind_due_rows(db, NOW) == 1
+    assert await remind_due_rows(db, NOW) == 2
     await db.commit()
     notices = (await centre(world.editor))["items"]
-    assert [item["source"]["id"] for item in notices] == [second_only["id"]]
+    assert {item["source"]["id"] for item in notices} == {second_only["id"], fallback["id"]}
 
     feed = await world.editor.client.get("/me/tasks/feed")
     assert feed.status_code == 200, feed.text
     assert [(task["id"], task["due"]) for task in feed.json()["tasks"]] == [
+        (fallback["id"], "2026-12-01"),
         (second_only["id"], "2026-12-01"),
         (both["id"], "2026-12-05"),
         (undated["id"], None),
@@ -422,3 +460,60 @@ async def test_reminder_mail_rechecks_current_assignment(
     (message,) = smtp.messages
     assert message["Subject"] == "“Postponed” is due"
     assert smtp.text().count("* Your task is due") == 1
+
+
+async def test_stale_reminders_do_not_count_or_take_a_page_slot(
+    world, db, assignments, assignment_schema
+):
+    row, _ = assignments
+    _, person, _, _, _ = assignment_schema
+    rows = []
+    for title in ("Oldest", "Visible", "Reassigned"):
+        rows.append(await row(title, "2026-12-01"))
+        assert await remind_due_rows(db, NOW) == 1
+        await db.commit()
+    oldest, visible, stale = rows
+    await update_row(world.owner, stale, {person["id"]: [str(world.admin.id)]})
+
+    first = await centre(world.editor, limit=1, unread=True)
+    assert first["unread_count"] == await total(world.editor) == 2
+    assert [item["source"]["id"] for item in first["items"]] == [visible["id"]]
+    assert first["has_more"]
+    second = await centre(world.editor, limit=1, unread=True, before=first["items"][0]["id"])
+    assert [item["source"]["id"] for item in second["items"]] == [oldest["id"]]
+    assert not second["has_more"]
+
+
+async def test_reminder_mail_rechecks_oidc_session_at_handoff(
+    world,
+    db,
+    assignments,
+    monkeypatch,
+    rita,  # noqa: F811
+    smtp,  # noqa: F811
+):
+    row, _ = assignments
+    send = await row("Active OIDC session", "2026-12-01", owner=rita)
+    withhold = await row("Expired OIDC session", "2026-12-01", owner=rita)
+    # A comment on the same row shares the mail batch and follows ordinary mail access.
+    await open_thread(world.owner, send["id"], [mention(rita)])
+    assert await total(rita) == 1
+    await require_two_step(world)
+    token = await create_session(db, rita.id, method=SessionMethod.OIDC)
+    assert await remind_due_rows(db, NOW) == 2
+    await db.commit()
+    assert await send_due(db, rita, send["id"], source_type="page") == 1
+
+    lock_source = email._lock_source_tenancy
+
+    async def expire_before_handoff(session, source_type, source_id):
+        await session.execute(
+            update(UserSession)
+            .where(UserSession.token_hash == hash_token(token))
+            .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+        return await lock_source(session, source_type, source_id)
+
+    monkeypatch.setattr(email, "_lock_source_tenancy", expire_before_handoff)
+    assert await send_due(db, rita, withhold["id"], source_type="page") == 0
+    assert [message["Subject"] for message in smtp.messages] == ["“Active OIDC session” is due"]

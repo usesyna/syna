@@ -19,7 +19,7 @@ import uuid
 from collections.abc import Collection
 from typing import Any
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, permissions, weblinks
@@ -28,6 +28,7 @@ from syna.comments.models import Comment, CommentThread
 from syna.memory import access
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.notifications import registry
+from syna.notifications.models import Notification
 from syna.notifications.registry import Notice, Ref, Rendered
 from syna.pages import verification
 from syna.pages.models import Page
@@ -88,6 +89,13 @@ class _TargetSource:
             .where(MemoryItem.kind != MemoryKind.PAGE)
         )
 
+    def delivery_visible(self, principal: Principal):
+        if self.name != "page":
+            return true()
+        from syna.databases.tasks import current_due_reminder
+
+        return or_(Notification.target_type != "assignment_due", current_due_reminder(principal))
+
     async def readers(
         self,
         session: AsyncSession,
@@ -137,16 +145,17 @@ class _TargetSource:
                 page_id: verification.expiry_notice_id(page_id, verified_at, assignment_id)
                 for page_id, verified_at, assignment_id in rows
             }
-        due_rows = {
-            n.source_id
-            for n in notifications
-            if n.target_type == "assignment_due" and n.source_id in found
-        }
-        due_targets = {}
-        if self.name == "page" and due_rows:
-            from syna.databases.tasks import current_due_targets
-
-            due_targets = await current_due_targets(session, principal, due_rows)
+        due_ids = {n.id for n in notifications if n.target_type == "assignment_due"}
+        if due_ids:
+            due_ids = set(
+                await session.scalars(
+                    select(Notification.id).where(
+                        Notification.id.in_(due_ids),
+                        Notification.user_id == principal.user_id,
+                        self.delivery_visible(principal),
+                    )
+                )
+            )
         visible_threads = select(CommentThread.id).where(
             CommentThread.target_type == self.name,
             CommentThread.target_id.in_(self.readable(principal, None)),
@@ -193,10 +202,7 @@ class _TargetSource:
             target = found.get(notification.source_id)
             if target is None:
                 continue
-            if notification.target_type == "assignment_due" and (
-                notification.user_id != principal.user_id
-                or due_targets.get(target.id) != notification.target_id
-            ):
+            if notification.target_type == "assignment_due" and notification.id not in due_ids:
                 continue
             if notification.target_type == "page_verification":
                 if (

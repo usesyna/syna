@@ -1,7 +1,6 @@
 """Notify people when one of their open assignments falls due."""
 
 import uuid
-from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -22,20 +21,20 @@ from syna.permissions import Principal, access_scope_cte
 DUE_REMINDER = "assigned_row_due"
 
 
-async def current_due_targets(
-    session: AsyncSession, principal: Principal, row_ids: Collection[uuid.UUID]
-) -> dict[uuid.UUID, uuid.UUID]:
-    stmt = (
+def current_due_reminder(principal: Principal):
+    """Match the same row and deadline that produced the reminder, under current access."""
+    return (
         assigned_query(principal, access_scope_cte(principal))
-        .where(Page.id.in_(row_ids))
-        .with_only_columns(Page.id, assignment_date()["start"].astext)
+        .where(
+            Page.id == Notification.source_id,
+            func.uuid_generate_v5(Page.id, assignment_date()["start"].astext)
+            == Notification.target_id,
+        )
+        .with_only_columns(Page.id)
         .order_by(None)
+        .correlate(Notification)
+        .exists()
     )
-    return {
-        row_id: uuid.uuid5(row_id, start)
-        for row_id, start in await session.execute(stmt)
-        if parse_assignment_date(start) is not None
-    }
 
 
 async def remind_due_rows(session: AsyncSession, now: datetime) -> int:
