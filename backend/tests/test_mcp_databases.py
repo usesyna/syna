@@ -1824,6 +1824,61 @@ async def test_the_related_rows_a_view_names_are_held_and_checked_again(
     assert refused.error.code == "server.busy"
 
 
+async def test_the_pages_a_page_cell_names_are_checked_again_before_the_answer_leaves(
+    api: Api, world: World
+) -> None:
+    owner = world.owner
+    database = await create_database(owner, world.general, "Tasks", level_rank=0)
+    prop = await add_property(owner, database, "Docs", "page")
+    response = await owner.client.post(
+        f"/projects/{world.general}/pages", json={"title": "Handbook", "level_rank": 0}
+    )
+    assert response.status_code == 201, response.text
+    handbook = response.json()
+    row = await create_row(owner, database, "Launch", level_rank=0)
+    linked = await owner.client.patch(
+        f"/database-rows/{row['id']}",
+        json={"base_version": row["version"], "values": {prop["id"]: [handbook["id"]]}},
+    )
+    assert linked.status_code == 200, linked.text
+    _, created = await api.token(world.editor)
+    async with SessionLocal() as session:
+        principal = await principal_of_token(session, uuid.UUID(created["id"]))
+    assert principal is not None
+    calls = {
+        "get_row": {"row_id": row["id"]},
+        "query_database": {
+            "database_id": database["id"],
+            "filter": {"property": "Docs", "operator": "contains", "value": handbook["id"]},
+        },
+    }
+    for name, arguments in calls.items():
+        read = await invoke(principal, tools.MCP, name, arguments)
+        assert read.error is None, read.error and read.error.message
+        assert handbook["id"] in json.dumps(read.outcome.data, default=str)
+
+    async def raise_page(call: tools.Call, outcome: tools.Outcome) -> None:
+        raised = await owner.client.put(f"/pages/{handbook['id']}/level", json={"level_rank": 20})
+        assert raised.status_code == 200, raised.text
+
+    async def trash_page(call: tools.Call, outcome: tools.Outcome) -> None:
+        trashed = await owner.client.delete(f"/pages/{handbook['id']}")
+        assert trashed.status_code == 204, trashed.text
+
+    lowered = {"level_rank": 0, "confirm_lowering": True}
+    for change, restore in ((raise_page, lowered), (trash_page, None)):
+        for name, arguments in calls.items():
+            refused = await invoke(principal, tools.MCP, name, arguments, after=change)
+            assert refused.outcome is None
+            assert refused.error is not None
+            assert refused.error.code == "server.busy"
+            if restore is not None:
+                back = await owner.client.put(f"/pages/{handbook['id']}/level", json=restore)
+            else:
+                back = await owner.client.post(f"/pages/{handbook['id']}/restore")
+            assert back.status_code == 200, back.text
+
+
 async def test_create_rows_keeps_a_status_given_as_null_empty(api: Api, world: World) -> None:
     database = await create_database(world.editor, world.general, "Pipeline")
     status = await add_property(

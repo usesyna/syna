@@ -286,9 +286,12 @@ class Used:
     answer depends on (the assistant's provenance): every readable row it read the values
     of or counted, with its project and level as read, and every file it named (by name,
     type and size), with its workspace, project and level. Rows and files hidden from the
-    reader are never in it, since nothing of them reaches the answer."""
+    reader are never in it, since nothing of them reaches the answer. The standalone pages
+    page cells and filters named are among the rows, and also in ``pages``: what an answer
+    says of them (a title, a match) holds only while they stay readable where they were."""
 
     rows: dict[uuid.UUID, tuple[uuid.UUID, int]] = field(default_factory=dict)
+    pages: dict[uuid.UUID, tuple[uuid.UUID, int]] = field(default_factory=dict)
     files: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = field(
         default_factory=dict
     )
@@ -301,6 +304,7 @@ class Used:
             self.rows[row.id] = (row.project_id, row.level_rank)
         self.rows.update(computer.consumed_subpages)
         self.rows.update(computer.consumed_pages)
+        self.pages.update(computer.consumed_pages)
         self.files.update(computer.consumed_files)
 
     async def count(self, session: AsyncSession, matching: Select) -> None:

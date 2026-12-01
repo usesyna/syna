@@ -43,6 +43,7 @@ from syna.ask import service as ask_service
 from syna.auth.principal import still_valid
 from syna.databases import access as database_access
 from syna.databases import rows as database_rows
+from syna.databases.access import Reader
 from syna.databases.compute import Used
 from syna.databases.models import DatabaseRow, DatabaseView
 from syna.databases.properties import Schema
@@ -516,6 +517,22 @@ def depend_on(call: Call, used: Used, workspace_id: uuid.UUID) -> None:
             workspace_id=in_workspace,
             project_id=project_id,
             level_rank=level_rank,
+        )
+    if used.pages:
+        # A page a cell or a filter named leaves only while still readable where it was read
+        # (raised, made private, trashed or moved meanwhile: ``server.busy``).
+        visible = Reader(call.principal).page_visible(
+            Page.id, Page.project_id, Page.level_rank, Page.audience_id
+        )
+        call.authorization.recheck(
+            select(Page.id, Page.project_id).where(
+                Page.id.in_(used.pages),
+                Page.kind == PageKind.DOC,
+                Page.trashed_at.is_(None),
+                visible,
+            ),
+            [(page_id, project_id) for page_id, (project_id, _) in used.pages.items()],
+            "busy",
         )
 
 
