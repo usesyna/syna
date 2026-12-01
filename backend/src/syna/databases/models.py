@@ -170,3 +170,10 @@ class CalendarFeed(Base):
         ForeignKey("users.id", ondelete="CASCADE"), unique=True
     )
     secret_hash: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+class ReminderSweep(Base):
+    __tablename__ = "reminder_sweeps"
+
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    swept_through: Mapped[datetime] = mapped_column(DateTime(timezone=True))

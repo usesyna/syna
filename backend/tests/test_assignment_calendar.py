@@ -6,7 +6,7 @@ from sqlalchemy import select, update
 
 from syna.auth.models import SessionMethod, User, UserSession
 from syna.auth.service import create_session
-from syna.databases.models import CalendarFeed, DatabaseRow
+from syna.databases.models import CalendarFeed, DatabaseRow, ReminderSweep
 from syna.databases.tasks import remind_due_rows
 from syna.notifications.models import Notification
 from syna.security import hash_token
@@ -285,6 +285,24 @@ async def test_due_reminders_follow_local_days_completion_and_access(world, db, 
     assert len(ids) == 4
 
 
+async def test_due_reminders_resume_after_missed_days(world, db, assignments):
+    row, _ = assignments
+    watermark = select(ReminderSweep.swept_through).where(ReminderSweep.name == "assigned_row_due")
+    assert await remind_due_rows(db, NOW) == 0
+    await db.commit()
+    assert await db.scalar(watermark) == NOW
+
+    missed = await row("Due during downtime", "2026-12-02")
+    resumed = datetime(2026, 12, 5, 10, tzinfo=UTC)
+    assert await remind_due_rows(db, resumed) == 1
+    await db.commit()
+    (notice,) = (await centre(world.editor))["items"]
+    assert notice["source"]["id"] == missed["id"]
+    assert await remind_due_rows(db, resumed) == 0
+    assert await remind_due_rows(db, NOW) == 0
+    assert await db.scalar(watermark) == resumed
+
+
 @pytest.mark.usefixtures("service")
 async def test_reminder_mail_obeys_settings_and_rechecks_access(
     world,
@@ -338,8 +356,10 @@ async def test_reminder_mail_rechecks_current_assignment(
         assert await send_due(db, rita, stale["id"], source_type="page") == 0
     assert smtp.messages == []
 
-    assert await remind_due_rows(db, NOW + timedelta(days=2)) == 1
+    assert await remind_due_rows(db, NOW + timedelta(days=2)) == 2
     await db.commit()
+    (editor_notice,) = (await centre(world.editor))["items"]
+    assert editor_notice["source"]["id"] == reassigned["id"]
     (notice,) = (await centre(rita))["items"]
     assert notice["source"]["id"] == postponed["id"]
     assert notice["target"]["id"] == str(uuid5(UUID(postponed["id"]), "2026-12-03"))
