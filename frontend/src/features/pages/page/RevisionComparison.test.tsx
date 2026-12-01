@@ -12,6 +12,8 @@ const source: PageRevision = {
   kind: 'manual',
   label: 'Before launch',
   agent: null,
+  agent_token_id: null,
+  agent_client: null,
   title: 'Launch plan',
   created_at: '2026-11-16T10:00:00Z',
   created_by_id: 'editor',

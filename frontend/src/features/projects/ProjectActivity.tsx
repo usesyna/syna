@@ -10,7 +10,6 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover
 import { Skeleton } from '@/components/ui/Skeleton'
 import { GroupedWrites } from '@/features/audit/GroupedWrites'
 import { itemLabel } from '@/features/memories/describe'
-import { revisionWriter } from '@/features/pages/page/versionLabels'
 import { pagePaths } from '@/features/pages/paths'
 import { fullDate, timeAgo } from '@/features/pages/time'
 import { formatNumber } from '@/lib/format'
@@ -188,7 +187,14 @@ function ActivityItems({
           <ul>
             <GroupedWrites<ActivityItem>
               items={details.data.items}
-              writerOf={(item) => revisionWriter(item.writer)}
+              writerOf={({ writer }) =>
+                writer && {
+                  userId: writer.user_id,
+                  tokenId: writer.token_id,
+                  name: writer.client_name,
+                  assistant: writer.agent === 'assistant',
+                }
+              }
               summary={() => kind}
             >
               {(item) => (

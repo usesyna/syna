@@ -9838,13 +9838,18 @@ export interface components {
       /** Next Cursor */
       next_cursor: string | null
     }
-    /** ActivityWriter */
+    /**
+     * ActivityWriter
+     * @description The agent that made the last change of a page for a person.
+     */
     ActivityWriter: {
       agent: components['schemas']['PageRevisionAgent']
-      /** Created By Id */
-      created_by_id: string | null
-      /** Label */
-      label: string | null
+      /** Client Name */
+      client_name: string | null
+      /** Token Id */
+      token_id: string | null
+      /** User Id */
+      user_id: string | null
     }
     /**
      * AdminConfirmation
@@ -20187,6 +20192,16 @@ export interface components {
     PageRevisionDetail: {
       /** @description Set when an agent wrote the version for its author, null for their own hand. */
       agent: components['schemas']['PageRevisionAgent'] | null
+      /**
+       * Agent Client
+       * @description The name the agent's client gave, when it gave one.
+       */
+      agent_client: string | null
+      /**
+       * Agent Token Id
+       * @description The token the agent wrote with, when it used one.
+       */
+      agent_token_id: string | null
       /** Content */
       content: {
         [key: string]: unknown
@@ -20229,6 +20244,16 @@ export interface components {
     PageRevisionOut: {
       /** @description Set when an agent wrote the version for its author, null for their own hand. */
       agent: components['schemas']['PageRevisionAgent'] | null
+      /**
+       * Agent Client
+       * @description The name the agent's client gave, when it gave one.
+       */
+      agent_client: string | null
+      /**
+       * Agent Token Id
+       * @description The token the agent wrote with, when it used one.
+       */
+      agent_token_id: string | null
       /**
        * Created At
        * Format: date-time

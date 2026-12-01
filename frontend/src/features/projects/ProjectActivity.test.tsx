@@ -74,13 +74,9 @@ it('shows localized counts and fetches the matching items when each count opens'
   expect(verified.getAllByRole('link')).toHaveLength(2)
 })
 
-it('expands only consecutive pages with the same revision writer', async () => {
+it('expands only consecutive pages with the same writer', async () => {
   await i18n.changeLanguage('it')
-  const writer = {
-    agent: 'mcp',
-    created_by_id: 'ada',
-    label: 'Written by an agent through MCP (Import agent)',
-  }
+  const writer = { agent: 'mcp', user_id: 'ada', token_id: 'one', client_name: 'Import agent' }
   const items = ['Guida', 'Indice', 'Regole', 'Archivio'].map((title, index) => ({
     id: String(index),
     title,

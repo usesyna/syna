@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import i18n from '@/i18n'
 import { pageKeys } from '../api'
 import type { PageRevision } from '../api'
+import { groupWrites } from '@/features/audit/groupWrites'
+import { revisionWriter } from './versionLabels'
 import { VersionRow, VersionsPanel } from './VersionsPanel'
 
 function revision(changes: Partial<PageRevision>): PageRevision {
@@ -12,6 +14,8 @@ function revision(changes: Partial<PageRevision>): PageRevision {
     kind: 'manual',
     label: null,
     agent: null,
+    agent_token_id: null,
+    agent_client: null,
     title: 'Plan',
     created_at: '2026-11-17T11:56:00Z',
     created_by_id: 'u1',
@@ -88,4 +92,19 @@ it('discloses saved versions in order and keeps each preview available', async (
   fireEvent.click(entries[1]!)
   expect(await screen.findByText('Earlier plan')).toBeVisible()
   expect(screen.getByText('<p>Draft</p>')).toBeVisible()
+})
+
+it('tells the tokens of one person apart and keeps a long client name', () => {
+  const name = 'An agent with a client name long enough to be cut from the label'.repeat(2)
+  const versions = [
+    revision({ id: 'a', agent: 'mcp', agent_token_id: 'one', agent_client: name }),
+    revision({ id: 'b', agent: 'mcp', agent_token_id: 'one', agent_client: name }),
+    revision({ id: 'c', agent: 'mcp', agent_token_id: 'two', agent_client: name }),
+  ]
+  const groups = groupWrites(versions, revisionWriter)
+  expect(groups.map((group) => group.items.map((version) => version.id))).toEqual([
+    ['a', 'b'],
+    ['c'],
+  ])
+  expect(groups[0]!.writer?.name).toBe(name)
 })
