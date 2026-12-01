@@ -636,6 +636,11 @@ class DatabaseImport(BaseModel):
     dry_run: bool = True
 
 
+class DatabaseImportNamesake(BaseModel):
+    name: str = Field(description="The name as the file writes it.")
+    user_ids: list[uuid.UUID] = Field(description="The members it can mean.")
+
+
 class DatabaseImportColumn(BaseModel):
     name: str
     action: Literal["map", "create", "skip"]
@@ -646,7 +651,7 @@ class DatabaseImportColumn(BaseModel):
     new_options: list[str]
     reason: str | None
     blocking_reason: ErrorResponse | None = None
-    ambiguous_people: list[str] = Field(
+    ambiguous_people: list[DatabaseImportNamesake] = Field(
         default=[], description="Names in this column that several members share, to choose for."
     )
 

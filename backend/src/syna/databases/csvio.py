@@ -147,7 +147,8 @@ class ImportColumn:
     new_options: list[str] = field(default_factory=list)
     reason: str | None = None
     blocking_reason: ErrorResponse | None = None
-    ambiguous_people: list[str] = field(default_factory=list)
+    # Each name several members share, with those members, to choose from.
+    ambiguous_people: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -248,15 +249,15 @@ def _choosing(members: MemberLookup, people: Mapping[str, str]) -> Callable[[str
     chosen = {name.strip().casefold(): user_id for name, user_id in people.items()}
 
     def resolve(label: str) -> str | None:
-        try:
+        folded = label.strip().casefold()
+        if folded not in chosen:
             return members.resolve(label)
-        except AmbiguousPerson:
-            folded = label.strip().casefold()
-            user_id = chosen.get(folded)
-            # Only one of the members with that name can be chosen for it.
-            if user_id is None or members.names.get(user_id, "").strip().casefold() != folded:
-                raise
-            return user_id
+        user_id = chosen[folded]
+        # The choice holds only while that member still has the name: a rename or a departure
+        # since the preview asks again rather than settling on whoever is left.
+        if user_id not in members.namesakes(label):
+            raise AmbiguousPerson(label)
+        return user_id
 
     return resolve
 
@@ -321,8 +322,11 @@ async def import_csv(
                 column.blocking_reason = column.blocking_reason or ErrorResponse(
                     code=error.code, detail=error.detail, params=error.params
                 )
-                if error.params["name"] not in column.ambiguous_people:
-                    column.ambiguous_people.append(error.params["name"])
+                name = error.params["name"]
+                if all(entry["name"] != name for entry in column.ambiguous_people):
+                    column.ambiguous_people.append(
+                        {"name": name, "user_ids": members.namesakes(name) if members else []}
+                    )
                 valid = False
             if not valid:
                 column.invalid += 1

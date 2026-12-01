@@ -620,6 +620,13 @@ class MemberLookup:
         folded = name.strip().casefold()
         self.by_name[folded] = None if folded in self.by_name else user_id
 
+    def namesakes(self, label: str) -> list[str]:
+        """The members whose display name reads as this label, case aside."""
+        folded = label.strip().casefold()
+        return [
+            user_id for user_id, name in self.names.items() if name.strip().casefold() == folded
+        ]
+
     def resolve(self, label: str) -> str | None:
         label = label.strip()
         if label in self.names:

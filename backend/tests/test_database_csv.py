@@ -199,7 +199,9 @@ async def test_import_requires_an_email_for_a_shared_person_name(
     assert column["blocking_reason"]["code"] == "database_property.ambiguous_person"
     assert column["blocking_reason"]["params"] == {"name": name}
     assert "email" in column["reason"]
-    assert column["ambiguous_people"] == [name]
+    [namesake] = column["ambiguous_people"]
+    assert namesake["name"] == name
+    assert set(namesake["user_ids"]) == {str(first.id), str(second.id)}
 
     refused = await world.editor.client.post(url, json={"csv": csv_text, "dry_run": False})
     assert refused.status_code == 422, refused.text
@@ -251,6 +253,30 @@ async def test_import_reads_a_shared_person_name_as_the_member_chosen_for_it(
         "One": [str(second.id)],
         "Two": [str(second.id)],
     }
+
+
+async def test_import_asks_again_when_the_chosen_namesake_changed_name(
+    world: World, andreas: tuple[Actor, Actor]
+) -> None:
+    _first, second = andreas
+    database = await create_database(world.editor, world.general)
+    await add_property(world.editor, database, "Owner", "person")
+    url = f"/databases/{database['id']}/import"
+    csv_text = "Name,Owner\nOne,Andrea Rossi\n"
+    people = {"Andrea Rossi": str(second.id)}
+    preview = await world.editor.client.post(url, json={"csv": csv_text, "people": people})
+    assert preview.json()["columns"][1]["blocking_reason"] is None
+
+    # Between the preview and the import, the chosen one renames: the other is left alone
+    # with the name, and the import does not settle on them.
+    renamed = await second.client.patch("/auth/me", json={"name": "Andrea Bianchi"})
+    assert renamed.status_code == 200, renamed.text
+    refused = await world.editor.client.post(
+        url, json={"csv": csv_text, "people": people, "dry_run": False}
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "database_property.ambiguous_person"
+    assert await titles(world.editor, database) == []
 
 
 async def test_person_columns_share_one_lookup_and_preserve_distinct_emails(
