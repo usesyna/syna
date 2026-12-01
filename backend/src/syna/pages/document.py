@@ -1023,6 +1023,33 @@ def detach_synced_block(
     return True
 
 
+def remove_blocks(doc: Doc, block_ids: set[str]) -> bool:
+    """Take the blocks ``block_ids`` out of the page, wherever they are, as one change: the
+    blocks nested under one stay, in its place. Returns whether anything changed."""
+    changed = False
+    with doc.transaction():
+        while found := next(
+            (
+                (parent, index, container)
+                for parent, index, container in block_containers(_fragment(doc))
+                if container.attributes.get("id") in block_ids
+            ),
+            None,
+        ):
+            parent, index, container = found
+            nested = [
+                node_json(child)
+                for group in _elements_of(container)[1:]
+                if group.tag == "blockGroup"
+                for child in _elements_of(group)
+            ]
+            del parent.children[index]
+            for offset, node in enumerate(nested):
+                insert_node(parent, index + offset, node)
+            changed = True
+    return changed
+
+
 def place_block(doc: Doc, node: Json, anchor_id: str | None) -> None:
     """Add a block where the slash menu was opened, in the block ``anchor_id``: in its place
     when it is an empty paragraph, else right after it; at the end of the page without an

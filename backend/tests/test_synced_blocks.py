@@ -846,3 +846,52 @@ async def test_while_off_a_page_shows_no_synced_block_it_did_not_show_before(
     assert [node["attrs"]["id"] for node in blocks] == ["synced", "second", "copy"]
     assert [node["content"][0]["type"] for node in blocks[1:]] == ["paragraph", "paragraph"]
     assert "Written on the host" in str(blocks[0]["content"][1])
+
+
+async def test_withdrawing_the_original_takes_out_only_the_text_unsynced_from_it(
+    world: World, db: AsyncSession, enabled: None
+) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=10)
+    block = await make(world.editor, origin["id"])
+    host = await create(world.editor, world.general, "Plan", level_rank=10)
+    notes = await create(world.editor, world.general, "Notes", level_rank=10, parent_id=host["id"])
+    placed = shown(block["id"])
+    placed["content"].append(nested("Written on the host"))
+    await store(host["id"], text_block("intro", "paragraph", "Intro"), placed)
+    await run_job(host["id"])
+    done = await world.editor.client.post(
+        f"/synced-blocks/{block['id']}/detach",
+        json={"page_id": host["id"], "container_id": "synced", "base_version": 1},
+    )
+    assert done.status_code == 200, done.text
+    kept = await world.editor.client.post(f"/pages/{host['id']}/revisions", json={})
+    assert kept.status_code == 201, kept.text
+    assert SECRET in (await world.editor.client.get(f"/pages/{host['id']}/content")).text
+
+    # The original goes to the trash: its text leaves the page, and only it.
+    assert (await world.editor.client.delete(f"/pages/{origin['id']}")).status_code == 204
+    page = await world.editor.client.get(f"/pages/{host['id']}")
+    assert page.status_code == 200, page.text
+    assert (await world.viewer.client.get(f"/pages/{notes['id']}")).status_code == 404
+    assert (await world.editor.client.get(f"/pages/{notes['id']}")).json()["parent_id"] == host[
+        "id"
+    ]
+    stored = await stored_json(db, host["id"])
+    assert SECRET not in str(stored)
+    assert [node["attrs"]["id"] for node in document.top_level_nodes(stored)] == [
+        "intro",
+        "child",
+    ]
+    # Nor does any version of the page keep it.
+    revisions = (await world.editor.client.get(f"/pages/{host['id']}/revisions")).json()
+    assert revisions
+    for revision in revisions:
+        read = await world.editor.client.get(f"/pages/{host['id']}/revisions/{revision['id']}")
+        assert read.status_code == 200, read.text
+        assert SECRET not in read.text
+        assert "Intro" in read.text
+    # Nothing of it is left to judge the page by: it is a page like any other.
+    sources = await db.scalars(
+        select(ContentDependency.id).where(ContentDependency.target_id == host["id"])
+    )
+    assert sources.all() == []

@@ -77,8 +77,19 @@ def has_inputs(target_id):
     return select(ContentDependency.id).where(ContentDependency.target_id == target_id).exists()
 
 
-async def inherit(session: AsyncSession, source: Page, target_id: uuid.UUID):
-    """A copy depends on its original and retains all restrictions of the copied text."""
+async def inherit(
+    session: AsyncSession,
+    source: Page,
+    target_id: uuid.UUID,
+    *,
+    kind: str = "page",
+    elements: list[str] | None = None,
+):
+    """A copy depends on its original and retains all restrictions of the copied text.
+
+    A whole page by default. With ``kind`` ``page_blocks``, only the blocks ``elements``
+    of the page ``target_id`` were copied: a withdrawal of the original takes them out of
+    the page and of its revisions, and leaves the rest of the page as it is."""
     from syna.ask.provenance import Provenance, marked
     from syna.workspaces.models import Project, ProjectVisibility
 
@@ -92,10 +103,11 @@ async def inherit(session: AsyncSession, source: Page, target_id: uuid.UUID):
     await record(
         session,
         source.workspace_id,
-        "page",
+        kind,
         target_id,
         [source.id],
         provenance=marked(provenance, list(private)).dump(),
+        elements=elements,
     )
 
 

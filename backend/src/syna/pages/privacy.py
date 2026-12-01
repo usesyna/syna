@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import Uuid, all_, delete, func, inspect, literal, null, select, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from syna import events, permissions, realtime, weblinks
 from syna.audiences import service as audiences
@@ -363,7 +364,51 @@ async def withdraw_records(session, records, derived):
                 )
         elif dep.target_kind == "whiteboard":
             await _withdraw_board_write(session, dep)
+        elif dep.target_kind == "page_blocks":
+            await _withdraw_page_blocks(session, dep)
     await _close_saved_pages(session, derived)
+
+
+async def _withdraw_page_blocks(session: AsyncSession, dep: ContentDependency) -> None:
+    """Take the blocks copied into a page out of it and out of every revision it kept,
+    leaving the rest of the page, its place and its sub-pages as they are."""
+    from syna.pages import document
+    from syna.pages.models import PageRevision
+    from syna.pages.realtime import STORED_CHANNEL
+
+    state = await session.scalar(
+        select(Page.state).where(Page.id == dep.target_id).with_for_update()
+    )
+    if state is None:
+        return
+    blocks = set(dep.element_ids or ())
+    doc = document.load(state)
+    if document.remove_blocks(doc, blocks):
+        text, snapshot = document.derive(doc)
+        await service.store_content(
+            session,
+            dep.target_id,
+            state=doc.get_update(),
+            text=text,
+            snapshot=snapshot,
+            editor_id=None,
+        )
+        await memory.remove_page_mirror(
+            session, dep.target_id, purge=True, reason="source_withdrawn"
+        )
+    # After the store, which may have kept the state it replaced as a revision.
+    revisions = await session.scalars(
+        select(PageRevision)
+        .where(PageRevision.page_id == dep.target_id)
+        .options(undefer(PageRevision.state))
+        .with_for_update()
+    )
+    for revision in revisions:
+        kept = document.load(revision.state)
+        if document.remove_blocks(kept, blocks):
+            revision.state = kept.get_update()
+    await session.flush()
+    await session.execute(select(func.pg_notify(STORED_CHANNEL, str(dep.target_id))))
 
 
 async def _withdraw_board_write(session, dep):

@@ -517,8 +517,9 @@ async def detach(
     the caller's credential and grants, their right to edit the page and to read the block,
     the block still at ``base_version`` (the content they saw) and still shown there, and
     the rule of :func:`_refusal`, publication of the page included. The page then keeps the
-    original as the source of what it holds (``syna.pages.dependencies``): it is judged as a
-    copy of it when moved, lowered or published, whatever version of it is restored later.
+    original as the source of the blocks written (``syna.pages.dependencies``): it is judged
+    as a copy of it when moved, lowered or published, and when the original is trashed or
+    made more confidential, those blocks leave the page and its revisions, and only them.
     """
     found = await find(session, principal, block_id)
     host = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
@@ -549,7 +550,13 @@ async def detach(
                 "synced_block.placement_missing",
                 "The page no longer shows the synced block there",
             )
-        await dependencies.inherit(locked, fresh.source.page, fresh_host.page.id)
+        await dependencies.inherit(
+            locked,
+            fresh.source.page,
+            fresh_host.page.id,
+            kind="page_blocks",
+            elements=[block["attrs"]["id"] for block in blocks],
+        )
 
     try:
         return await rooms.write(
