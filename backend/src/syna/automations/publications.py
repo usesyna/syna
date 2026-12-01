@@ -42,6 +42,7 @@ logger = logging.getLogger(__name__)
 Reason = Literal[
     "rule_changed",
     "owner_lost_access",
+    "approver_lost_access",
     "destination_unavailable",
     "sources_changed",
     "block_removed",
@@ -343,44 +344,41 @@ async def approve(
 
 
 async def _publish(publication_id: uuid.UUID, approver: Principal) -> Reason | None:
+    """Publish an approved draft, with the checks of a run made under locks held until
+    it is written or posted.
+
+    A guard transaction keeps the rule (``FOR NO KEY UPDATE``: its changes, disabling and
+    change of owner wait), the tenancy and the grants of its owner and of the approver as
+    they were checked; the write runs beside it, through the commits of a page's room.
+    """
     from syna.automations import actions, engine
 
-    async with SessionLocal() as session:
-        draft = await session.get_one(AutomationPublication, publication_id)
-        rule = await session.get(AutomationRule, draft.rule_id)
-        reason: Reason | None = None
-        if (
-            rule is None
-            or not rule.enabled
-            or rule.paused_at is not None
-            or rule.definition_revision != draft.definition_revision
-        ):
-            reason = "rule_changed"
-        else:
-            owner, _, _ = await engine.owner_access(session, rule)
-            workspace = await session.get(Workspace, rule.workspace_id)
-            if owner is None or workspace is None:
-                reason = "owner_lost_access"
-            else:
-                ctx = await engine._context(
-                    session, rule, owner, workspace, ready=False, dry_run=False
+    async with SessionLocal() as guard, SessionLocal() as session:
+        draft = await guard.get_one(AutomationPublication, publication_id)
+        reason, owner = await _check(guard, draft, approver)
+        if reason is None:
+            assert owner is not None
+            rule = await session.get_one(AutomationRule, draft.rule_id)
+            workspace = await session.get_one(Workspace, rule.workspace_id)
+            ctx = await engine._context(session, rule, owner, workspace, ready=False, dry_run=False)
+            # Published only with what the approver reads too.
+            ctx.caller = approver
+            try:
+                await actions.publish_draft(
+                    ctx, await session.get_one(AutomationPublication, publication_id)
                 )
-                # Published only with what the approver reads too.
-                ctx.caller = approver
-                try:
-                    await actions.publish_draft(ctx, draft)
-                except actions.SourcesChanged:
-                    reason = "sources_changed"
-                except actions.BlockRemoved:
-                    reason = "block_removed"
-                except Exception:
-                    logger.exception("Publishing the draft %s failed", publication_id)
-                    reason = "failed"
-                else:
-                    if not ctx.written and set(ctx.skipped) - {"unchanged"}:
-                        reason = "destination_unavailable"
-        if reason is not None:
-            await session.rollback()
+            except actions.SourcesChanged:
+                reason = "sources_changed"
+            except actions.BlockRemoved:
+                reason = "block_removed"
+            except Exception:
+                logger.exception("Publishing the draft %s failed", publication_id)
+                reason = "failed"
+            else:
+                if not ctx.written and set(ctx.skipped) - {"unchanged"}:
+                    reason = "destination_unavailable"
+            if reason is not None:
+                await session.rollback()
         draft = await session.get_one(AutomationPublication, publication_id, populate_existing=True)
         draft.state = PublicationState.FAILED if reason else PublicationState.PUBLISHED
         draft.reason = reason
@@ -392,7 +390,57 @@ async def _publish(publication_id: uuid.UUID, approver: Principal) -> Reason | N
             reason=reason,
         )
         await session.commit()
+        await guard.commit()
         return reason
+
+
+async def _check(
+    guard: AsyncSession, draft: AutomationPublication, approver: Principal
+) -> tuple[Reason | None, Principal | None]:
+    """Why the draft may not be published now, else None and the owner's access.
+
+    Locks what it checks until ``guard`` ends: the tenancy, then the rule, then the
+    grants of the owner and of the approver.
+    """
+    from syna.automations import engine
+
+    unlocked = await guard.get(AutomationRule, draft.rule_id)
+    if unlocked is None or not await permissions.lock_active_tenancy(
+        guard, draft.workspace_id, unlocked.project_id
+    ):
+        return "rule_changed", None
+    rule = await guard.get(
+        AutomationRule,
+        draft.rule_id,
+        with_for_update={"key_share": True},
+        populate_existing=True,
+    )
+    if (
+        rule is None
+        or rule.project_id != unlocked.project_id
+        or not rule.enabled
+        or rule.paused_at is not None
+        or rule.definition_revision != draft.definition_revision
+    ):
+        return "rule_changed", None
+    owner, _, _ = await engine.owner_access(guard, rule)
+    if owner is None:
+        return "owner_lost_access", None
+    for person in (owner, approver):
+        await permissions.lock_membership(guard, person, draft.workspace_id)
+    # Again, now that their grants wait for the publication.
+    owner, _, _ = await engine.owner_access(guard, rule)
+    if owner is None:
+        return "owner_lost_access", None
+    if not await edits_destination(
+        guard, approver, page_id=draft.page_id, conversation_id=draft.conversation_id
+    ):
+        return "approver_lost_access", None
+    # What was read, as it was read: a source lowered since keeps the level it had.
+    for reader in (owner, approver):
+        if not await readable_by(guard, reader, draft):
+            return "sources_changed", None
+    return None, owner
 
 
 async def readable_by(

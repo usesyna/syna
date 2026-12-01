@@ -1,6 +1,7 @@
 """Digests that wait for an editor's approval: prepared by the rule, published only once
 their approver approves them before the deadline, never when rejected, expired or stale."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -10,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
-from syna.automations import publications
+from syna.automations import actions, publications
 from syna.automations.models import (
     AutomationPageBlock,
     AutomationPublication,
@@ -301,6 +302,41 @@ async def test_a_draft_of_a_disabled_rule_is_not_published(world: World, db: Asy
     [draft] = await drafts(rule)
     assert draft.state is PublicationState.FAILED
     assert ("automation_publication.publish", "failure") in await audited(draft.id)
+
+
+async def test_a_rule_change_waits_for_the_publication_in_progress(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor)
+    await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+    [card] = (await inbox(world.editor))["publications"]
+    writing, release = asyncio.Event(), asyncio.Event()
+    publish = actions.publish_draft
+
+    async def held(*args, **kwargs):
+        writing.set()
+        await release.wait()
+        return await publish(*args, **kwargs)
+
+    monkeypatch.setattr(actions, "publish_draft", held)
+    approving = asyncio.create_task(
+        world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    )
+    await asyncio.wait_for(writing.wait(), 10)
+    disabling = asyncio.create_task(
+        world.admin.client.patch(f"/automation-rules/{rule['id']}", json={"enabled": False})
+    )
+    await asyncio.sleep(0.5)
+    waited = not disabling.done()
+    release.set()
+    approved, disabled = await asyncio.wait_for(asyncio.gather(approving, disabling), 20)
+    assert waited
+    assert approved.json() == {"state": "published", "reason": None}, approved.text
+    assert disabled.status_code == 200, disabled.text
+    assert len(await rule_messages(db, channel)) == 1
 
 
 async def test_a_draft_whose_source_was_raised_is_withheld_and_never_posted(
