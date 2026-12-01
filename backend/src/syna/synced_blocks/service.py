@@ -420,19 +420,14 @@ async def choices(
     )
     words = query.strip()
     if words:
-        pattern = f"%{_escape_like(words)}%"
         statement = statement.where(
             or_(
-                SyncedBlock.title.ilike(pattern, escape="\\"),
-                readable.c.title.ilike(pattern, escape="\\"),
+                SyncedBlock.title.icontains(words, autoescape=True),
+                readable.c.title.icontains(words, autoescape=True),
             )
         )
     rows = await session.execute(statement)
     return [Choice(row.SyncedBlock, row.id, row.title, row.level_rank) for row in rows]
-
-
-def _escape_like(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 type DetachRefusal = Literal["audience", "public", "original"]
