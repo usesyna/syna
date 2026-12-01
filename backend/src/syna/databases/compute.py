@@ -251,8 +251,10 @@ def rollup(function: str, values: list[Any]) -> tuple[formula.Value, int]:
             1 for value in values if value is not None and not isinstance(value, bool)
         )
     present = [item for value in values for item in _flat([value]) if _present(item)]
+    # min and max compare dates or numbers, as the first value that is either says.
+    first = next((item for item in present if _is_date(item) or _is_number(item)), None)
     dates = function in ("earliest", "latest") or (
-        function in ("min", "max") and bool(present) and isinstance(present[0], date)
+        function in ("min", "max") and first is not None and _is_date(first)
     )
     accepts = _is_date if dates else _is_number
     usable = [

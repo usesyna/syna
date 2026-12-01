@@ -828,6 +828,22 @@ async def test_a_rollup_skips_values_of_the_wrong_type_and_says_so(
     assert cell == {**expected, "ignored": 1}
 
 
+@pytest.mark.parametrize("function", ["min", "max"])
+@pytest.mark.parametrize("order", [1, -1])
+def test_min_and_max_pick_their_type_from_the_first_usable_value(function: str, order: int) -> None:
+    day = datetime(2026, 11, 1, tzinfo=UTC)
+    rows = [["n/a"], [day]][::order]
+    value, ignored = compute.rollup(function, rows)
+    assert value == day
+    assert ignored == 1
+
+
+def test_min_and_max_follow_the_first_usable_value_when_types_are_mixed() -> None:
+    day = datetime(2026, 11, 1, tzinfo=UTC)
+    assert compute.rollup("min", [["n/a"], [3.0], [day]]) == (3.0, 2)
+    assert compute.rollup("max", [["n/a"], [day], [3.0]]) == (day, 2)
+
+
 async def test_a_rollup_with_nothing_ignored_has_no_marker(
     world: World, rollup_setup: dict
 ) -> None:
