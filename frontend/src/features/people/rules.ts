@@ -55,3 +55,14 @@ export function grantableRoles(actorRole: Role): Role[] {
     ? ['viewer', 'editor', 'admin', 'owner']
     : ['viewer', 'editor', 'admin']
 }
+
+/** A member's name, with the email added when someone else in `members` has the same name. */
+export function memberLabel(
+  member: Pick<Member, 'user_id' | 'name' | 'email'>,
+  members: Pick<Member, 'user_id' | 'name'>[],
+) {
+  const shared = members.some(
+    (other) => other.user_id !== member.user_id && other.name === member.name,
+  )
+  return shared && member.email ? `${member.name} (${member.email})` : member.name
+}

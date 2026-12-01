@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Member } from './api'
-import { canManage, grantableRoles, isLastOwner, parseEmails } from './rules'
+import { canManage, grantableRoles, isLastOwner, memberLabel, parseEmails } from './rules'
 
 function member(id: string, role: Member['role'], extra: Partial<Member> = {}): Member {
   return {
@@ -50,5 +50,20 @@ describe('canManage and grantableRoles', () => {
     expect(canManage('editor', member('e', 'viewer'))).toBe(false)
     expect(grantableRoles('admin')).not.toContain('owner')
     expect(grantableRoles('owner')).toContain('owner')
+  })
+})
+
+describe('memberLabel', () => {
+  it('adds the email only for people who share a name', () => {
+    const members = [
+      { user_id: 'a', name: 'Daniel Okafor', email: 'daniel@example.com' },
+      { user_id: 'b', name: 'Daniel Okafor', email: 'reader@example.com' },
+      { user_id: 'c', name: 'Maya Chen', email: 'maya@example.com' },
+    ]
+    expect(members.map((member) => memberLabel(member, members))).toEqual([
+      'Daniel Okafor (daniel@example.com)',
+      'Daniel Okafor (reader@example.com)',
+      'Maya Chen',
+    ])
   })
 })

@@ -3,6 +3,7 @@ import { ListPlus, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Input'
+import { memberLabel } from '@/features/people/rules'
 import { cn } from '@/lib/cn'
 import { databaseKeys, queryPickerRows } from '../api'
 import { useDatabaseContext } from '../context'
@@ -441,7 +442,7 @@ function ValueField({
             .filter((member) => member.user_id !== me.id)
             .map((member) => (
               <option key={member.user_id} value={member.user_id}>
-                {member.name}
+                {memberLabel(member, members)}
               </option>
             ))}
         </Select>

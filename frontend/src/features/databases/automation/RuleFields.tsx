@@ -9,6 +9,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
 import { ChannelPicker } from '@/features/automations/pickers'
 import { useMembers } from '@/features/people/api'
+import { memberLabel } from '@/features/people/rules'
 import { hasCapability, sourceKeys, useConnections } from '@/features/sources/api'
 import { useDatabase, useWorkspaceDatabases } from '../api'
 import { optionsOf } from '../model/types'
@@ -505,7 +506,7 @@ function NotifyFields({
           >
             {members.map((member) => (
               <option key={member.user_id} value={member.user_id}>
-                {member.name}
+                {memberLabel(member, members)}
               </option>
             ))}
           </Select>
