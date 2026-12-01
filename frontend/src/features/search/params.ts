@@ -158,11 +158,6 @@ export function parseOperators(
   return { q: final ? q : q + (/\s$/.test(text) && q ? ' ' : ''), filters }
 }
 
-/** The text with every word that reads as an operator quoted, so it is searched as written. */
-export function quoteOperators(text: string): string {
-  return text.replace(TOKEN, (word) => (takeOperator(word, {}) ? `"${word}"` : word))
-}
-
 /**
  * The query with its filters written back as operators, so a recent search replays them.
  * They go first: an unclosed quote in the query would otherwise swallow them.

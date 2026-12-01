@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   activeFilters,
   parseOperators,
-  quoteOperators,
   readSearch,
   searchParamsFor,
   toQuery,
@@ -139,11 +138,5 @@ describe('operators written back', () => {
   it('turns typed text into the params of the search screen', () => {
     expect(searchParamsFor('okta kind:fact').toString()).toBe('q=okta&kind=fact')
     expect(searchParamsFor('').toString()).toBe('')
-  })
-
-  it('quotes the words that read as operators, leaving the rest as written', () => {
-    const text = 'okta kind:fact tag:x "verified:yes"'
-    expect(quoteOperators(text)).toBe('okta "kind:fact" tag:x "verified:yes"')
-    expect(parseOperators(quoteOperators(text)).filters).toEqual({})
   })
 })

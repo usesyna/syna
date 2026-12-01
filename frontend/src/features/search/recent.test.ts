@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { forgetSearch, recentSearches, rememberSearch } from './recent'
 
 describe('recent searches', () => {
@@ -15,10 +15,30 @@ describe('recent searches', () => {
     expect(recentSearches('w2')).toEqual(['other'])
   })
 
-  it('moves entries saved before operators over, searched as they were written', () => {
-    localStorage.setItem('syna.recentSearches.w1', JSON.stringify(['kind:fact', 'okta login']))
-    expect(recentSearches('w1')).toEqual(['"kind:fact"', 'okta login'])
+  it('merges entries saved before operators, leaving those that now read as operators', () => {
+    localStorage.setItem('syna.recentSearches.v2.w1', JSON.stringify(['kind:fact okta']))
+    localStorage.setItem(
+      'syna.recentSearches.w1',
+      JSON.stringify(['kind:fact', 'okta login', 'OKTA LOGIN', 'kind:fact okta']),
+    )
+    expect(recentSearches('w1')).toEqual(['kind:fact okta', 'okta login'])
     expect(localStorage.getItem('syna.recentSearches.w1')).toBeNull()
-    expect(recentSearches('w1')).toEqual(['"kind:fact"', 'okta login'])
+    expect(recentSearches('w1')).toEqual(['kind:fact okta', 'okta login'])
+  })
+
+  it('keeps the entries saved before operators while the merged list cannot be stored', () => {
+    localStorage.setItem('syna.recentSearches.w1', JSON.stringify(['okta']))
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota')
+    })
+    expect(recentSearches('w1')).toEqual(['okta'])
+    write.mockRestore()
+    expect(localStorage.getItem('syna.recentSearches.w1')).toBe('["okta"]')
+  })
+
+  it('forgets the entries saved before operators too when clearing', () => {
+    localStorage.setItem('syna.recentSearches.w1', JSON.stringify(['okta']))
+    expect(forgetSearch('w1')).toEqual([])
+    expect(recentSearches('w1')).toEqual([])
   })
 })
