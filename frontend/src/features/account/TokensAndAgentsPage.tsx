@@ -2,11 +2,12 @@ import { Plus, Terminal } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { isAdminRole, useWorkspaces } from '@/api/hooks'
+import { isAdminRole, useMe, useWorkspaces } from '@/api/hooks'
 import { Page } from '@/components/Page'
 import { Button } from '@/components/ui/Button'
 import { AgentHistory } from '@/features/agents/AgentHistory'
 import { useAgentActivity } from '@/features/agents/api'
+import { AgentGuideSection } from '@/features/settings/AgentGuideSection'
 import { useSettingsFrame } from '@/features/settings/shell/frame'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { paths, settingsPaths } from '@/lib/paths'
@@ -21,6 +22,7 @@ export function TokensAndAgentsPage() {
   const frame = useSettingsFrame()
   const workspace = useCurrentWorkspace()
   const workspaces = useWorkspaces()
+  const instanceAdmin = useMe().data?.user.is_instance_admin ?? false
   const activity = useAgentActivity()
   const [creating, setCreating] = useState(false)
   const auditable = [workspace, ...workspaces].filter(
@@ -81,6 +83,12 @@ export function TokensAndAgentsPage() {
         </Link>
       </p>
       <AgentHistory activity={activity} auditUrl={auditUrl} />
+      {/* What every agent connected to the server reads: changed in the server's settings. */}
+      <AgentGuideSection
+        scope={{ kind: 'instance' }}
+        editable={false}
+        editTo={instanceAdmin ? settingsPaths.server('agents') : undefined}
+      />
     </Page>
   )
 }

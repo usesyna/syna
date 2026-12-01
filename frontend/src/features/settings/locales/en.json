@@ -806,6 +806,7 @@
     "empty": "No guide yet.",
     "save": "Save guide",
     "saved": "Guide saved",
-    "limit": "Up to {{count}} characters."
+    "limit": "Up to {{count}} characters.",
+    "edit": "Edit"
   }
 }

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Suspense, useCallback, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -54,11 +55,14 @@ export function AgentGuideSection({
   scope,
   editable,
   standalone = false,
+  editTo,
 }: {
   scope: GuideScope
   editable: boolean
   /** The only content of its page, which names it already. */
   standalone?: boolean
+  /** Where a reader who may change the guide does so. */
+  editTo?: string
 }) {
   const { t } = useTranslation('settings')
   const titleId = useId()
@@ -79,12 +83,19 @@ export function AgentGuideSection({
 
   return (
     <section aria-labelledby={titleId} className={standalone ? 'grid gap-3' : 'mt-12 grid gap-3'}>
-      <h2
-        id={titleId}
-        className={standalone ? 'sr-only' : 'font-display text-xl font-semibold tracking-heading'}
-      >
-        {t('agentGuide.title')}
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2
+          id={titleId}
+          className={standalone ? 'sr-only' : 'font-display text-xl font-semibold tracking-heading'}
+        >
+          {t('agentGuide.title')}
+        </h2>
+        {!editable && editTo && (
+          <Button asChild variant="ghost" size="sm">
+            <Link to={editTo}>{t('agentGuide.edit')}</Link>
+          </Button>
+        )}
+      </div>
       <p className="max-w-(--measure) text-sm text-fg-muted">{help}</p>
       {guide.isPending ? (
         <ListLoading rows={3} />

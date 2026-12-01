@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { AgentGuideSection } from './AgentGuideSection'
@@ -74,6 +75,30 @@ describe('AgentGuideSection', () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(EMPTY)))
     show(PROJECT, false)
     expect(await screen.findByText('No guide yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save guide' })).toBeNull()
+  })
+
+  it('lets a member read the guide of the server, and an admin go and change it', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(json({ ...EMPTY, markdown: 'Hello' })),
+    )
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={new QueryClient()}>
+          <AgentGuideSection
+            scope={{ kind: 'instance' }}
+            editable={false}
+            editTo="/settings/server/agents"
+          />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('button', { name: 'editor' })).toBeDisabled()
+    expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute(
+      'href',
+      '/settings/server/agents',
+    )
     expect(screen.queryByRole('button', { name: 'Save guide' })).toBeNull()
   })
 

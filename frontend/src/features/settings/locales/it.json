@@ -806,6 +806,7 @@
     "empty": "Ancora nessuna guida.",
     "save": "Salva la guida",
     "saved": "Guida salvata",
-    "limit": "Fino a {{count}} caratteri."
+    "limit": "Fino a {{count}} caratteri.",
+    "edit": "Modifica"
   }
 }
