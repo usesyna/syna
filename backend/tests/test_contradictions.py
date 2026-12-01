@@ -328,10 +328,25 @@ async def test_a_changed_fact_must_be_read_again(world: World, fake: FakeChat) -
     assert edited.status_code == 200, edited.text
     response = await world.owner.client.post(
         f"/memory/contradictions/{found['id']}/resolve",
-        json={"resolution": "both", "revisions": revisions},
+        json={"resolution": "keep", "winner_id": first["id"], "revisions": revisions},
     )
     assert response.status_code == 409
     assert response.json()["code"] == "contradiction.changed"
+    # The pair compared the old text: reading the facts again is not enough to decide it.
+    assert edited.json()["review_revision"] not in revisions
+    response = await world.owner.client.post(
+        f"/memory/contradictions/{found['id']}/resolve",
+        json={
+            "resolution": "keep",
+            "winner_id": first["id"],
+            "revisions": [edited.json()["review_revision"], revisions[1]],
+        },
+    )
+    assert response.status_code == 409
+    assert response.json()["code"] == "contradiction.changed"
+    assert (
+        await world.owner.client.get(f"/memory/contradictions/{found['id']}")
+    ).status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -475,3 +490,51 @@ async def test_the_audit_log_names_a_decision_to_who_reads_both_facts(
     assert set(await decided(world.owner)) == {secret["id"], open_pair["id"]}
     # The admin (clearance 20) reads neither fact of the first pair.
     assert await decided(world.admin) == [open_pair["id"]]
+
+
+async def test_an_edited_fact_is_compared_and_decided_on_again(
+    world: World, fake: FakeChat
+) -> None:
+    first, second = await pair(world, level_rank=0)
+    [found] = await listed(world.owner)
+    await resolve(
+        world.owner,
+        found["id"],
+        resolution="supersede",
+        winner_id=second["id"],
+        effective_on="2026-12-01",
+        revisions=revisions(found),
+    )
+    assert len(comparisons(fake)) == 1
+    # Checking again the same texts sends nothing.
+    await service.check(first["id"])
+    assert len(comparisons(fake)) == 1
+
+    edited = await world.owner.client.patch(
+        f"/memory/items/{first['id']}", json={"body": THIRTY.replace("30", "45")}
+    )
+    assert edited.status_code == 200, edited.text
+    await run_jobs()
+    # The edited text is compared again: a new open pair, the old decision in the history.
+    assert len(comparisons(fake)) == 2
+    [reopened] = await listed(world.owner)
+    assert reopened["id"] != found["id"]
+    assert reopened["facts"][0]["body"] == THIRTY.replace("30", "45")
+    [history] = await listed(world.owner, status="resolved")
+    assert history["id"] == found["id"]
+
+    # Ask no longer applies the decision taken on the old wording.
+    await ask(world.viewer.client, "At how many days does Farmacie Riunite pay?")
+    prompt = fake.prompts(CHAT_MODEL)[-1]
+    assert "from 2026-12-01" not in prompt
+    assert "disagree and no reviewer has decided yet" in prompt
+
+
+async def test_an_agreement_is_not_listed_and_not_asked_twice(world: World, fake: FakeChat) -> None:
+    judge(fake, "agree")
+    first, _ = await pair(world)
+    await service.check(first["id"])
+    assert len(comparisons(fake)) == 1
+    assert await listed(world.owner) == []
+    assert await listed(world.owner, status="resolved") == []
+    assert await count(world.owner) == 0

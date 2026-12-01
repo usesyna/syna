@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    String,
     Text,
     UniqueConstraint,
 )
@@ -44,9 +45,13 @@ class Resolution(enum.StrEnum):
 
 
 class FactContradiction(UpdatedAtMixin, Base):
-    """Two facts of one project that disagree.
+    """Two facts of one project compared, as they read then, and whether they disagree.
 
-    ``first_id`` is the smaller id, so a pair is stored once. Nothing here says
+    ``first_id`` is the smaller id, so a pair of texts is stored once: each fact's
+    ``*_revision`` is that of its title and text when compared
+    (``service.text_revision``). An edited fact is compared again; a decision taken on
+    older texts stays in the history. ``relation`` is None when the model found that
+    they agree: kept so that the same texts are not sent again, never listed. Nothing here says
     where the pair lives or who may read it: the project and the access check
     are read from ``memory_items`` at query time, and a pair is shown only to
     someone who can read both facts. ``reason`` is written by the model
@@ -55,7 +60,7 @@ class FactContradiction(UpdatedAtMixin, Base):
 
     __tablename__ = "memory_fact_contradictions"
     __table_args__ = (
-        UniqueConstraint("first_id", "second_id"),
+        UniqueConstraint("first_id", "second_id", "first_revision", "second_revision"),
         CheckConstraint("first_id < second_id", name="ordered"),
         CheckConstraint("(status = 'resolved') = (resolution IS NOT NULL)", name="resolved"),
         Index(None, "second_id"),
@@ -63,7 +68,9 @@ class FactContradiction(UpdatedAtMixin, Base):
 
     first_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memory_items.id", ondelete="CASCADE"))
     second_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memory_items.id", ondelete="CASCADE"))
-    relation: Mapped[Relation] = mapped_column(string_enum(Relation, "relation"))
+    first_revision: Mapped[str] = mapped_column(String(64))
+    second_revision: Mapped[str] = mapped_column(String(64))
+    relation: Mapped[Relation | None] = mapped_column(string_enum(Relation, "relation"))
     reason: Mapped[str | None] = mapped_column(Text)
     status: Mapped[Status] = mapped_column(
         string_enum(Status, "status"), server_default=Status.OPEN.value

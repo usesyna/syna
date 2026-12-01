@@ -87,12 +87,17 @@ _SCHEMA = {
 
 
 async def on_fact_event(session: AsyncSession, event: events.Event) -> None:
-    """Subscriber: check a fact once it is approved, in the transaction of the change."""
+    """Subscriber: check a fact once it is approved, or once the text of an approved fact
+    changes, in the transaction of the change."""
     if event.target_id is None or event.metadata.get("kind") != MemoryKind.FACT:
         return
     if (
         event.action == "memory_item.create"
         and event.metadata.get("review_status") != ReviewStatus.APPROVED
+    ):
+        return
+    if event.action == "memory_item.update" and not {"title", "body"} & set(
+        event.metadata.get("changed", ())
     ):
         return
     await enqueue(session, uuid.UUID(event.target_id))
@@ -130,8 +135,27 @@ def _peers(fact: MemoryItem) -> list[ColumnElement[bool]]:
     ]
 
 
+def text_revision(item: type[MemoryItem] = MemoryItem) -> ColumnElement[str]:
+    """The revision of the title and text of a fact, in SQL: a pair holds the revision of
+    each fact it compared, so an edited fact is compared, and decided on, again."""
+    text = func.jsonb_build_array(item.title, item.body).cast(Text)
+    return func.encode(func.sha256(func.convert_to(text, "UTF8")), "hex")
+
+
+def current(
+    first: type[MemoryItem] = MemoryItem, second: type[MemoryItem] = MemoryItem
+) -> ColumnElement[bool]:
+    """The pair compared the two facts as they read now."""
+    return and_(
+        FactContradiction.first_revision == text_revision(first),
+        FactContradiction.second_revision == text_revision(second),
+    )
+
+
 def _unpaired(fact_id: uuid.UUID) -> ColumnElement[bool]:
-    """Not already recorded with the fact, whatever became of the pair."""
+    """Not yet compared with the fact, both as they read now, whatever became of the pair."""
+    fact = aliased(MemoryItem)
+    revision = select(text_revision(fact)).where(fact.id == fact_id).scalar_subquery()
     return ~(
         select(FactContradiction.id)
         .where(
@@ -139,10 +163,14 @@ def _unpaired(fact_id: uuid.UUID) -> ColumnElement[bool]:
                 and_(
                     FactContradiction.first_id == fact_id,
                     FactContradiction.second_id == MemoryItem.id,
+                    FactContradiction.first_revision == revision,
+                    FactContradiction.second_revision == text_revision(),
                 ),
                 and_(
                     FactContradiction.second_id == fact_id,
                     FactContradiction.first_id == MemoryItem.id,
+                    FactContradiction.second_revision == revision,
+                    FactContradiction.first_revision == text_revision(),
                 ),
             )
         )
@@ -281,8 +309,11 @@ def _record(item: MemoryItem) -> dict[str, str]:
     }
 
 
-async def _judge(first: MemoryItem, second: MemoryItem) -> tuple[Relation | None, str | None]:
-    """What the fast model says of two facts: a relation worth reviewing, or None."""
+async def _judge(
+    first: MemoryItem, second: MemoryItem
+) -> tuple[Relation | None, str | None] | None:
+    """What the fast model says of two facts: a relation worth reviewing or None when
+    they agree, with the reason; None when the answer is unreadable."""
     older, newer = sorted((first, second), key=lambda item: (item.created_at, item.id))
     async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
         completion = await llm.complete(
@@ -307,12 +338,10 @@ async def _judge(first: MemoryItem, second: MemoryItem) -> tuple[Relation | None
         try:
             data = json.loads(completion.text)
         except ValueError:
-            return None, None
-    if not isinstance(data, dict):
-        return None, None
-    relation = {"contradict": Relation.CONTRADICT, "update": Relation.UPDATE}.get(
-        data.get("relation")
-    )
+            return None
+    if not isinstance(data, dict) or data.get("relation") not in ("agree", "contradict", "update"):
+        return None
+    relation = {"contradict": Relation.CONTRADICT, "update": Relation.UPDATE}.get(data["relation"])
     reason = data.get("reason")
     reason = (reason.strip()[:MAX_REASON] or None) if isinstance(reason, str) else None
     return relation, reason
@@ -327,9 +356,10 @@ async def _compare(fact_id: uuid.UUID, other_id: uuid.UUID, workspace_id: uuid.U
         if fact is None:
             return False
         if other is not None and other.project_id == fact.project_id:
-            relation, reason = await _judge(fact, other)
-            if relation is not None:
-                await _store(session, fact, other, relation, reason)
+            judged = await _judge(fact, other)
+            # An agreement is kept too, so the same two texts are not sent again.
+            if judged is not None:
+                await _store(session, fact, other, *judged)
         await session.commit()
     return True
 
@@ -338,14 +368,28 @@ async def _store(
     session: AsyncSession,
     fact: MemoryItem,
     other: MemoryItem,
-    relation: Relation,
+    relation: Relation | None,
     reason: str | None,
 ) -> None:
+    """Record a comparison of the two facts as they read in this transaction."""
+
+    def revision(item_id: uuid.UUID) -> ColumnElement[str]:
+        return select(text_revision()).where(MemoryItem.id == item_id).scalar_subquery()
+
     first_id, second_id = sorted((fact.id, other.id))
     await session.execute(
         insert(FactContradiction)
-        .values(first_id=first_id, second_id=second_id, relation=relation, reason=reason)
-        .on_conflict_do_nothing(index_elements=["first_id", "second_id"])
+        .values(
+            first_id=first_id,
+            second_id=second_id,
+            first_revision=revision(first_id),
+            second_revision=revision(second_id),
+            relation=relation,
+            reason=reason,
+        )
+        .on_conflict_do_nothing(
+            index_elements=["first_id", "second_id", "first_revision", "second_revision"]
+        )
     )
 
 
@@ -400,8 +444,9 @@ def _visible(
 ) -> tuple[Select, type[MemoryItem], type[MemoryItem], ColumnElement[bool]]:
     """The pairs whose two facts the principal can read, and whether they edit the project.
 
-    A fact is read as :func:`access.get_readable` with ``review`` reads it: approved,
-    or pending or rejected for the editors of its project only.
+    Agreements are left out. A fact is read as :func:`access.get_readable` with
+    ``review`` reads it: approved, or pending or rejected for the editors of its
+    project only.
     """
     scope = permissions.access_scope_cte(
         principal, workspace_id=workspace_id, project_id=project_id
@@ -428,9 +473,17 @@ def _visible(
             first.id.in_(readable_facts),
             second.id.in_(readable_facts),
             first.project_id == second.project_id,
+            FactContradiction.relation.is_not(None),
         )
     )
     return stmt, first, second, first.project_id.in_(edited)
+
+
+def _standing(first: type[MemoryItem], second: type[MemoryItem]) -> ColumnElement[bool]:
+    """A decision, or an open pair whose facts read as they were compared. An open pair
+    of a fact edited since is not: the edited fact is compared again. A decision stays
+    in the history, whatever became of the texts it was taken on."""
+    return or_(FactContradiction.status == Status.RESOLVED, current(first, second))
 
 
 def _filtered(
@@ -439,6 +492,7 @@ def _filtered(
     second: type[MemoryItem],
     status: Status | None,
 ) -> Select:
+    stmt = stmt.where(_standing(first, second))
     if status is Status.OPEN:
         stmt = stmt.where(
             FactContradiction.status == Status.OPEN,
@@ -511,8 +565,14 @@ async def count_open(
     return await session.scalar(select(func.count()).select_from(capped)) or 0
 
 
-async def get_pair(session: AsyncSession, principal: Principal, pair_id: uuid.UUID) -> Pair:
-    stmt, _, _, editor = _visible(principal)
+async def get_pair(
+    session: AsyncSession, principal: Principal, pair_id: uuid.UUID, *, outdated: bool = False
+) -> Pair:
+    """A pair the principal can read; with ``outdated``, also an open one whose facts
+    were edited since they were compared."""
+    stmt, first, second, editor = _visible(principal)
+    if not outdated:
+        stmt = stmt.where(_standing(first, second))
     row = (
         await session.execute(
             stmt.add_columns(editor.label("can_resolve")).where(FactContradiction.id == pair_id)
@@ -577,7 +637,8 @@ async def resolve(
 ) -> Pair:
     """Record a reviewer's decision (editors of the project, in a browser session)."""
     permissions.ensure_browser_session(principal)
-    pair = await get_pair(session, principal, pair_id)
+    # An open pair of a fact edited since is refused below, as changed.
+    pair = await get_pair(session, principal, pair_id, outdated=True)
     row = await session.scalar(
         select(FactContradiction)
         .where(FactContradiction.id == pair_id)
@@ -597,6 +658,14 @@ async def resolve(
         first.id: first.review_revision,
         second.id: second.review_revision,
     }:
+        raise _changed()
+    compared = (row.first_revision, row.second_revision)
+    if compared != tuple(
+        [
+            await session.scalar(select(text_revision()).where(MemoryItem.id == fact.id))
+            for fact in (first, second)
+        ]
+    ):
         raise _changed()
     facts = {first.id: first, second.id: second}
     resolution = decision.resolution
@@ -699,6 +768,9 @@ async def between(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> lis
             FactContradiction.second_id.in_(ids),
             first.review_status == ReviewStatus.APPROVED,
             second.review_status == ReviewStatus.APPROVED,
+            FactContradiction.relation.is_not(None),
+            # A decision on texts edited since no longer says how the facts relate.
+            current(first, second),
             or_(
                 FactContradiction.status == Status.OPEN,
                 FactContradiction.resolution.in_([Resolution.SUPERSEDE, Resolution.BOTH]),

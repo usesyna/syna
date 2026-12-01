@@ -113,7 +113,7 @@ async def resolve_contradiction(
     in which each holds, or merge them into a new fact (editors, browser session).
 
     Revisions and contexts follow the order of ``facts`` as the API lists them."""
-    pair = await service.get_pair(session, principal, contradiction_id)
+    pair = await service.get_pair(session, principal, contradiction_id, outdated=True)
     order = [fact.id for fact in sorted((pair.first, pair.second), key=_age)]
     decision = service.Decision(
         resolution=payload.resolution,
