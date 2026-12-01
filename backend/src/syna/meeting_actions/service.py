@@ -358,9 +358,10 @@ async def approve(
     )
     await pages.lock_tree(session, meeting_project, database_project)
     await permissions.lock_membership(session, principal, item.workspace_id)
-    # One approval at a time per meeting: two people never create the same row.
+    # One approval at a time per meeting: two people never create the same row. The whole row
+    # is read again under the lock, so that a move made meanwhile is seen, not a cached project.
     await session.execute(
-        select(MemoryItem.id)
+        select(MemoryItem)
         .where(MemoryItem.id == item_id)
         .with_for_update(of=MemoryItem)
         .execution_options(populate_existing=True)
@@ -368,13 +369,13 @@ async def approve(
     item = await access.get_readable(session, principal, item_id)
     if not _is_meeting(item):
         raise ItemNotFound()
-    if item.audience_id is not None:
-        raise _conflict("private", "The action items of a private meeting cannot be shared")
     found = await get_database(session, principal, payload.database_id, Role.EDITOR)
     if found.page.workspace_id != item.workspace_id:
         raise ItemNotFound()
     if item.project_id != meeting_project or found.page.project_id != database_project:
         raise _conflict("moved", "The meeting or the database moved: try again")
+    if item.audience_id is not None:
+        raise _conflict("private", "The action items of a private meeting cannot be shared")
     database = await rows.lock_with_partners(session, found.id, exclusive=True)
     if _tracker_assignee(Schema(database.properties).active, database.task_settings) is None:
         raise _conflict("not_a_tracker", "This database has no person and status property")

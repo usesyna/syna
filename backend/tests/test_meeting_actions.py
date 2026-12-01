@@ -11,6 +11,7 @@ from syna.meeting_actions.models import MeetingActionRow
 from syna.meeting_actions.parsing import written_actions
 from syna.memory import service
 from syna.memory.content import SourceItem
+from syna.memory.models import MemoryItem
 from syna.pages.models import ContentDependency
 from syna.permissions import UNLIMITED_CLEARANCE, Role, WorkspaceAccess
 from syna.workspaces import service as workspaces
@@ -420,6 +421,35 @@ async def test_a_source_project_made_private_while_approving_stops_the_approval(
 
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "content.source_audience"
+    assert await db.scalar(select(MeetingActionRow.id)) is None
+
+
+async def test_a_meeting_moved_while_approving_stops_the_approval(
+    world: World, db, api: Api
+) -> None:
+    """The meeting is read again under its lock: a move made meanwhile is not missed."""
+    tracker = await make_preset(world.owner, world.general, "issue-tracker")
+    ops = await api.create_project(world.owner, world.acme, "Ops")
+    await add_to_project(world.owner, ops["id"], world.editor)
+    item_id = await meeting(db, world.general)
+    [first, *_] = (await proposals(world.editor, item_id))["items"]
+
+    async with SessionLocal() as changing:
+        await changing.execute(
+            update(MemoryItem)
+            .where(MemoryItem.id == item_id)
+            .values(project_id=uuid.UUID(ops["id"]))
+        )
+        approving = asyncio.create_task(
+            approve(world.editor, item_id, tracker["id"], [{"id": first["id"], "title": "A"}])
+        )
+        await wait_until_blocked(approving)
+        assert not approving.done()
+        await changing.commit()
+    response = await approving
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "meeting_actions.moved"
     assert await db.scalar(select(MeetingActionRow.id)) is None
 
 
