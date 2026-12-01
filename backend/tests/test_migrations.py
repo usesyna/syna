@@ -633,6 +633,18 @@ def test_dependency_migration_offline_sql_is_atomic(downgrade: bool) -> None:
     assert sql.count("lock_timeout") == 1
 
 
+def test_routing_downgrade_offline_sql_refuses_before_dropping_anything() -> None:
+    output = StringIO()
+    config = Config(BACKEND_DIR / "alembic.ini", output_buffer=output)
+    command.downgrade(config, "979d4db19ff1:7c2e19b4d05a", sql=True)
+
+    sql = output.getvalue()
+    guard = sql.index("Remove instance connections, routing rules and routed items first")
+    assert sql.index("LOCK TABLE connections") < guard
+    assert "connection_routed_items IN SHARE ROW EXCLUSIVE MODE" in sql
+    assert guard < sql.index("DROP TABLE connection_routed_items")
+
+
 @pytest.mark.parametrize("kind", ["project", "workspace"])
 async def test_tenancy_downgrade_requires_resolving_trash(world: World, kind: str) -> None:
     await allow(world)

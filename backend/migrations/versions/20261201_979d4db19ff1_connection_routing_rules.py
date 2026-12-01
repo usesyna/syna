@@ -6,7 +6,7 @@ target, as before, so existing connections keep working unchanged. Instance
 connections may have no project: what no rule takes waits as an unrouted item
 in their workspace. A routing log records where each new item went.
 
-Downgrade refuses while instance connections, rules or unrouted items exist.
+Downgrade refuses while instance connections, rules, unrouted or routed items exist.
 
 Revision ID: 979d4db19ff1
 Revises: 7c2e19b4d05a
@@ -271,23 +271,27 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    bind = op.get_bind()
-    # Lock out new rules and instance connections until the tables are gone.
+    # Lock out new rules, routed items and instance connections until the tables are gone.
     op.execute(
-        "LOCK TABLE connections, connection_routing_rules, connection_unrouted_items "
-        "IN SHARE ROW EXCLUSIVE MODE"
+        "LOCK TABLE connections, connection_routing_rules, connection_unrouted_items, "
+        "connection_routed_items IN SHARE ROW EXCLUSIVE MODE"
     )
-    in_use = bind.scalar(
-        sa.text(
-            "SELECT EXISTS (SELECT 1 FROM connections WHERE scope = 'instance') "
-            "OR EXISTS (SELECT 1 FROM connection_routing_rules) "
-            "OR EXISTS (SELECT 1 FROM connection_unrouted_items)"
-        )
+    # Plain SQL, so that an offline rollback script refuses just the same.
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT FROM connections WHERE scope = 'instance')
+                OR EXISTS (SELECT FROM connection_routing_rules)
+                OR EXISTS (SELECT FROM connection_unrouted_items)
+                OR EXISTS (SELECT FROM connection_routed_items) THEN
+                RAISE EXCEPTION
+                    'Remove instance connections, routing rules and routed items first';
+            END IF;
+        END
+        $$;
+        """
     )
-    if in_use:
-        raise RuntimeError(
-            "Cannot downgrade while instance connections, routing rules or unrouted items exist"
-        )
     op.drop_constraint(op.f("ck_connections_default_target"), "connections", type_="check")
     op.drop_constraint(op.f("ck_connections_scope"), "connections", type_="check")
     op.create_check_constraint(

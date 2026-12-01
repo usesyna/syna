@@ -7,6 +7,7 @@ import uuid
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences.models import AudienceMember
@@ -27,6 +28,7 @@ from syna.workspaces.models import Role, WorkspaceMember
 
 from .conftest import Actor, World
 from .connection_fakes import TOKEN, Scenario, install, item, items_of, load
+from .migration_support import run_migration
 from .test_connections_engine import connect, sync
 
 # --- Conditions -------------------------------------------------------------
@@ -544,3 +546,25 @@ async def test_an_instance_connection_holds_what_no_rule_takes_in_its_workspace(
     await sync(connection_id)
     assert await held(db) == {}
     assert set(await items_of(db, connection_id)) == {"1"}
+
+
+# --- Downgrade --------------------------------------------------------------
+
+
+async def test_the_downgrade_refuses_while_routed_items_remain(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.secret
+    )
+    await sync(connection_id)
+    response = await world.owner.client.delete(
+        f"/connections/{connection_id}/routing-rules/{rule['id']}"
+    )
+    assert response.status_code == 204
+
+    # No rule is left, but an item filed by one is: the old schema cannot hold it.
+    with pytest.raises(DBAPIError, match="routed items first"):
+        await run_migration("979d4db19ff1", downgrade=True)
