@@ -94,6 +94,28 @@ class ConnectionCreate(BaseModel):
     )
 
 
+class InstanceConnectionCreate(BaseModel):
+    connector: str = Field(description="Key of an installed connector.")
+    name: Name
+    workspace_id: uuid.UUID = Field(
+        description=(
+            "The fallback workspace, one you administer: what no routing rule takes waits "
+            "there, unrouted, unless a default project is given."
+        )
+    )
+    project_id: uuid.UUID | None = Field(
+        default=None, description="Optional default project in the fallback workspace."
+    )
+    level_rank: int | None = Field(
+        default=None, description="Level of the default project's items. Default: its level."
+    )
+    sync_interval_minutes: Interval | None = None
+    config: dict[str, Any] = Field(default_factory=dict, description="Validated by the connector.")
+    secrets: dict[str, SecretValue | None] = Field(
+        default_factory=dict, description="Secret fields to set. They are never returned."
+    )
+
+
 class ConnectionUpdate(BaseModel):
     name: Name | None = None
     sync_interval_minutes: Interval | None = None
@@ -140,8 +162,13 @@ class ConnectionHealthOut(BaseModel):
 class ConnectionOut(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
-    project_id: uuid.UUID
-    level_rank: int
+    project_id: uuid.UUID | None = Field(
+        description=(
+            "Where what no routing rule takes goes. Null only for an instance connection "
+            "without a default project: such items wait, unrouted, in its workspace."
+        )
+    )
+    level_rank: int | None = Field(description="Null when project_id is.")
     private: bool = Field(description="What it imports is readable by its owner alone.")
     scope: ConnectionScope
     owner_id: uuid.UUID | None

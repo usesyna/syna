@@ -20,6 +20,7 @@ from syna.connections.errors import ConnectionFailure, problem_of
 from syna.connections.models import (
     Connection,
     ConnectionRun,
+    ConnectionScope,
     ConnectionState,
     DeliveryStatus,
     RunStatus,
@@ -41,6 +42,7 @@ from syna.connections.schemas import (
     DiscoveredResource,
     DiscoveryOut,
     EstimateOut,
+    InstanceConnectionCreate,
     RoutingRuleCreate,
     RoutingRuleOrder,
     RoutingRuleOut,
@@ -124,6 +126,40 @@ async def create_connection(
         project_id=payload.project_id,
         level_rank=payload.level_rank,
         private=payload.private,
+        sync_interval_minutes=payload.sync_interval_minutes,
+        config=payload.config,
+        secrets=payload.secrets,
+    )
+    await session.commit()
+    return await _one(session, principal, connection)
+
+
+@router.get("/instance/connections")
+async def list_instance_connections(
+    principal: PrincipalDep, session: SessionDep
+) -> list[ConnectionOut]:
+    """For instance admins, in a browser session: the connections they manage for the whole
+    instance, whose routing rules file into any workspace."""
+    return await _out(
+        session, principal, await service.list_instance_connections(session, principal)
+    )
+
+
+@router.post("/instance/connections", status_code=status.HTTP_201_CREATED)
+async def create_instance_connection(
+    payload: InstanceConnectionCreate, principal: PrincipalDep, session: SessionDep
+) -> ConnectionOut:
+    """For instance admins, in a browser session: start the guided setup of an instance
+    connection, as a draft, with a fallback workspace they administer."""
+    connection = await service.create_connection(
+        session,
+        principal,
+        payload.workspace_id,
+        connector_key=payload.connector,
+        name=payload.name,
+        scope=ConnectionScope.INSTANCE,
+        project_id=payload.project_id,
+        level_rank=payload.level_rank,
         sync_interval_minutes=payload.sync_interval_minutes,
         config=payload.config,
         secrets=payload.secrets,
