@@ -20,6 +20,7 @@ from sqlalchemy.orm import aliased, undefer
 
 from syna import derived, permissions
 from syna.audiences.models import AudienceMember
+from syna.config import get_settings
 from syna.errors import ApiError
 from syna.files.models import MemoryFile
 from syna.memory import access
@@ -73,10 +74,13 @@ async def replace(
         (ReferenceTarget.WHITEBOARD, board_id)
         for board_id in sorted(document.embedded_whiteboards(snapshot))
     ]
-    wanted += [
-        (ReferenceTarget.SYNCED_BLOCK, block_id)
-        for block_id in sorted(document.embedded_synced_blocks(snapshot))
-    ]
+    # Synced blocks are not listed while the instance keeps them off: nothing then shows
+    # or follows them (see ``syna.synced_blocks``).
+    if get_settings().synced_blocks_enabled:
+        wanted += [
+            (ReferenceTarget.SYNCED_BLOCK, block_id)
+            for block_id in sorted(document.embedded_synced_blocks(snapshot))
+        ]
     wanted += [
         (ReferenceTarget.ATTACHMENT, attachment_id)
         for attachment_id in sorted(document.attachment_ids(snapshot))

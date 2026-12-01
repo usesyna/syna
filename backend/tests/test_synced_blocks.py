@@ -13,7 +13,7 @@ from syna.db import SessionLocal
 from syna.mcp import content as mcp_content
 from syna.pages import document
 from syna.pages.markdown import page_content_to_markdown
-from syna.pages.models import Page
+from syna.pages.models import Page, PageReference, ReferenceTarget
 from syna.sharing.limits import public_limiter
 from syna.workspaces.models import Project
 
@@ -80,6 +80,23 @@ async def test_synced_blocks_are_off_by_default(world: World, api: Api) -> None:
             answer = await getattr(caller, method)(path)
             assert answer.status_code == 404, (method, path, answer.text)
             assert answer.json()["code"] == "synced_block.not_found"
+
+
+async def test_while_off_nothing_makes_or_lists_a_synced_block(
+    world: World, db: AsyncSession
+) -> None:
+    host = await create(world.editor, world.general, "Plan")
+    target = str(uuid.uuid4())
+    written = mcp_content.from_markdown(f"[synced block](syna://synced-block/{target})")
+    assert document.embedded_synced_blocks(written) == []
+    await settle(host["id"], target)
+    listed = await db.scalars(
+        select(PageReference.target_id).where(
+            PageReference.page_id == host["id"],
+            PageReference.target_type == ReferenceTarget.SYNCED_BLOCK,
+        )
+    )
+    assert listed.all() == []
 
 
 async def test_readers_of_the_original_read_it_and_its_editors_change_it(

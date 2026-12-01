@@ -185,7 +185,8 @@ def _block_of_address(value: str) -> Json | None:
             attrs[document.HTML_HEIGHT_ATTRIBUTE] = int(html[2])
         return {"type": document.HTML_PAGE_BLOCK, "attrs": attrs}
     synced = _SYNCED_ADDRESS.fullmatch(value.strip())
-    if synced is not None:
+    # An agent makes a synced block only while the instance turns them on.
+    if synced is not None and get_settings().synced_blocks_enabled:
         try:
             return {
                 "type": document.SYNCED_BLOCK,
