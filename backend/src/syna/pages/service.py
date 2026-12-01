@@ -1000,66 +1000,66 @@ async def _carried_files(
         shown = {
             attachment_id: pages for attachment_id, pages in shown.items() if attachment_id in only
         }
-    if not shown:
-        return _Carried({}, {}, [])
-    candidates = (
-        select(Attachment.id)
-        .where(
-            Attachment.id.in_(shown),
-            Attachment.project_id == page.project_id,
-            Attachment.purpose.in_(LISTED_PURPOSES),
-        )
-        .scalar_subquery()
-    )
-    await session.execute(
-        select(MemoryItem.id)
-        .join(MemoryFile, MemoryFile.item_id == MemoryItem.id)
-        .where(MemoryFile.attachment_id.in_(candidates))
-        .order_by(MemoryItem.id)
-        .with_for_update(of=MemoryItem)
-    )
-    rows = (
-        await session.execute(
-            select(
-                Attachment.id,
-                Attachment.file_name,
-                Attachment.level_rank,
-                MemoryItem.id.label("item_id"),
-                MemoryItem.audience_id,
-                memory.tied_to_project().label("tied"),
-                ImportAsset.page_id.label("owner_id"),
+    # A page without files still takes the facts resting only on pages that move.
+    rows = []
+    if shown:
+        candidates = (
+            select(Attachment.id)
+            .where(
+                Attachment.id.in_(shown),
+                Attachment.project_id == page.project_id,
+                Attachment.purpose.in_(LISTED_PURPOSES),
             )
-            .outerjoin(MemoryFile, MemoryFile.attachment_id == Attachment.id)
-            .outerjoin(MemoryItem, MemoryItem.id == MemoryFile.item_id)
-            .outerjoin(ImportAsset, ImportAsset.attachment_id == Attachment.id)
-            .where(Attachment.id.in_(candidates))
-            .order_by(Attachment.id)
-            .with_for_update(of=Attachment)
+            .scalar_subquery()
         )
-    ).all()
-    if not rows:
-        return _Carried({}, {}, [])
+        await session.execute(
+            select(MemoryItem.id)
+            .join(MemoryFile, MemoryFile.item_id == MemoryItem.id)
+            .where(MemoryFile.attachment_id.in_(candidates))
+            .order_by(MemoryItem.id)
+            .with_for_update(of=MemoryItem)
+        )
+        rows = (
+            await session.execute(
+                select(
+                    Attachment.id,
+                    Attachment.file_name,
+                    Attachment.level_rank,
+                    MemoryItem.id.label("item_id"),
+                    MemoryItem.audience_id,
+                    memory.tied_to_project().label("tied"),
+                    ImportAsset.page_id.label("owner_id"),
+                )
+                .outerjoin(MemoryFile, MemoryFile.attachment_id == Attachment.id)
+                .outerjoin(MemoryItem, MemoryItem.id == MemoryFile.item_id)
+                .outerjoin(ImportAsset, ImportAsset.attachment_id == Attachment.id)
+                .where(Attachment.id.in_(candidates))
+                .order_by(Attachment.id)
+                .with_for_update(of=Attachment)
+            )
+        ).all()
     item_of = {row.item_id: row.id for row in rows if row.item_id is not None}
     used = {row.id for row in rows if row.owner_id is not None and row.owner_id not in page_levels}
-    # Pages and rows of the workspace that mention a file or its item, as stored now.
-    mentions = [str(row.id) for row in rows] + [str(item_id) for item_id in item_of]
-    staying_page = aliased(Page)
-    for content, values, properties in await session.execute(
-        select(staying_page.content_json, DatabaseRow.values, Database.properties)
-        .outerjoin(DatabaseRow, DatabaseRow.id == staying_page.id)
-        .outerjoin(Database, Database.id == staying_page.parent_id)
-        .where(
-            staying_page.workspace_id == page.workspace_id,
-            staying_page.id.not_in(page_ids),
-            or_(
-                *(cast(staying_page.content_json, Text).contains(id_) for id_ in mentions),
-                *(cast(DatabaseRow.values, Text).contains(id_) for id_ in mentions),
-            ),
-        )
-    ):
-        cited, _ = document.references(content)
-        used |= document.attachment_ids(content) | _files_in(values, properties)
-        used |= {item_of[item_id] for item_id in cited if item_id in item_of}
+    if rows:
+        # Pages and rows of the workspace that mention a file or its item, as stored now.
+        mentions = [str(row.id) for row in rows] + [str(item_id) for item_id in item_of]
+        staying_page = aliased(Page)
+        for content, values, properties in await session.execute(
+            select(staying_page.content_json, DatabaseRow.values, Database.properties)
+            .outerjoin(DatabaseRow, DatabaseRow.id == staying_page.id)
+            .outerjoin(Database, Database.id == staying_page.parent_id)
+            .where(
+                staying_page.workspace_id == page.workspace_id,
+                staying_page.id.not_in(page_ids),
+                or_(
+                    *(cast(staying_page.content_json, Text).contains(id_) for id_ in mentions),
+                    *(cast(DatabaseRow.values, Text).contains(id_) for id_ in mentions),
+                ),
+            )
+        ):
+            cited, _ = document.references(content)
+            used |= document.attachment_ids(content) | _files_in(values, properties)
+            used |= {item_of[item_id] for item_id in cited if item_id in item_of}
     moving = {
         row.id: max(row.level_rank, *(page_levels[page_id] for page_id in shown[row.id]))
         for row in rows

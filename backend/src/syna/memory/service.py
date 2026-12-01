@@ -1754,7 +1754,7 @@ async def plan_sources_move(
     what went). A source ends at least at the level given for it and a fact at least at
     the level of its evidence: no level goes down. Nothing is changed.
     """
-    if not sources:
+    if not sources and not mirrors:
         return SourcesMove({}, set())
     rows = list(
         await session.scalars(
@@ -1765,9 +1765,10 @@ async def plan_sources_move(
         )
     )
     levels = {item.id: max(item.level_rank, sources[item.id]) for item in rows}
+    # The facts of the mirrors too: one whose evidence is all on pages that move goes with them.
     facts = [
         fact
-        for fact in await _derived_facts(session, list(levels))
+        for fact in await _derived_facts(session, [*levels, *mirrors])
         if fact.id not in levels and fact.id not in mirrors
     ]
     evidence: dict[uuid.UUID, set[uuid.UUID]] = {}

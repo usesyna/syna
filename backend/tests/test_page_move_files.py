@@ -277,6 +277,43 @@ async def test_a_fact_resting_on_a_file_and_its_page_goes_with_both(
     assert str((await item(db, mirror)).project_id) == lab
 
 
+async def test_a_fact_resting_only_on_a_page_without_files_goes_and_comes_back_with_it(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    text = {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Numbers"}]}],
+    }
+    await store(plan["id"], text)
+    mirror = await db.scalar(
+        select(MemoryItem.id).where(
+            MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == plan["id"]
+        )
+    )
+    derived = await fact(db, str(mirror))
+
+    moved = await move(world.owner, plan["id"], lab, remember=True)
+
+    went = await item(db, derived)
+    assert went is not None
+    assert str(went.project_id) == lab
+    assert went.evidence_lost is False
+    assert await evidence(db, derived) == {(str(mirror), lab)}
+
+    undone = await world.owner.client.post(
+        f"/pages/{plan['id']}/move", json={"parent_id": None, "undo_token": moved["undo_token"]}
+    )
+    assert undone.status_code == 200, undone.text
+    back = await item(db, derived)
+    assert back is not None
+    assert str(back.project_id) == world.general
+    assert back.evidence_lost is False
+    assert await evidence(db, derived) == {(str(mirror), world.general)}
+
+
 @pytest.mark.parametrize("through", ["browser", "mcp"])
 async def test_a_pending_fact_stays_when_more_editors_would_review_it(
     api: Api, world: World, db: AsyncSession, through: str
