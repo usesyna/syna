@@ -200,7 +200,7 @@ function MeetingLinkDialog({
                     type="button"
                     variant="primary"
                     loading={connect.isPending || connect.isSuccess}
-                    onClick={() => connect.mutate(pathname + search)}
+                    onClick={() => connect.mutate({ next: pathname + search })}
                   >
                     {google === 'reconnect' ? t('google.reconnect') : t('google.connect')}
                   </Button>

@@ -11,9 +11,17 @@ const CONNECTED = {
   email: 'nora@gmail.com',
   scopes: ['openid', 'https://www.googleapis.com/auth/meetings.space.created'],
   meet: true,
+  calendar: false,
   connected_at: '2026-12-01T10:00:00Z',
 }
-const NONE = { connected: false, email: null, scopes: [], meet: false, connected_at: null }
+const NONE = {
+  connected: false,
+  email: null,
+  scopes: [],
+  meet: false,
+  calendar: false,
+  connected_at: null,
+}
 
 function mount(capabilities: string[], account: object, revocation = 'pending') {
   const sent: string[] = []
@@ -85,6 +93,29 @@ describe('GoogleAccountSection', () => {
     // Retries are promised only while Syna keeps asking Google.
     expect(screen.queryByText(/Syna keeps asking/)).toBeNull()
     if (said) expect(screen.getByText(said)).toBeVisible()
+  })
+
+  it('asks for calendar access on top of what the account allows', async () => {
+    const { sent, bodies } = mount(['google_sign_in'], CONNECTED)
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow calendar access' }))
+    await waitFor(() => expect(sent).toContain('POST /api/v1/google/connect'))
+    expect(bodies).toEqual([{ next: '/settings/you/profile', features: ['calendar'] }])
+  })
+
+  it('says when the calendar can be read, and connects with it from the start', async () => {
+    const { view } = mount(['google_sign_in'], { ...CONNECTED, calendar: true })
+    expect(
+      await screen.findByText('Your Google Calendar connections can read your calendar.'),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Allow calendar access' })).toBeNull()
+    view.unmount()
+    vi.unstubAllGlobals()
+
+    const { bodies } = mount(['google_sign_in'], NONE)
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect with calendar access' }))
+    await waitFor(() =>
+      expect(bodies).toEqual([{ next: '/settings/you/profile', features: ['meet', 'calendar'] }]),
+    )
   })
 
   it('is hidden where the server has no Google sign-in, unless an account is still connected', async () => {

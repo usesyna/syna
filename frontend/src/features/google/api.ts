@@ -3,6 +3,8 @@ import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 
 export type GoogleAccount = Schemas['GoogleAccountOut']
+/** What the access is for: Google Meet calls, reading the calendar. */
+export type GoogleFeature = NonNullable<Schemas['GoogleConnectIn']['features']>[number]
 
 export const googleAccountKey = ['auth', 'me', 'google'] as const
 
@@ -11,6 +13,7 @@ const DISCONNECTED: GoogleAccount = {
   email: null,
   scopes: [],
   meet: false,
+  calendar: false,
   connected_at: null,
 }
 
@@ -33,12 +36,15 @@ export function useDisconnectGoogle() {
 
 /**
  * Starts connecting a Google account: the server keeps the attempt, and the browser leaves
- * for Google's consent page, coming back to `next`.
+ * for Google's consent page, coming back to `next`. Without `features` it is for Google Meet;
+ * what the account already allows is always kept.
  */
 export function useConnectGoogle() {
   return useMutation({
-    mutationFn: (next: string | null) =>
-      unwrap(api.POST('/api/v1/google/connect', { body: { next } })),
+    mutationFn: ({ next, features }: { next: string | null; features?: GoogleFeature[] }) =>
+      unwrap(
+        api.POST('/api/v1/google/connect', { body: features ? { next, features } : { next } }),
+      ),
     onSuccess: ({ url }) => window.location.assign(url),
   })
 }

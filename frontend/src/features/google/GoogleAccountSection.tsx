@@ -10,7 +10,7 @@ import { AccountSection } from '@/features/account/Section'
 import { formatDate } from '@/lib/format'
 import { useToast } from '@/lib/toast'
 import { useConnectGoogle, useDisconnectGoogle, useGoogleAccount } from './api'
-import type { GoogleAccount } from './api'
+import type { GoogleAccount, GoogleFeature } from './api'
 
 // What the person is told when the access did not simply end at Google.
 const AFTERWARDS = {
@@ -54,6 +54,17 @@ function GoogleAccountState({
   const notify = useToast()
   const disconnect = useDisconnectGoogle()
   const connect = useConnectGoogle()
+  // Which button started connecting: it spins until the browser leaves for Google.
+  const connecting =
+    connect.isPending || connect.isSuccess
+      ? connect.variables?.features?.includes('calendar')
+        ? 'calendar'
+        : 'meet'
+      : null
+  const start = (features: GoogleFeature[]) =>
+    connect.mutate(
+      features.includes('calendar') ? { next: pathname, features } : { next: pathname },
+    )
   const connectFailed = connect.isError ? (
     <FormAlert>{errorMessage(connect.error)}</FormAlert>
   ) : null
@@ -63,13 +74,22 @@ function GoogleAccountState({
       <div className="grid max-w-96 gap-4">
         {connectFailed}
         <p className="text-sm text-fg-muted">{t('section.notConnected')}</p>
-        <div>
+        <div className="flex flex-wrap gap-2">
           <Button
             variant="primary"
-            loading={connect.isPending || connect.isSuccess}
-            onClick={() => connect.mutate(pathname)}
+            loading={connecting === 'meet'}
+            disabled={connecting !== null}
+            onClick={() => start(['meet'])}
           >
             {t('section.connect')}
+          </Button>
+          <Button
+            variant="ghost"
+            loading={connecting === 'calendar'}
+            disabled={connecting !== null}
+            onClick={() => start(['meet', 'calendar'])}
+          >
+            {t('section.connectCalendar')}
           </Button>
         </div>
         <p className="text-xs text-fg-subtle">{t('section.privacy')}</p>
@@ -93,16 +113,29 @@ function GoogleAccountState({
           {account.meet && available ? (
             <p className="text-sm text-fg-muted">{t('section.meet')}</p>
           ) : null}
+          {account.calendar && available ? (
+            <p className="text-sm text-fg-muted">{t('section.calendar')}</p>
+          ) : null}
         </div>
       </div>
       <p className="text-xs text-fg-subtle">{t('section.privacy')}</p>
       <div className="flex flex-wrap gap-2">
         {available ? (
           <Button
-            loading={connect.isPending || connect.isSuccess}
-            onClick={() => connect.mutate(pathname)}
+            loading={connecting === 'meet'}
+            disabled={connecting !== null}
+            onClick={() => start(['meet'])}
           >
             {t('section.reconnect')}
+          </Button>
+        ) : null}
+        {available && !account.calendar ? (
+          <Button
+            loading={connecting === 'calendar'}
+            disabled={connecting !== null}
+            onClick={() => start(['calendar'])}
+          >
+            {t('section.allowCalendar')}
           </Button>
         ) : null}
         <Button
