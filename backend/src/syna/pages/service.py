@@ -1239,11 +1239,21 @@ async def _record_cover(session: AsyncSession, page: Page, metadata: dict[str, A
     )
 
 
+async def _lock_row_version(session: AsyncSession, row_id: uuid.UUID) -> None:
+    """Take the row's values lock without moving its version on."""
+    # Plain SQL: the row's model lives in a package that imports this one.
+    await session.execute(
+        text("INSERT INTO database_rows (id) VALUES (:id) ON CONFLICT DO NOTHING"), {"id": row_id}
+    )
+    await session.execute(
+        text("SELECT 1 FROM database_rows WHERE id = :id FOR NO KEY UPDATE"), {"id": row_id}
+    )
+
+
 async def _advance_row_version(session: AsyncSession, row_id: uuid.UUID) -> None:
     """Take the row's values lock and move its version on: a write made against the version
     read before a rename is refused. The row is locked before its page, as writing its
     values does."""
-    # Plain SQL: the row's model lives in a package that imports this one.
     await session.execute(
         text("INSERT INTO database_rows (id) VALUES (:id) ON CONFLICT DO NOTHING"), {"id": row_id}
     )
@@ -2115,8 +2125,17 @@ async def store_content(
     revision is older than `AUTO_REVISION_INTERVAL`, and always before a
     restore, so that no restore loses work. A restore or an agent write also
     keeps the new version in this transaction. With ``keep_first``, the first save
-    also keeps a checkpoint. Returns None when the page is gone.
+    also keeps a checkpoint. An agent renaming a row moves the row version on, as
+    :func:`update_page` does. Returns None when the page is gone.
     """
+    renames_row = (
+        agent_revision is not None
+        and agent_revision.title is not None
+        and await session.scalar(select(Page.kind).where(Page.id == page_id)) is PageKind.ROW
+    )
+    if renames_row:
+        # The row before its page, as writing its values locks them.
+        await _lock_row_version(session, page_id)
     page = (
         await session.execute(
             select(
@@ -2224,6 +2243,8 @@ async def store_content(
             via_cli=restore_via_cli,
         )
     if title != page.title:
+        if renames_row:
+            await _advance_row_version(session, page_id)
         await _record_rename(
             session, page.workspace_id, page_id, title, actor_user_id=renamed_by_id
         )

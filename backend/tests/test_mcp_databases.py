@@ -820,6 +820,23 @@ async def test_a_row_body_is_written_with_update_page(api: Api, world: World, ta
     assert refused.error["code"] == "permission.role_required"
 
 
+async def test_a_row_renamed_with_update_page_refuses_an_older_row_version(
+    api: Api, world: World, tasks: dict
+) -> None:
+    spec = tasks["spec"]["id"]
+    async with connect(await token(api, world.editor)) as client:
+        await ok(client, "update_page", id=spec, markdown="Draft it.", mode="append", title="Spec")
+        row = await ok(client, "get_row", row_id=spec)
+        stale = await call(client, "update_row", row_id=spec, base_version=0, title="Old spec")
+        batch = await call(
+            client, "update_rows", rows=[{"row_id": spec, "base_version": 0, "title": "Old"}]
+        )
+
+    assert (row.data["row"]["title"], row.data["row"]["version"]) == ("Spec", 1)
+    assert stale.error["code"] == "database.conflict"
+    assert batch.error["code"] == "database.conflict"
+
+
 async def test_row_writes_refuse_like_the_api(api: Api, world: World, tasks: dict) -> None:
     """A viewer's token gets from each tool the refusal the API gives the same token."""
     database_id, spec = tasks["database"]["id"], tasks["spec"]["id"]
