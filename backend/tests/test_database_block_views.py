@@ -118,6 +118,41 @@ async def test_who_may_make_the_view_of_a_block(world: World) -> None:
         assert response.status_code == 404
 
 
+async def test_a_reader_of_the_database_alone_cannot_run_the_view_of_a_hidden_page(
+    world: World, api: Api
+) -> None:
+    from .mcp_support import call, connect
+
+    payroll = await page(world.admin, world.general, "Payroll notes", level_rank=20)
+    tasks = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    await create_row(world.editor, tasks, "Ship")
+    own = await block_view(world.admin, tasks, payroll["id"], config={"row_limit": 10})
+    await store(payroll["id"], view_block(tasks["id"], own["id"]))
+    missing = str(uuid.uuid4())
+
+    for actor in (world.editor, world.viewer):
+        answers = []
+        for view_id in (own["id"], missing):
+            for route in ("query", "calculations"):
+                response = await actor.client.post(
+                    f"/databases/{tasks['id']}/{route}", json={"view_id": view_id}
+                )
+                assert response.status_code == 404, response.text
+                answers.append(response.json())
+        # Answered exactly like a view that does not exist.
+        assert answers[:2] == answers[2:]
+    # The reader of the page runs it.
+    rows = await run_query(world.admin, tasks, view_id=own["id"])
+    assert [row["title"] for row in rows["rows"]] == ["Ship"]
+
+    _, created = await api.token(world.editor)
+    async with connect(created["token"]) as client:
+        for tool in ("query_database", "calculate_database"):
+            result = await call(client, tool, database_id=tasks["id"], view_id=own["id"])
+            assert result.is_error, result.text
+            assert "Ship" not in result.text
+
+
 async def test_the_view_leaves_with_its_block_and_comes_back_with_it(
     world: World, db: AsyncSession
 ) -> None:
