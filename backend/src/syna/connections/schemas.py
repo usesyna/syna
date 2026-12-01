@@ -587,3 +587,66 @@ class RoutingRuleOut(BaseModel):
             created_at=rule.created_at,
             updated_at=rule.updated_at,
         )
+
+
+# --- Items waiting for a destination ----------------------------------------
+
+
+class UnroutedItemOut(BaseModel):
+    """An item of a connection that waits, outside the memory, to be filed."""
+
+    id: uuid.UUID
+    connection_id: uuid.UUID
+    connection_name: str
+    connector: str
+    workspace_id: uuid.UUID = Field(description="Where it waits; it is filed there or nowhere.")
+    rule_id: uuid.UUID | None = Field(
+        description="The pending or paused rule that took it; null when no rule did."
+    )
+    external_id: str
+    type: str
+    title: str | None
+    url: str | None
+    restricted: bool = Field(description="The source restricts it: filed at the top level.")
+    awaiting_parent: bool = Field(description="It waits for its parent to be imported.")
+    min_level_rank: int = Field(description="The lowest level it may be filed at.")
+    created_at: datetime
+    last_seen_at: datetime
+
+    @classmethod
+    def of(cls, waiting: rules.Waiting) -> Self:
+        row, connection = waiting.item, waiting.connection
+        return cls(
+            id=row.id,
+            connection_id=connection.id,
+            connection_name=connection.name,
+            connector=connection.connector_key,
+            workspace_id=row.workspace_id,
+            rule_id=row.rule_id,
+            external_id=row.external_id,
+            type=str(row.item.get("type") or "document"),
+            title=row.item.get("title"),
+            url=row.item.get("url"),
+            restricted=row.restricted,
+            awaiting_parent=row.awaiting_parent,
+            min_level_rank=waiting.minimum,
+            created_at=row.created_at,
+            last_seen_at=row.last_seen_at,
+        )
+
+
+class UnroutedItemFile(BaseModel):
+    project_id: uuid.UUID = Field(
+        description="A project you administer in the workspace where the item waits."
+    )
+    level_rank: int | None = Field(
+        default=None,
+        ge=0,
+        description="Defaults to the project's level, never below the item's lowest level.",
+    )
+
+
+class FiledItemOut(BaseModel):
+    item_id: uuid.UUID
+    project_id: uuid.UUID
+    level_rank: int

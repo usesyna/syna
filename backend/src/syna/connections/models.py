@@ -279,6 +279,8 @@ class RouteVia(enum.StrEnum):
     DEFAULT = "default"
     # Where its parent went: a parent and its children share a project.
     PARENT = "parent"
+    # Filed by a person from where it waited.
+    MANUAL = "manual"
 
 
 class RoutingRule(UpdatedAtMixin, Base):

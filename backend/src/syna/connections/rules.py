@@ -13,6 +13,7 @@ so changing them needs a browser session.
 
 import uuid
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -23,15 +24,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, jobs, permissions
 from syna.audiences.service import create_audience
 from syna.auth.principal import Principal
-from syna.connections import service, tasks
+from syna.connections import engine, service, tasks
 from syna.connections.models import (
     Connection,
     ConnectionScope,
     ConnectionState,
     RouteState,
+    RouteVia,
     RoutingRule,
+    UnroutedItem,
 )
-from syna.connections.routing import RouteConditions, audit
+from syna.connections.routing import Destination, RouteConditions, audit
+from syna.memory.models import MemoryItem
 from syna.permissions import Role
 from syna.workspaces.models import Project
 from syna.workspaces.service import ensure_level_exists
@@ -360,3 +364,170 @@ async def accept_rule(
     await audit(session, connection, rule, "accept")
     await _changed(session, connection)
     return rule
+
+
+# --- Items waiting for a destination ----------------------------------------
+
+#: Waiting items listed at once, newest first.
+MAX_WAITING = 200
+
+
+@dataclass(frozen=True, slots=True)
+class Waiting:
+    item: UnroutedItem
+    connection: Connection
+    # The clearance needed to see it: the lowest level it may be filed at, or the top one
+    # when nothing says.
+    floor: int
+    # The lowest level a person may file it at.
+    minimum: int
+
+
+async def _floors(
+    session: AsyncSession, principal: Principal, rows: Sequence[tuple[UnroutedItem, Connection]]
+) -> list[Waiting]:
+    """What the caller may see of these: the content of an item that waits has no level
+    yet, so it is shown to the admins of its workspace cleared for the lowest level it may
+    be filed at there (the top one when the source restricts it, or when nothing says),
+    and, for a private connection, to its owner alone."""
+    accesses: dict[uuid.UUID, Any] = {}
+    tops: dict[uuid.UUID, int] = {}
+    rules = {
+        rule.id: rule
+        for rule in await session.scalars(
+            select(RoutingRule).where(
+                RoutingRule.id.in_({row.rule_id for row, _ in rows if row.rule_id})
+            )
+        )
+    }
+    seen = []
+    for row, connection in rows:
+        workspace_id = row.workspace_id
+        if workspace_id not in accesses:
+            accesses[workspace_id] = await permissions.get_workspace_access(
+                session, principal, workspace_id
+            )
+            tops[workspace_id] = await engine.top_level_rank(session, workspace_id)
+        access = accesses[workspace_id]
+        if access is None or not access.role.at_least(Role.ADMIN):
+            continue
+        if connection.audience_id is not None and connection.owner_id != principal.user_id:
+            continue
+        levels = []
+        if connection.workspace_id == workspace_id and connection.level_rank is not None:
+            levels.append(connection.level_rank)
+        rule = rules.get(row.rule_id) if row.rule_id else None
+        if rule is not None and rule.workspace_id == workspace_id:
+            levels.append(rule.level_rank)
+        minimum = tops[workspace_id] if row.restricted else max(levels, default=0)
+        floor = tops[workspace_id] if row.restricted or not levels else minimum
+        if access.clearance_rank >= floor:
+            seen.append(Waiting(row, connection, floor, minimum))
+    return seen
+
+
+async def list_waiting(
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    workspace_id: uuid.UUID | None = None,
+    connection_id: uuid.UUID | None = None,
+) -> list[Waiting]:
+    """Items waiting for a destination, in a workspace or of a connection, that the caller
+    could file: see :func:`_floors`."""
+    stmt = select(UnroutedItem, Connection).join(
+        Connection, Connection.id == UnroutedItem.connection_id
+    )
+    if workspace_id is not None:
+        await permissions.require_workspace_access(session, principal, workspace_id, Role.ADMIN)
+        stmt = stmt.where(UnroutedItem.workspace_id == workspace_id)
+    if connection_id is not None:
+        connection = await service.get_connection(session, principal, connection_id)
+        stmt = stmt.where(UnroutedItem.connection_id == connection.id)
+    rows = (
+        await session.execute(
+            stmt.order_by(UnroutedItem.created_at.desc(), UnroutedItem.id.desc()).limit(MAX_WAITING)
+        )
+    ).tuples()
+    return await _floors(session, principal, list(rows))
+
+
+async def file_waiting_item(
+    session: AsyncSession,
+    principal: Principal,
+    waiting_id: uuid.UUID,
+    *,
+    project_id: uuid.UUID,
+    level_rank: int | None = None,
+) -> MemoryItem:
+    """File an item that waits into a project of the workspace it waits in.
+
+    For an admin of that workspace who may see it, administers the project and is
+    cleared for the level, never below the lowest one it may be filed at; what the
+    source restricts goes to the top level. A private connection's item stays its
+    owner's. Audited in the workspace.
+    """
+    permissions.ensure_browser_session(principal)
+    row = (
+        await session.execute(
+            select(UnroutedItem, Connection)
+            .join(Connection, Connection.id == UnroutedItem.connection_id)
+            .where(UnroutedItem.id == waiting_id)
+        )
+    ).one_or_none()
+    found = await _floors(session, principal, [tuple(row)] if row is not None else [])
+    if not found:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Item not found")
+    waiting = found[0]
+    # Like a delivery: a change of the connection's target or rules waits for this.
+    connection = await session.scalar(
+        select(Connection)
+        .where(Connection.id == waiting.connection.id)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    )
+    if connection is None or connection.state is ConnectionState.DISABLED:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This connection is being removed")
+    workspace_id = waiting.item.workspace_id
+    access = await permissions.require_project_access(session, principal, project_id, Role.ADMIN)
+    if access.workspace_id != workspace_id:
+        raise _invalid("An item that waits in a workspace is filed in that workspace")
+    if level_rank is None:
+        level_rank = await session.scalar(
+            select(Project.default_level_rank).where(Project.id == project_id)
+        )
+        assert level_rank is not None
+        level_rank = max(level_rank, waiting.minimum)
+    if level_rank < waiting.minimum:
+        raise _invalid("This item cannot be filed below the level of its connection")
+    await ensure_level_exists(session, workspace_id, level_rank)
+    permissions.ensure_can_assign_level(access, level_rank)
+    audience_id = None
+    if connection.audience_id is not None:
+        audience_id = (
+            connection.audience_id
+            if connection.workspace_id == workspace_id
+            else (await create_audience(session, workspace_id, [principal.user_id])).id
+        )
+    writer = await engine.Writer.of(session, connection, datetime.now(UTC))
+    item = await writer.file_to(
+        session,
+        waiting.item.external_id,
+        Destination(workspace_id, project_id, level_rank, audience_id, RouteVia.MANUAL),
+    )
+    if item is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Item not found")
+    await events.emit(
+        session,
+        "connection.file_waiting",
+        workspace_id=workspace_id,
+        target_type="connection",
+        target_id=connection.id,
+        metadata={
+            "item_id": item.id,
+            "connector": connection.connector_key,
+            "project_id": project_id,
+            "level_rank": item.level_rank,
+        },
+    )
+    return item

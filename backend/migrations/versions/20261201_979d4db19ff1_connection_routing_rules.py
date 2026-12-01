@@ -141,6 +141,7 @@ def upgrade() -> None:
                 "rule",
                 "default",
                 "parent",
+                "manual",
                 name="via",
                 native_enum=False,
                 create_constraint=True,

@@ -1232,6 +1232,66 @@ async def test_an_instance_connection_without_a_default_project_is_listed_withou
     assert [connection["id"] for connection in listed.json()] == [str(connection_id)]
 
 
+async def test_an_admin_who_may_see_what_waits_files_it_in_its_workspace(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(
+        monkeypatch,
+        Scenario(pages=[[item(1), item(2, restricted=True), item(3, labels=("ops",))]]),
+    )
+    connection_id = await instance_connection(db, world)
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
+    )
+    await db.execute(
+        update(RoutingRule)
+        .where(RoutingRule.id == uuid.UUID(rule["id"]))
+        .values(state=RouteState.PENDING, level_rank=20)
+    )
+    await db.commit()
+    await sync(connection_id)
+    url = f"/workspaces/{world.acme}/unrouted-items"
+
+    listed = {found["external_id"]: found for found in (await world.owner.client.get(url)).json()}
+    assert set(listed) == {"1", "2", "3"}
+    assert [listed[key]["min_level_rank"] for key in ("1", "2", "3")] == [0, 30, 20]
+    assert (listed["2"]["restricted"], listed["3"]["rule_id"]) == (True, rule["id"])
+    # Cleared up to 20, the admin sees only what the pending rule would file at 20; nothing
+    # says how sensitive the rest is.
+    seen = (await world.admin.client.get(url)).json()
+    assert [found["external_id"] for found in seen] == ["3"]
+    assert (await world.viewer.client.get(url)).status_code == 403
+    by_connection = await world.owner.client.get(f"/connections/{connection_id}/unrouted-items")
+    assert len(by_connection.json()) == 3
+
+    file = f"/unrouted-items/{listed['1']['id']}/file"
+    response = await world.owner.client.post(file, json={"project_id": world.other_general})
+    assert response.status_code == 422
+    response = await world.admin.client.post(file, json={"project_id": world.general})
+    assert response.status_code == 404
+    response = await world.owner.client.post(
+        f"/unrouted-items/{listed['3']['id']}/file",
+        json={"project_id": world.general, "level_rank": 10},
+    )
+    assert response.status_code == 422
+    response = await world.owner.client.post(file, json={"project_id": world.general})
+    assert response.status_code == 200, response.text
+    response = await world.owner.client.post(
+        f"/unrouted-items/{listed['2']['id']}/file", json={"project_id": world.general}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["level_rank"] == 30
+
+    stored = await items_of(db, connection_id)
+    assert {key: str(found.project_id) for key, found in stored.items()} == {
+        "1": world.general,
+        "2": world.general,
+    }
+    via = await db.scalar(select(RoutedItem.via).where(RoutedItem.item_id == stored["1"].id))
+    assert via is RouteVia.MANUAL
+    assert set(await held(db)) == {"3"}
+
+
 # --- Downgrade --------------------------------------------------------------
 
 

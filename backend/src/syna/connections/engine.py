@@ -598,6 +598,22 @@ class Writer:
         await self._after_write(session, result, restricted, restricted)
         return True
 
+    async def file_to(
+        self, session: AsyncSession, external_id: str, destination: Destination
+    ) -> MemoryItem | None:
+        """File an item that waits where a person chose; None when it no longer waits."""
+        await self.prepare(session)
+        await self._lock_item(session, external_id)
+        held = await self._held(session, external_id)
+        if held is None:
+            return None
+        restricted = held.restricted
+        result = await self._create(
+            session, SourceItem.model_validate(held.item), destination, restricted
+        )
+        await self._after_write(session, result, restricted, restricted)
+        return result.item
+
     async def _delete(self, session: AsyncSession, external_id: str, *, prefix: bool) -> None:
         removed = await memory.delete_source_item(
             session, connection_id=self.connection_id, external_id=external_id, prefix=prefix

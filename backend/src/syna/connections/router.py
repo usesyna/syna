@@ -42,6 +42,7 @@ from syna.connections.schemas import (
     DiscoveredResource,
     DiscoveryOut,
     EstimateOut,
+    FiledItemOut,
     InstanceConnectionCreate,
     RoutingRuleCreate,
     RoutingRuleOrder,
@@ -49,6 +50,8 @@ from syna.connections.schemas import (
     RoutingRuleUpdate,
     SetupStepOut,
     UnrestrictedItemOut,
+    UnroutedItemFile,
+    UnroutedItemOut,
     WebhookAck,
     WebhookDeliveryOut,
 )
@@ -606,6 +609,54 @@ async def list_workspace_routing_rules(
         RoutingRuleOut.of(rule)
         for rule in await rules.list_workspace_rules(session, principal, workspace_id)
     ]
+
+
+# --- Items waiting for a destination ----------------------------------------
+
+
+@router.get("/workspaces/{workspace_id}/unrouted-items")
+async def list_workspace_unrouted_items(
+    workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> list[UnroutedItemOut]:
+    """For admins: items of any connection waiting in this workspace for a destination.
+
+    Only those the caller could file are listed. Results depend on your access.
+    """
+    return [
+        UnroutedItemOut.of(waiting)
+        for waiting in await rules.list_waiting(session, principal, workspace_id=workspace_id)
+    ]
+
+
+@router.get("/connections/{connection_id}/unrouted-items")
+async def list_connection_unrouted_items(
+    connection_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> list[UnroutedItemOut]:
+    """Items of this connection waiting for a destination, in the workspaces where the
+    caller could file them. Results depend on your access."""
+    return [
+        UnroutedItemOut.of(waiting)
+        for waiting in await rules.list_waiting(session, principal, connection_id=connection_id)
+    ]
+
+
+@router.post("/unrouted-items/{unrouted_id}/file")
+async def file_unrouted_item(
+    unrouted_id: uuid.UUID,
+    payload: UnroutedItemFile,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> FiledItemOut:
+    """File an item that waits into a project of the workspace where it waits."""
+    item = await rules.file_waiting_item(
+        session,
+        principal,
+        unrouted_id,
+        project_id=payload.project_id,
+        level_rank=payload.level_rank,
+    )
+    await session.commit()
+    return FiledItemOut(item_id=item.id, project_id=item.project_id, level_rank=item.level_rank)
 
 
 # --- Webhooks ---------------------------------------------------------------
