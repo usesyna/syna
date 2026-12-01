@@ -213,6 +213,8 @@ export function covered(items: BriefItems, hidden: readonly string[]): BriefItem
 }
 
 export type BriefGroup = 'due' | 'change' | 'review' | 'message'
+/** The id of a snoozed item: the store also holds other keys. */
+const ITEM = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const BRIEF_ROWS = 5
 
 /**
@@ -268,13 +270,12 @@ export function briefing(
     listed: new Map(
       groups.flatMap(([, list]) => list.map((item) => [eventKey(item), item] as const)),
     ),
-    /** What the person snoozed among what the briefing could list, for the summary to skip. */
-    snoozed: [
-      ...new Set(
-        [...items.queue, ...items.changes, ...items.replies, ...items.sources]
-          .filter((item) => !waiting(item))
-          .map((item) => item.id),
-      ),
-    ].sort(),
+    /**
+     * Every item the person snoozed, listed here or not, for the summary to skip: the server
+     * builds its own list. Keys of no item, like the snooze of the whole briefing, are not sent.
+     */
+    snoozed: Object.keys(snoozed)
+      .filter((id) => ITEM.test(id) && (snoozed[id] ?? '') > today)
+      .sort(),
   }
 }

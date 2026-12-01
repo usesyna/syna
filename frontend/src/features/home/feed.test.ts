@@ -133,9 +133,14 @@ describe('Morning briefing', () => {
       ['review', ['jira']],
       ['message', ['m2']],
     ])
-    // The summary skips them too; a snooze of nothing listed is not sent.
+    // The summary skips every item still snoozed, listed here or not, never the briefing's
+    // own snooze nor one that is over.
     expect(brief.snoozed).toEqual([])
-    expect(briefing(items, today, snoozed, false).snoozed).toEqual(['late', 'r1'])
+    const away = '6f1c2b1e-58c4-4e8a-9d1e-2b7c0f3a9e11'
+    const back = '0a6c1d2e-3f4b-4c5d-8e6f-7a8b9c0d1e2f'
+    expect(
+      briefing(items, today, { ...snoozed, [away]: '2026-11-24', [back]: today }, false).snoozed,
+    ).toEqual([away])
   })
 
   it('keeps the newest message of each conversation or page', () => {

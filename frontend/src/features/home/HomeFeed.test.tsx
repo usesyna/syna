@@ -772,9 +772,13 @@ it('writes the summary when first opened, citing only what the briefing lists', 
     updated_at: '2026-11-23T08:00:00Z',
   }
   const written: string[] = []
+  const memo = '3b2f0c4d-1e5a-4b6c-9d7e-8f9a0b1c2d3e'
+  // Snoozed in the Inbox, and not in this Home feed: the server may still list it.
+  const elsewhere = '9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b'
+  const tomorrow = localDay(new Date(Date.now() + 864e5))
   localStorage.setItem(
     'syna.home.snooze.ada',
-    JSON.stringify({ memo: localDay(new Date(Date.now() + 864e5)) }),
+    JSON.stringify({ [memo]: tomorrow, [elsewhere]: tomorrow }),
   )
   renderHome(
     [workspace],
@@ -783,14 +787,14 @@ it('writes the summary when first opened, citing only what the briefing lists', 
         ...empty,
         changes: [
           { ...page, id: 'plan', title: 'Launch plan' },
-          { ...page, id: 'memo', title: 'Snoozed memo' },
+          { ...page, id: memo, title: 'Snoozed memo' },
         ],
       }),
     undefined,
     (url, request) => {
       if (!url.pathname.endsWith('/me/home/briefing/summary')) return undefined
       // What the person snoozed reaches no model and no sentence.
-      expect(url.searchParams.getAll('snoozed')).toEqual(['memo'])
+      expect(url.searchParams.getAll('snoozed')).toEqual([memo, elsewhere])
       if (request.method === 'GET') return Response.json({ state: 'available', sentences: [] })
       written.push(url.searchParams.get('language') ?? '')
       // Today and what is due are the server's to read, in the zone the person saved.
