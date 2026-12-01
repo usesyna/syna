@@ -161,6 +161,7 @@ it('keeps Home visible and refreshes starred DMs after a conversations failure',
     const url = new URL(request.url)
     if (url.pathname.endsWith('/me/home')) return Response.json(empty)
     if (url.pathname.endsWith('/capture/inbox')) return Response.json([])
+    if (url.pathname.endsWith('/notifications/settings')) return Response.json({})
     if (url.searchParams.get('section') === 'navigation')
       return Response.json({
         projects: [],
@@ -860,4 +861,36 @@ it('shows lists only without a model, and follows the briefing preferences', asy
   settings = { briefing_enabled: false, briefing_hidden_projects: [] }
   await act(() => client.invalidateQueries({ queryKey: ['notifications'] }))
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Morning briefing' })).toBeNull())
+})
+
+it('lists nothing in the briefing until the briefing preferences can be read', async () => {
+  await i18n.changeLanguage('en')
+  const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const memo = {
+    id: 'memo',
+    title: 'Hidden memo',
+    workspace_id: workspace.id,
+    project_id: 'hidden-id',
+    project_slug: 'hidden',
+    project_name: 'Hidden',
+    updated_at: '2026-11-23T08:00:00Z',
+  }
+  let readable = false
+  renderHome(
+    [workspace],
+    () => Response.json({ ...empty, changes: [memo] }),
+    undefined,
+    (url) => {
+      if (!url.pathname.endsWith('/notifications/settings')) return undefined
+      if (!readable) return Response.json({ code: 'unavailable' }, { status: 503 })
+      return Response.json({ briefing_enabled: true, briefing_hidden_projects: ['hidden-id'] })
+    },
+  )
+  const brief = within(await screen.findByRole('region', { name: 'Morning briefing' }))
+  expect(await brief.findByText('Couldn’t load the briefing.')).toBeVisible()
+  expect(brief.queryByText('Hidden memo')).toBeNull()
+  readable = true
+  fireEvent.click(brief.getByRole('button', { name: 'Try again' }))
+  expect(await brief.findByText('Nothing new for you today.')).toBeVisible()
+  expect(brief.queryByText('Hidden memo')).toBeNull()
 })

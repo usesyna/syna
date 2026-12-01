@@ -63,7 +63,7 @@ export function HomeFeed({
   const query = useQuery(homeFeedQuery(userId, workspaceId))
   // The briefing is personal: the workspace filter narrows only the queue, pages and favourites.
   const everywhere = useQuery(homeFeedQuery(userId))
-  // What the person chose about the briefing; the defaults when it cannot be read.
+  // What the person chose about the briefing: until it is read, the briefing lists nothing.
   const settings = useNotificationSettings()
   const inbox = useCaptureInbox()
   const selected = spaces.filter((w) => !workspaceId || w.id === workspaceId)
@@ -100,17 +100,21 @@ export function HomeFeed({
   const queries = [query, ...(personal ? [inbox] : []), favourites]
   const failed = queries.find((q) => q.isError)
   const refresh = () =>
-    [...queries, live, ...(workspaceId ? [everywhere] : [])].forEach((q) => void q.refetch())
+    [...queries, live, settings, ...(workspaceId ? [everywhere] : [])].forEach(
+      (q) => void q.refetch(),
+    )
   if (failed) return <LoadError error={failed.error} onRetry={refresh} />
   if (!query.data || queries.some((q) => q.isPending)) return <ListLoading rows={4} />
   const { recent, queue } = homeItems(query.data, selected, personal ? (inbox.data ?? []) : [])
   // A failed refresh keeps the last feed, which is no longer current: the error wins.
-  // A retry of a failed briefing shows it loading again, not still failed.
-  const status = everywhere.isError
-    ? everywhere.isFetching
+  // A retry of a failed briefing shows it loading again, not still failed. Without the
+  // person's choices it cannot tell what to leave out, or whether to show at all.
+  const failing = everywhere.isError ? everywhere : settings.data ? undefined : settings
+  const status = failing?.isError
+    ? failing.isFetching
       ? 'loading'
       : 'error'
-    : everywhere.data && !settings.isPending
+    : everywhere.data && settings.data
       ? 'ready'
       : 'loading'
   const shown = settings.data?.briefing_enabled ?? true
