@@ -3348,6 +3348,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/databases/{database_id}/linkable-pages': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Linkable Pages
+     * @description Standalone pages of the project that a page property can point at, among the ones the
+     *     caller can read: titles containing the text, those starting with it first.
+     */
+    get: operations['list_linkable_pages']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/databases/{database_id}/properties': {
     parameters: {
       query?: never
@@ -13481,6 +13502,21 @@ export interface components {
       created: number
       /** Rows */
       rows: number
+    }
+    /**
+     * DatabaseLinkablePage
+     * @description A standalone page of the project a page property can point at.
+     */
+    DatabaseLinkablePage: {
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Title */
+      title: string
     }
     /** DatabaseOut */
     DatabaseOut: {
@@ -36672,6 +36708,50 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_linkable_pages: {
+    parameters: {
+      query?: {
+        /** @description Part of a title. */
+        q?: string
+        limit?: number
+      }
+      header?: never
+      path: {
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseLinkablePage'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
         headers: {
           [name: string]: unknown
         }

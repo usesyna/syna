@@ -10202,6 +10202,38 @@
         "title": "DatabaseImportOutcome",
         "type": "object"
       },
+      "DatabaseLinkablePage": {
+        "description": "A standalone page of the project a page property can point at.",
+        "properties": {
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "icon"
+        ],
+        "title": "DatabaseLinkablePage",
+        "type": "object"
+      },
       "DatabaseOut": {
         "properties": {
           "breadcrumbs": {
@@ -55733,6 +55765,97 @@
           }
         ],
         "summary": "Import Database Csv",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/databases/{database_id}/linkable-pages": {
+      "get": {
+        "description": "Standalone pages of the project that a page property can point at, among the ones the\ncaller can read: titles containing the text, those starting with it first.",
+        "operationId": "list_linkable_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "database_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Database Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Part of a title.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Part of a title.",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DatabaseLinkablePage"
+                  },
+                  "title": "Response List Linkable Pages",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Linkable Pages",
         "tags": [
           "databases"
         ]
