@@ -4,7 +4,17 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, UpdatedAtMixin, string_enum
@@ -32,6 +42,14 @@ class Capture(UpdatedAtMixin, Base):
             "fetch_requested_at",
             postgresql_where=text("fetch_state = 'pending'"),
         ),
+        # A message forwarded twice, or delivered again by the provider, is kept once.
+        Index(
+            "uq_captures_owner_message",
+            "owner_id",
+            "message_id",
+            unique=True,
+            postgresql_where=text("message_id IS NOT NULL"),
+        ),
     )
 
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
@@ -52,6 +70,51 @@ class Capture(UpdatedAtMixin, Base):
     fetch_error: Mapped[str | None] = mapped_column(Text)
     page_title: Mapped[str | None] = mapped_column(Text)
     page_text: Mapped[str | None] = mapped_column(Text)
+
+    # Sent by e-mail to the owner's capture address: who sent it, and the Message-ID.
+    sender: Mapped[str | None] = mapped_column(String(320))
+    message_id: Mapped[str | None] = mapped_column(String(255))
+
+
+class CaptureFile(Base):
+    """A file attached to a mail that reached a capture address.
+
+    It lives in the blob store under ``storage_key`` and belongs to its capture alone:
+    filing the capture copies it into the project, discarding it purges the blob.
+    """
+
+    __tablename__ = "capture_files"
+
+    capture_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("captures.id", ondelete="CASCADE"), index=True
+    )
+    file_name: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(127))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    storage_key: Mapped[str] = mapped_column(String(255), unique=True)
+
+
+class CaptureAddress(Base):
+    """A private e-mail address, capture+<token>@<domain>, that adds what it receives.
+
+    A person's lands in their captures; one of an e-mail connection (a workspace address,
+    created by its admins) goes through the routing rules of that connection. A new token
+    replaces the old one, which stops working at once.
+    """
+
+    __tablename__ = "capture_addresses"
+    __table_args__ = (
+        CheckConstraint("(user_id IS NULL) <> (connection_id IS NULL)", name="one_owner"),
+    )
+
+    token: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), unique=True
+    )
+    connection_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("connections.id", ondelete="CASCADE"), unique=True
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class CaptureToken(Base):
