@@ -712,15 +712,15 @@ def _read(
     current: dict[uuid.UUID, Readable],
     passages: Sequence[RetrievedChunk],
     query: _Query,
-) -> tuple[dict[str, Any], ...] | None:
+) -> tuple[dict[str, Any], ...]:
     """Where what the model is given was when it was read, right before the call: the
     passages and the items of the earlier answers a follow-up was written from, those as
-    their own turns kept them too (a source keeps where it was first read). None when one
-    of those turns did not keep it: neither can this one."""
+    their own turns kept them too (a source keeps where it was first read). A turn that
+    kept none (a legacy one) adds nothing, but every restriction known is kept."""
     read = Provenance()
     for snapshot in query.provenance:
         if snapshot is None:
-            return None
+            continue
         for source in Provenance.load(snapshot).sources.values():
             read.note(source)
     for item_id in dict.fromkeys([*(passage.item_id for passage in passages), *query.items]):
@@ -856,6 +856,10 @@ async def _generate(
     )
 
 
+def _ids(passages: Sequence[RetrievedChunk], query: _Query) -> set[uuid.UUID]:
+    return {passage.item_id for passage in passages} | {*query.items}
+
+
 async def _run(
     session: AsyncSession,
     retriever: Retriever,
@@ -886,11 +890,22 @@ async def _run(
 
     if mode == "sources_only":
         # Nothing is sent to a model: what is above the ceiling may be shown.
-        sources = _numbered(_relevant(await retriever(query.text, False, rewritten)))
-        yield AskStart(query.text, sources)
+        found = _relevant(await retriever(query.text, False, rewritten))
+        sources = _numbered(found)
+        current = (await recheck(_ids(found, query)) or {}) if found else {}
+        read = _read(current, found, query)
+        yield AskStart(query.text, sources, query.items, query.level_rank, provenance=read)
         outcome = "sources_only" if sources else "not_covered"
         text = NOT_COVERED_TEXT if not sources else None
-        yield AskResult(outcome, question, query.text, text, sources)
+        yield AskResult(
+            outcome,
+            question,
+            query.text,
+            text,
+            sources,
+            item_ids=query.items,
+            provenance=read,
+        )
         return
 
     passages = _relevant(await retriever(query.text, True, rewritten))
@@ -902,8 +917,24 @@ async def _run(
             if about is not None and asker.asks_about_self(question)
             else None
         )
+        before = query
         current = (await recheck(query.items) or {}) if query.items else {}
         query = await _still(session, principal, query, question, current)
+        if _demoted(before, query):
+            # Nothing was found for the rewrite: search the question itself.
+            async for event in _asked_alone(
+                session,
+                retriever,
+                recheck,
+                question,
+                workspaces,
+                mode,
+                principal,
+                question_rank,
+                about,
+            ):
+                yield event
+            return
         read = _read(current, (), query)
         yield AskStart(query.text, [], query.items, query.level_rank, provenance=read)
         if profile is not None:
@@ -926,7 +957,7 @@ async def _run(
     answerer = await _answerer(session, passages)
     if not answerer.configured:
         sources = _numbered(passages)
-        current = (await recheck(query.items) or {}) if query.items else {}
+        current = (await recheck(_ids(passages, query)) or {}) if passages or query.items else {}
         checked = await _still(session, principal, query, question, current)
         if _demoted(query, checked):
             async for event in _asked_alone(
@@ -943,7 +974,7 @@ async def _run(
                 yield event
             return
         query = checked
-        read = _read(current, (), query)
+        read = _read(current, passages, query)
         yield AskStart(query.text, sources, query.items, query.level_rank, provenance=read)
         yield AskResult(
             "no_model",

@@ -487,3 +487,106 @@ async def test_a_rewritten_query_is_not_given_to_the_model_of_another_workspace(
     [_, prompt] = fake.prompts()
     assert "And then?" in prompt
     assert "what does the heron eat" not in prompt
+
+
+async def test_a_replayed_turn_without_provenance_does_not_drop_the_known_restrictions(
+    api: Api, db: AsyncSession, world: World, fake: FakeChat, gate: uuid.UUID
+) -> None:
+    await memory.raise_level(db, world.owner.principal, gate, 20)
+    await db.commit()
+    fake.reply = "The gate code is private [1]."
+    first = await ask(world.admin.client, "gate code", workspace_id=world.acme)
+    follow_up = {"conversation_id": first["conversation_id"]}
+    fake.rewrite = "gate code"
+    second = await ask(world.admin.client, "And the code?", **follow_up)
+    await db.execute(
+        update(AskTurn).where(AskTurn.id == uuid.UUID(first["id"])).values(provenance=None)
+    )
+    await db.commit()
+
+    third = await ask(world.admin.client, "And again?", **follow_up)
+
+    saved = await db.get_one(AskTurn, uuid.UUID(third["id"]))
+    assert saved.provenance is not None
+    assert {(source["id"], source["level_rank"]) for source in saved.provenance} == {
+        (str(gate), 20)
+    }
+    await memory.lower_level(db, world.owner.principal, gate, 0)
+    await db.commit()
+    capped, _ = await api.token(world.admin, max_level_rank=0)
+    detail = await capped.get(f"/ask/conversations/{first['conversation_id']}")
+    assert detail.json()["turns"][-1]["withheld"]
+    assert second["answer"] not in json.dumps(detail.json()["turns"][-1])
+
+
+@pytest.mark.parametrize("configured", [True, False])
+async def test_saved_excerpts_without_a_model_keep_where_their_passages_were_read(
+    monkeypatch: pytest.MonkeyPatch,
+    api: Api,
+    db: AsyncSession,
+    world: World,
+    fake: FakeChat,
+    gate: uuid.UUID,
+    configured: bool,
+) -> None:
+    await memory.raise_level(db, world.owner.principal, gate, 20)
+    await db.commit()
+    if configured:
+        turn = await ask(
+            world.admin.client, "gate code", workspace_id=world.acme, mode="sources_only"
+        )
+    else:
+        install_models(monkeypatch, chat=False)
+        turn = await ask(world.admin.client, "gate code", workspace_id=world.acme)
+        assert turn["outcome"] == "no_model"
+    assert "4471" in json.dumps(turn["sources"])
+    saved = await db.get_one(AskTurn, uuid.UUID(turn["id"]))
+    assert str(gate) in {source["id"] for source in saved.provenance or ()}
+
+    await memory.lower_level(db, world.owner.principal, gate, 0)
+    await db.commit()
+    capped, _ = await api.token(world.admin, max_level_rank=0)
+    detail = await capped.get(f"/ask/conversations/{turn['conversation_id']}")
+
+    [shown] = detail.json()["turns"]
+    assert "4471" not in json.dumps(shown)
+    assert shown["sources_unavailable"]
+
+
+async def test_a_rewrite_finding_nothing_after_losing_access_searches_the_question(
+    monkeypatch: pytest.MonkeyPatch,
+    db: AsyncSession,
+    world: World,
+    fake: FakeChat,
+    gate: uuid.UUID,
+) -> None:
+    fake.reply = "The old passphrase was Nightingale [1]."
+    first = await ask(world.editor.client, "gate code", workspace_id=world.acme)
+
+    async def lower(session: AsyncSession) -> None:
+        await memory.lower_level(session, world.owner.principal, gate, 0)
+        await session.execute(
+            update(WorkspaceMember)
+            .where(
+                WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+                WorkspaceMember.user_id == world.editor.id,
+            )
+            .values(clearance_rank=0)
+        )
+
+    after_retrieval(monkeypatch, lower)
+    fake.rewrite = "qqqq zzzz xxxx"
+    fake.reply = "The falcon is grey [1]."
+    events = await ask_stream(
+        world.editor.client,
+        "What colour is the falcon?",
+        conversation_id=first["conversation_id"],
+        mode="answer",
+    )
+
+    assert events[0][1]["query"] == "What colour is the falcon?"
+    assert [source["title"] for source in events[0][1]["sources"]] == ["Falcon colour"]
+    result = events[-1][1]
+    assert result["outcome"] == "answered"
+    assert [source["title"] for source in result["sources"]] == ["Falcon colour"]
+    assert not result["ceiling_limited"]
