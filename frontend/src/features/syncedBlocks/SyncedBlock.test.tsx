@@ -230,12 +230,12 @@ const revision = (version: number, lines: string[]) => ({
   created_at: '2026-11-20T10:42:00Z',
 })
 
-it('restores an older text over the newest version shown', async () => {
+it('restores an older text over the version the history was read at', async () => {
   const revisions = [revision(3, ['C']), revision(2, ['B']), revision(1, ['A'])]
   show(
     (path, method) =>
       path.endsWith('/revisions')
-        ? Response.json(revisions)
+        ? Response.json({ version: 3, revisions })
         : Response.json(method === 'POST' ? { ...block, version: 4 } : block),
     block,
   )
@@ -252,12 +252,32 @@ it('restores an older text over the newest version shown', async () => {
   setSyncedUi(PLACE, { dialog: null })
 })
 
+it('restores the newest text shown when the version now is one it cannot read', async () => {
+  // Version 4 was written while the original was more confidential than this person reads.
+  show(
+    (path, method) =>
+      path.endsWith('/revisions')
+        ? Response.json({ version: 4, revisions: [revision(3, ['C']), revision(2, ['B'])] })
+        : Response.json(method === 'POST' ? { ...block, version: 5 } : block),
+    block,
+  )
+  setSyncedUi(PLACE, { dialog: 'versions' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore this text' }))
+  await waitFor(() => expect(requests.some((request) => request.method === 'POST')).toBe(true))
+  expect(requests.find((request) => request.method === 'POST')).toEqual({
+    method: 'POST',
+    path: '/api/v1/synced-blocks/block/revisions/revision-3/restore',
+    body: { base_version: 4 },
+  })
+  setSyncedUi(PLACE, { dialog: null })
+})
+
 it('calls only the first version of the block its creation', async () => {
   // The oldest of a long history is not the block as it was made.
   show(
     (path) =>
       path.endsWith('/revisions')
-        ? Response.json([revision(52, ['B']), revision(51, ['A'])])
+        ? Response.json({ version: 52, revisions: [revision(52, ['B']), revision(51, ['A'])] })
         : Response.json(block),
     block,
   )

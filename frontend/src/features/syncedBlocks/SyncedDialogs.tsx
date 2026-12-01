@@ -273,7 +273,10 @@ function VersionsDialog({ block, onClose }: { block: SyncedBlock; onClose: () =>
   const restore = useRestoreSyncedBlock(block.id)
   const notify = useToast()
   const [chosen, setChosen] = useState(0)
-  const list = revisions.data ?? []
+  // The version of the block when the history was read: the newest listed is older when it
+  // was written at a level this person does not read.
+  const version = revisions.data?.version
+  const list = revisions.data?.revisions ?? []
   const current = list[chosen]
   const changes = current ? changedLines(current, list[chosen + 1]) : null
   return (
@@ -332,7 +335,7 @@ function VersionsDialog({ block, onClose }: { block: SyncedBlock; onClose: () =>
               ) : (
                 <p className="m-0">{t('versions.unchanged')}</p>
               )}
-              {block.can_edit && chosen > 0 ? (
+              {block.can_edit && version !== undefined && current.version !== version ? (
                 <>
                   <p className="m-0">{t('versions.restoreNote')}</p>
                   <div>
@@ -341,7 +344,7 @@ function VersionsDialog({ block, onClose }: { block: SyncedBlock; onClose: () =>
                       loading={restore.isPending}
                       onClick={() =>
                         restore.mutate(
-                          { revisionId: current.id, baseVersion: list[0]!.version },
+                          { revisionId: current.id, baseVersion: version },
                           {
                             onSuccess: () => {
                               setChosen(0)
