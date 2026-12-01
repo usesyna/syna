@@ -40,7 +40,7 @@ DEPENDENCY_PARENT = "293f75cd8af6"
 PUBLIC_SITES = "6ef935ec145b"
 REMINDERS_REVISION = "a820fa6e3101"
 REMINDERS_PARENT = "73a8da5c18b4"
-REDEEMED_UPLOAD_LINKS_PARENT = "e65ee18b7d27"
+REDEEMED_UPLOAD_LINKS_PARENT = "d8e68ce4ff2d"
 
 
 def head_revision() -> str:
@@ -132,6 +132,8 @@ async def test_redeemed_upload_links_migration_downgrade(db: AsyncSession, claim
                 == REDEEMED_UPLOAD_LINKS_PARENT
             )
             assert await db.scalar(text("SELECT to_regclass('redeemed_upload_links')")) is None
+            # Only this revision is undone: the one before it keeps its table.
+            assert await db.scalar(text("SELECT to_regclass('mcp_idempotency_keys')")) is not None
     finally:
         await db.rollback()
         await asyncio.to_thread(command.upgrade, config, "head")
