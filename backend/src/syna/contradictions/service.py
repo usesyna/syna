@@ -444,7 +444,7 @@ audit.restrict_to_readers("fact_contradiction", _audited_pair)
 class Decision:
     resolution: Resolution
     # The review revision of each fact, by id, as the reviewer read it.
-    revisions: dict[uuid.UUID, str] | None = None
+    revisions: dict[uuid.UUID, str]
     winner_id: uuid.UUID | None = None
     effective_on: date | None = None
     # When each fact holds, by id.
@@ -495,7 +495,8 @@ async def resolve(
         raise ApiError(409, "contradiction.resolved", "This contradiction was already resolved.")
     if not (_active(first) and _active(second)):
         raise _changed()
-    if decision.revisions is not None and decision.revisions != {
+    # Both rows are locked: neither text changes before the decision is recorded.
+    if decision.revisions != {
         first.id: first.review_revision,
         second.id: second.review_revision,
     }:

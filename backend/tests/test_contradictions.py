@@ -70,6 +70,11 @@ async def resolve(actor: Actor, pair_id: str, expected: int = 200, **payload) ->
     return response.json()
 
 
+def revisions(found: dict) -> list[str]:
+    """The review revision of each fact of a pair, as the reviewer read them."""
+    return [entry["item"]["review_revision"] for entry in found["facts"]]
+
+
 def comparisons(fake: FakeChat) -> list[dict]:
     return [
         json.loads(body["messages"][-1]["content"])
@@ -180,7 +185,7 @@ async def test_a_pair_is_shown_only_to_who_reads_both(world: World, fake: FakeCh
     assert await count(world.editor) == 0
     response = await world.editor.client.get(f"/memory/contradictions/{found['id']}")
     assert response.status_code == 404
-    await resolve(world.editor, found["id"], 404, resolution="both")
+    await resolve(world.editor, found["id"], 404, resolution="keep", revisions=["a", "b"])
     response = await world.outsider.client.get(f"/memory/contradictions/{found['id']}")
     assert response.status_code == 404
 
@@ -191,7 +196,7 @@ async def test_a_reader_sees_the_pair_but_cannot_resolve_it(world: World, fake: 
     assert found["can_resolve"] is False
     assert await listed(world.viewer, resolvable=True) == []
     assert await count(world.viewer) == 0
-    await resolve(world.viewer, found["id"], 403, resolution="both")
+    await resolve(world.viewer, found["id"], 403, resolution="merge", revisions=revisions(found))
 
 
 async def test_keep_rejects_the_other_fact(world: World, fake: FakeChat) -> None:
@@ -212,7 +217,9 @@ async def test_keep_rejects_the_other_fact(world: World, fake: FakeChat) -> None
     assert await listed(world.editor) == []
     [history] = await listed(world.editor, status="resolved")
     assert history["id"] == found["id"]
-    await resolve(world.editor, found["id"], 409, resolution="both")
+    await resolve(
+        world.editor, found["id"], 409, resolution="merge", merged_text="x", revisions=revisions
+    )
 
 
 @pytest.mark.parametrize("resolution", ["keep", "merge"])
@@ -259,11 +266,47 @@ async def test_a_changed_fact_must_be_read_again(world: World, fake: FakeChat) -
     assert response.json()["code"] == "contradiction.changed"
 
 
+@pytest.mark.parametrize(
+    "decision",
+    [
+        {"resolution": "keep", "winner_id": None},
+        {"resolution": "supersede", "winner_id": None, "effective_on": "2026-12-01"},
+        {"resolution": "both", "first_context": "until November", "second_context": "after"},
+        {"resolution": "merge", "merged_text": "Farmacie Riunite pays at 45 days."},
+    ],
+)
+async def test_every_decision_names_the_revisions_it_read(
+    world: World, fake: FakeChat, decision: dict
+) -> None:
+    _, second = await pair(world)
+    [found] = await listed(world.owner)
+    if "winner_id" in decision:
+        decision = {**decision, "winner_id": second["id"]}
+    await resolve(world.owner, found["id"], 422, **decision)
+    edited = await world.owner.client.patch(
+        f"/memory/items/{second['id']}", json={"body": f"{SIXTY} Confirmed."}
+    )
+    assert edited.status_code == 200, edited.text
+    response = await world.owner.client.post(
+        f"/memory/contradictions/{found['id']}/resolve",
+        json={**decision, "revisions": revisions(found)},
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "contradiction.changed"
+    assert len(await listed(world.owner, status="resolved")) == 0
+
+
 async def test_merge_writes_one_fact_from_both(world: World, fake: FakeChat) -> None:
     await pair(world)
     [found] = await listed(world.owner)
     merged_text = "Farmacie Riunite pays at 30 days until November, at 60 days after."
-    resolved = await resolve(world.owner, found["id"], resolution="merge", merged_text=merged_text)
+    resolved = await resolve(
+        world.owner,
+        found["id"],
+        resolution="merge",
+        merged_text=merged_text,
+        revisions=revisions(found),
+    )
     assert resolved["merged_id"]
     assert [entry["item"]["review_status"] for entry in resolved["facts"]] == [
         "rejected",
@@ -284,10 +327,18 @@ async def test_ask_names_an_open_contradiction_and_a_supersession(
     assert "disagree and no reviewer has decided yet" in prompt
 
     [found] = await listed(world.owner)
-    await resolve(world.owner, found["id"], 422, resolution="supersede", winner_id=second["id"])
     await resolve(
         world.owner,
         found["id"],
+        422,
+        resolution="supersede",
+        winner_id=second["id"],
+        revisions=revisions(found),
+    )
+    await resolve(
+        world.owner,
+        found["id"],
+        revisions=revisions(found),
         resolution="supersede",
         winner_id=second["id"],
         effective_on="2026-12-01",
@@ -305,6 +356,7 @@ async def test_both_gives_ask_the_context_of_each_fact(world: World, fake: FakeC
     await resolve(
         world.owner,
         found["id"],
+        revisions=revisions(found),
         resolution="both",
         first_context="invoices issued until November",
         second_context="invoices issued from December",

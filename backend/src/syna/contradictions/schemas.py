@@ -89,8 +89,7 @@ class ContradictionResolve(BaseModel):
     """A reviewer's decision. Contexts and revisions follow the order of ``facts``."""
 
     resolution: Resolution
-    revisions: list[str] | None = Field(
-        default=None,
+    revisions: list[str] = Field(
         min_length=2,
         max_length=2,
         description="The review revision of each fact as read: a change since gives 409.",

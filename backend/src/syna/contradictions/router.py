@@ -117,7 +117,7 @@ async def resolve_contradiction(
     order = [fact.id for fact in sorted((pair.first, pair.second), key=_age)]
     decision = service.Decision(
         resolution=payload.resolution,
-        revisions=dict(zip(order, payload.revisions, strict=True)) if payload.revisions else None,
+        revisions=dict(zip(order, payload.revisions, strict=True)),
         winner_id=payload.winner_id,
         effective_on=payload.effective_on,
         contexts=dict(zip(order, (payload.first_context, payload.second_context), strict=True)),
