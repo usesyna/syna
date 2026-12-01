@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -48,6 +48,7 @@ Reason = Literal[
     "failed",
 ]
 EXPIRE_BATCH = 500
+LOCK_PREFIX = "automations.publication:"
 
 
 class PublicationStatement(BaseModel):
@@ -127,8 +128,8 @@ async def prepare(
 
     ``title`` names the draft: the heading of a message, the title of a page.
 
-    ``ctx`` is the run (``actions.RunContext``); the drafts of the rule still waiting
-    are replaced by this one.
+    ``ctx`` is the run (``actions.RunContext``), holding :func:`serialize`; the draft of
+    the rule still waiting is replaced by this one.
     """
     if not statements:
         ctx.skip("unchanged")
@@ -176,6 +177,13 @@ async def prepare(
         input_ids=draft.input_ids,
     )
     ctx.skip("awaiting_approval", blocking=False)
+
+
+async def serialize(session: AsyncSession, rule_id: uuid.UUID) -> None:
+    """One run of the rule at a time prepares its draft, until its transaction ends."""
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(f"{LOCK_PREFIX}{rule_id}", 0)))
+    )
 
 
 async def withdraw(session: AsyncSession, rule_id: uuid.UUID) -> None:

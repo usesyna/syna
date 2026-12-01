@@ -341,6 +341,13 @@ class AutomationPublication(Base):
     __table_args__ = (
         Index(None, "approver_id", "state"),
         Index(None, "expires_at", postgresql_where=text("state = 'pending'")),
+        # A rule has one draft waiting at most: a newer one replaces it.
+        Index(
+            "ix_automation_publications_pending_rule_id",
+            "rule_id",
+            unique=True,
+            postgresql_where=text("state = 'pending'"),
+        ),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(

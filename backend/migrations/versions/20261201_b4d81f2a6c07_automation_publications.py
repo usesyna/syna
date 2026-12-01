@@ -116,6 +116,13 @@ def upgrade() -> None:
         postgresql_where=sa.text("state = 'pending'"),
     )
     op.create_index(
+        "ix_automation_publications_pending_rule_id",
+        "automation_publications",
+        ["rule_id"],
+        unique=True,
+        postgresql_where=sa.text("state = 'pending'"),
+    )
+    op.create_index(
         op.f("ix_automation_publications_rule_id"),
         "automation_publications",
         ["rule_id"],

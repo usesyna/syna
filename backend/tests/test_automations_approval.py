@@ -4,7 +4,9 @@ their approver approves them before the deadline, never when rejected, expired o
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
@@ -156,6 +158,24 @@ async def test_a_rejected_draft_is_never_posted_and_a_new_run_replaces_a_waiting
         ("automation_publication.prepare", "success"),
         ("automation_publication.replace", "success"),
     ]
+
+
+async def test_a_rule_keeps_one_waiting_draft_at_most(world: World, db: AsyncSession) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor)
+    await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+    [draft] = await drafts(rule)
+    async with SessionLocal() as session:
+        copy = {
+            column.key: getattr(draft, column.key)
+            for column in AutomationPublication.__table__.columns
+            if column.key not in ("id", "created_at")
+        }
+        session.add(AutomationPublication(**copy))
+        with pytest.raises(IntegrityError):
+            await session.commit()
 
 
 async def test_an_expired_draft_can_no_longer_be_approved(world: World, db: AsyncSession) -> None:

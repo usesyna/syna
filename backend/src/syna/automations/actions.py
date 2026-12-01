@@ -1791,6 +1791,10 @@ async def digest(ctx: RunContext) -> None:
 
     action: RuleDigestAction = ctx.action
     database_level = None
+    if action.approval is not None and not ctx.dry_run:
+        from syna.automations import publications
+
+        await publications.serialize(ctx.session, ctx.rule.id)
     if action.rows:
         from syna.automations.database_rules import validate
 
