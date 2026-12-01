@@ -73,6 +73,7 @@ __all__ = [
     "MAX_SYNC_INTERVAL",
     "MIN_SYNC_INTERVAL",
     "AudiencePreview",
+    "Reach",
     "StepOutcome",
     "accept_unrestricted",
     "activate",
@@ -1494,6 +1495,62 @@ async def reads_everything(
         .limit(1)
     )
     return out_of_reach is None
+
+
+class Reach:
+    """Whether the caller reads where a run or a delivery reached, as recorded with it.
+
+    The connection's rules and items today say nothing of where an old run filed or held
+    what it counted: a rule removed since, items forgotten since. So the totals of a run
+    or a delivery are shown only to a caller who also reads every place recorded with it,
+    and to nobody when none is recorded.
+    """
+
+    def __init__(self, session: AsyncSession, principal: Principal, connection: Connection):
+        self.session = session
+        self.principal = principal
+        self.connection = connection
+        self._audiences: set[uuid.UUID] | None = None
+        self._seen: dict[tuple[Any, ...], bool] = {}
+
+    async def covers(self, reach: list[dict[str, Any]] | None) -> bool:
+        if reach is None:
+            return False
+        for place in reach:
+            key = tuple(sorted((name, str(value)) for name, value in place.items()))
+            if key not in self._seen:
+                self._seen[key] = await self._reads(place)
+            if not self._seen[key]:
+                return False
+        return True
+
+    async def _reads(self, place: Mapping[str, Any]) -> bool:
+        try:
+            if "workspace_id" in place:
+                return await self._reads_held(uuid.UUID(place["workspace_id"]), place["private"])
+            audience_id = place.get("audience_id")
+            if audience_id is not None:
+                if self._audiences is None:
+                    self._audiences = await _audiences(self.session, self.principal)
+                if uuid.UUID(audience_id) not in self._audiences:
+                    return False
+            return await _reads(
+                self.session, self.principal, uuid.UUID(place["project_id"]), place["level_rank"]
+            )
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    async def _reads_held(self, workspace_id: uuid.UUID, private: bool) -> bool:
+        """What waits is read by the admins of its workspace cleared for all of it there,
+        the owner alone for what is private."""
+        if private and self.connection.owner_id != self.principal.user_id:
+            return False
+        access = await permissions.get_workspace_access(self.session, self.principal, workspace_id)
+        return (
+            access is not None
+            and access.role.at_least(Role.ADMIN)
+            and access.clearance_rank >= await engine.top_level_rank(self.session, workspace_id)
+        )
 
 
 async def _reads(

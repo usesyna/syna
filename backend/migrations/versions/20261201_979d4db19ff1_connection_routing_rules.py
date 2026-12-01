@@ -4,7 +4,10 @@ Ordered routing rules per connection choose the workspace, project, level and
 audience of new items; an item no rule takes goes to the connection's own
 target, as before, so existing connections keep working unchanged. Instance
 connections may have no project: what no rule takes waits as an unrouted item
-in their workspace. A routing log records where each new item went.
+in their workspace. A routing log records where each new item went, and each run
+and webhook delivery where what it wrote went: those that came before went to the
+connection's own project, up to the top level of its workspace for what the source
+restricts.
 
 Downgrade refuses while instance connections, rules, unrouted or routed items exist.
 
@@ -286,6 +289,25 @@ def upgrade() -> None:
         "(project_id IS NULL) = (level_rank IS NULL) "
         "AND (project_id IS NOT NULL OR scope = 'instance')",
     )
+    for table in ("connection_runs", "connection_deliveries"):
+        op.add_column(table, sa.Column("reach", postgresql.JSONB(astext_type=sa.Text())))
+        op.execute(
+            f"""
+            UPDATE {table} AS r
+            SET reach = jsonb_build_array(
+                jsonb_build_object(
+                    'project_id', c.project_id,
+                    'level_rank', (
+                        SELECT max(l.rank) FROM confidentiality_levels AS l
+                        WHERE l.workspace_id = c.workspace_id
+                    ),
+                    'audience_id', c.audience_id
+                )
+            )
+            FROM connections AS c
+            WHERE c.id = r.connection_id
+            """
+        )
 
 
 def downgrade() -> None:
@@ -310,6 +332,8 @@ def downgrade() -> None:
         $$;
         """
     )
+    op.drop_column("connection_deliveries", "reach")
+    op.drop_column("connection_runs", "reach")
     op.drop_constraint(op.f("ck_connections_default_target"), "connections", type_="check")
     op.drop_constraint(op.f("ck_connections_scope"), "connections", type_="check")
     op.create_check_constraint(

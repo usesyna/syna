@@ -195,9 +195,34 @@ class Counts:
     skipped: int = 0
     failed: int = 0
     errors: list[dict[str, Any]] = field(default_factory=list)
+    # Where what was written, held or removed is: (project, level, audience) of an item,
+    # (workspace, private) of what waits. Only who reads all of it sees the totals.
+    items: set[tuple[uuid.UUID, int, uuid.UUID | None]] = field(default_factory=set)
+    holds: set[tuple[uuid.UUID, bool]] = field(default_factory=set)
 
     def copy(self) -> "Counts":
-        return Counts(**{**asdict(self), "errors": list(self.errors)})
+        return Counts(
+            **{
+                **asdict(self),
+                "errors": list(self.errors),
+                "items": set(self.items),
+                "holds": set(self.holds),
+            }
+        )
+
+    def reach(self) -> list[dict[str, Any]]:
+        """Where the run reached, as stored with it (see ``syna.connections.service``)."""
+        return [
+            {
+                "project_id": str(project_id),
+                "level_rank": level_rank,
+                "audience_id": str(audience_id) if audience_id else None,
+            }
+            for project_id, level_rank, audience_id in sorted(self.items, key=str)
+        ] + [
+            {"workspace_id": str(workspace_id), "private": private}
+            for workspace_id, private in sorted(self.holds, key=str)
+        ]
 
     def fail(self, external_id: str | None, sentence: Sentence) -> None:
         self.failed += 1
@@ -337,12 +362,22 @@ class Writer:
                     MemoryItem.external_id == item.external_id,
                 )
                 .values(last_seen_at=self.seen_at, updated_at=MemoryItem.updated_at)
-                .returning(MemoryItem.id, MemoryItem.workspace_id)
+                .returning(
+                    MemoryItem.id,
+                    MemoryItem.workspace_id,
+                    MemoryItem.project_id,
+                    MemoryItem.level_rank,
+                    MemoryItem.audience_id,
+                )
             )
         ).one_or_none()
-        if stored is not None and item.restricted:
-            await self._restrict(session, stored.id, await self._top(session, stored.workspace_id))
-        await session.execute(
+        if stored is not None:
+            level_rank = stored.level_rank
+            if item.restricted:
+                level_rank = max(level_rank, await self._top(session, stored.workspace_id))
+                await self._restrict(session, stored.id, level_rank)
+            self.counts.items.add((stored.project_id, level_rank, stored.audience_id))
+        waiting = await session.execute(
             update(UnroutedItem)
             .where(
                 UnroutedItem.connection_id == self.connection_id,
@@ -353,7 +388,9 @@ class Writer:
                 restricted=UnroutedItem.restricted | item.restricted,
                 source_restricted=UnroutedItem.source_restricted | item.restricted,
             )
+            .returning(UnroutedItem.workspace_id, UnroutedItem.private)
         )
+        self.counts.holds.update(tuple(row) for row in waiting)
 
     async def _upsert(self, session: AsyncSession, item: Item, source: SourceItem) -> None:
         latest = sticky = item.restricted
@@ -394,13 +431,15 @@ class Writer:
         in (the stored one, whoever wrote it first). ``restricted``: the latest version is;
         ``kept``: it was restricted while it waited, and stays so until a person agrees to
         lower it. A version older than the stored one changes nothing."""
-        if result.outcome is UpsertOutcome.STALE:
-            return
-        if restricted or kept:
-            top_rank = await self._top(session, result.item.workspace_id)
-            await self._restrict(session, result.item.id, top_rank)
-        if not restricted and (kept or await self._any_restriction(session)):
-            await self._flag_lifted(session, result.item.id)
+        stored = result.item
+        level_rank = stored.level_rank
+        if result.outcome is not UpsertOutcome.STALE:
+            if restricted or kept:
+                level_rank = max(level_rank, await self._top(session, stored.workspace_id))
+                await self._restrict(session, stored.id, level_rank)
+            if not restricted and (kept or await self._any_restriction(session)):
+                await self._flag_lifted(session, stored.id)
+        self.counts.items.add((stored.project_id, level_rank, stored.audience_id))
 
     async def _routed(
         self, session: AsyncSession, routes: Routes, item: Item, source: SourceItem
@@ -442,8 +481,10 @@ class Writer:
                     .where(MemoryItem.id == stored.id)
                     .values(last_seen_at=self.seen_at, updated_at=MemoryItem.updated_at)
                 )
-                await self._restrict(
-                    session, stored.id, await self._top(session, stored.workspace_id)
+                top_rank = await self._top(session, stored.workspace_id)
+                await self._restrict(session, stored.id, top_rank)
+                self.counts.items.add(
+                    (stored.project_id, max(stored.level_rank, top_rank), stored.audience_id)
                 )
                 self.counts.skipped += 1
                 return None
@@ -580,6 +621,7 @@ class Writer:
         self._keep_floor(held, hold)
         await session.flush()
         self.counts.skipped += 1
+        self.counts.holds.add((held.workspace_id, held.private))
         if not hold.awaiting_parent:
             # The children waiting for it wait with it, at its floor and privacy too.
             await session.execute(
@@ -685,10 +727,25 @@ class Writer:
         return result.item
 
     async def _delete(self, session: AsyncSession, external_id: str, *, prefix: bool) -> None:
+        if prefix:
+            own = MemoryItem.external_id.startswith(external_id, autoescape=True)
+            parent = MemoryItem.parent_external_id.startswith(external_id, autoescape=True)
+        else:
+            own = MemoryItem.external_id == external_id
+            parent = MemoryItem.parent_external_id == external_id
+        # Where what goes was: descendants share the project of their root.
+        places = await session.execute(
+            select(MemoryItem.project_id, func.max(MemoryItem.level_rank), MemoryItem.audience_id)
+            .where(MemoryItem.connection_id == self.connection_id, or_(own, parent))
+            .group_by(MemoryItem.project_id, MemoryItem.audience_id)
+        )
+        self.counts.items.update(tuple(row) for row in places)
         removed = await memory.delete_source_item(
             session, connection_id=self.connection_id, external_id=external_id, prefix=prefix
         )
-        removed += await _drop_unrouted(session, self.connection_id, external_id, prefix=prefix)
+        removed += await _drop_unrouted(
+            session, self.connection_id, external_id, prefix=prefix, holds=self.counts.holds
+        )
         if removed:
             self.counts.deleted += 1
         else:
@@ -748,7 +805,12 @@ def _stale(source: SourceItem, kept: datetime | None) -> bool:
 
 
 async def _drop_unrouted(
-    session: AsyncSession, connection_id: uuid.UUID, external_id: str, *, prefix: bool
+    session: AsyncSession,
+    connection_id: uuid.UUID,
+    external_id: str,
+    *,
+    prefix: bool,
+    holds: set[tuple[uuid.UUID, bool]],
 ) -> int:
     """The source deleted an item: what waits of it, and of its children, goes too."""
     if prefix:
@@ -757,12 +819,15 @@ async def _drop_unrouted(
     else:
         own = UnroutedItem.external_id == external_id
         parent = UnroutedItem.parent_external_id == external_id
-    dropped = await session.scalars(
-        delete(UnroutedItem)
-        .where(UnroutedItem.connection_id == connection_id, or_(own, parent))
-        .returning(UnroutedItem.id)
-    )
-    return len(dropped.all())
+    dropped = (
+        await session.execute(
+            delete(UnroutedItem)
+            .where(UnroutedItem.connection_id == connection_id, or_(own, parent))
+            .returning(UnroutedItem.workspace_id, UnroutedItem.private)
+        )
+    ).all()
+    holds.update((row.workspace_id, row.private) for row in dropped)
+    return len(dropped)
 
 
 def _limit(column: Any) -> int:
@@ -989,6 +1054,7 @@ async def _start(connection_id: uuid.UUID, trigger: RunTrigger, force: bool) -> 
             workspace_id=connection.workspace_id,
             trigger=trigger,
             full=connection.full_sync_started_at is not None,
+            reach=[],
         )
         session.add(run)
         await session.commit()
@@ -1076,6 +1142,7 @@ def _run_counts(counts: Counts) -> dict[str, Any]:
         "skipped": counts.skipped,
         "failed": counts.failed,
         "errors": counts.errors,
+        "reach": counts.reach(),
     }
 
 
@@ -1144,21 +1211,49 @@ async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) ->
         owns = connection.lease_token == run.token
         if not await target_is_active(session, connection):
             outcome = _lost(None)
+        if (
+            outcome is None
+            and owns
+            and connection.full_sync_started_at is not None
+            and counts.failed == 0
+        ):
+            seen_before = connection.full_sync_started_at
+            counts = counts.copy()
+            # Where what the source no longer has was, like the run's own removals.
+            counts.items.update(
+                tuple(row)
+                for row in await session.execute(
+                    select(
+                        MemoryItem.project_id,
+                        func.max(MemoryItem.level_rank),
+                        MemoryItem.audience_id,
+                    )
+                    .where(
+                        MemoryItem.connection_id == connection.id,
+                        MemoryItem.trashed_at.is_(None),
+                        or_(
+                            MemoryItem.last_seen_at.is_(None),
+                            MemoryItem.last_seen_at < seen_before,
+                        ),
+                    )
+                    .group_by(MemoryItem.project_id, MemoryItem.audience_id)
+                )
+            )
+            counts.deleted += await memory.sweep_connection(
+                session, connection_id=connection.id, seen_before=seen_before
+            )
+            forgotten = await session.execute(
+                delete(UnroutedItem)
+                .where(
+                    UnroutedItem.connection_id == connection.id,
+                    UnroutedItem.last_seen_at < seen_before,
+                )
+                .returning(UnroutedItem.workspace_id, UnroutedItem.private)
+            )
+            counts.holds.update((row.workspace_id, row.private) for row in forgotten)
+            connection.full_sync_started_at = None
         values = _run_counts(counts)
         if outcome is None:
-            if owns and connection.full_sync_started_at is not None and counts.failed == 0:
-                values["deleted"] += await memory.sweep_connection(
-                    session,
-                    connection_id=connection.id,
-                    seen_before=connection.full_sync_started_at,
-                )
-                await session.execute(
-                    delete(UnroutedItem).where(
-                        UnroutedItem.connection_id == connection.id,
-                        UnroutedItem.last_seen_at < connection.full_sync_started_at,
-                    )
-                )
-                connection.full_sync_started_at = None
             message = summary_sentence(values)
             values.update(
                 status=RunStatus.SUCCEEDED,
@@ -1389,6 +1484,7 @@ async def _duplicate_delivery(
     session.add(
         WebhookDelivery(
             connection_id=connection_id,
+            reach=[],
             status=DeliveryStatus.DUPLICATE,
             event_count=event_count,
             message="Already received: ignored.",
@@ -1421,7 +1517,7 @@ async def receive_webhook(
     """
     delivery = (
         insert(WebhookDelivery)
-        .values(connection_id=connection.id)
+        .values(connection_id=connection.id, reach=[])
         .on_conflict_do_nothing(index_elements=["connection_id", "delivery_id"])
         .returning(WebhookDelivery.id)
     )
@@ -1459,6 +1555,7 @@ async def receive_webhook(
             session.add(
                 WebhookDelivery(
                     connection_id=connection.id,
+                    reach=[],
                     status=DeliveryStatus.REJECTED,
                     message=problem.message,
                     message_code=problem.message_code,
@@ -1543,6 +1640,7 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
         delivery.processed_at = _now()
         delivery.status = DeliveryStatus.PROCESSED
         delivery.events = None
+        delivery.reach = counts.reach()
         done = summary_sentence(_run_counts(counts))
         delivery.message = done.text
         delivery.message_code = done.code

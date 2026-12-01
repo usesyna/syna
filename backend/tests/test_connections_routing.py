@@ -1083,6 +1083,39 @@ async def test_history_details_need_a_reader_of_every_place_the_rules_file_into(
     assert await totals(top) == (None, None, None)
 
 
+async def test_history_details_stay_with_the_places_a_run_reached_once_its_rule_is_gone(
+    db: AsyncSession, world: World, api, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    await set_state(db, rule, RouteState.PENDING)
+    await sync(connection_id)
+    response = await world.owner.client.delete(
+        f"/connections/{connection_id}/routing-rules/{rule['id']}"
+    )
+    assert response.status_code == 204
+    await db.execute(
+        update(UnroutedItem).values(
+            last_seen_at=datetime.now(UTC) - tasks.UNROUTED_RETENTION - timedelta(days=1)
+        )
+    )
+    await db.commit()
+    await tasks.prune.func()
+    top = await api.join(
+        world.owner, world.acme, "top@example.com", role="admin", clearance_rank=30
+    )
+    url = f"/connections/{connection_id}/runs"
+
+    # Nothing of the connection is in Other today, but the run held an item there.
+    [run] = (await top.client.get(url)).json()["items"]
+    assert (run["seen"], run["skipped"]) == (None, None)
+    [run] = (await world.owner.client.get(url)).json()["items"]
+    assert (run["seen"], run["skipped"]) == (1, 1)
+
+
 async def test_an_item_routed_elsewhere_and_no_longer_restricted_is_offered_for_review(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:

@@ -399,11 +399,12 @@ async def list_connection_runs(
     """Sync runs, most recent first.
 
     Totals, item errors and summaries that count items are given only to callers who can
-    read everything the connection may import; others get when each run happened and
-    its outcome.
+    read everything the connection may import and every place the run reached; others
+    get when each run happened and its outcome.
     """
     connection = await service.get_connection(session, principal, connection_id, manage=True)
     full = await service.reads_everything(session, principal, connection)
+    reach = service.Reach(session, principal, connection)
     stmt = select(ConnectionRun).where(ConnectionRun.connection_id == connection.id)
     if cursor is not None:
         stmt = stmt.where(
@@ -416,7 +417,9 @@ async def list_connection_runs(
     )
     page = runs[:limit]
     return ConnectionRunPage(
-        items=[ConnectionRunOut.of(run, full=full) for run in page],
+        items=[
+            ConnectionRunOut.of(run, full=full and await reach.covers(run.reach)) for run in page
+        ],
         next_cursor=_encode_cursor(page[-1].created_at, page[-1].id) if len(runs) > limit else None,
     )
 
@@ -432,13 +435,17 @@ async def list_webhook_deliveries(
     """
     connection = await service.get_connection(session, principal, connection_id, manage=True)
     full = await service.reads_everything(session, principal, connection)
+    reach = service.Reach(session, principal, connection)
     deliveries = await session.scalars(
         select(WebhookDelivery)
         .where(WebhookDelivery.connection_id == connection.id)
         .order_by(WebhookDelivery.created_at.desc(), WebhookDelivery.id.desc())
         .limit(MAX_DELIVERIES)
     )
-    return [WebhookDeliveryOut.of(delivery, full=full) for delivery in deliveries]
+    return [
+        WebhookDeliveryOut.of(delivery, full=full and await reach.covers(delivery.reach))
+        for delivery in deliveries
+    ]
 
 
 # --- Actions ----------------------------------------------------------------

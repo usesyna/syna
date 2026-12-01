@@ -204,6 +204,9 @@ class ConnectionRun(Base):
     # The first problems met, as [{"external_id": ..., "message": ..., "code": ..., "params": ...}];
     # never content.
     errors: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    # Where what it wrote, held or removed is (see ``syna.connections.service.reaches``);
+    # None when that is not known, and its details are then shown to nobody.
+    reach: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     error_code: Mapped[str | None] = mapped_column(String(32))
     # What happened, in plain language, with the code of that sentence and the values it states.
     message: Mapped[str | None] = mapped_column(Text)
@@ -240,6 +243,8 @@ class WebhookDelivery(Base):
     status: Mapped[DeliveryStatus] = mapped_column(string_enum(DeliveryStatus, "status"))
     events: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     event_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    # Where what applying it wrote, held or removed is, like a run's.
+    reach: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     message: Mapped[str | None] = mapped_column(Text)
     message_code: Mapped[str | None] = mapped_column(String(64))
