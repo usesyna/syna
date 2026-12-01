@@ -259,8 +259,10 @@ async def visible_config(
     return config
 
 
-# What a shown filter holds in place of a related row the reader cannot read.
+# What a shown filter holds in place of a related row, or a page of a page property, the
+# reader cannot read.
 HIDDEN_ROW = "(hidden row)"
+HIDDEN_PAGE = "(hidden page)"
 
 
 def _filter_leaves(node: Any) -> list[dict[str, Any]]:
@@ -274,10 +276,11 @@ def _filter_leaves(node: Any) -> list[dict[str, Any]]:
 
 
 async def _hidden_conditions(computer: Computer, schema: Schema, node: Any) -> list[dict[str, Any]]:
-    """The conditions of a saved filter that name a row the reader cannot read: a relation
-    condition, and a condition awaiting repair whose operand is the id of such a row (its
-    property may no longer be the relation it was written for)."""
+    """The conditions of a saved filter that name a row or a page the reader cannot read: a
+    relation or page condition, and a condition awaiting repair whose operand is the id of
+    such a row or page (its property may no longer be the one it was written for)."""
     operands: dict[str, list[dict[str, Any]]] = {}
+    linked: list[dict[str, Any]] = []
     suspended: list[dict[str, Any]] = []
     for leaf in _filter_leaves(node):
         value = leaf.get("value")
@@ -290,7 +293,13 @@ async def _hidden_conditions(computer: Computer, schema: Schema, node: Any) -> l
         prop = schema.get(str(leaf.get("property")), deleted=True)
         if prop is not None and prop.type is T.RELATION:
             operands.setdefault(prop.id, []).append(leaf)
+        elif prop is not None and prop.type is T.PAGE:
+            linked.append(leaf)
     hidden: list[dict[str, Any]] = []
+    if linked:
+        pages = await computer.readable_pages(_uuids([leaf["value"] for leaf in linked]))
+        readable = {str(page.id) for page in pages}
+        hidden.extend(leaf for leaf in linked if leaf["value"] not in readable)
     for property_id, leaves in operands.items():
         prop = schema.get(property_id, deleted=True)
         assert prop is not None
@@ -306,6 +315,7 @@ async def _hidden_conditions(computer: Computer, schema: Schema, node: Any) -> l
         for row in readable_rows:
             computer.consume(row)
         shown = {str(row.id) for row in readable_rows}
+        shown.update(str(page.id) for page in await computer.readable_pages(ids))
         stored = {
             str(page_id)
             for page_id in await computer.session.scalars(select(Page.id).where(Page.id.in_(ids)))
@@ -319,10 +329,16 @@ async def _hidden_conditions(computer: Computer, schema: Schema, node: Any) -> l
     return sorted(hidden, key=lambda leaf: order[id(leaf)])
 
 
+def _hidden_marker(schema: Schema, leaf: Mapping[str, Any]) -> str:
+    prop = schema.get(str(leaf.get("property")), deleted=True)
+    page = leaf.get("needs_repair") is not True and prop is not None and prop.type is T.PAGE
+    return HIDDEN_PAGE if page else HIDDEN_ROW
+
+
 async def visible_filter(computer: Computer, schema: Schema, node: Any) -> Any:
-    """``node`` with each operand naming a row the reader cannot read replaced by
-    :data:`HIDDEN_ROW`, for showing it only: saved back, the condition is kept as it was
-    (:func:`keep_hidden_conditions`)."""
+    """``node`` with each operand naming a row or a page the reader cannot read replaced by
+    :data:`HIDDEN_ROW` or :data:`HIDDEN_PAGE`, for showing it only: saved back, the
+    condition is kept as it was (:func:`keep_hidden_conditions`)."""
     if not node:
         return node
     hidden = {id(leaf) for leaf in await _hidden_conditions(computer, schema, node)}
@@ -331,7 +347,9 @@ async def visible_filter(computer: Computer, schema: Schema, node: Any) -> Any:
         for join in ("and", "or"):
             if join in current:
                 return {join: [redact(child) for child in current[join]]}
-        return {**current, "value": HIDDEN_ROW} if id(current) in hidden else current
+        if id(current) not in hidden:
+            return current
+        return {**current, "value": _hidden_marker(schema, current)}
 
     return redact(node) if hidden else node
 
@@ -340,9 +358,10 @@ async def keep_hidden_conditions(
     computer: Computer, schema: Schema, saved: Any, edited: Any
 ) -> Any:
     """``edited``, a filter replacing ``saved``, with each condition the reader was shown as
-    :data:`HIDDEN_ROW` put back as saved. Every condition naming a row the reader cannot
-    read must come back so (they may move it, not drop or change it): a filter that leaves
-    one out is refused, so a hidden condition is never lost."""
+    :data:`HIDDEN_ROW` or :data:`HIDDEN_PAGE` put back as saved. Every condition naming a
+    row or a page the reader cannot read must come back so (they may move it, not drop or
+    change it): a filter that leaves one out is refused, so a hidden condition is never
+    lost."""
     hidden = await _hidden_conditions(computer, schema, saved) if saved else []
     if not hidden:
         return edited
@@ -362,7 +381,7 @@ async def keep_hidden_conditions(
             current.get("operator"),
             current.get("needs_repair") is True,
         )
-        if current.get("value") == HIDDEN_ROW and waiting.get(key):
+        if current.get("value") in (HIDDEN_ROW, HIDDEN_PAGE) and waiting.get(key):
             return dict(waiting[key].pop(0))
         return current
 
@@ -371,7 +390,7 @@ async def keep_hidden_conditions(
         raise ApiError(
             422,
             "database_view.hidden_filter_conditions",
-            "The filter has conditions on rows you cannot read: keep them to save it.",
+            "The filter has conditions on rows or pages you cannot read: keep them to save it.",
         )
     return restored
 

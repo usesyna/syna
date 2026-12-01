@@ -1705,6 +1705,76 @@ async def test_the_web_views_hide_the_rows_the_reader_cannot_read(world: World) 
     assert config["filter"]["or"][1]["value"] == related["internal"]["id"]
 
 
+async def test_a_saved_filter_hides_the_pages_the_reader_cannot_read(
+    api: Api, world: World
+) -> None:
+    owner = world.owner
+    tasks = await create_database(owner, world.general, "Tasks", level_rank=0)
+    prop = await add_property(owner, tasks, "Docs", "page")
+    pages = []
+    for title, level in (("Board minutes", 20), ("Handbook", 0)):
+        response = await owner.client.post(
+            f"/projects/{world.general}/pages", json={"title": title, "level_rank": level}
+        )
+        assert response.status_code == 201, response.text
+        pages.append(response.json())
+    minutes, handbook = pages
+    created = await owner.client.post(
+        f"/databases/{tasks['id']}/views",
+        json={
+            "name": "Docs",
+            "layout": "table",
+            "config": {
+                "filter": {
+                    "or": [
+                        {"property": prop["id"], "operator": "contains", "value": minutes["id"]},
+                        {"property": prop["id"], "operator": "contains", "value": handbook["id"]},
+                    ]
+                }
+            },
+        },
+    )
+    assert created.status_code == 201, created.text
+    view = created.json()
+
+    listed = await world.editor.client.get(f"/databases/{tasks['id']}/views")
+    assert listed.status_code == 200, listed.text
+    [config] = [item["config"] for item in listed.json() if item["id"] == view["id"]]
+    async with connect(await token(api, world.editor), structured=False) as client:
+        shown = await ok(client, "get_database", id=tasks["id"])
+    for text in (listed.text, shown.text):
+        assert minutes["id"] not in text
+        assert handbook["id"] in text
+    assert config["filter"]["or"][0]["value"] == "(hidden page)"
+
+    # Another condition edited: the hidden one comes back as it was saved.
+    hidden, _ = config["filter"]["or"]
+    url = f"/database-views/{view['id']}"
+    edited = {"property": prop["id"], "operator": "is_empty"}
+    based = {
+        "filter_revision": view["filter_revision"],
+        "schema_version": (await world.editor.client.get(f"/databases/{tasks['id']}")).json()[
+            "schema_version"
+        ],
+    }
+    refused = await world.editor.client.patch(
+        url, json={"config": {"filter": {"or": [edited]}}, **based}
+    )
+    kept = await world.editor.client.patch(
+        url, json={"config": {"filter": {"or": [hidden, edited]}}, **based}
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "database_view.hidden_filter_conditions"
+    assert kept.status_code == 200, kept.text
+    assert minutes["id"] not in kept.text
+    saved = await owner.client.get(f"/databases/{tasks['id']}/views")
+    [config] = [item["config"] for item in saved.json() if item["id"] == view["id"]]
+    assert config["filter"]["or"] == [
+        {"property": prop["id"], "operator": "contains", "value": minutes["id"]},
+        {**edited, "value": None},
+    ]
+
+
 async def test_a_condition_awaiting_repair_hides_the_row_it_names(api: Api, world: World) -> None:
     related = await _related_view(world)
     tasks, view = related["tasks"], related["view"]
