@@ -1,0 +1,70 @@
+import type { TFunction } from 'i18next'
+import { GitCompareArrows } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { useFactContradictions } from '@/features/review/contradictions'
+import type { Contradiction } from '@/features/review/contradictions'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
+import { formatDate } from '@/lib/format'
+import { paths } from '@/lib/paths'
+
+/**
+ * What the review of contradicting facts says of this fact: another approved fact
+ * disagrees with it, or the last decision taken on a pair of it.
+ */
+export function FactContradictions({ itemId }: { itemId: string }) {
+  const { t, i18n } = useTranslation('memories')
+  const workspace = useCurrentWorkspace()
+  const open = useFactContradictions(itemId, 'open').data ?? []
+  const decided = useFactContradictions(itemId, 'resolved').data ?? []
+  const pair = open[0] ?? decided[0]
+  if (!pair) return null
+  const base = `${paths.review(workspace.slug)}/contradictions`
+  const href = open.length ? `${base}?case=${pair.id}` : `${base}?view=decisions&case=${pair.id}`
+  return (
+    <p
+      className={cn(
+        'flex items-start gap-2 rounded-md px-3 py-2 text-sm leading-snug [&>svg]:mt-px [&>svg]:shrink-0',
+        open.length ? 'bg-warning-soft text-warning-text' : 'bg-glass-hover text-fg-muted',
+      )}
+    >
+      <GitCompareArrows aria-hidden />
+      <span>
+        {open.length
+          ? t('detail.contradiction.open', { count: open.length })
+          : outcome(pair, itemId, t, i18n.language)}{' '}
+        <Link to={href} className="font-semibold text-secondary-text hover:underline">
+          {open.length ? t('detail.contradiction.compare') : t('detail.contradiction.decision')}
+        </Link>
+      </span>
+    </p>
+  )
+}
+
+/** The decision, said of this fact. */
+function outcome(
+  pair: Contradiction,
+  itemId: string,
+  t: TFunction<'memories'>,
+  language: string,
+): string {
+  const chosen = pair.winner_id === itemId
+  const date = pair.effective_on ? formatDate(`${pair.effective_on}T12:00:00`, language) : ''
+  const index = pair.facts.findIndex((fact) => fact.item.id === itemId)
+  const context = (index === 0 ? pair.first_context : pair.second_context) ?? ''
+  switch (pair.resolution) {
+    case 'keep':
+      return chosen ? t('detail.contradiction.kept') : t('detail.contradiction.setAside')
+    case 'supersede':
+      return chosen
+        ? t('detail.contradiction.applies', { date })
+        : t('detail.contradiction.replaced', { date })
+    case 'both':
+      return context
+        ? t('detail.contradiction.holdsWhen', { when: context })
+        : t('detail.contradiction.holds')
+    default:
+      return t('detail.contradiction.merged')
+  }
+}

@@ -65,6 +65,25 @@ export function useContradiction(id: string | undefined) {
   })
 }
 
+/**
+ * The pairs of one fact the person can read: the open ones, or the decisions taken on
+ * them, newest first.
+ */
+export function useFactContradictions(itemId: string | undefined, status: ContradictionStatus) {
+  return useQuery({
+    queryKey: [...contradictionKeys.all, 'fact', itemId ?? '', status] as const,
+    queryFn: async () =>
+      (
+        await unwrap(
+          api.GET('/api/v1/memory/contradictions', {
+            params: { query: { item_id: itemId, status, limit: 5 } },
+          }),
+        )
+      ).items,
+    enabled: Boolean(itemId),
+  })
+}
+
 /** How many open contradictions the person can resolve, up to 100. */
 export function useContradictionCount(
   workspaceId: string | undefined,

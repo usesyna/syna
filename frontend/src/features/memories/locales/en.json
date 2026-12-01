@@ -145,7 +145,20 @@
     "changed": "changed {{time}}",
     "you": "you",
     "pending": "It waits for review: until someone approves it, answers don't use it.",
-    "goReview": "Open the review inbox"
+    "goReview": "Open the review inbox",
+    "contradiction": {
+      "open_one": "Another approved fact says something different about the same subject.",
+      "open_other": "{{count}} other approved facts say something different about the same subject.",
+      "compare": "Compare the facts",
+      "decision": "See the decision",
+      "kept": "A reviewer chose this fact over one that disagreed with it.",
+      "setAside": "A reviewer set this fact aside for another that disagreed with it.",
+      "applies": "Applies from {{date}}, in place of an older fact.",
+      "replaced": "Replaced from {{date}} by a newer fact.",
+      "holdsWhen": "Holds when {{when}}.",
+      "holds": "Holds, beside another fact, in a different case.",
+      "merged": "Merged with another fact into a new one."
+    }
   },
   "provenance": {
     "imported": "Imported from {{source}} by a connection, {{time}}.",

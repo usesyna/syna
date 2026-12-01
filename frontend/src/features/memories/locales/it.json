@@ -145,7 +145,20 @@
     "changed": "modificato {{time}}",
     "you": "te",
     "pending": "È in attesa di revisione: finché qualcuno non lo approva, le risposte non lo usano.",
-    "goReview": "Apri la revisione"
+    "goReview": "Apri la revisione",
+    "contradiction": {
+      "open_one": "Un altro fatto approvato dice una cosa diversa sullo stesso argomento.",
+      "open_other": "Altri {{count}} fatti approvati dicono cose diverse sullo stesso argomento.",
+      "compare": "Confronta i fatti",
+      "decision": "Vedi la decisione",
+      "kept": "In revisione è stato scelto questo fatto rispetto a un altro in contrasto.",
+      "setAside": "In revisione questo fatto è stato scartato per un altro in contrasto.",
+      "applies": "Vale dal {{date}}, al posto di un fatto precedente.",
+      "replaced": "Sostituito dal {{date}} da un fatto più recente.",
+      "holdsWhen": "Vale quando {{when}}.",
+      "holds": "Vale, accanto a un altro fatto, in un caso diverso.",
+      "merged": "Unito a un altro fatto in uno nuovo."
+    }
   },
   "provenance": {
     "imported": "Importato da {{source}} tramite un collegamento, {{time}}.",

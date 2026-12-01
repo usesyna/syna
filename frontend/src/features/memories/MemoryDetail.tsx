@@ -55,6 +55,7 @@ import {
 import type { MemoryDetail as Detail, RelatedItem } from './api'
 import { itemLabel, metaParts, plainText, provenanceKind, sourceInfo, sourceVars } from './describe'
 import { useShortcuts } from './keys'
+import { FactContradictions } from './FactContradictions'
 import { LevelDialog } from './LevelDialog'
 import { Markdown } from './Markdown'
 import { ItemIcon, ItemLevel, TrustMark, useSourceName, useTypeName } from './marks'
@@ -400,6 +401,7 @@ function DetailBody({
             </Link>
           </Notice>
         ) : null}
+        {item.kind === 'fact' && !trashed ? <FactContradictions itemId={item.id} /> : null}
         {item.evidence_lost ? (
           <Notice warning icon={<TriangleAlert aria-hidden />}>
             {t('detail.evidenceLost')}
