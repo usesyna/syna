@@ -102,3 +102,7 @@ class ImportAsset(Base):
     attachment_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("attachments.id", ondelete="CASCADE"), unique=True
     )
+    # The level the file has on its own, above its page's (a move carried it at it): following
+    # the page, also when the page is lowered, never takes it below. NULL while it only
+    # follows the page.
+    level_floor: Mapped[int | None] = mapped_column(Integer)

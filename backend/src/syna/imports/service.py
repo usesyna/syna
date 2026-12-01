@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import IO, Any
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import case, func, or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
@@ -829,21 +829,37 @@ async def _follow_pages(session: AsyncSession, event: events.Event) -> None:
         ),
     ]
     page_ids = event.payload.get("page_ids")
-    if page_ids is not None:
-        conditions.append(Page.id.in_(page_ids))
-    # A file keeps a level above its page's (a move carried it at its own): raising, moving,
-    # trashing or restoring the page never takes it down. Lowering the page takes down only
-    # the files that were at the page's level, the ones its confirmation counted.
-    level = func.greatest(Attachment.level_rank, Page.level_rank)
+    pages_of_event = [Page.id.in_(page_ids)] if page_ids is not None else []
+    conditions.extend(pages_of_event)
     lowered_from = event.metadata.get("from")
-    if (
+    lowering = (
         event.action == "page.change_level"
         and lowered_from is not None
         and event.metadata.get("to", lowered_from) < lowered_from
-    ):
-        level = case(
-            (Attachment.level_rank > lowered_from, Attachment.level_rank), else_=Page.level_rank
+    )
+    # A file above its page's level has that level on its own (a move carried it at it): it
+    # is kept as its floor, so that no later change of the page takes the file below it,
+    # also once a raise brought the page up to the file.
+    await session.execute(
+        update(ImportAsset)
+        .where(
+            ImportAsset.attachment_id == Attachment.id,
+            ImportAsset.page_id == Page.id,
+            ImportAsset.workspace_id == event.workspace_id,
+            *pages_of_event,
+            Attachment.level_rank > (lowered_from if lowering else Page.level_rank),
+            or_(ImportAsset.level_floor.is_(None), ImportAsset.level_floor < Attachment.level_rank),
         )
+        .values(level_floor=Attachment.level_rank)
+        .execution_options(synchronize_session=False)
+    )
+    # Raising, moving, trashing or restoring the page never takes a file down. Lowering it
+    # takes a file down to the page's new level, never below the file's floor.
+    level = (
+        func.greatest(Page.level_rank, ImportAsset.level_floor)
+        if lowering
+        else func.greatest(Attachment.level_rank, Page.level_rank)
+    )
     await session.execute(
         update(Attachment)
         .where(*conditions)

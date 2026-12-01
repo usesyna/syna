@@ -21,6 +21,8 @@ from syna.connections import service as connections
 from syna.connections.models import Connection, ConnectionScope
 from syna.databases.models import DatabaseForm
 from syna.favourites.models import Favourite
+from syna.imports.models import Import, ImportAsset, ImportState
+from syna.imports.plan import ImportFormat
 from syna.memory import service as memory
 from syna.memory.content import SourceItem
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind, TrashReason
@@ -800,6 +802,30 @@ async def test_cross_workspace_move(
     )
     assert attachment.is_success, attachment.text
     attachment_id = attachment.json()["id"]
+    # An imported file keeping a level of its own: its floor is mapped like any level.
+    run = Import(
+        workspace_id=uuid.UUID(world.acme),
+        project_id=uuid.UUID(source_id),
+        format=ImportFormat.NOTION,
+        file_name="export.zip",
+        size_bytes=1,
+        sha256="0" * 64,
+        level_rank=15,
+        state=ImportState.DONE,
+        analysis={},
+    )
+    db.add(run)
+    await db.flush()
+    db.add(
+        ImportAsset(
+            import_id=run.id,
+            workspace_id=run.workspace_id,
+            page_id=uuid.UUID(root["id"]),
+            attachment_id=uuid.UUID(attachment_id),
+            level_floor=15,
+        )
+    )
+    await db.commit()
     channel = await create_channel(owner, source_id, "fieldwork", level_rank=15)
     await post(owner, channel, "Sequoia fieldwork")
     rule = await create_rule(
@@ -889,6 +915,13 @@ async def test_cross_workspace_move(
     assert connection.secrets == ciphertext
     await db.refresh(revision)
     assert revision.level_rank == 20
+    asset = await db.scalar(
+        select(ImportAsset)
+        .where(ImportAsset.attachment_id == uuid.UUID(attachment_id))
+        .execution_options(populate_existing=True)
+    )
+    assert asset is not None
+    assert (asset.workspace_id, asset.level_floor) == (uuid.UUID(world.other), 20)
     discussion = await db.get_one(CommentThread, uuid.UUID(thread["thread"]["id"]))
     assert discussion.workspace_id == uuid.UUID(world.other)
     favourites = (

@@ -745,6 +745,14 @@ async def move_content(session, source, target, ranks, container_id):
             else content_ids
         )
         await session.execute(update(model).where(owner.in_(ids)).values(workspace_id=workspace_id))
+    # The floor an imported file keeps is a level of the workspace too.
+    await session.execute(
+        update(ImportAsset)
+        .where(ImportAsset.attachment_id.in_(content_ids), ImportAsset.level_floor.is_not(None))
+        .values(
+            level_floor=case(ranks, value=ImportAsset.level_floor, else_=ImportAsset.level_floor)
+        )
+    )
     # Internal provenance follows the relocated inputs. Private historical grants
     # and inputs outside this move are checked while building the plan.
     for dependency in await session.scalars(

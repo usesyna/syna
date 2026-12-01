@@ -628,6 +628,33 @@ async def test_imported_files_follow_the_move_decision_and_keep_their_level(
     )
     assert lowered.status_code == 200, lowered.text
     await kept_high()
+    # Also once the page is raised up to the file: lowering it again leaves the file at 30.
+    raised = await world.owner.client.put(
+        f"/pages/{plan['id']}/level", json={"level_rank": 30, "dry_run": False}
+    )
+    assert raised.status_code == 200, raised.text
+    await kept_high()
+    lowered = await world.owner.client.put(
+        f"/pages/{plan['id']}/level", json={"level_rank": 20, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+    await kept_high()
+
+
+async def test_an_imported_file_that_only_follows_its_page_is_lowered_with_it(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    shared = await paste(world.owner, world.general, "page.png", b"p", "image/png", level_rank="0")
+    await store(plan["id"], shows(shared["id"], "image"))
+    await imported(db, world, plan["id"], shared["id"])
+
+    for rank, body in ((30, {"dry_run": False}), (20, {"confirm_lowering": True})):
+        response = await world.owner.client.put(
+            f"/pages/{plan['id']}/level", json={"level_rank": rank, **body}
+        )
+        assert response.status_code == 200, response.text
+        assert await where(db, shared["id"]) == (world.general, rank)
 
 
 async def test_files_are_raised_to_a_more_confidential_parent_and_never_lowered(
