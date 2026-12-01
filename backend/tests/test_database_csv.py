@@ -233,7 +233,7 @@ async def test_import_reads_a_shared_person_name_as_the_member_chosen_for_it(
         url, json={"csv": csv_text, "people": {"Andrea Rossi": str(world.viewer.id)}}
     )
     column = next(c for c in wrong.json()["columns"] if c["name"] == "Owner")
-    assert column["blocking_reason"]["code"] == "database_property.ambiguous_person"
+    assert column["blocking_reason"]["code"] == "database_property.person_choice_changed"
 
     people = {"Andrea Rossi": str(second.id)}
     preview = await world.editor.client.post(url, json={"csv": csv_text, "people": people})
@@ -258,7 +258,7 @@ async def test_import_reads_a_shared_person_name_as_the_member_chosen_for_it(
 async def test_import_asks_again_when_the_chosen_namesake_changed_name(
     world: World, andreas: tuple[Actor, Actor]
 ) -> None:
-    _first, second = andreas
+    first, second = andreas
     database = await create_database(world.editor, world.general)
     await add_property(world.editor, database, "Owner", "person")
     url = f"/databases/{database['id']}/import"
@@ -275,8 +275,13 @@ async def test_import_asks_again_when_the_chosen_namesake_changed_name(
         url, json={"csv": csv_text, "people": people, "dry_run": False}
     )
     assert refused.status_code == 422, refused.text
-    assert refused.json()["code"] == "database_property.ambiguous_person"
+    assert refused.json()["code"] == "database_property.person_choice_changed"
     assert await titles(world.editor, database) == []
+    # The preview asks again, offering whoever still has the name.
+    again = await world.editor.client.post(url, json={"csv": csv_text, "people": people})
+    column = again.json()["columns"][1]
+    assert column["blocking_reason"]["code"] == "database_property.person_choice_changed"
+    assert column["ambiguous_people"] == [{"name": "Andrea Rossi", "user_ids": [str(first.id)]}]
 
 
 async def test_person_columns_share_one_lookup_and_preserve_distinct_emails(

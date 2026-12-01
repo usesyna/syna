@@ -608,6 +608,19 @@ class AmbiguousPerson(ApiError):
         )
 
 
+class ChangedPerson(AmbiguousPerson):
+    """The member chosen for a shared name does not have it (any more): choose again."""
+
+    def __init__(self, name: str):
+        ApiError.__init__(
+            self,
+            422,
+            "database_property.person_choice_changed",
+            f"The person chosen for {name!r} does not have that name. Choose again.",
+            params={"name": name},
+        )
+
+
 @dataclass
 class MemberLookup:
     names: dict[str, str] = field(default_factory=dict)

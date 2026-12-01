@@ -28,6 +28,7 @@ from syna.databases.properties import (
     COMPUTED,
     OPTION_TYPES,
     AmbiguousPerson,
+    ChangedPerson,
     MemberLookup,
     Property,
     PropertyType,
@@ -256,7 +257,7 @@ def _choosing(members: MemberLookup, people: Mapping[str, str]) -> Callable[[str
         # The choice holds only while that member still has the name: a rename or a departure
         # since the preview asks again rather than settling on whoever is left.
         if user_id not in members.namesakes(label):
-            raise AmbiguousPerson(label)
+            raise ChangedPerson(label)
         return user_id
 
     return resolve
