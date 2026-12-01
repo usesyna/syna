@@ -16065,7 +16065,7 @@ export interface components {
       email: string | null
       /**
        * Meet
-       * @description Starting a call can create a Google Meet meeting with it.
+       * @description Starting a call can create a Google Meet meeting with it: the grant allows it and the instance's Google OAuth client can use it now.
        */
       meet: boolean
       /**
@@ -16093,10 +16093,11 @@ export interface components {
     /** GoogleDisconnectOut */
     GoogleDisconnectOut: {
       /**
-       * Revoked
-       * @description Google confirmed the access ended (or none was connected). Otherwise Syna has stopped using it all the same, and keeps telling Google until it confirms.
+       * Revocation
+       * @description What became of the access, which Syna stops using at once: `revoked` (Google confirmed it ended), `pending` (Google has yet to confirm: Syna keeps asking, also when nothing is connected any more but an earlier access is still being revoked), `shared` (someone else in Syna connected the same Google account, whose access revoking would end too: Google keeps it until they disconnect), `abandoned` (the stored access cannot be read, so Syna cannot ask Google to end it) or `none` (nothing was connected).
+       * @enum {string}
        */
-      revoked: boolean
+      revocation: 'revoked' | 'pending' | 'shared' | 'abandoned' | 'none'
     }
     /** GraphCluster */
     GraphCluster: {
