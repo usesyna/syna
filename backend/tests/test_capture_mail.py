@@ -748,7 +748,7 @@ async def test_the_mailbox_is_polled_from_where_it_stopped(
             "secret",
         )
         last = cursor.get("last_uid", 0)
-        raw = [message(world.editor.email, address)] if last == 0 else []
+        raw = [(1, message(world.editor.email, address))] if last == 0 else []
         return {"uidvalidity": 7, "last_uid": last + len(raw)}, raw
 
     assert await inbound.poll_mailbox(db, read=read) == 1
@@ -782,7 +782,9 @@ class FakeImap:
         return "OK", [(f"1 (UID {uid} BODY[] {{1}}".encode(), self.messages[uid]), b")"]
 
 
-def test_reading_the_mailbox_takes_only_what_is_new(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_reading_the_mailbox_takes_only_what_is_new(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     from contextlib import contextmanager
 
     client = FakeImap({4: b"Subject: four\r\n\r\nx", 5: b"Subject: five\r\n\r\ny"})
@@ -802,7 +804,7 @@ def test_reading_the_mailbox_takes_only_what_is_new(monkeypatch: pytest.MonkeyPa
 
     cursor, messages = inbound.read_mailbox(config, secrets, {"uidvalidity": 7, "last_uid": 4})
     assert cursor == {"uidvalidity": 7, "last_uid": 5}
-    assert messages == [b"Subject: five\r\n\r\ny"]
+    assert messages == [(5, b"Subject: five\r\n\r\ny")]
     assert client.searches[-1] == ("UID", "5:*")
 
     # Another UIDVALIDITY: the folder was renumbered, read the last day again.
@@ -810,3 +812,64 @@ def test_reading_the_mailbox_takes_only_what_is_new(monkeypatch: pytest.MonkeyPa
     assert cursor == {"uidvalidity": 7, "last_uid": 5}
     assert len(messages) == 2
     assert client.searches[-1][0] == "SINCE"
+
+    # Too large: passed over, and said so.
+    monkeypatch.setattr(mail, "MAX_MAIL_BYTES", 10)
+    cursor, messages = inbound.read_mailbox(config, secrets, {"uidvalidity": 7, "last_uid": 4})
+    assert (cursor, messages) == ({"uidvalidity": 7, "last_uid": 5}, [])
+    assert "Message 5 of the capture mailbox is too large" in caplog.text
+
+
+async def test_a_message_that_fails_is_polled_again_before_it_is_passed_over(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "capture_mail_imap_host", "imap.example.com")
+    monkeypatch.setattr(settings, "capture_mail_imap_username", "capture")
+    monkeypatch.setattr(settings, "capture_mail_imap_password", SecretStr("secret"))
+    address = await address_of(world.editor)
+    mailbox = {
+        uid: message(world.editor.email, address, subject=f"Mail {uid}") for uid in (3, 4, 5)
+    }
+    failing = {4}
+    deliver = inbound.deliver
+
+    async def flaky(session: AsyncSession, raw: bytes, **kwargs: Any) -> inbound.Outcome:
+        if any(raw == mailbox[uid] for uid in failing):
+            raise RuntimeError("the database went away")
+        return await deliver(session, raw, **kwargs)
+
+    def read(config, secrets, cursor):
+        new = [(uid, raw) for uid, raw in mailbox.items() if uid > cursor.get("last_uid", 0)]
+        return {"uidvalidity": 7, "last_uid": max(mailbox)}, new
+
+    monkeypatch.setattr(inbound, "deliver", flaky)
+
+    async def poll() -> dict:
+        await inbound.poll_mailbox(db, read=read)
+        await db.commit()
+        return await instance_settings.get_value(db, inbound.IMAP_CURSOR_KEY)
+
+    # Mail 4 fails: the cursor stops before it, and mail 5 waits behind it.
+    assert await poll() == {"uidvalidity": 7, "last_uid": 3, "failed_uid": 4, "attempts": 1}
+    assert [kept["title"] for kept in await inbox(world.editor)] == ["Mail 3"]
+
+    # It works again: delivered once, with the one behind it.
+    failing.clear()
+    assert await poll() == {"uidvalidity": 7, "last_uid": 5}
+    assert sorted(kept["title"] for kept in await inbox(world.editor)) == [
+        "Mail 3",
+        "Mail 4",
+        "Mail 5",
+    ]
+
+    # A message that never goes through is passed over after a few polls.
+    mailbox[6] = message(world.editor.email, address, subject="Mail 6")
+    mailbox[7] = message(world.editor.email, address, subject="Mail 7")
+    failing.add(6)
+    for attempt in range(1, inbound.MAX_DELIVERY_ATTEMPTS):
+        assert (await poll())["attempts"] == attempt
+    assert await poll() == {"uidvalidity": 7, "last_uid": 7}
+    titles = [kept["title"] for kept in await inbox(world.editor)]
+    assert "Mail 7" in titles
+    assert "Mail 6" not in titles

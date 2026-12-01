@@ -104,6 +104,8 @@ POLL_BATCH = 25
 # On the first poll, or when the server renumbered the folder: mail of the last day.
 FIRST_POLL_WINDOW = timedelta(days=1)
 IMAP_CURSOR_KEY = "capture_mail_imap_cursor"
+# Polls that try a message which fails to be delivered before it is passed over for good.
+MAX_DELIVERY_ATTEMPTS = 5
 _PUBLIC_ONLY = net.Allowlist()
 _POLL_LOCK = "capture.poll_mailbox"
 # Wrong webhook secrets one client may try in a minute; beyond them it waits, right or not.
@@ -545,11 +547,11 @@ def _fetch(client: imaplib.IMAP4, uid: int, query: str) -> list:
 
 def read_mailbox(
     config: ImapConfig, secrets: ImapSecrets, cursor: dict[str, Any], *, limit: int = POLL_BATCH
-) -> tuple[dict[str, Any], list[bytes]]:
-    """What arrived in the mailbox since ``cursor``, read-only, and the cursor after it.
+) -> tuple[dict[str, Any], list[tuple[int, bytes]]]:
+    """What arrived in the mailbox since ``cursor``, read-only, by UID, and the cursor after it.
 
     Blocking: run it in a thread. A message larger than :data:`mail.MAX_MAIL_BYTES` is
-    passed over.
+    passed over, and logged.
     """
     with imap_session(config, secrets) as client:
         wire = selected(client, config)[config.folders[0]]
@@ -569,25 +571,30 @@ def read_mailbox(
             info = b" ".join(row if isinstance(row, bytes) else row[0] for row in rows if row)
             size = re.search(rb"RFC822\.SIZE (\d+)", info)
             if size is None or int(size[1]) > mail.MAX_MAIL_BYTES:
+                logger.warning("Message %s of the capture mailbox is too large: passed over", uid)
                 continue
             raw = next(
                 (row[1] for row in _fetch(client, uid, "BODY.PEEK[]") if isinstance(row, tuple)),
                 None,
             )
-            if raw is not None:
-                messages.append(raw)
+            if raw is None:
+                logger.warning("Message %s of the capture mailbox has no body: passed over", uid)
+                continue
+            messages.append((uid, raw))
         return {"uidvalidity": validity, "last_uid": uids[-1] if uids else last}, messages
 
 
 type Reader = Callable[
-    [ImapConfig, ImapSecrets, dict[str, Any]], tuple[dict[str, Any], list[bytes]]
+    [ImapConfig, ImapSecrets, dict[str, Any]], tuple[dict[str, Any], list[tuple[int, bytes]]]
 ]
 
 
 async def poll_mailbox(session: AsyncSession, *, read: Reader = read_mailbox) -> int:
     """Deliver what arrived in the capture mailbox since the last poll; how many messages.
 
-    One poll at a time on the instance. The caller commits.
+    One poll at a time on the instance. The caller commits. The cursor stops before a
+    message that could not be delivered, so the next poll tries it again, up to
+    :data:`MAX_DELIVERY_ATTEMPTS` polls; Message-IDs keep a retry from adding it twice.
     """
     found = mailbox()
     if found is None or service.mail_domain() is None:
@@ -603,12 +610,33 @@ async def poll_mailbox(session: AsyncSession, *, read: Reader = read_mailbox) ->
     except ConnectorError as exc:
         logger.warning("The capture mailbox could not be read: %s", exc)
         return 0
-    for raw in messages:
+    delivered = 0
+    for uid, raw in messages:
         try:
             async with session.begin_nested():
                 await deliver(session, raw)
         except Exception:
-            # One message that cannot be kept never holds back the others.
-            logger.exception("A message of the capture mailbox could not be delivered")
+            attempts = cursor.get("attempts", 0) + 1 if cursor.get("failed_uid") == uid else 1
+            if attempts < MAX_DELIVERY_ATTEMPTS:
+                logger.exception(
+                    "Message %s of the capture mailbox could not be delivered: tried again "
+                    "at the next poll",
+                    uid,
+                )
+                after = {
+                    "uidvalidity": after["uidvalidity"],
+                    "last_uid": uid - 1,
+                    "failed_uid": uid,
+                    "attempts": attempts,
+                }
+                break
+            # One message that can never be kept does not hold back the others for good.
+            logger.exception(
+                "Message %s of the capture mailbox could not be delivered in %s polls: passed over",
+                uid,
+                attempts,
+            )
+            continue
+        delivered += 1
     await instance_settings.set_value(session, IMAP_CURSOR_KEY, after)
-    return len(messages)
+    return delivered
