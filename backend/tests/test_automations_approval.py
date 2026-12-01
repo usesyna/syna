@@ -30,6 +30,7 @@ from syna.pages.models import Page
 
 from .automation_support import create_rule, only_defaults, run_due, runs_of
 from .conftest import Actor, Api, World
+from .database_support import add_property, create_database, create_row, option_id
 from .messaging import create_channel
 from .search_support import note
 from .test_automations_channels import rule_messages
@@ -623,6 +624,32 @@ async def test_a_refused_first_approval_leaves_the_page_as_it_was(
                 )
             )
         )
+
+
+async def test_a_rows_digest_is_not_published_once_its_filter_property_is_gone(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    deals = await create_database(world.admin, world.general, "Deals")
+    stage = await add_property(world.admin, deals, "Stage", "select", options=[{"name": "Open"}])
+    await create_row(world.admin, deals, "Acme", values={stage["id"]: option_id(stage, "Open")})
+    page = await create(world.admin, world.general, "Pipeline")
+    rows = {
+        "database_id": deals["id"],
+        "filters": [
+            {"property": stage["id"], "operator": "equals", "value": option_id(stage, "Open")}
+        ],
+    }
+    rule = await page_rule(world, page, world.editor, rows=rows)
+    await run(world.admin, rule)
+    [card] = (await inbox(world.editor))["publications"]
+    before = (await content(world.admin, page))["content"]
+    removed = await world.admin.client.delete(f"/databases/{deals['id']}/properties/{stage['id']}")
+    assert removed.is_success, removed.text
+
+    approved = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert approved.json() == {"state": "failed", "reason": "rule_changed"}, approved.text
+    assert (await content(world.admin, page))["content"] == before
 
 
 async def test_an_approver_is_a_member_who_reaches_the_destination(world: World) -> None:

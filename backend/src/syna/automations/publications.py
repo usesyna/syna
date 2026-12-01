@@ -21,6 +21,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
+from fastapi import HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -507,6 +508,18 @@ async def _check(
     for reader in (owner, approver):
         if not await readable_by(guard, reader, draft):
             return "sources_changed", None
+    definition = engine.definition_of(rule)
+    if definition.action.type == "digest" and definition.action.rows:
+        from syna.automations.database_rules import validate
+        from syna.databases.access import lock_databases
+
+        # The rows of a database, as a run checks them: its schema waits for the publication,
+        # as changes of the project's tree do (its project is locked above).
+        await lock_databases(guard, [definition.action.rows.database_id])
+        try:
+            await validate(guard, owner, draft.workspace_id, rule.project_id, definition)
+        except (ApiError, HTTPException):
+            return "rule_changed", None
     return None, owner
 
 
