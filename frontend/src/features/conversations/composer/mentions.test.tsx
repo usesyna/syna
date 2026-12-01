@@ -71,7 +71,11 @@ async function mentionSecondNamesake(role: 'member' | 'guest') {
     </TooltipProvider>,
   )
   await user.click(screen.getByRole('button', { name: 'Mention someone or something' }))
-  expect(await screen.findAllByRole('option', { name: /Andrea Rossi/ })).toHaveLength(2)
+  const namesakes = await screen.findAllByRole('option', { name: /Andrea Rossi/ })
+  expect(namesakes).toHaveLength(2)
+  if (role === 'guest') {
+    for (const option of namesakes) expect(option.textContent).not.toMatch(/\S+@\S+/)
+  }
   expect(screen.getByRole('option', { name: /Alex/ })).toBeVisible()
   await user.keyboard(role === 'guest' ? 'second' : 'team.')
   await waitFor(() => expect(screen.queryByRole('option', { name: /Alex/ })).toBeNull())
