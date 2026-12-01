@@ -801,11 +801,19 @@ class AutomationDryRunStatement(BaseModel):
     source_ids: list[uuid.UUID]
 
 
+class AutomationRowWebhookPreview(BaseModel):
+    """The body a webhook step would send for a row, without its delivery id."""
+
+    step: int = Field(description="The position of the step in the rule, from 0.")
+    payload: dict[str, Any]
+
+
 class AutomationRowPreview(BaseModel):
     row_id: uuid.UUID
     title: str
     values: dict[str, Any] = Field(default_factory=dict)
     actions: list[str] = Field(default_factory=list)
+    webhooks: list[AutomationRowWebhookPreview] = Field(default_factory=list)
 
 
 class AutomationDryRun(BaseModel):
@@ -824,7 +832,11 @@ class AutomationDryRun(BaseModel):
     recipient_ids: list[uuid.UUID] = Field(default_factory=list)
     connection_inputs: dict[str, Any] | None = None
     webhook_payload: dict[str, Any] | None = Field(
-        default=None, description="The body a webhook would receive, without its delivery id."
+        default=None,
+        description=(
+            "The body a webhook would receive, without its delivery id. For the steps of a row "
+            "rule, each row shows its own (`rows[].webhooks`)."
+        ),
     )
     statements: list[AutomationDryRunStatement] = Field(default_factory=list)
     model_calls: int = 0

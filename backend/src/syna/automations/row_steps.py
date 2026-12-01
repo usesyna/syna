@@ -544,6 +544,7 @@ async def _apply(
                     # The page's own text: its mirror also holds every value of the row.
                     body=await session.scalar(select(Page.content_text).where(Page.id == row.id))
                     or "",
+                    preview=preview,
                 )
             else:
                 property_inputs = {

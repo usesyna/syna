@@ -670,10 +670,12 @@ async def send_for(
     index: int | None = None,
     row: dict[str, Any] | None = None,
     body: str | None = None,
+    preview: dict[str, Any] | None = None,
 ) -> None:
     """Record a delivery of the item for the run (``actions.RunContext``), when it may go out.
 
-    A row step gives the row's part of the request and the row's own text (``body``).
+    A row step gives the row's part of the request, the row's own text (``body``) and, in a
+    dry run, the preview of the row, which shows the request of each of its steps.
 
     The delivery is part of the run's transaction: a run done again records it once.
     """
@@ -697,7 +699,10 @@ async def send_for(
         return
     payload = payload_of(ctx.rule, ctx.definition.trigger.type, webhook, item, action, row, body)
     if ctx.dry_run:
-        ctx.preview["webhook_payload"] = payload
+        if preview is not None:
+            preview.setdefault("webhooks", []).append({"step": index, "payload": payload})
+        else:
+            ctx.preview["webhook_payload"] = payload
         ctx.written += 1
         return
     key = f"{ctx.run_id}:{item.id}" + (f":{index}" if index is not None else "")

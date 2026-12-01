@@ -990,3 +990,48 @@ async def test_a_dry_run_shows_the_payload_without_sending(
     assert preview.json()["webhook_payload"]["item"]["title"] == "Release"
     assert receiver.requests == []
     assert await deliveries(webhook) == []
+
+
+async def test_a_dry_run_of_row_steps_shows_each_request_with_its_row_and_step(
+    world: World, receiver: Receiver
+) -> None:
+    await only_defaults(world.acme)
+    n8n = await create_webhook(world, project_id=world.general)
+    zapier = await create_webhook(world, name="Zapier", project_id=world.general)
+    database = await create_database(world.editor, world.general)
+    stage = (await add_property(world.editor, database, "Stage", "text"))["id"]
+    first = await create_row(world.editor, database, "First", values={stage: "open"})
+    second = await create_row(world.editor, database, "Second", values={stage: "open"})
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        project_id=world.general,
+        name="Done to both",
+        trigger={"type": "property_changed", "property": stage, "to": "done"},
+        action={
+            "type": "database_action",
+            "database_id": database["id"],
+            "operation": "steps",
+            "steps": [
+                {"type": "webhook", "webhook_id": n8n["id"], "properties": [stage]},
+                {"type": "webhook", "webhook_id": zapier["id"], "fields": ["title"]},
+            ],
+        },
+    )
+    await update_row(world.editor, first, {stage: "done"})
+    await update_row(world.editor, second, {stage: "done"})
+    preview = await world.admin.client.post(f"/automation-rules/{rule['id']}/dry-run", json={})
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["webhook_payload"] is None
+    shown = {
+        row["row_id"]: [(sent["step"], sent["payload"]) for sent in row["webhooks"]]
+        for row in preview.json()["rows"]
+    }
+    assert set(shown) == {first["id"], second["id"]}
+    for row_id, sent in shown.items():
+        assert [step for step, _ in sent] == [0, 1]
+        assert [payload["webhook_id"] for _, payload in sent] == [n8n["id"], zapier["id"]]
+        assert all(payload["item"]["page_id"] == row_id for _, payload in sent)
+        assert sent[0][1]["row"]["properties"][0]["value"] == "done"
+        assert "title" in sent[1][1]["item"]
+    assert receiver.requests == []
