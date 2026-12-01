@@ -13,7 +13,9 @@ from syna.connections.models import (
     ConnectionState,
     DeliveryStatus,
     RestrictedItem,
+    RoutedItem,
     RouteState,
+    RouteVia,
     RoutingRule,
     RunStatus,
     RunTrigger,
@@ -644,6 +646,46 @@ class RoutingRuleOut(BaseModel):
             accepted_at=rule.accepted_at,
             created_at=rule.created_at,
             updated_at=rule.updated_at,
+        )
+
+
+# --- The routing log ----------------------------------------------------------
+
+
+class RoutedItemOut(BaseModel):
+    """Where an imported item went, and what sent it there."""
+
+    item_id: uuid.UUID
+    type: str
+    title: str | None
+    url: str | None
+    workspace_id: uuid.UUID = Field(description="Where the item is now.")
+    project_id: uuid.UUID
+    level_rank: int = Field(description="Its level now.")
+    via: RouteVia = Field(
+        description=(
+            "rule; default when no rule took it; parent when it followed its parent; manual "
+            "when a person filed it from where it waited."
+        )
+    )
+    rule_id: uuid.UUID | None = Field(
+        description="The rule that sent it; null when none did or the rule was removed since."
+    )
+    created_at: datetime
+
+    @classmethod
+    def of(cls, item: MemoryItem, routed: RoutedItem) -> Self:
+        return cls(
+            item_id=item.id,
+            type=item.item_type,
+            title=item.title,
+            url=item.url,
+            workspace_id=item.workspace_id,
+            project_id=item.project_id,
+            level_rank=item.level_rank,
+            via=routed.via,
+            rule_id=routed.rule_id,
+            created_at=item.created_at,
         )
 
 

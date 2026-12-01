@@ -1237,6 +1237,52 @@ async def test_a_preview_looks_at_what_waits_too(
     }
 
 
+async def test_the_routing_log_says_where_each_item_went_to_who_can_read_it(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(
+        monkeypatch,
+        Scenario(pages=[[item(1, labels=("ops",)), item(2, labels=("web",)), item(3)]]),
+    )
+    connection_id = await connect(db, world)
+    ops = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    web = await add_rule(
+        world.owner,
+        connection_id,
+        conditions={"labels": ["web"]},
+        project_id=world.general,
+        level_rank=20,
+    )
+    await sync(connection_id)
+    url = f"/connections/{connection_id}/routed-items"
+
+    response = await world.owner.client.get(url)
+
+    assert response.status_code == 200, response.text
+    log = {
+        row["title"]: (row["via"], row["rule_id"], row["project_id"], row["level_rank"])
+        for row in response.json()
+    }
+    assert log == {
+        "Item 1": ("rule", ops["id"], world.other_general, 10),
+        "Item 2": ("rule", web["id"], world.general, 20),
+        "Item 3": ("default", None, world.general, 10),
+    }
+    # The admin manages the connection but cannot read Other: what went there is not listed.
+    seen = await world.admin.client.get(url)
+    assert sorted(row["title"] for row in seen.json()) == ["Item 2", "Item 3"]
+    assert (await world.editor.client.get(url)).status_code == 403
+    # A rule removed since leaves what it sent where it went.
+    removed = await world.owner.client.delete(
+        f"/connections/{connection_id}/routing-rules/{web['id']}"
+    )
+    assert removed.status_code == 204
+    after = {row["title"]: row for row in (await world.owner.client.get(url)).json()}
+    assert (after["Item 2"]["via"], after["Item 2"]["rule_id"]) == ("rule", None)
+
+
 async def test_an_instance_connection_without_a_default_has_no_default_audience(
     world: World, monkeypatch
 ) -> None:

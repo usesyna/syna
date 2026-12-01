@@ -44,6 +44,7 @@ from syna.connections.schemas import (
     EstimateOut,
     FiledItemOut,
     InstanceConnectionCreate,
+    RoutedItemOut,
     RoutingPreviewOut,
     RoutingPreviewRequest,
     RoutingRuleCreate,
@@ -646,6 +647,21 @@ async def list_workspace_routing_rules(
     return [
         RoutingRuleOut.of(rule)
         for rule in await rules.list_workspace_rules(session, principal, workspace_id)
+    ]
+
+
+# --- The routing log ----------------------------------------------------------
+
+
+@router.get("/connections/{connection_id}/routed-items")
+async def list_routed_items(
+    connection_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> list[RoutedItemOut]:
+    """Where the latest items of the connection went when they were imported, and which
+    rule sent them there, newest first. Results depend on your access."""
+    return [
+        RoutedItemOut.of(item, routed)
+        for item, routed in await rules.routed_items(session, principal, connection_id)
     ]
 
 

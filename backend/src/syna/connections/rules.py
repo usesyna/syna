@@ -19,7 +19,7 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
@@ -30,6 +30,7 @@ from syna.connections.models import (
     Connection,
     ConnectionScope,
     ConnectionState,
+    RoutedItem,
     RouteState,
     RouteVia,
     RoutingRule,
@@ -485,6 +486,38 @@ def _as_source(item: MemoryItem) -> SourceItem:
         else None,
         metadata=dict(item.meta or {}),
     )
+
+
+# --- The routing log ----------------------------------------------------------
+
+#: Latest routed items listed at once.
+ROUTED_ITEMS = 100
+
+
+async def routed_items(
+    session: AsyncSession, principal: Principal, connection_id: uuid.UUID
+) -> list[tuple[MemoryItem, RoutedItem]]:
+    """Where the latest items of the connection went when they were imported, and what
+    sent them there, for who manages it: only the items the caller can read, newest first."""
+    connection = await service.get_connection(session, principal, connection_id, manage=True)
+    items = list(
+        await session.scalars(
+            memory_access.readable_items(principal)
+            .where(
+                MemoryItem.connection_id == connection.id,
+                exists().where(RoutedItem.item_id == MemoryItem.id),
+            )
+            .order_by(MemoryItem.created_at.desc(), MemoryItem.id.desc())
+            .limit(ROUTED_ITEMS)
+        )
+    )
+    log = {
+        routed.item_id: routed
+        for routed in await session.scalars(
+            select(RoutedItem).where(RoutedItem.item_id.in_([item.id for item in items]))
+        )
+    }
+    return [(item, log[item.id]) for item in items]
 
 
 # --- Items waiting for a destination ----------------------------------------
