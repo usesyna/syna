@@ -10,7 +10,7 @@ again before its result leaves (``syna.mcp.authorization``). A refusal of any ki
 
 import logging
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,6 +22,7 @@ from syna.auth.principal import Principal
 from syna.auth.token_usage import record_mcp_call
 from syna.db import SessionLocal
 from syna.errors import LOCK_NOT_AVAILABLE
+from syna.mcp import content, idempotency, tools
 
 # The tools, registered when their modules are imported: the knowledge tools of
 # ``syna.mcp.tools`` first (every area imports it), then one module per area.
@@ -31,7 +32,6 @@ from syna.mcp import feedback as _feedback  # noqa: F401
 from syna.mcp import files as _files  # noqa: F401
 from syna.mcp import guides as _guides  # noqa: F401
 from syna.mcp import html_pages as _html_pages  # noqa: F401
-from syna.mcp import idempotency, tools
 from syna.mcp import organisation as _organisation  # noqa: F401
 from syna.mcp import pages as _pages  # noqa: F401
 from syna.mcp import review as _review  # noqa: F401
@@ -77,6 +77,9 @@ class Invocation:
 
     excerpts: dict[uuid.UUID, str] = field(default_factory=dict)
     excerpt_inputs: dict[uuid.UUID, set[uuid.UUID]] = field(default_factory=dict)
+    # The agent guides ``after`` read, only with the outcome of the tool itself: a refusal,
+    # or the receipt of a room's write that failed after, leaves without them.
+    guides: tuple[content.Guide, ...] = ()
 
     @property
     def code(self) -> str | None:
@@ -157,14 +160,16 @@ async def invoke(
     *,
     client_name: str | None = None,
     before: Callable[[tools.Call], Awaitable[None]] | None = None,
-    after: Callable[[tools.Call, tools.Outcome], Awaitable[None]] | None = None,
+    after: Callable[[tools.Call, tools.Outcome], Awaitable[Sequence[content.Guide]]] | None = None,
 ) -> Invocation:
     """Call the tool ``name`` with ``arguments`` as ``principal``, for ``actor``.
 
     ``client_name`` is the name the MCP client gives itself; the assistant calls as
     ``tools.ASSISTANT_CLIENT_NAME``. ``before`` runs in the call, right before the tool:
     the rows it loads are checked again with the call's final check (under its locks for
-    a write), and a ``ToolError`` it raises refuses the call."""
+    a write), and a ``ToolError`` it raises refuses the call. ``after`` runs in the call,
+    right after the tool and before its final check: the agent guides it returns leave
+    only with the tool's outcome (:attr:`Invocation.guides`)."""
     spec = next((s for s in tools.available(principal) if s.name == name), None)
     if spec is None:
         return Invocation(
@@ -195,6 +200,7 @@ async def invoke(
     inherited = Provenance()
     tool_reads: Loaded | None = None
     replayed: tools.Outcome | None = None
+    guides: tuple[content.Guide, ...] = ()
     async with SessionLocal() as session:
         if snapshot:
             await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
@@ -213,7 +219,7 @@ async def invoke(
                 replayed = await idempotency.claim(call)
             outcome = replayed or await spec.handler(call, args)
             if after is not None:
-                await after(call, outcome)
+                guides = tuple(await after(call, outcome))
             if snapshot:
                 # Resolving lineage also loads rows that were never shown in the result.
                 tool_reads = dict(call.authorization.loaded)
@@ -278,6 +284,9 @@ async def invoke(
             # Read again once the call has read what it read: a project made private while
             # it ran counts as private, whichever of the two reads saw it so.
             private |= frozenset(await session.scalars(private_projects_of(principal.user_id)))
+        if error is not None:
+            # The guides were read for an outcome that does not leave.
+            guides = ()
         if error is not None and call.committed:
             # A room committed the change with its audit entry: it happened, whatever
             # failed after. The answer says so by id and version, nothing else.
@@ -302,4 +311,5 @@ async def invoke(
         inherited=inherited,
         excerpts=excerpts,
         excerpt_inputs=excerpt_inputs,
+        guides=guides,
     )

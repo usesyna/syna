@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import agent_guides
 from syna.agent_guides import MAX_LENGTH
-from syna.mcp import guides
+from syna.mcp import guides, tools
 from syna.mcp.content import Guide
 from syna.mcp.guides import Reader, deliver, deliveries
 from syna.mcp.server import INSTRUCTIONS, rate_limit
@@ -375,6 +375,43 @@ async def test_a_guide_leaves_only_while_the_token_holds(
         listed = await call(client, "list_pages", project_id=world.general)
     assert listed.error["code"] == "auth.token_revoked"
     assert PROJECT_GUIDE not in listed.dump()
+
+
+async def test_a_write_whose_final_check_fails_answers_without_the_guide(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The room committed the change, so the call answers with its receipt; the guide read
+    before the final check stays behind."""
+    await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+    async with connect(await token(api, world.editor)) as client:
+        page = await ok(client, "create_page", project_id=world.general, title="Plan")
+        read, check = guides.project_guides, tools.still_authorized
+        collected: list[bool] = []
+
+        async def reading(*args, **kwargs):
+            collected.append(True)
+            return await read(*args, **kwargs)
+
+        async def revoked_after_reading(call, **kwargs):
+            # The token stays locked while the write runs: its revocation is the final check's.
+            if collected:
+                raise tools.ToolError("auth.token_revoked", "This token was revoked")
+            await check(call, **kwargs)
+
+        monkeypatch.setattr(guides, "project_guides", reading)
+        monkeypatch.setattr(tools, "still_authorized", revoked_after_reading)
+        written = await ok(
+            client,
+            "update_page",
+            id=page.data["page"]["id"],
+            mode="append",
+            markdown="More soup.",
+        )
+    assert collected
+    assert written.data["page"]["version"] >= 1
+    assert len(written.raw.content) == 1
+    assert PROJECT_GUIDE not in written.dump()
+    assert "zanzibar" not in written.text
 
 
 async def test_a_guide_that_cannot_be_read_leaves_a_write_as_it_is(

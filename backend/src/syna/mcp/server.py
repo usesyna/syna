@@ -162,11 +162,10 @@ def _session_id(ctx: ServerRequestContext) -> str | None:
 
 async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
     principal = _principal(ctx)
-    found: list[content.Guide] = []
 
-    async def collect(call: tools.Call, outcome: tools.Outcome) -> None:
+    async def collect(call: tools.Call, outcome: tools.Outcome) -> list[content.Guide]:
         # The guides of the projects the call worked in, read before its final check.
-        found.extend(await guides.collect(call, params.arguments, outcome))
+        return await guides.collect(call, params.arguments, outcome)
 
     invoked = await invoke.invoke(
         principal,
@@ -180,7 +179,7 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
         return _error(invoked.error.code, invoked.error.message, invoked.error.params)
     assert invoked.outcome is not None
     reader = guides.reader(principal, _session_id(ctx))
-    sent = guides.deliver(reader, found, invoked.outcome.guides)
+    sent = guides.deliver(reader, invoked.guides, invoked.outcome.guides)
     return _result(invoked.outcome, tuple(sent))
 
 
