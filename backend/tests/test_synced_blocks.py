@@ -780,7 +780,12 @@ async def test_while_off_a_page_shows_no_synced_block_it_did_not_show_before(
 
     await rooms.write(uuid.UUID(host["id"]), edit)
     stored = await stored_json(db, host["id"])
-    # Only what was shown before stays, with what is nested under it.
+    # Only what was shown before stays, with what is nested under it, and is still listed:
+    # turned on again, the block is shown there.
+    await run_job(host["id"])
+    monkeypatch.setattr(get_settings(), "synced_blocks_enabled", True)
+    placed = (await world.editor.client.get(f"/synced-blocks/{block['id']}")).json()
+    assert [place["title"] for place in placed["shown_in"]] == ["Plan"]
     assert document.synced_placements(stored) == {("synced", block["id"])}
     blocks = document.top_level_nodes(stored)
     assert [node["attrs"]["id"] for node in blocks] == ["synced", "second", "copy"]

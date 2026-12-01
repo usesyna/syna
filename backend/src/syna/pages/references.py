@@ -65,6 +65,13 @@ async def replace(
     session: AsyncSession, page_id: uuid.UUID, snapshot: dict[str, Any] | None
 ) -> None:
     """Make the references of a page equal to the ones in its JSON snapshot."""
+    stored = (
+        await session.execute(
+            select(PageReference.id, PageReference.target_type, PageReference.target_id).where(
+                PageReference.page_id == page_id
+            )
+        )
+    ).all()
     items, pages = document.references(snapshot)
     pages.discard(page_id)
     wanted = [(ReferenceTarget.MEMORY_ITEM, item_id) for item_id in sorted(items)] + [
@@ -74,26 +81,21 @@ async def replace(
         (ReferenceTarget.WHITEBOARD, board_id)
         for board_id in sorted(document.embedded_whiteboards(snapshot))
     ]
-    # Synced blocks are not listed while the instance keeps them off: nothing then shows
-    # or follows them (see ``syna.synced_blocks``).
-    if get_settings().synced_blocks_enabled:
-        wanted += [
-            (ReferenceTarget.SYNCED_BLOCK, block_id)
-            for block_id in sorted(document.embedded_synced_blocks(snapshot))
-        ]
+    synced = sorted(document.embedded_synced_blocks(snapshot))
+    # While the instance keeps synced blocks off, none is added (see ``syna.synced_blocks``);
+    # the ones listed before stay while the page shows them, to be found once turned on.
+    if not get_settings().synced_blocks_enabled:
+        listed = {
+            row.target_id for row in stored if row.target_type == ReferenceTarget.SYNCED_BLOCK
+        }
+        synced = [block_id for block_id in synced if block_id in listed]
+    wanted += [(ReferenceTarget.SYNCED_BLOCK, block_id) for block_id in synced]
     wanted += [
         (ReferenceTarget.ATTACHMENT, attachment_id)
         for attachment_id in sorted(document.attachment_ids(snapshot))
     ]
     wanted = wanted[:MAX_REFERENCES]
     kept = set(wanted)
-    stored = (
-        await session.execute(
-            select(PageReference.id, PageReference.target_type, PageReference.target_id).where(
-                PageReference.page_id == page_id
-            )
-        )
-    ).all()
     gone = [row.id for row in stored if (row.target_type, row.target_id) not in kept]
     if gone:
         await session.execute(delete(PageReference).where(PageReference.id.in_(gone)))
