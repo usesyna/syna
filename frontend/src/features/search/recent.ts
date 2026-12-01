@@ -9,10 +9,14 @@ const keyOf = (workspaceId: string) => `syna.recentSearches.v2.${workspaceId}`
 const legacyKeyOf = (workspaceId: string) => `syna.recentSearches.${workspaceId}`
 
 function parse(raw: string | null): string[] {
-  const stored = JSON.parse(raw ?? '[]') as unknown
-  return Array.isArray(stored)
-    ? stored.filter((value): value is string => typeof value === 'string')
-    : []
+  try {
+    const stored = JSON.parse(raw ?? '[]') as unknown
+    return Array.isArray(stored)
+      ? stored.filter((value): value is string => typeof value === 'string')
+      : []
+  } catch {
+    return []
+  }
 }
 
 /** The values once each, ignoring case, the first kept, at most MAX of them. */
@@ -37,22 +41,21 @@ export function recentSearches(workspaceId: string): string[] {
       (value) => !Object.keys(parseOperators(value).filters).length,
     )
     const merged = distinct([...current, ...literal])
-    // The old list goes only once the merged one is safely stored.
-    if (store(workspaceId, merged)) localStorage.removeItem(legacyKeyOf(workspaceId))
+    store(workspaceId, merged)
     return merged
   } catch {
     return []
   }
 }
 
-function store(workspaceId: string, values: string[]): boolean {
+/** Stores the list, which holds the older one too: that goes once this is safely kept. */
+function store(workspaceId: string, values: string[]): void {
   try {
     if (values.length) localStorage.setItem(keyOf(workspaceId), JSON.stringify(values))
     else localStorage.removeItem(keyOf(workspaceId))
-    return true
+    localStorage.removeItem(legacyKeyOf(workspaceId))
   } catch {
     // storage unavailable: recent searches are a convenience
-    return false
   }
 }
 
@@ -66,13 +69,6 @@ export function rememberSearch(workspaceId: string, query: string): string[] {
 }
 
 export function forgetSearch(workspaceId: string, query?: string): string[] {
-  if (query === undefined) {
-    try {
-      localStorage.removeItem(legacyKeyOf(workspaceId))
-    } catch {
-      // storage unavailable: nothing was kept
-    }
-  }
   const next = query === undefined ? [] : recentSearches(workspaceId).filter((v) => v !== query)
   store(workspaceId, next)
   return next

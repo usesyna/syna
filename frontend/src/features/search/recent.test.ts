@@ -36,6 +36,22 @@ describe('recent searches', () => {
     expect(localStorage.getItem('syna.recentSearches.w1')).toBe('["okta"]')
   })
 
+  it('forgets one entry for good while the older list is still stored', () => {
+    localStorage.setItem('syna.recentSearches.w1', JSON.stringify(['alpha', 'beta']))
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new Error('quota')
+    })
+    expect(forgetSearch('w1', 'alpha')).toEqual(['beta'])
+    write.mockRestore()
+    expect(recentSearches('w1')).toEqual(['beta'])
+  })
+
+  it('reads each list on its own when one is damaged', () => {
+    localStorage.setItem('syna.recentSearches.v2.w1', JSON.stringify(['okta']))
+    localStorage.setItem('syna.recentSearches.w1', '{broken')
+    expect(recentSearches('w1')).toEqual(['okta'])
+  })
+
   it('forgets the entries saved before operators too when clearing', () => {
     localStorage.setItem('syna.recentSearches.w1', JSON.stringify(['okta']))
     expect(forgetSearch('w1')).toEqual([])
