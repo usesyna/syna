@@ -1121,6 +1121,10 @@ async def test_page_embeds_use_the_names_of_readable_views(api: Api, world: Worl
     )
     assert board.status_code == 201, board.text
     table = tasks["views"][0]
+    moved = await world.owner.client.post(
+        f"/database-views/{board.json()['id']}/move", json={"before_id": table["id"]}
+    )
+    assert moved.status_code == 200, moved.text
     database_uri = f"syna://database/{tasks['id']}"
     table_uri = f"{database_uri}/views/{table['id']}"
     board_uri = f"{database_uri}/views/{board.json()['id']}"
@@ -1147,7 +1151,7 @@ async def test_page_embeds_use_the_names_of_readable_views(api: Api, world: Worl
         editor = await ok(client, "get_page", id=page_id)
     shared = (
         f"[{table['name']}]({table_uri})\n\n[By status]({board_uri})\n\n"
-        f"[Tasks]({database_uri})\n\n[Tasks]({mismatched_uri})"
+        f"[By status]({database_uri})\n\n[By status]({mismatched_uri})"
     )
     assert owner.data["markdown"] == f"{shared}\n\n[Forecast]({private_uri})"
     assert editor.data["markdown"] == shared

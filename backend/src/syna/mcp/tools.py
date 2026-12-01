@@ -1386,17 +1386,15 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
         ).values()
         if board.trashed_at is None
     }
-    view_ids = document.block_targets(
-        snapshot, document.DATABASE_VIEW_BLOCK, document.VIEW_ATTRIBUTE
+    database_ids = mentioned.keys() & document.block_targets(
+        snapshot, document.DATABASE_VIEW_BLOCK, document.DATABASE_ATTRIBUTE
     )
     views = {}
-    if mentioned and view_ids:
+    if database_ids:
         rows = await call.session.execute(
-            select(DatabaseView.database_id, DatabaseView.id, DatabaseView.name).where(
-                DatabaseView.database_id.in_(mentioned),
-                DatabaseView.id.in_(view_ids),
-                DatabaseView.deleted_at.is_(None),
-            )
+            select(DatabaseView.database_id, DatabaseView.id, DatabaseView.name)
+            .where(DatabaseView.database_id.in_(database_ids), DatabaseView.deleted_at.is_(None))
+            .order_by(DatabaseView.position, DatabaseView.created_at, DatabaseView.id)
         )
         views = {(database_id, view_id): name for database_id, view_id, name in rows}
     markdown = content.to_markdown(

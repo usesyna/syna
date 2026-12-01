@@ -175,12 +175,16 @@ def to_markdown(
 
     ``cited``, ``mentioned`` and ``whiteboards`` include only targets whose IDs
     may be disclosed. An entry with no title can still round-trip its address.
-    ``views`` maps (database ID, view ID) pairs to their readable names.
+    ``views`` maps live (database ID, view ID) pairs to names in editor display order.
     """
     if not content:
         return ""
     titles = {"memory": cited, "page": mentioned}
     boards = whiteboards or {}
+    views = views or {}
+    first_views: dict[uuid.UUID, str] = {}
+    for (database_id, _), name in views.items():
+        first_views.setdefault(database_id, name)
 
     def label(titles: dict[uuid.UUID, str | None], target: uuid.UUID | None) -> str | None:
         if target is None or target not in titles:
@@ -210,14 +214,14 @@ def to_markdown(
                 address += f"/height/{height}"
             return line(text, address)
         if node.get("type") == document.DATABASE_VIEW_BLOCK:
-            # The embed stores only IDs. Its Markdown label comes from the current view
-            # or database, regardless of the label supplied on import.
             target = _uuid_attr(node, document.DATABASE_ATTRIBUTE)
             if target is None or (text := label(mentioned, target)) is None:
                 return None
             view = _uuid_attr(node, document.VIEW_ATTRIBUTE)
-            if view is not None and views and mentioned[target] is not None:
-                text = views.get((target, view), text)
+            if mentioned[target] is not None:
+                text = first_views.get(target, text)
+                if view is not None:
+                    text = views.get((target, view), text)
             return line(text, database_uri(target, view))
         for kind, (node_type, attribute) in _REFERENCE_NODES.items():
             if node.get("type") != node_type:
@@ -316,7 +320,7 @@ def _keep_addresses(target: str, wiki: bool = False) -> str | Json | None:
 
 def _one_line(text: str) -> str:
     """A label on one line, so it stays a single Markdown link."""
-    return " ".join(text.split())
+    return re.sub(r"[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]+", " ", text)
 
 
 def _link_mark(href: str) -> Json:

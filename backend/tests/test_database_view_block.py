@@ -185,7 +185,7 @@ async def test_agents_read_a_database_shown_in_a_page_as_a_reference_and_keep_it
     ]
 
 
-async def test_get_page_uses_database_title_after_embedded_view_is_deleted(
+async def test_get_page_uses_first_live_view_name_after_embedded_view_is_deleted(
     world: World, api: Api
 ) -> None:
     from .mcp_support import connect, ok
@@ -205,7 +205,7 @@ async def test_get_page_uses_database_title_after_embedded_view_is_deleted(
         removed = await world.editor.client.delete(f"/database-views/{view_id}")
         assert removed.status_code == 204
         after = await ok(client, "get_page", id=host["id"])
-        assert after.data["markdown"] == f"[Tasks]({uri})"
+        assert after.data["markdown"] == f"[{tasks['views'][0]['name']}]({uri})"
 
 
 def test_markdown_export_writes_a_link_line_without_a_title() -> None:
