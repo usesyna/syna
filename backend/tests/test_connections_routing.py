@@ -724,6 +724,40 @@ async def test_an_action_on_a_routed_item_needs_an_editor_of_the_project_it_is_i
     assert scenario.actions_run == ["comment on 2", "comment on 1"]
 
 
+async def test_history_details_need_a_reader_of_every_place_the_rules_file_into(
+    db: AsyncSession, world: World, api, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",)), item(2, labels=("infra",))]]))
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    pending = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["infra"]}, project_id=world.secret
+    )
+    await db.execute(
+        update(RoutingRule)
+        .where(RoutingRule.id == uuid.UUID(pending["id"]))
+        .values(state=RouteState.PENDING)
+    )
+    await db.commit()
+    await sync(connection_id)
+    assert set(await held(db)) == {"2"}
+    top = await api.join(
+        world.owner, world.acme, "top@example.com", role="admin", clearance_rank=30
+    )
+    url = f"/connections/{connection_id}/runs"
+
+    async def totals(actor: Actor) -> tuple:
+        [run] = (await actor.client.get(url)).json()["items"]
+        return run["seen"], run["created"], run["skipped"]
+
+    # The owner reads Acme and Other at every level, and could file what waits.
+    assert await totals(world.owner) == (2, 1, 1)
+    # An admin cleared for everything in Acme has no access to Other.
+    assert await totals(top) == (None, None, None)
+
+
 # --- Who decides ------------------------------------------------------------
 
 

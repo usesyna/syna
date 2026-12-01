@@ -58,6 +58,7 @@ from syna.connections.models import (
     RoutingRule,
     RunStatus,
     RunTrigger,
+    UnroutedItem,
 )
 from syna.errors import ApiError
 from syna.memory import access as memory_access
@@ -1412,21 +1413,53 @@ def _problem_values(connection: Connection) -> dict[str, Any]:
 async def reads_everything(
     session: AsyncSession, principal: Principal, connection: Connection
 ) -> bool:
-    """Whether the caller reads whatever the connection may import, the items its source
-    restricts included (kept at the top level of the workspace), and everything it has
-    imported, wherever it went then.
+    """Whether the caller reads whatever the connection may import, wherever it goes: the
+    items its source restricts included (kept at the top level of the workspace), what its
+    rules file into other projects and workspaces, what waits there for a destination, and
+    everything it has imported, wherever it went then.
 
     Only they see totals and source ids in its history: those count and name items
-    others may not know exist. The audience is checked when the connection is loaded;
-    what it imported for another target (a project, or an audience it had before it was
-    opened) is read through the caller's access and credential like any item.
+    others may not know exist. When that cannot be established, the details are withheld.
+    The audience is checked when the connection is loaded; what it imported for another
+    target is read through the caller's access and credential like any item.
     """
-    access = await permissions.get_project_access(session, principal, connection.project_id)
-    if access is None:
+    audiences = await _audiences(session, principal)
+    if connection.project_id is not None and not await _reads(
+        session,
+        principal,
+        connection.project_id,
+        await engine.top_level_rank(session, connection.workspace_id),
+    ):
         return False
-    if access.clearance_rank < await engine.top_level_rank(session, connection.workspace_id):
-        return False
-    scope = permissions.access_scope_cte(principal, workspace_id=connection.workspace_id)
+    for project_id, level_rank, audience_id, workspace_id in await session.execute(
+        select(
+            RoutingRule.project_id,
+            RoutingRule.level_rank,
+            RoutingRule.audience_id,
+            RoutingRule.workspace_id,
+        ).where(RoutingRule.connection_id == connection.id)
+    ):
+        if audience_id is not None and audience_id not in audiences:
+            return False
+        if workspace_id == connection.workspace_id:
+            # What the source restricts stays in this workspace, at its top level.
+            level_rank = await engine.top_level_rank(session, workspace_id)
+        if project_id is not None and not await _reads(session, principal, project_id, level_rank):
+            return False
+    for workspace_id in await session.scalars(
+        select(UnroutedItem.workspace_id)
+        .where(UnroutedItem.connection_id == connection.id)
+        .distinct()
+    ):
+        # What waits has no level yet: those who could file it anywhere there read it.
+        access = await permissions.get_workspace_access(session, principal, workspace_id)
+        if (
+            access is None
+            or not access.role.at_least(Role.ADMIN)
+            or access.clearance_rank < await engine.top_level_rank(session, workspace_id)
+        ):
+            return False
+    scope = permissions.access_scope_cte(principal)
     out_of_reach = await session.scalar(
         select(MemoryItem.id)
         .outerjoin(scope, memory_access.reachable(principal, scope))
@@ -1434,6 +1467,13 @@ async def reads_everything(
         .limit(1)
     )
     return out_of_reach is None
+
+
+async def _reads(
+    session: AsyncSession, principal: Principal, project_id: uuid.UUID, level_rank: int
+) -> bool:
+    access = await permissions.get_project_access(session, principal, project_id)
+    return access is not None and access.clearance_rank >= level_rank
 
 
 async def item_counts(
