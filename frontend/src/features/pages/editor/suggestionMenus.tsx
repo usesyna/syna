@@ -22,6 +22,52 @@ export interface SuggestionMenu {
  */
 export const suggestionMenus: SuggestionMenu[] = []
 
+/** Where the callout goes in the "/" menu: after the quote. */
+function quoteIndex(editor: PageEditor, items: DefaultReactSuggestionItem[]): number {
+  const quoteTitle = editor.dictionary.slash_menu.quote.title
+  return items.findIndex((item) => item.title === quoteTitle)
+}
+
+function calloutItem(
+  editor: PageEditor,
+  t: TFunction<'pages'>,
+  group: string | undefined,
+): DefaultReactSuggestionItem {
+  return {
+    title: t('editor.callout'),
+    subtext: t('editor.calloutHelp'),
+    aliases: ['callout', 'note', 'decision', 'warning', 'nota', 'decisione', 'avviso'],
+    group,
+    icon: <Flag size={18} aria-hidden />,
+    onItemClick: () => {
+      insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' })
+    },
+  }
+}
+
+// Default items that hold a file: a text kept outside the pages has nowhere to keep one.
+const FILE_ITEMS = new Set(['image', 'video', 'audio', 'file'])
+
+/**
+ * The "/" menu of a text kept outside the pages, such as an agent guide: the text blocks,
+ * the callout after the quote and columns, without files, sub-pages, references or embeds.
+ */
+export function textSlashMenuItems(
+  editor: PageEditor,
+  t: TFunction<'pages'>,
+): DefaultReactSuggestionItem[] {
+  const items = withColumnItems(getDefaultReactSlashMenuItems(editor), editor).filter(
+    (item) => !FILE_ITEMS.has((item as { key?: string }).key ?? ''),
+  )
+  const quote = quoteIndex(editor, items)
+  items.splice(
+    quote === -1 ? items.length : quote + 1,
+    0,
+    calloutItem(editor, t, items[quote]?.group),
+  )
+  return items
+}
+
 /** The "/" menu: the default blocks of the schema, the callout after the quote, then columns. */
 export function slashMenuItems(
   editor: PageEditor,
@@ -33,18 +79,8 @@ export function slashMenuItems(
   openTemplates?: () => void,
 ): DefaultReactSuggestionItem[] {
   const items = withColumnItems(getDefaultReactSlashMenuItems(editor), editor)
-  const quoteTitle = editor.dictionary.slash_menu.quote.title
-  const quote = items.findIndex((item) => item.title === quoteTitle)
-  const callout: DefaultReactSuggestionItem = {
-    title: t('editor.callout'),
-    subtext: t('editor.calloutHelp'),
-    aliases: ['callout', 'note', 'decision', 'warning', 'nota', 'decisione', 'avviso'],
-    group: items[quote]?.group,
-    icon: <Flag size={18} aria-hidden />,
-    onItemClick: () => {
-      insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' })
-    },
-  }
+  const quote = quoteIndex(editor, items)
+  const callout = calloutItem(editor, t, items[quote]?.group)
   const childPages: DefaultReactSuggestionItem = {
     title: t('editor.childPages'),
     subtext: t('editor.childPagesHelp'),
