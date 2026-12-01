@@ -839,8 +839,9 @@ async def test_a_grant_of_the_previous_cloud_project_is_not_used(
     assert (await start(world.admin, channel)).status_code == 201
 
 
+@pytest.mark.parametrize("issued", ["before", "after"])
 async def test_a_connection_under_way_when_its_google_account_is_revoked_keeps_nothing(
-    db: AsyncSession, world: World, google: FakeGoogle
+    db: AsyncSession, world: World, google: FakeGoogle, issued: str
 ) -> None:
     await connect(world.editor, google)
     google.revoke_answer = Response(503)
@@ -851,12 +852,20 @@ async def test_a_connection_under_way_when_its_google_account_is_revoked_keeps_n
     finishing = asyncio.create_task(callback(world.editor.client, code, state))
     try:
         await asyncio.wait_for(arrived.wait(), 5)
-        # The earlier grant is revoked now, and with it the token being issued.
+        new = list(google.refresh_tokens)[-1]
+        scopes = google.refresh_tokens[new]
+        # The earlier grant is revoked now, and with it the token being issued...
         assert await retry_due(db) == 1
+        if issued == "after":
+            # ...unless Google processed the revocation before issuing it.
+            google.refresh_tokens[new] = scopes
     finally:
         release.set()
     assert (await finishing)[1] == {"google_error": "google.refused"}
     assert (await account_of(world.editor))["connected"] is False
+    # Whatever Google did first, the new token is given back.
+    assert google.revoked[-1] == new
+    assert google.refresh_tokens == {}
 
 
 # --- One change at a time ---------------------------------------------------------------

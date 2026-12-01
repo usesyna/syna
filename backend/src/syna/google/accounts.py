@@ -231,7 +231,9 @@ async def complete(
         .limit(1)
     )
     if ended is not None:
-        # Revoked at Google while this connection was under way: the new token ended with it.
+        # Revoked at Google while this connection was under way: the new token ended with it,
+        # unless Google issued it after. Given back all the same, as any grant refused.
+        await release(session, user_id, project, grant.subject, grant.refresh_token)
         raise GoogleError("google.refused", "Google ended this connection meanwhile: try again")
     # Consenting again outweighs giving the grant up: revoking it later would end this one.
     # Only in the same project: a grant of another one stays to be revoked.
