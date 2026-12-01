@@ -11,7 +11,7 @@ import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { paths } from '@/lib/paths'
 import { suggestionPlace, useDebouncedValue, useSuggestions } from './api'
 import { useTargetLinks } from './links'
-import { searchParamsFor } from './params'
+import { savedSearch, searchParamsFor } from './params'
 import { recentSearches, rememberSearch } from './recent'
 
 // Fast enough to follow typing, slow enough to skip most keystrokes.
@@ -104,7 +104,7 @@ export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
       icon: <Search aria-hidden />,
       href: everywhere,
       onSelect: () => {
-        rememberSearch(workspace.id, typed)
+        rememberSearch(workspace.id, savedSearch(typed))
         void navigate(everywhere)
       },
     }

@@ -3,6 +3,7 @@ import {
   activeFilters,
   parseOperators,
   readSearch,
+  savedSearch,
   searchParamsFor,
   toQuery,
   withOperators,
@@ -136,6 +137,11 @@ describe('operators written back', () => {
       date: 'month',
       verified: true,
     })
+  })
+
+  it('saves typed text the way the search screen saves it', () => {
+    expect(savedSearch('okta kind:fact')).toBe('kind:fact okta')
+    expect(savedSearch('kind:fact')).toBe('')
   })
 
   it('turns typed text into the params of the search screen', () => {

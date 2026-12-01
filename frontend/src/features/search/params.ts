@@ -174,6 +174,12 @@ export function withOperators(state: SearchState): string {
   return [...operators, q].filter(Boolean).join(' ')
 }
 
+/** Typed text as a recent search keeps it, the same way the search screen saves it. */
+export function savedSearch(text: string): string {
+  const { q, filters } = parseOperators(text)
+  return q ? withOperators({ q, all: false, verified: false, ...filters }) : ''
+}
+
 /** The search screen params for typed text, its operators as filters. */
 export function searchParamsFor(text: string): URLSearchParams {
   const { q, filters } = parseOperators(text)
