@@ -3,8 +3,6 @@
 Functions add and flush; the caller commits. See ``syna.google`` for the flow.
 """
 
-import hashlib
-import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -23,6 +21,7 @@ from syna.auth.sso import app_url
 from syna.config import get_settings
 from syna.google import configured, oauth
 from syna.google.models import GoogleAccount, GoogleConnectAttempt, GoogleRevocation
+from syna.security import hash_token, new_token
 
 CALLBACK_PATH = "/api/v1/google/callback"
 ATTEMPT_LIFETIME = timedelta(minutes=10)
@@ -49,10 +48,6 @@ def return_url(next_path: str | None, **params: str) -> str:
 # --- Connecting ---------------------------------------------------------------
 
 
-def _state_hash(state: str) -> str:
-    return hashlib.sha256(state.encode()).hexdigest()
-
-
 async def begin(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -77,13 +72,13 @@ async def begin(
             GoogleConnectAttempt.user_id == user_id, GoogleConnectAttempt.id.not_in(recent)
         )
     )
-    state, verifier = secrets.token_urlsafe(32), new_pkce_verifier()
+    state, verifier = new_token(), new_pkce_verifier()
     scopes = list(dict.fromkeys(scopes))
     session.add(
         GoogleConnectAttempt(
             user_id=user_id,
             session_id=session_id,
-            state_hash=_state_hash(state),
+            state_hash=hash_token(state),
             verifier=crypto.encrypt(verifier),
             scopes=scopes,
             next_path=next_path,
@@ -122,7 +117,7 @@ async def take_attempt(
         await session.execute(
             delete(GoogleConnectAttempt)
             .where(
-                GoogleConnectAttempt.state_hash == _state_hash(state),
+                GoogleConnectAttempt.state_hash == hash_token(state),
                 GoogleConnectAttempt.user_id == user_id,
                 GoogleConnectAttempt.session_id == session_id,
                 GoogleConnectAttempt.expires_at > func.now(),
