@@ -40,7 +40,7 @@ it('copies a newly issued URL and confirms regeneration and revocation', async (
   await user.click(await screen.findByRole('button', { name: 'Create calendar link' }))
   const field = await screen.findByRole('textbox', { name: 'Private calendar URL' })
   expect(field).toHaveValue('https://syna.example/calendar/1')
-  await user.click(screen.getByRole('button', { name: 'Copy link' }))
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
   expect(await navigator.clipboard.readText()).toBe('https://syna.example/calendar/1')
   page.unmount()
   visit(client)
