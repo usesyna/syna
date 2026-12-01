@@ -9,6 +9,7 @@ members = [
     "syna-connector-git",
     "syna-connector-github",
     "syna-connector-gmail",
+    "syna-connector-google-calendar",
     "syna-connector-google-common",
     "syna-connector-google-drive",
     "syna-connector-imap",
@@ -1201,6 +1202,7 @@ dependencies = [
     { name = "syna-connector-git" },
     { name = "syna-connector-github" },
     { name = "syna-connector-gmail" },
+    { name = "syna-connector-google-calendar" },
     { name = "syna-connector-google-drive" },
     { name = "syna-connector-imap" },
     { name = "syna-connector-jira" },
@@ -1251,6 +1253,7 @@ requires-dist = [
     { name = "syna-connector-git", editable = "connectors/git" },
     { name = "syna-connector-github", editable = "connectors/github" },
     { name = "syna-connector-gmail", editable = "connectors/gmail" },
+    { name = "syna-connector-google-calendar", editable = "connectors/google-calendar" },
     { name = "syna-connector-google-drive", editable = "connectors/google-drive" },
     { name = "syna-connector-imap", editable = "connectors/imap" },
     { name = "syna-connector-jira", editable = "connectors/jira" },
@@ -1348,6 +1351,34 @@ dev = [
 [[package]]
 name = "syna-connector-gmail"
 source = { editable = "connectors/gmail" }
+dependencies = [
+    { name = "syna-connector-google-common" },
+    { name = "syna-connector-sdk" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "syna-connector-google-common", editable = "connectors/google-common" },
+    { name = "syna-connector-sdk", editable = "packages/connector-sdk" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[[package]]
+name = "syna-connector-google-calendar"
+source = { editable = "connectors/google-calendar" }
 dependencies = [
     { name = "syna-connector-google-common" },
     { name = "syna-connector-sdk" },

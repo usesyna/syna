@@ -31,6 +31,7 @@ dependencies = [
     "syna-connector-git",
     "syna-connector-github",
     "syna-connector-gmail",
+    "syna-connector-google-calendar",
     "syna-connector-google-drive",
     "syna-connector-imap",
     "syna-connector-jira",
@@ -62,6 +63,7 @@ syna-connector-confluence = { workspace = true }
 syna-connector-git = { workspace = true }
 syna-connector-github = { workspace = true }
 syna-connector-gmail = { workspace = true }
+syna-connector-google-calendar = { workspace = true }
 syna-connector-google-drive = { workspace = true }
 syna-connector-imap = { workspace = true }
 syna-connector-jira = { workspace = true }
