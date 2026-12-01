@@ -188,6 +188,33 @@ async def test_an_event_moved_out_of_the_window_leaves_or_is_updated_where_it_is
     }
 
 
+async def test_a_cancelled_event_without_times_leaves_once():
+    source = MockSource()
+    add_token(source)
+    source.add(
+        "GET",
+        EVENTS,
+        params={"showDeleted": "true", "timeMin": "2026-11-01T08:00:00Z"},
+        json=page(event("inside", status="cancelled")),
+    )
+    bare = {"id": "bare", "status": "cancelled"}
+    source.add(
+        "GET",
+        EVENTS,
+        params={"showDeleted": "true", "singleEvents": "false"},
+        json=page(bare, event("inside", status="cancelled")),
+    )
+    cursor = {
+        "calendars": ["primary"],
+        "updated_min": "2026-11-30T07:55:00Z",
+        "until": "2027-01-30T08:00:00Z",
+    }
+    result = await connect(source).pull(cursor)
+    # Google keeps no times for many a cancelled event: it leaves wherever it was, and
+    # one the changes of the window took out is not taken out again.
+    assert result.deletes == ["primary/inside", "primary/bare"]
+
+
 async def test_changes_google_no_longer_keeps_list_the_window_again():
     source = MockSource()
     add_token(source)

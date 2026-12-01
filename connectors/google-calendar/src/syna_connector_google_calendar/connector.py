@@ -167,16 +167,18 @@ class GoogleCalendarConnector(Connector[CalendarConfig, CalendarSecrets]):
         self, ctx: CalendarContext, stored: dict[str, Any], start: datetime, end: datetime
     ) -> AsyncIterator[Event]:
         until = datetime.fromisoformat(stored.get("until") or _iso(end))
+        listed = min(until, end)
         for calendar in ctx.config.calendars:
             changed = {
                 "timeMin": _iso(start),
-                "timeMax": _iso(min(until, end)),
+                "timeMax": _iso(listed),
                 "updatedMin": stored["updated_min"],
                 "showDeleted": "true",
             }
             async for event in self._items(ctx, calendar, changed):
                 yield event
-            async for event in self._moved_out(ctx, calendar, stored["updated_min"], start, end):
+            moved = self._moved_out(ctx, calendar, stored["updated_min"], start, end, listed)
+            async for event in moved:
                 yield event
             if end > until:
                 # Days that entered the window since the previous sync, whenever their
@@ -186,7 +188,13 @@ class GoogleCalendarConnector(Connector[CalendarConfig, CalendarSecrets]):
                     yield event
 
     async def _moved_out(
-        self, ctx: CalendarContext, calendar: str, updated_min: str, start: datetime, end: datetime
+        self,
+        ctx: CalendarContext,
+        calendar: str,
+        updated_min: str,
+        start: datetime,
+        end: datetime,
+        listed: datetime,
     ) -> AsyncIterator[Event]:
         """The events changed since the previous sync that now lie outside the window.
 
@@ -194,11 +202,16 @@ class GoogleCalendarConnector(Connector[CalendarConfig, CalendarSecrets]):
         window. One moved before its start is updated where it is, as the events that left
         the window stay in Syna. A recurring series is not expanded here: its occurrences
         inside the window are among the changes there, and one moved alone comes as an
-        event of its own.
+        event of its own. A cancelled event leaves Syna unless the changes of the window,
+        up to ``listed``, already took it out; Google often keeps no times for one.
         """
         changed = {"updatedMin": updated_min, "showDeleted": "true", "singleEvents": "false"}
         async for event in self._events(ctx, calendar, changed):
             begins, ends = span(event)
+            if cancelled(event):
+                if begins is None or ends is None or begins >= listed or ends <= start:
+                    yield ItemDelete(external_id(calendar, event["id"]))
+                continue
             if event.get("recurrence") or begins is None or ends is None:
                 continue
             if begins >= end:
