@@ -1,0 +1,372 @@
+"""Google accounts of people, against Google faked inside the tests."""
+
+import base64
+import hashlib
+import secrets
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import jwt
+import pytest
+from httpx import AsyncClient, Response
+from pydantic import SecretStr
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from syna_connector_google_common import GoogleAuthConfig, GoogleAuthSecrets
+
+from syna import crypto
+from syna.config import get_settings
+from syna.google import accounts, meet, oauth
+from syna.google.models import GoogleAccount
+
+from .conftest import Actor, Api, World
+
+CLIENT_ID = "syna-test.apps.googleusercontent.com"
+CLIENT_SECRET = "google-client-secret"
+REDIRECT_URI = "http://localhost:5180/api/v1/google/callback"
+MEET_LINK = "https://meet.google.com/abc-mnop-xyz"
+
+
+class FakeGoogle:
+    """Google's consent screen, token, revocation and Meet endpoints."""
+
+    def __init__(self) -> None:
+        self.grants: dict[str, dict[str, Any]] = {}
+        # Refresh token -> the scopes it grants; revoked ones are removed.
+        self.refresh_tokens: dict[str, list[str]] = {}
+        self.access_tokens: set[str] = set()
+        self.revoked: list[str] = []
+        self.spaces: list[dict[str, Any]] = []
+        self.meet_status = 200
+        self.meeting_uri = MEET_LINK
+        self.requests: list[httpx.Request] = []
+
+    def consent(
+        self, location: str, *, email: str = "nora@gmail.com", drop: tuple[str, ...] = ()
+    ) -> tuple[str, str]:
+        """The person allows Syna at Google: the code and state sent back."""
+        parts = urlsplit(location)
+        assert f"{parts.scheme}://{parts.netloc}{parts.path}" == oauth.AUTHORIZATION_URL
+        query = {key: values[0] for key, values in parse_qs(parts.query).items()}
+        assert query["client_id"] == CLIENT_ID
+        assert query["redirect_uri"] == REDIRECT_URI
+        assert query["response_type"] == "code"
+        assert query["code_challenge_method"] == "S256"
+        assert query["access_type"] == "offline"
+        assert query["prompt"] == "consent"
+        assert query["scope"].split() == ["openid", "email", meet.SCOPE]
+        granted = [
+            "openid",
+            "https://www.googleapis.com/auth/userinfo.email",
+            *(scope for scope in query["scope"].split()[2:] if scope not in drop),
+        ]
+        code = secrets.token_urlsafe(12)
+        self.grants[code] = {
+            "challenge": query["code_challenge"],
+            "scopes": granted,
+            "email": email,
+        }
+        return code, query["state"]
+
+    def _form(self, request: httpx.Request) -> dict[str, str]:
+        return {key: values[0] for key, values in parse_qs(request.content.decode()).items()}
+
+    def _token(self, request: httpx.Request) -> Response:
+        form = self._form(request)
+        if (form.get("client_id"), form.get("client_secret")) != (CLIENT_ID, CLIENT_SECRET):
+            return Response(401, json={"error": "invalid_client"})
+        if form.get("grant_type") == "refresh_token":
+            if form.get("refresh_token") not in self.refresh_tokens:
+                return Response(400, json={"error": "invalid_grant"})
+            access = "ya29." + secrets.token_urlsafe(8)
+            self.access_tokens.add(access)
+            return Response(200, json={"access_token": access, "expires_in": 3599})
+        grant = self.grants.pop(form.get("code", ""), None)
+        if grant is None or form.get("redirect_uri") != REDIRECT_URI:
+            return Response(400, json={"error": "invalid_grant"})
+        digest = hashlib.sha256(form.get("code_verifier", "").encode()).digest()
+        if base64.urlsafe_b64encode(digest).decode().rstrip("=") != grant["challenge"]:
+            return Response(400, json={"error": "invalid_grant"})
+        refresh = "1//" + secrets.token_urlsafe(16)
+        self.refresh_tokens[refresh] = grant["scopes"]
+        claims = {
+            "iss": "https://accounts.google.com",
+            "aud": CLIENT_ID,
+            "sub": "google-subject-1",
+            "email": grant["email"],
+            "email_verified": True,
+        }
+        return Response(
+            200,
+            json={
+                "access_token": "ya29.first",
+                "expires_in": 3599,
+                "refresh_token": refresh,
+                "scope": " ".join(grant["scopes"]),
+                "token_type": "Bearer",
+                "id_token": jwt.encode(claims, "not-checked-" * 4, algorithm="HS256"),
+            },
+        )
+
+    def _spaces(self, request: httpx.Request) -> Response:
+        token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        if token not in self.access_tokens:
+            return Response(401, json={"error": {"status": "UNAUTHENTICATED"}})
+        if self.meet_status != 200:
+            return Response(self.meet_status, json={"error": {"status": "UNAVAILABLE"}})
+        space = {
+            "name": f"spaces/{len(self.spaces)}",
+            "meetingUri": self.meeting_uri,
+            "meetingCode": "abc-mnop-xyz",
+            "body": request.content.decode(),
+        }
+        self.spaces.append(space)
+        return Response(200, json=space)
+
+    def handler(self, request: httpx.Request) -> Response:
+        self.requests.append(request)
+        url = f"{request.url.scheme}://{request.url.host}{request.url.path}"
+        if url == oauth.TOKEN_URL:
+            return self._token(request)
+        if url == oauth.REVOKE_URL:
+            token = self._form(request).get("token", "")
+            self.revoked.append(token)
+            if self.refresh_tokens.pop(token, None) is None:
+                return Response(400, json={"error": "invalid_token"})
+            return Response(200)
+        if url == meet.SPACES_URL and request.method == "POST":
+            return self._spaces(request)
+        return Response(404)
+
+
+@pytest.fixture
+def unconfigured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "google_client_id", None)
+    monkeypatch.setattr(get_settings(), "google_client_secret", None)
+
+
+@pytest.fixture
+def google(monkeypatch: pytest.MonkeyPatch) -> FakeGoogle:
+    fake = FakeGoogle()
+    monkeypatch.setattr(get_settings(), "google_client_id", CLIENT_ID)
+    monkeypatch.setattr(get_settings(), "google_client_secret", SecretStr(CLIENT_SECRET))
+    monkeypatch.setattr(oauth, "transport", httpx.MockTransport(fake.handler))
+    return fake
+
+
+def landing(response: Response) -> tuple[str, dict[str, str]]:
+    assert response.status_code == 302, response.text
+    parts = urlsplit(response.headers["location"])
+    assert f"{parts.scheme}://{parts.netloc}" == "http://localhost:5180"
+    return parts.path, {key: values[0] for key, values in parse_qs(parts.query).items()}
+
+
+async def begin(client: AsyncClient, **params: str) -> Response:
+    response = await client.get("/google/connect", params=params)
+    assert response.status_code == 302, response.text
+    return response
+
+
+async def connect(actor: Actor, google: FakeGoogle, **consent: Any) -> dict[str, str]:
+    response = await begin(actor.client)
+    code, state = google.consent(response.headers["location"], **consent)
+    path, query = landing(
+        await actor.client.get("/google/callback", params={"code": code, "state": state})
+    )
+    assert path == "/settings/you/profile"
+    return query
+
+
+async def account_of(actor: Actor) -> dict:
+    response = await actor.client.get("/google/account")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+# --- Without a Google OAuth client ------------------------------------------------
+
+
+@pytest.mark.usefixtures("unconfigured")
+async def test_without_a_client_google_is_not_offered(world: World) -> None:
+    instance = (await world.editor.client.get("/instance")).json()
+    assert "google_sign_in" not in instance["capabilities"]
+    path, query = landing(await world.editor.client.get("/google/connect"))
+    assert (path, query) == ("/settings/you/profile", {"google_error": "google.not_configured"})
+    assert (await account_of(world.editor))["connected"] is False
+
+
+# --- Connecting -----------------------------------------------------------------------
+
+
+async def test_a_person_connects_their_google_account(
+    api: Api, db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    instance = (await world.editor.client.get("/instance")).json()
+    assert "google_sign_in" in instance["capabilities"]
+    assert await connect(world.editor, google) == {"google": "connected"}
+    account = await account_of(world.editor)
+    assert account["connected"] is True
+    assert account["email"] == "nora@gmail.com"
+    assert account["meet"] is True
+    assert meet.SCOPE in account["scopes"]
+    # The refresh token is stored encrypted and never shown.
+    [refresh] = google.refresh_tokens
+    assert refresh not in str(account)
+    stored = await db.scalar(select(GoogleAccount).where(GoogleAccount.user_id == world.editor.id))
+    assert stored is not None
+    assert stored.refresh_token != refresh
+    assert crypto.decrypt(stored.refresh_token) == refresh
+    [event] = await api.audit(world.owner, action="google_account.connect")
+    assert event["metadata"]["scopes"] == stored.scopes
+    assert refresh not in str(event)
+    # Someone else has no account.
+    assert (await account_of(world.viewer))["connected"] is False
+
+
+async def test_connecting_lands_on_the_path_it_started_from(
+    world: World, google: FakeGoogle
+) -> None:
+    response = await begin(world.editor.client, next="/w/acme/c/1?x=1")
+    code, state = google.consent(response.headers["location"])
+    path, query = landing(
+        await world.editor.client.get("/google/callback", params={"code": code, "state": state})
+    )
+    assert (path, query) == ("/w/acme/c/1", {"x": "1", "google": "connected"})
+    # Never another site.
+    response = await begin(world.editor.client, next="//evil.example/x")
+    code, state = google.consent(response.headers["location"])
+    path, _ = landing(
+        await world.editor.client.get("/google/callback", params={"code": code, "state": state})
+    )
+    assert path == "/"
+
+
+async def test_the_state_binds_the_connection_to_its_browser_and_person(
+    api: Api, world: World, google: FakeGoogle
+) -> None:
+    response = await begin(world.editor.client)
+    code, state = google.consent(response.headers["location"])
+    flow = world.editor.client.cookies.get(accounts.FLOW_COOKIE)
+    assert flow
+    # Another state; the flow ends with it.
+    _, query = landing(
+        await world.editor.client.get("/google/callback", params={"code": code, "state": "x"})
+    )
+    assert query == {"google_error": "google.invalid_state"}
+    # Another browser, signed in as someone else, without the flow cookie.
+    _, query = landing(
+        await world.viewer.client.get("/google/callback", params={"code": code, "state": state})
+    )
+    assert query == {"google_error": "google.invalid_state"}
+    # The cookie of the editor's flow, presented by the viewer's session.
+    thief = api.client(cookies={**dict(world.viewer.client.cookies), accounts.FLOW_COOKIE: flow})
+    _, query = landing(await thief.get("/google/callback", params={"code": code, "state": state}))
+    assert query == {"google_error": "google.invalid_state"}
+    # Signed out.
+    anonymous = api.client(cookies={accounts.FLOW_COOKIE: flow})
+    _, query = landing(
+        await anonymous.get("/google/callback", params={"code": code, "state": state})
+    )
+    assert query == {"google_error": "google.invalid_state"}
+    assert (await account_of(world.viewer))["connected"] is False
+    assert google.refresh_tokens == {}
+
+
+async def test_refusing_at_google_connects_nothing(world: World, google: FakeGoogle) -> None:
+    response = await begin(world.editor.client)
+    _, state = google.consent(response.headers["location"])
+    _, query = landing(
+        await world.editor.client.get(
+            "/google/callback", params={"error": "access_denied", "state": state}
+        )
+    )
+    assert query == {"google_error": "google.denied"}
+    assert (await account_of(world.editor))["connected"] is False
+
+
+async def test_every_scope_asked_for_must_be_granted(world: World, google: FakeGoogle) -> None:
+    assert await connect(world.editor, google, drop=(meet.SCOPE,)) == {
+        "google_error": "google.scope_denied"
+    }
+    assert (await account_of(world.editor))["connected"] is False
+    # What was granted is given back at once.
+    assert len(google.revoked) == 1
+    assert google.refresh_tokens == {}
+
+
+async def test_connecting_again_replaces_the_account(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    await connect(world.editor, google)
+    await connect(world.editor, google, email="Nora@Work.example")
+    assert (await account_of(world.editor))["email"] == "nora@work.example"
+    rows = await db.scalars(select(GoogleAccount).where(GoogleAccount.user_id == world.editor.id))
+    assert len(rows.all()) == 1
+
+
+async def test_the_account_is_for_a_browser_session(api: Api, world: World) -> None:
+    client, _ = await api.token(world.editor)
+    assert (await client.get("/google/account")).status_code == 403
+    assert (await client.get("/google/connect")).status_code == 403
+
+
+# --- Disconnecting ------------------------------------------------------------------
+
+
+async def test_disconnecting_revokes_at_google_and_forgets(
+    api: Api, world: World, google: FakeGoogle
+) -> None:
+    await connect(world.editor, google)
+    [refresh] = google.refresh_tokens
+    response = await world.editor.client.delete("/google/account")
+    assert response.status_code == 204
+    assert google.revoked == [refresh]
+    assert (await account_of(world.editor))["connected"] is False
+    [event] = await api.audit(world.owner, action="google_account.disconnect")
+    assert event["metadata"] == {"revoked": True}
+    # Nothing to disconnect is fine.
+    assert (await world.editor.client.delete("/google/account")).status_code == 204
+
+
+async def test_a_google_refusal_to_revoke_still_forgets(
+    world: World, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await connect(world.editor, google)
+
+    def down(request: httpx.Request) -> Response:
+        raise httpx.ConnectError("down", request=request)
+
+    monkeypatch.setattr(oauth, "transport", httpx.MockTransport(down))
+    assert (await world.editor.client.delete("/google/account")).status_code == 204
+    assert (await account_of(world.editor))["connected"] is False
+
+
+async def test_deactivating_the_account_ends_the_connection(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    await connect(world.editor, google)
+    [refresh] = google.refresh_tokens
+    response = await world.owner.client.patch(
+        f"/instance/users/{world.editor.id}", json={"is_active": False}
+    )
+    assert response.status_code == 200, response.text
+    assert google.revoked == [refresh]
+    assert await db.scalar(select(GoogleAccount)) is None
+
+
+# --- For the Google connectors --------------------------------------------------------
+
+
+async def test_the_grant_fits_the_oauth_sign_in_of_the_google_connectors(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    await connect(world.editor, google)
+    account = await accounts.get_account(db, world.editor.id)
+    assert account is not None
+    config, secrets_ = accounts.connector_credentials(account)
+    parsed = GoogleAuthConfig.model_validate(config)
+    secret = GoogleAuthSecrets.model_validate(secrets_)
+    assert (parsed.auth, parsed.client_id) == ("oauth", CLIENT_ID)
+    assert secret.refresh_token is not None
+    assert secret.refresh_token.get_secret_value() in google.refresh_tokens

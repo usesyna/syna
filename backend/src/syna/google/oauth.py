@@ -1,0 +1,165 @@
+"""OAuth with Google, the protocol side: the authorization URL, the code exchange, access
+tokens and revocation. Nothing here touches the database.
+
+Every failure raises :class:`GoogleError` with a stable code. Requests go through httpx,
+without redirects or proxy settings and only to public addresses (``syna.net``); tests
+replace :data:`transport`. Tokens are never logged or put in an error.
+"""
+
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urlencode
+
+import httpx
+import jwt
+
+from syna import net
+from syna.auth.oidc import pkce_challenge
+from syna.config import get_settings
+
+AUTHORIZATION_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+ISSUERS = ("https://accounts.google.com", "accounts.google.com")
+# What names the account in Syna: its id and its address. Features add their own scopes.
+IDENTITY_SCOPES = ("openid", "email")
+TIMEOUT = 10
+
+# Replaced in tests by an httpx mock transport.
+transport: httpx.AsyncBaseTransport | None = None
+
+
+class GoogleError(Exception):
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(detail)
+        self.code = code
+        self.detail = detail
+
+
+@dataclass(frozen=True)
+class Grant:
+    """What a completed consent gives: the refresh token and whose it is."""
+
+    refresh_token: str
+    scopes: list[str]
+    subject: str
+    email: str
+
+
+def client() -> httpx.AsyncClient:
+    """A client for Google's public endpoints: guarded, no redirects, no proxy env."""
+    return httpx.AsyncClient(
+        transport=transport or net.guarded_transport(net.Allowlist()),
+        timeout=TIMEOUT,
+        follow_redirects=False,
+        trust_env=False,
+    )
+
+
+def _unreachable() -> GoogleError:
+    return GoogleError("google.unreachable", "Google did not answer as expected: try again later")
+
+
+def client_credentials() -> tuple[str, str]:
+    settings = get_settings()
+    if not settings.google_client_id or not settings.google_client_secret:
+        raise GoogleError("google.not_configured", "Google sign-in is not set up on this server")
+    return settings.google_client_id, settings.google_client_secret.get_secret_value()
+
+
+def authorization_url(*, redirect_uri: str, scopes: list[str], state: str, verifier: str) -> str:
+    client_id, _ = client_credentials()
+    query = urlencode(
+        {
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "scope": " ".join(scopes),
+            "state": state,
+            "code_challenge": pkce_challenge(verifier),
+            "code_challenge_method": "S256",
+            # A refresh token, sent only when the person consents: ask for consent each time.
+            "access_type": "offline",
+            "prompt": "consent",
+            # Scopes granted before for other features stay with the new grant.
+            "include_granted_scopes": "true",
+        }
+    )
+    return f"{AUTHORIZATION_URL}?{query}"
+
+
+async def _post_token(form: dict[str, str]) -> tuple[int, dict[str, Any]]:
+    client_id, client_secret = client_credentials()
+    try:
+        async with client() as http:
+            response = await http.post(
+                TOKEN_URL, data={**form, "client_id": client_id, "client_secret": client_secret}
+            )
+            body = response.json()
+    except (httpx.HTTPError, ValueError, net.BlockedDestination):
+        raise _unreachable() from None
+    if not isinstance(body, dict):
+        raise _unreachable()
+    return response.status_code, body
+
+
+def _claims(id_token: object, client_id: str) -> dict[str, Any]:
+    """The claims of an id token that came straight from Google's token endpoint over TLS,
+    which OpenID Connect accepts in place of checking its signature."""
+    try:
+        claims = jwt.decode(str(id_token), options={"verify_signature": False})
+    except jwt.PyJWTError:
+        raise _unreachable() from None
+    if claims.get("aud") != client_id or claims.get("iss") not in ISSUERS:
+        raise _unreachable()
+    return claims
+
+
+async def exchange_code(*, code: str, redirect_uri: str, verifier: str) -> Grant:
+    status, body = await _post_token(
+        {
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": redirect_uri,
+            "code_verifier": verifier,
+        }
+    )
+    if status != 200:
+        raise GoogleError("google.refused", "Google refused to complete the connection: try again")
+    if not isinstance(body.get("refresh_token"), str) or not body["refresh_token"]:
+        raise GoogleError("google.refused", "Google gave no lasting access: try again")
+    claims = _claims(body.get("id_token"), client_credentials()[0])
+    subject, email = claims.get("sub"), claims.get("email")
+    if not isinstance(subject, str) or not isinstance(email, str) or "@" not in email:
+        raise GoogleError("google.email_missing", "Google did not share the account's address")
+    return Grant(
+        refresh_token=body["refresh_token"],
+        scopes=str(body.get("scope") or "").split(),
+        subject=subject,
+        email=email.lower(),
+    )
+
+
+async def access_token(refresh_token: str) -> str:
+    """A fresh access token for a stored grant."""
+    status, body = await _post_token(
+        {"grant_type": "refresh_token", "refresh_token": refresh_token}
+    )
+    if status == 400 and body.get("error") == "invalid_grant":
+        raise GoogleError(
+            "google.revoked", "Google no longer accepts this connection: connect your account again"
+        )
+    if status != 200 or not isinstance(body.get("access_token"), str):
+        raise GoogleError("google.refused", "Google refused to give access: try again later")
+    return body["access_token"]
+
+
+async def revoke(token: str) -> bool:
+    """Revoke a grant at Google; whether Google confirmed it (or already knew it ended)."""
+    try:
+        async with client() as http:
+            response = await http.post(REVOKE_URL, data={"token": token})
+    except (httpx.HTTPError, net.BlockedDestination):
+        return False
+    # 400 ``invalid_token``: the grant had already ended.
+    return response.status_code in (200, 400)

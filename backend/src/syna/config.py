@@ -110,6 +110,11 @@ class Settings(BaseSettings):
     # Push services allowed besides those of the major browsers: host names, or suffixes
     # starting with a dot. Names listed here may also be on a private network.
     push_service_hosts: Annotated[list[str], NoDecode] = []
+    # Google sign-in of people (``syna.google``): the OAuth client of the instance, from the
+    # Google Cloud console, whose redirect URI is <public base URL>/api/v1/google/callback.
+    # Without both values Google sign-in and Google Meet calls are off.
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
 
     @field_validator(
         "cors_origins",

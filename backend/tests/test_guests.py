@@ -63,6 +63,8 @@ ALLOWED_PREFIXES = (
     "/messages/",
     "/messaging/",
     "/scheduled-messages/",
+    # Guests start calls too: their own Google account, for Google Meet calls.
+    "/google/",
 )
 ALLOWED = {
     ("GET", "/health"),

@@ -28,6 +28,7 @@ def test_every_domain_is_discovered() -> None:
         "exports",
         "favourites",
         "files",
+        "google",
         "graph",
         "health",
         "home",
