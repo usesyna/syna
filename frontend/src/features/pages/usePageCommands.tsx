@@ -71,20 +71,13 @@ export function usePageCommands(
         icon: kind === 'doc' ? <FilePlus aria-hidden /> : <CodeXml aria-hidden />,
         keywords: ['new', 'create', 'nuova', 'crea', ...(kind === 'html' ? ['html'] : [])],
         onSelect: () => {
-          let typing: number | undefined
-          let settled = false
-          // Once the palette has closed and handed focus back, the keys wait for the title.
-          requestAnimationFrame(() =>
-            setTimeout(() => {
-              if (!settled) typing = holdEarlyTyping()
-            }),
-          )
+          // The keys wait for the title from now on, wherever the closing palette puts focus.
+          const typing = holdEarlyTyping({ reclaim: true })
           create.mutate(
             { projectId: here.id, kind },
             {
               onSuccess: (page) => {
-                settled = true
-                if (typing !== undefined) createdEarlyTyping(typing)
+                createdEarlyTyping(typing)
                 queryClient.setQueryData(pageKeys.page(page.id), page)
                 void invalidatePages(queryClient)
                 void navigate(pagePaths.page(workspace.slug, here.slug, page.id), {
@@ -92,8 +85,7 @@ export function usePageCommands(
                 })
               },
               onError: () => {
-                settled = true
-                if (typing !== undefined) dropEarlyTyping(typing)
+                dropEarlyTyping(typing)
               },
             },
           )

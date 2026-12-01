@@ -5,7 +5,7 @@ import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { useUpdatePage } from '../api'
 import type { PageOut } from '../api'
-import { takeEarlyTyping } from './earlyTyping'
+import { heldForAnother, takeEarlyTyping } from './earlyTyping'
 import { TypingHistory } from './typingHistory'
 import type { FieldState } from './typingHistory'
 
@@ -23,6 +23,13 @@ interface TitleFieldProps {
   onEnter: (title: HTMLTextAreaElement, typed?: string) => void
   /** Reports whether a change of title is waiting to be stored. */
   onPendingChange: (pending: boolean) => void
+}
+
+/** The text cut to the field's limit, never between the two halves of a character. */
+function withinLength(text: string, limit: number): string {
+  if (limit < 0 || text.length <= limit) return text
+  const cut = text.slice(0, limit)
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
 }
 
 /** The title of the page: a heading for readers, a field for editors, saved as one types. */
@@ -101,9 +108,13 @@ export function TitleField({
   // A new page's title takes focus once, with what was typed while the page was being created.
   const focusedOnce = useRef(false)
   const focusNew = useEffectEvent((element: HTMLTextAreaElement) => {
+    // A newer page is being created: its keys stay where they are, and so does focus.
+    if (heldForAnother(typing)) return
     const early = takeEarlyTyping(typing)
-    // The field's own limit, which a buffered title never met.
-    const value = `${element.value}${early.title}`.replace(/\n/g, ' ').slice(0, element.maxLength)
+    const value = withinLength(
+      `${element.value}${early.title}`.replace(/\n/g, ' '),
+      element.maxLength,
+    )
     if (early.title) {
       element.value = value
       change(value)
@@ -115,6 +126,7 @@ export function TitleField({
       onEnter(element, early.body)
     }
   })
+
   useLayoutEffect(() => {
     const element = field.current
     if (!autoFocus || !element || focusedOnce.current) return

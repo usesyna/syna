@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -81,17 +81,55 @@ it('gives each new page only the keys typed for it', async () => {
   const first = holdEarlyTyping()
   await user.keyboard('for the first')
   const second = holdEarlyTyping()
-  await user.keyboard('for the second')
-  // The first page arrives late: the second creation's text is not its own.
-  expect(takeEarlyTyping(first)).toEqual({ title: '', body: null })
+  await user.keyboard('for the')
+  // The first page arrives late: its title neither takes the second one's keys nor focus.
+  const late = newTitle(first)
+  expect(late).toHaveValue('')
+  expect(late).not.toHaveFocus()
+  await user.keyboard(' second')
   expect(takeEarlyTyping(second)).toEqual({ title: 'for the second', body: null })
 })
 
-it('stops at the length a title may have', async () => {
+it('gives the keys back on Tab or a click elsewhere', async () => {
+  const user = userEvent.setup()
+  const button = document.createElement('button')
+  document.body.append(button)
+  const tabbed = holdEarlyTyping()
+  button.focus()
+  await user.keyboard('a{Tab}')
+  expect(takeEarlyTyping(tabbed)).toEqual({ title: '', body: null })
+
+  const clicked = holdEarlyTyping()
+  await user.keyboard('b')
+  await user.click(button)
+  expect(takeEarlyTyping(clicked)).toEqual({ title: '', body: null })
+})
+
+it('keeps the keys while a closing dialog hands focus back to an editor, then takes focus again', async () => {
+  const user = userEvent.setup()
+  const editor = document.createElement('div')
+  editor.contentEditable = 'true'
+  document.body.append(editor)
+  const typing = holdEarlyTyping({ reclaim: true })
+  // The dialog returns focus to the editor it was opened from.
+  editor.focus()
+  await user.keyboard('Pal')
+  expect(editor).toHaveTextContent('')
+  await waitFor(() => expect(document.activeElement).toBeInstanceOf(HTMLTextAreaElement))
+  await user.keyboard('ette')
+  expect(takeEarlyTyping(typing)).toEqual({ title: 'Palette', body: null })
+})
+
+it('stops at the length a title may have, never inside a character', async () => {
   const user = userEvent.setup()
   const typing = holdEarlyTyping()
   await user.paste('x'.repeat(300))
   expect(newTitle(typing)).toHaveValue('x'.repeat(255))
+  cleanup()
+
+  const emoji = holdEarlyTyping()
+  await user.paste(`${'x'.repeat(254)}😀`)
+  expect(newTitle(emoji)).toHaveValue('x'.repeat(254))
 })
 
 it('focuses the new title with what was typed and no Enter', async () => {

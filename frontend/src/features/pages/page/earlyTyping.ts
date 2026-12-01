@@ -34,9 +34,14 @@ function remove(token?: number): Held | null {
   return current
 }
 
-/** Starts keeping the keys for the page about to be created; returns what names this creation. */
-export function holdEarlyTyping(): number {
+/**
+ * Starts keeping the keys for the page about to be created; returns what names this creation.
+ * `reclaim` is for a dialog that closes as creation starts: whatever it hands focus back to, the
+ * keys stay here and the field takes focus again once it has.
+ */
+export function holdEarlyTyping({ reclaim = false }: { reclaim?: boolean } = {}): number {
   remove()
+  let reclaiming = reclaim
   const token = ++tokens
   const input = document.createElement('textarea')
   input.rows = 1
@@ -49,11 +54,18 @@ export function holdEarlyTyping(): number {
     'position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none;font-size:16px'
   // Focus moved to something else that takes text: the person is typing there now.
   const onFocus = (event: FocusEvent) => {
-    if (event.target !== input && editable(event.target)) remove(token)
+    if (!reclaiming && event.target !== input && editable(event.target)) remove(token)
   }
+  // A click or Tab is the person going somewhere else: the keys are theirs again.
+  const onPointer = () => remove(token)
   // Focus went back to a button or the page (a menu closing): the keys still come here.
   const onKey = (event: KeyboardEvent) => {
-    if (document.activeElement === input || editable(document.activeElement)) return
+    if (document.activeElement === input) return
+    if (event.key === 'Tab' && !reclaiming) {
+      remove(token)
+      return
+    }
+    if (!reclaiming && editable(document.activeElement)) return
     if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
     if (event.key.length === 1) input.value += event.key
     else if (event.key === 'Enter') input.value += '\n'
@@ -64,7 +76,17 @@ export function holdEarlyTyping(): number {
   }
   document.addEventListener('focusin', onFocus, true)
   window.addEventListener('keydown', onKey, true)
+  window.addEventListener('pointerdown', onPointer, true)
   const expiry = setTimeout(() => remove(token), LONGEST_MS)
+  if (reclaim) {
+    // After the dialog has drawn its last frame and handed focus back.
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        reclaiming = false
+        if (held?.token === token) input.focus({ preventScroll: true })
+      }),
+    )
+  }
   held = {
     token,
     input,
@@ -73,6 +95,7 @@ export function holdEarlyTyping(): number {
       clearTimeout(expiry)
       document.removeEventListener('focusin', onFocus, true)
       window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('pointerdown', onPointer, true)
       input.remove()
     },
   }
@@ -94,6 +117,11 @@ export function takeEarlyTyping(token: number | undefined): {
   return enter < 0
     ? { title: text, body: null }
     : { title: text.slice(0, enter), body: text.slice(enter + 1) }
+}
+
+/** Whether another creation is holding the keys: a title that is not its own leaves them. */
+export function heldForAnother(token: number | undefined): boolean {
+  return held !== null && held.token !== token
 }
 
 /** The page was created: its title takes the keys soon, or they go back to the page. */
