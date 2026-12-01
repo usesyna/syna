@@ -661,6 +661,12 @@ async def _inactive_project(
     )
 
 
+async def item_starts_runs(session: AsyncSession, item: MemoryItem | None) -> bool:
+    """Whether the item may start a run of a memory trigger: it is there, out of the trash,
+    and not what a rule wrote in its source imported back."""
+    return item is not None and item.trashed_at is None and not await imported_echo(session, item)
+
+
 async def trigger_holds(
     session: AsyncSession, rule: AutomationRule, run: AutomationRun | None
 ) -> bool:
@@ -678,7 +684,7 @@ async def trigger_holds(
     item: MemoryItem | None = None
     if item_id is not None:
         item = await session.get(MemoryItem, item_id, populate_existing=True)
-        if item is None or item.trashed_at is not None:
+        if not await item_starts_runs(session, item):
             return False
     elif run is not None and page_id is not None and run.trigger == "page":
         page = await session.get(Page, page_id, populate_existing=True)
@@ -809,7 +815,7 @@ async def _run_chunk(
         if trigger == "memory_item":
             assert item_id is not None
             item = await session.get(MemoryItem, item_id)
-            if item is None or item.trashed_at is not None or await imported_echo(session, item):
+            if not await item_starts_runs(session, item):
                 return
             dedupe_key = f"item:{item.id}:{item.content_hash}"
             target_type, target_id = "memory_item", item.id

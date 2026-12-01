@@ -14,6 +14,7 @@ from syna import derived
 from syna.audit.models import AuditEvent
 from syna.automations import actions, publications
 from syna.automations.models import (
+    AutomationOutboundWrite,
     AutomationPageBlock,
     AutomationPublication,
     PublicationState,
@@ -387,6 +388,55 @@ async def test_a_draft_whose_triggering_item_no_longer_matches_is_not_published(
     async with SessionLocal() as session:
         await session.execute(
             update(MemoryItem).where(MemoryItem.id == item.id).values(body="All clear in Milan.")
+        )
+        await session.commit()
+
+    response = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert response.json() == {"state": "failed", "reason": "sources_changed"}, response.text
+    assert await rule_messages(db, channel) == []
+
+
+async def test_a_draft_whose_triggering_item_turns_out_an_echo_is_not_published(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .connection_fakes import install
+    from .test_connections_api import create as create_connection
+
+    install(monkeypatch)
+    await only_defaults(world.acme)
+    connection = await create_connection(world.admin, world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Outages",
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "OUTAGE"},
+        action={
+            "type": "digest",
+            "target": "channel",
+            "conversation_id": channel["id"],
+            "approval": {"approver_id": str(world.editor.id)},
+        },
+    )
+    item = await note(db, world.editor, world.general, "Status", "Outage in Milan.", level_rank=0)
+    await run_due()
+    [card] = (await inbox(world.editor))["publications"]
+    # It is what a rule wrote in its source, imported back: a run would not start for it.
+    url = "https://tracker.example.com/notes/1"
+    async with SessionLocal() as session:
+        await session.execute(
+            update(MemoryItem)
+            .where(MemoryItem.id == item.id)
+            .values(connection_id=uuid.UUID(connection["id"]), url=url)
+        )
+        session.add(
+            AutomationOutboundWrite(
+                workspace_id=item.workspace_id,
+                rule_id=uuid.UUID(rule["id"]),
+                connection_id=uuid.UUID(connection["id"]),
+                url=url,
+            )
         )
         await session.commit()
 
