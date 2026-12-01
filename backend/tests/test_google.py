@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_google_common import GoogleAuthConfig, GoogleAuthSecrets
 
 from syna import crypto
+from syna.auth.models import UserSession
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.google import accounts, meet, oauth
@@ -960,6 +961,29 @@ async def test_a_connection_finishing_after_deactivation_keeps_nothing(
     assert query == {"google_error": "google.invalid_state"}
     assert await db.scalar(select(GoogleAccount)) is None
     # What Google issued meanwhile is given back.
+    assert google.refresh_tokens == {}
+
+
+async def test_a_session_expiring_while_google_answers_keeps_nothing(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    code, state = google.consent(await begin(world.editor.client))
+    arrived, release = google.hold("code")
+    finishing = asyncio.create_task(callback(world.editor.client, code, state))
+    try:
+        await asyncio.wait_for(arrived.wait(), 5)
+        # The session ends by the clock after the callback started.
+        await db.execute(
+            update(UserSession)
+            .where(UserSession.user_id == world.editor.id)
+            .values(expires_at=func.clock_timestamp())
+        )
+        await db.commit()
+    finally:
+        release.set()
+    _, query = await finishing
+    assert query == {"google_error": "google.invalid_state"}
+    assert await db.scalar(select(GoogleAccount)) is None
     assert google.refresh_tokens == {}
 
 

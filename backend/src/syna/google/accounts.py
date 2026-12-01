@@ -16,8 +16,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import crypto, events
-from syna.auth.models import User, UserSession
+from syna.auth.models import User
 from syna.auth.oidc import new_pkce_verifier
+from syna.auth.principal import principal_of_session
 from syna.auth.sso import app_url
 from syna.config import get_settings
 from syna.google import configured, oauth
@@ -186,14 +187,12 @@ async def complete(
         else:
             await release(session, user_id, project, rejected.subject, rejected.refresh_token)
         raise GoogleError(rejected.code, rejected.detail) from None
-    # Google answered while nothing was locked: whatever happened meanwhile is read again.
-    signed_in = await lock_person(session, user_id) and await session.scalar(
-        select(UserSession.id).where(
-            UserSession.id == session_id,
-            UserSession.user_id == user_id,
-            UserSession.expires_at > func.now(),
-        )
-    )
+    # Google answered while nothing was locked: whatever happened meanwhile is read again,
+    # the session by the clock and held until the grant is stored, so a sign-out waits.
+    signed_in = False
+    if await lock_person(session, user_id):
+        principal = await principal_of_session(session, session_id, lock=True)
+        signed_in = principal is not None and principal.user_id == user_id
     refusal = None
     requested = oauth.scope_set([*oauth.IDENTITY_SCOPES, *attempt.scopes])
     granted = oauth.scope_set(grant.scopes)
