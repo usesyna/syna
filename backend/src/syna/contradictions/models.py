@@ -12,7 +12,7 @@ from sqlalchemy import (
     Index,
     String,
     Text,
-    UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -47,22 +47,35 @@ class Resolution(enum.StrEnum):
 class FactContradiction(UpdatedAtMixin, Base):
     """Two facts of one project compared, as they read then, and whether they disagree.
 
-    ``first_id`` is the smaller id, so a pair of texts is stored once: each fact's
-    ``*_revision`` is that of its title and text when compared
-    (``service.text_revision``). An edited fact is compared again; a decision taken on
-    older texts stays in the history. ``relation`` is None when the model found that
-    they agree: kept so that the same texts are not sent again, never listed. Nothing here says
-    where the pair lives or who may read it: the project and the access check
-    are read from ``memory_items`` at query time, and a pair is shown only to
-    someone who can read both facts. ``reason`` is written by the model
-    from the text of both facts and has their highest level.
+        ``first_id`` is the smaller id, so a pair of texts is stored once: each fact's
+        ``*_revision`` is that of its title and text when compared
+        (``service.text_revision``). An edited fact is compared again; a decision taken on
+        older texts stays in the history, and so does a decision that set a fact aside once
+    that fact is approved again: the same texts are then open again in a new row.
+    ``relation`` is None when the model found that
+        they agree: kept so that the same texts are not sent again, never listed. Nothing here says
+        where the pair lives or who may read it: the project and the access check
+        are read from ``memory_items`` at query time, and a pair is shown only to
+        someone who can read both facts. ``reason`` is written by the model
+        from the text of both facts and has their highest level.
     """
 
     __tablename__ = "memory_fact_contradictions"
     __table_args__ = (
-        UniqueConstraint("first_id", "second_id", "first_revision", "second_revision"),
+        # One open comparison of two texts. A decision that set a fact aside opens the
+        # pair again once both are approved again: the decision stays in the history.
+        Index(
+            "uq_memory_fact_contradictions_open",
+            "first_id",
+            "second_id",
+            "first_revision",
+            "second_revision",
+            unique=True,
+            postgresql_where=text("status = 'open'"),
+        ),
         CheckConstraint("first_id < second_id", name="ordered"),
         CheckConstraint("(status = 'resolved') = (resolution IS NOT NULL)", name="resolved"),
+        Index(None, "first_id", "second_id"),
         Index(None, "second_id"),
     )
 

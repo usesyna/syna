@@ -1,7 +1,9 @@
 """Keep the pairs of facts that disagree and how a reviewer resolved them.
 
 The project and who may read a pair come from its two facts at query time. A pair
-holds the revision of each text it compared: an edited fact is compared again.
+holds the revision of each text it compared: an edited fact is compared again. The
+same texts are open once at most; a decision that set a fact aside opens them again
+once both are approved again.
 
 Revision ID: af30db59cb64
 Revises: 7c2e19b4d05a
@@ -124,13 +126,19 @@ def upgrade() -> None:
             ondelete="SET NULL",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_memory_fact_contradictions")),
-        sa.UniqueConstraint(
-            "first_id",
-            "second_id",
-            "first_revision",
-            "second_revision",
-            name=op.f("uq_memory_fact_contradictions_first_id_second_id_first__3c23"),
-        ),
+    )
+    op.create_index(
+        "uq_memory_fact_contradictions_open",
+        "memory_fact_contradictions",
+        ["first_id", "second_id", "first_revision", "second_revision"],
+        unique=True,
+        postgresql_where=sa.text("status = 'open'"),
+    )
+    op.create_index(
+        op.f("ix_memory_fact_contradictions_first_id_second_id"),
+        "memory_fact_contradictions",
+        ["first_id", "second_id"],
+        unique=False,
     )
     op.create_index(
         op.f("ix_memory_fact_contradictions_second_id"),
@@ -143,5 +151,14 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_index(
         op.f("ix_memory_fact_contradictions_second_id"), table_name="memory_fact_contradictions"
+    )
+    op.drop_index(
+        op.f("ix_memory_fact_contradictions_first_id_second_id"),
+        table_name="memory_fact_contradictions",
+    )
+    op.drop_index(
+        "uq_memory_fact_contradictions_open",
+        table_name="memory_fact_contradictions",
+        postgresql_where=sa.text("status = 'open'"),
     )
     op.drop_table("memory_fact_contradictions")

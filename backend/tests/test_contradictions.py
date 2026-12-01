@@ -664,3 +664,79 @@ async def test_a_fact_edited_once_found_similar_is_not_sent(
     await run_jobs()
     assert not any(OFFICE in json.dumps(call) for call in comparisons(fake))
     assert await listed(world.owner) == []
+
+
+async def approve_again(actor: Actor, item_id: str) -> None:
+    item = (await actor.client.get(f"/memory/items/{item_id}")).json()
+    response = await actor.client.post(
+        f"/memory/items/{item_id}/review",
+        json={"decision": "approve", "review_revision": item["review_revision"]},
+    )
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize("resolution", ["keep", "merge"])
+async def test_a_fact_set_aside_and_approved_again_opens_its_pair_again(
+    world: World, fake: FakeChat, resolution: str
+) -> None:
+    first, second = await pair(world, level_rank=0)
+    [found] = await listed(world.owner)
+    await resolve(
+        world.owner,
+        found["id"],
+        resolution=resolution,
+        winner_id=second["id"],
+        merged_text="Farmacie Riunite pays at 45 days.",
+        revisions=revisions(found),
+    )
+    sent = len(comparisons(fake))
+    for item in (first, second) if resolution == "merge" else (first,):
+        await approve_again(world.owner, item["id"])
+        await run_jobs()
+
+    # Two approved facts that disagree are never left as decided: the same texts are
+    # open again, without asking the model, and the decision stays in the history.
+    [reopened] = await listed(world.owner)
+    assert reopened["id"] != found["id"]
+    assert (reopened["relation"], reopened["reason"]) == ("contradict", "The terms differ.")
+    assert {entry["item"]["id"] for entry in reopened["facts"]} == {first["id"], second["id"]}
+    [history] = await listed(world.owner, status="resolved")
+    assert history["id"] == found["id"]
+    assert not any(
+        {record["first"]["text"], record["second"]["text"]} == {THIRTY, SIXTY}
+        for record in comparisons(fake)[sent:]
+    )
+    await ask(world.viewer.client, "At how many days does Farmacie Riunite pay?")
+    assert "disagree and no reviewer has decided yet" in fake.prompts(CHAT_MODEL)[-1]
+
+    # Checking again opens nothing twice.
+    await service.check(uuid.UUID(first["id"]))
+    assert len(await listed(world.owner)) == 1
+
+
+async def test_a_later_decision_keeping_both_is_not_opened_again(
+    world: World, fake: FakeChat
+) -> None:
+    first, second = await pair(world, level_rank=0)
+    [found] = await listed(world.owner)
+    await resolve(
+        world.owner,
+        found["id"],
+        resolution="keep",
+        winner_id=second["id"],
+        revisions=revisions(found),
+    )
+    await approve_again(world.owner, first["id"])
+    await run_jobs()
+    [reopened] = await listed(world.owner)
+    await resolve(
+        world.owner,
+        reopened["id"],
+        resolution="both",
+        first_context="until November",
+        second_context="from December",
+        revisions=revisions(reopened),
+    )
+    await service.check(uuid.UUID(first["id"]))
+    assert await listed(world.owner) == []
+    assert len(await listed(world.owner, status="resolved")) == 2

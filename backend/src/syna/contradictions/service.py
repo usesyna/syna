@@ -2,8 +2,10 @@
 
 Detection runs in the worker after a fact is created approved or approved later:
 
-1. exact duplicates, the same text in the same project, without a model;
-2. the nearest approved facts of the project by embedding (``NEIGHBOURS`` at
+1. the pairs whose last decision set the fact aside, open again once it is approved
+   again;
+2. exact duplicates, the same text in the same project, without a model;
+3. the nearest approved facts of the project by embedding (``NEIGHBOURS`` at
    most, within ``MAX_DISTANCE``), each compared with the fact by the ``fast``
    model, which tells whether they agree, contradict or one updates the other.
 
@@ -197,6 +199,11 @@ def _unpaired(fact_id: uuid.UUID) -> ColumnElement[bool]:
     )
 
 
+# The open comparison of two texts is unique (see ``FactContradiction``).
+_TEXTS = ["first_id", "second_id", "first_revision", "second_revision"]
+_OPEN = FactContradiction.status == Status.OPEN
+
+
 def _normalized(title: ColumnElement, body: ColumnElement) -> ColumnElement[str]:
     joined = func.concat(func.coalesce(title, ""), " ", body)
     return func.lower(func.btrim(func.regexp_replace(joined, r"\s+", " ", "g")))
@@ -244,9 +251,54 @@ async def _store_duplicates(session: AsyncSession, fact_id: uuid.UUID) -> None:
             ["first_id", "second_id", "first_revision", "second_revision", "relation"],
             duplicates,
         )
-        .on_conflict_do_nothing(
-            index_elements=["first_id", "second_id", "first_revision", "second_revision"]
+        .on_conflict_do_nothing(index_elements=_TEXTS, index_where=_OPEN)
+    )
+
+
+async def _reopen(session: AsyncSession, fact_id: uuid.UUID) -> None:
+    """Open again the pairs of a fact whose last decision set one of them aside (keep,
+    merge) when both are approved again as they read then: two approved facts that
+    disagree are never left as decided. The decision stays in the history."""
+    first, second = aliased(MemoryItem), aliased(MemoryItem)
+    latest = (
+        select(FactContradiction)
+        .join(first, first.id == FactContradiction.first_id)
+        .join(second, second.id == FactContradiction.second_id)
+        .where(
+            or_(FactContradiction.first_id == fact_id, FactContradiction.second_id == fact_id),
+            FactContradiction.status == Status.RESOLVED,
+            current(first, second),
+            *(
+                condition
+                for item in (first, second)
+                for condition in (
+                    item.review_status == ReviewStatus.APPROVED,
+                    item.trashed_at.is_(None),
+                )
+            ),
         )
+        .distinct(FactContradiction.first_id, FactContradiction.second_id)
+        .order_by(
+            FactContradiction.first_id,
+            FactContradiction.second_id,
+            FactContradiction.decided_at.desc(),
+        )
+        .subquery()
+    )
+    await session.execute(
+        insert(FactContradiction)
+        .from_select(
+            [*_TEXTS, "relation", "reason"],
+            select(
+                latest.c.first_id,
+                latest.c.second_id,
+                latest.c.first_revision,
+                latest.c.second_revision,
+                latest.c.relation,
+                latest.c.reason,
+            ).where(latest.c.resolution.in_([Resolution.KEEP, Resolution.MERGE])),
+        )
+        .on_conflict_do_nothing(index_elements=_TEXTS, index_where=_OPEN)
     )
 
 
@@ -499,9 +551,7 @@ async def _store(
             relation=relation,
             reason=reason,
         )
-        .on_conflict_do_nothing(
-            index_elements=["first_id", "second_id", "first_revision", "second_revision"]
-        )
+        .on_conflict_do_nothing(index_elements=_TEXTS, index_where=_OPEN)
     )
 
 
@@ -514,6 +564,7 @@ async def check(fact_id: uuid.UUID) -> None:
         workspace_id = fact.workspace_id
         if not await permissions.lock_active_tenancy(session, workspace_id, fact.project_id):
             return
+        await _reopen(session, fact_id)
         await _store_duplicates(session, fact_id)
         await session.commit()
 
