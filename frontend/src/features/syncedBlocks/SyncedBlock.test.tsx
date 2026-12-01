@@ -191,3 +191,18 @@ it('restores an older text over the newest version shown', async () => {
   })
   setSyncedUi('container', { dialog: null })
 })
+
+it('calls only the first version of the block its creation', async () => {
+  // The oldest of a long history is not the block as it was made.
+  show(
+    (path) =>
+      path.endsWith('/revisions')
+        ? Response.json([revision(52, ['B']), revision(51, ['A'])])
+        : Response.json(block),
+    block,
+  )
+  setSyncedUi('container', { dialog: 'versions' })
+  expect(await screen.findAllByText('Shared text changed')).toHaveLength(2)
+  expect(screen.queryByText('Block created')).toBeNull()
+  setSyncedUi('container', { dialog: null })
+})

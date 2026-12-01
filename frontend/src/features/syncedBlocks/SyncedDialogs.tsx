@@ -251,7 +251,7 @@ function VersionsDialog({ block, onClose }: { block: SyncedBlock; onClose: () =>
                 className="flex cursor-pointer flex-col items-start rounded-md px-2 py-1.5 text-left hover:bg-glass-hover aria-pressed:bg-glass-accent"
               >
                 <span className="text-sm font-semibold text-fg">
-                  {index === list.length - 1 ? t('versions.created') : t('versions.changed')}
+                  {revision.version === 1 ? t('versions.created') : t('versions.changed')}
                 </span>
                 <span className="text-xs text-fg-subtle">
                   {formatDateTime(revision.created_at, i18n.language)} ·{' '}
