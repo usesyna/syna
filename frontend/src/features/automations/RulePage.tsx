@@ -147,7 +147,10 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
     >
       {rule.can_edit ? (
         <TopBarSlot slot="actions">
-          {!(rule.action.type === 'database_action' && rule.action.operation === 'steps') && (
+          {!(
+            (rule.action.type === 'database_action' && rule.action.operation === 'steps') ||
+            rule.action.type === 'webhook'
+          ) && (
             <Button
               size="sm"
               variant="secondary"

@@ -590,28 +590,30 @@ function RuleMenu({ rule, name, pageId }: { rule: Rule; name: string; pageId: st
           >
             {t('menu.edit')}
           </DropdownMenuItem>
-          <DropdownMenuItem
-            icon={<Play aria-hidden />}
-            disabled={
-              rule.state === 'disabled' ||
-              rule.state === 'paused' ||
-              (rule.action.type === 'database_action' && rule.action.operation === 'steps')
-            }
-            onSelect={() =>
-              run.mutate(rule.id, {
-                onSuccess: (queued) =>
-                  notify({ title: queued.queued ? t('run.queued') : t('run.alreadyQueued') }),
-                onError: (error) =>
-                  notify({
-                    tone: 'error',
-                    title: t('run.failed'),
-                    description: errorMessage(error),
-                  }),
-              })
-            }
-          >
-            {t('menu.runNow')}
-          </DropdownMenuItem>
+          {rule.action.type === 'webhook' ? null : (
+            <DropdownMenuItem
+              icon={<Play aria-hidden />}
+              disabled={
+                rule.state === 'disabled' ||
+                rule.state === 'paused' ||
+                (rule.action.type === 'database_action' && rule.action.operation === 'steps')
+              }
+              onSelect={() =>
+                run.mutate(rule.id, {
+                  onSuccess: (queued) =>
+                    notify({ title: queued.queued ? t('run.queued') : t('run.alreadyQueued') }),
+                  onError: (error) =>
+                    notify({
+                      tone: 'error',
+                      title: t('run.failed'),
+                      description: errorMessage(error),
+                    }),
+                })
+              }
+            >
+              {t('menu.runNow')}
+            </DropdownMenuItem>
+          )}
           {pageId && project ? (
             <DropdownMenuItem
               icon={<FileText aria-hidden />}
