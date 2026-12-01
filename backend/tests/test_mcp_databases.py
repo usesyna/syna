@@ -2070,9 +2070,9 @@ def test_read_only_tools_carry_the_formula_reference() -> None:
     read_only = tools.TOOLS["get_database"].description
     for name in ("percent_checked", "show_original", "count_unique", "sub_pages", "button"):
         assert name in read_only
-    # Every property type, the built-in title included, is listed on the read side.
-    for kind in PropertyType:
-        assert kind.value in read_only
+    # Every property type, the built-in title included, is in the list shown on the read side.
+    shown = read_only.split("types are ", 1)[1].split(", where ", 1)[0]
+    assert shown.split(", ") == [kind.value for kind in PropertyType]
     assert "cannot be added" in tools.TOOLS["add_property"].description
 
 
