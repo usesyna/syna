@@ -1103,3 +1103,19 @@ async def test_reference_target_checks_match_the_models(table: str) -> None:
     if table == "page_references":
         expected.update({"attachment", "synced_block"})
     assert set(values.findall(installed)) == expected
+
+
+SYNCED_BLOCKS = "2a37d0f453d1"
+SYNCED_BLOCKS_PARENT = "482b5b0efb85"
+
+
+async def test_synced_blocks_upgrade_runs_again_after_an_interruption() -> None:
+    config = Config(BACKEND_DIR / "alembic.ini")
+    # Stopped after its tables were committed, before the revision was recorded.
+    await asyncio.to_thread(command.stamp, config, SYNCED_BLOCKS_PARENT)
+    try:
+        await asyncio.to_thread(command.upgrade, config, SYNCED_BLOCKS)
+    finally:
+        await asyncio.to_thread(command.stamp, config, "head")
+    async with engine.connect() as connection:
+        assert await connection.scalar(text("SELECT to_regclass('synced_blocks')")) is not None

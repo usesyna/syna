@@ -41,6 +41,8 @@ def _reference_targets(values: tuple[str, ...]) -> None:
 
 
 def upgrade() -> None:
+    # Every step can run again: the validation below commits what comes before it, so an
+    # upgrade stopped during it finds the tables already there when it runs again.
     op.create_table(
         "synced_blocks",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
@@ -87,12 +89,21 @@ def upgrade() -> None:
             ondelete="SET NULL",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_synced_blocks")),
+        if_not_exists=True,
     )
     op.create_index(
-        op.f("ix_synced_blocks_workspace_id"), "synced_blocks", ["workspace_id"], unique=False
+        op.f("ix_synced_blocks_workspace_id"),
+        "synced_blocks",
+        ["workspace_id"],
+        unique=False,
+        if_not_exists=True,
     )
     op.create_index(
-        op.f("ix_synced_blocks_source_page_id"), "synced_blocks", ["source_page_id"], unique=False
+        op.f("ix_synced_blocks_source_page_id"),
+        "synced_blocks",
+        ["source_page_id"],
+        unique=False,
+        if_not_exists=True,
     )
     op.create_table(
         "synced_block_revisions",
@@ -119,12 +130,14 @@ def upgrade() -> None:
             ondelete="SET NULL",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_synced_block_revisions")),
+        if_not_exists=True,
     )
     op.create_index(
         op.f("ix_synced_block_revisions_block_id_version"),
         "synced_block_revisions",
         ["block_id", "version"],
         unique=True,
+        if_not_exists=True,
     )
     _reference_targets(_TARGETS_AFTER)
     # The replacement is short and committed first; the scan that validates it runs on
