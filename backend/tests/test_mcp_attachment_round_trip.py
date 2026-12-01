@@ -204,7 +204,7 @@ def test_the_default_port_is_this_instance(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 async def test_attachment_lookup_batches_only_markdown_targets(
-    world: World, db: AsyncSession
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first = await paste(world.editor, world.general, "a.txt", b"a")
     second = await paste(world.editor, world.general, "b.txt", b"b")
