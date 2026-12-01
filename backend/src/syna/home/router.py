@@ -94,8 +94,9 @@ async def write_briefing_summary(
     the one already written. `failed` when no model answered with a usable sentence; nothing
     is kept then."""
     briefing.check_day(day)
-    items = await _briefing_items(session, principal, day)
-    return await briefing.write(session, principal, items, day, language)
+    return await briefing.write(
+        session, principal, lambda: _briefing_items(session, principal, day), day, language
+    )
 
 
 async def _briefing_items(session: AsyncSession, principal: Principal, day: date):

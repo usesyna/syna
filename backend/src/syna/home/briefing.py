@@ -11,6 +11,7 @@ can still read every item its call saw: a sentence may name more than it cites.
 import json
 import re
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
@@ -341,14 +342,18 @@ async def _write(plan: _Plan, principal: Principal, language: Language) -> list[
 async def write(
     session: AsyncSession,
     principal: Principal,
-    items: list[_Item],
+    load: Callable[[], Awaitable[list[_Item]]],
     day: date,
     language: Language,
 ) -> BriefingSummaryOut:
-    """Today's summary, written now by each workspace's model if it was not yet."""
+    """Today's summary, written now by each workspace's model if it was not yet.
+
+    ``load`` gives what the briefing lists now: it is called once the writer's lock is
+    held, and again before answering, so nothing that changed meanwhile is shown."""
     key = f"briefing:{principal.user_id}:{day.isoformat()}:{language}"
     # One writer per person and day: a second request waits and reads what it wrote.
     await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    items = await load()
     found = await read(session, principal, items, day, language)
     if found.state != "available":
         return found
@@ -378,5 +383,6 @@ async def write(
         .on_conflict_do_nothing()
     )
     await session.commit()
-    shown = await _shown(session, principal, sentences, items)
+    # Generating takes a while: what the person can read is checked again.
+    shown = await _shown(session, principal, sentences, await load())
     return BriefingSummaryOut(state="ready", sentences=shown)

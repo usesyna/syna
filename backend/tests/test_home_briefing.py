@@ -1,5 +1,6 @@
 """The summary of the Home briefing: once a day, within each ceiling, only what stays readable."""
 
+import asyncio
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -8,12 +9,13 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import llm
 from syna.home import briefing
 from syna.llm.models import LlmUsage
 from syna.pages.models import Page
 
 from .ask_support import FakeChat, install_models
-from .conftest import Actor, World
+from .conftest import Actor, World, wait_for_waiters
 from .database_support import add_property, create_database, create_row
 from .test_favourites import page
 from .test_llm import set_ceiling
@@ -149,6 +151,33 @@ async def test_no_model_is_called_once_the_sentences_are_enough(
     monkeypatch.setattr(briefing, "MAX_SENTENCES", 1)
     written = await summary(world.owner, "POST")
     assert len(written["sentences"]) == 1
+    assert len(model.requests) == 1
+
+
+async def test_overlapping_writes_call_once_and_show_only_what_is_still_readable(
+    world: World, model: FakeChat, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launch = await page(world.admin, world.general, "Launch plan", level_rank=0)
+    started, release = asyncio.Event(), asyncio.Event()
+    complete = llm.complete
+
+    async def slow(*args, **kwargs):
+        started.set()
+        await release.wait()
+        return await complete(*args, **kwargs)
+
+    monkeypatch.setattr(llm, "complete", slow)
+    first = asyncio.create_task(summary(world.owner, "POST"))
+    await started.wait()
+    second = asyncio.create_task(summary(world.owner, "POST"))
+    await wait_for_waiters(1)
+    # The page goes while the model writes and the second request waits.
+    await db.execute(
+        update(Page).where(Page.id == uuid.UUID(launch["id"])).values(trashed_at=func.now())
+    )
+    await db.commit()
+    release.set()
+    assert await first == await second == {"state": "ready", "sentences": []}
     assert len(model.requests) == 1
 
 
