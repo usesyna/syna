@@ -5049,7 +5049,7 @@ export interface paths {
     }
     /**
      * Count Contradictions
-     * @description Open contradictions the caller can resolve, at most 100.
+     * @description Open contradictions the caller can resolve.
      */
     get: operations['count_contradictions']
     put?: never
@@ -13048,7 +13048,7 @@ export interface components {
     ContradictionCount: {
       /**
        * Count
-       * @description Open contradictions the caller can resolve, at most 100.
+       * @description Open contradictions the caller can resolve.
        */
       count: number
     }
@@ -13078,6 +13078,11 @@ export interface components {
        * Format: date-time
        */
       created_at: string
+      /**
+       * Current
+       * @description Both facts still read as they were compared. When false, a decision was taken on earlier wording: ``facts`` shows the text as it reads now.
+       */
+      current: boolean
       /** Decided At */
       decided_at: string | null
       /** Decided By Id */
@@ -42247,6 +42252,8 @@ export interface operations {
         item_id?: string | null
         /** @description Only what the caller can resolve. */
         resolvable?: boolean
+        /** @description Only pairs whose facts still read as they were compared. */
+        current_only?: boolean
         cursor?: string | null
         limit?: number
       }

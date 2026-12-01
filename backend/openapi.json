@@ -8750,7 +8750,7 @@
       "ContradictionCount": {
         "properties": {
           "count": {
-            "description": "Open contradictions the caller can resolve, at most 100.",
+            "description": "Open contradictions the caller can resolve.",
             "title": "Count",
             "type": "integer"
           }
@@ -8799,6 +8799,11 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "current": {
+            "description": "Both facts still read as they were compared. When false, a decision was taken on earlier wording: ``facts`` shows the text as it reads now.",
+            "title": "Current",
+            "type": "boolean"
           },
           "decided_at": {
             "anyOf": [
@@ -8957,7 +8962,8 @@
           "merged_id",
           "decided_by_id",
           "decided_at",
-          "can_resolve"
+          "can_resolve",
+          "current"
         ],
         "title": "ContradictionOut",
         "type": "object"
@@ -64907,6 +64913,18 @@
             }
           },
           {
+            "description": "Only pairs whose facts still read as they were compared.",
+            "in": "query",
+            "name": "current_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only pairs whose facts still read as they were compared.",
+              "title": "Current Only",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "query",
             "name": "cursor",
             "required": false,
@@ -64983,7 +65001,7 @@
     },
     "/api/v1/memory/contradictions/count": {
       "get": {
-        "description": "Open contradictions the caller can resolve, at most 100.",
+        "description": "Open contradictions the caller can resolve.",
         "operationId": "count_contradictions",
         "parameters": [
           {
