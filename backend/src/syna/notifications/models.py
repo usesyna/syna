@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime, time
 
 from sqlalchemy import (
+    ARRAY,
     Boolean,
     DateTime,
     ForeignKey,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     Text,
     Time,
     UniqueConstraint,
+    Uuid,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -125,3 +127,8 @@ class NotificationSettings(UpdatedAtMixin, Base):
     time_zone: Mapped[str] = mapped_column(String(64), server_default="UTC")
     # Nothing leaves the app until then.
     paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The morning briefing on Home, and the projects it leaves out.
+    briefing_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    briefing_hidden_projects: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), server_default=text("'{}'")
+    )

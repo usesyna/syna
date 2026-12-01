@@ -54,6 +54,11 @@ class NotificationPreferences(BaseModel):
     paused_until: datetime | None = Field(
         default=None, description="Nothing is sent by e-mail or push until then."
     )
+    briefing_enabled: bool = Field(default=True, description="Show the briefing on Home.")
+    briefing_hidden_projects: list[uuid.UUID] = Field(
+        default_factory=list,
+        description="Projects the briefing leaves out; any other project it covers.",
+    )
 
 
 class NotificationSettingsOut(NotificationPreferences):
@@ -72,6 +77,8 @@ class NotificationSettingsUpdate(BaseModel):
     quiet_until: time | None = None
     time_zone: str | None = Field(default=None, max_length=64)
     paused_until: AwareDatetime | None = None
+    briefing_enabled: bool | None = None
+    briefing_hidden_projects: list[uuid.UUID] | None = Field(default=None, max_length=1000)
 
     @field_validator("time_zone")
     @classmethod
@@ -110,7 +117,14 @@ async def update_preferences(
         if principal is None:
             raise RuntimeError("Only a person changes what their devices receive")
         permissions.ensure_browser_session(principal)
-    for name in ("email_enabled", "email_delay_minutes", "push_enabled", "time_zone"):
+    for name in (
+        "email_enabled",
+        "email_delay_minutes",
+        "push_enabled",
+        "time_zone",
+        "briefing_enabled",
+        "briefing_hidden_projects",
+    ):
         if name in changes and changes[name] is None:
             del changes[name]
     updated = current.model_copy(update=changes)

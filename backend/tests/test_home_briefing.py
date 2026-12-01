@@ -1,0 +1,153 @@
+"""The summary of the Home briefing: once a day, within each ceiling, only what stays readable."""
+
+import json
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.llm.models import LlmUsage
+from syna.pages.models import Page
+
+from .ask_support import FakeChat, install_models
+from .conftest import Actor, World
+from .database_support import add_property, create_database, create_row
+from .test_favourites import page
+from .test_llm import set_ceiling
+
+TODAY = datetime.now(UTC).date().isoformat()
+
+
+async def summary(actor: Actor, method: str = "GET", **params) -> dict:
+    response = await actor.client.request(
+        method, "/me/home/briefing/summary", params={"day": TODAY, **params}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def echo(fake: FakeChat) -> None:
+    """Answer with one sentence naming every item sent, which shows any leak."""
+
+    def text(body: dict) -> str:
+        items = json.loads(body["messages"][-1]["content"])["items"]
+        titles = ", ".join(item["title"] for item in items)
+        cites = [item["number"] for item in items]
+        return json.dumps({"sentences": [{"text": f"Look at {titles} [1].", "cites": cites}]})
+
+    fake._text = text  # type: ignore[method-assign]
+
+
+@pytest.fixture
+def model(monkeypatch: pytest.MonkeyPatch) -> FakeChat:
+    fake = install_models(monkeypatch)
+    echo(fake)
+    return fake
+
+
+async def test_summary_is_written_once_a_day_within_the_ceiling(
+    world: World, model: FakeChat, db: AsyncSession
+) -> None:
+    launch = await page(world.admin, world.general, "Launch plan", level_rank=0)
+    await page(world.admin, world.general, "Board minutes", level_rank=20)
+    await set_ceiling(world, 10)
+
+    assert await summary(world.owner) == {"state": "available", "sentences": []}
+    assert model.requests == []
+
+    written = await summary(world.owner, "POST", language="it")
+    assert written["state"] == "ready"
+    [sentence] = written["sentences"]
+    assert sentence == {
+        "text": "Look at Launch plan.",
+        "cites": [{"kind": "page", "id": launch["id"]}],
+    }
+    assert len(model.requests) == 1
+    assert not model.sent("Board minutes")
+    assert "Italian" in json.dumps(model.requests[0])
+
+    # Once a day per language: later calls read what was written.
+    assert await summary(world.owner, "POST", language="it") == written
+    assert await summary(world.owner, language="it") == written
+    assert len(model.requests) == 1
+    assert (await summary(world.owner))["state"] == "available"
+    usage = await db.scalar(
+        select(func.count()).select_from(LlmUsage).where(LlmUsage.feature == "home.briefing")
+    )
+    assert usage == 1
+
+    # A sentence goes once what it cites can no longer be read.
+    await db.execute(
+        update(Page).where(Page.id == uuid.UUID(launch["id"])).values(trashed_at=func.now())
+    )
+    await db.commit()
+    assert await summary(world.owner, language="it") == {"state": "ready", "sentences": []}
+
+
+async def test_due_rows_are_cited_as_tasks(world: World, model: FakeChat) -> None:
+    table = await create_database(world.owner, world.general)
+    person = await add_property(world.owner, table, "Owner", "person")
+    due = await add_property(world.owner, table, "Due", "date")
+    yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
+    row = await create_row(
+        world.owner,
+        table,
+        "Send the quote",
+        values={person["id"]: [str(world.editor.id)], due["id"]: yesterday},
+    )
+    await create_row(
+        world.owner,
+        table,
+        "Next month",
+        values={person["id"]: [str(world.editor.id)], due["id"]: "2099-01-01"},
+    )
+    written = await summary(world.editor, "POST")
+    prompt = json.loads(model.requests[0]["messages"][-1]["content"])
+    tasks = [item for item in prompt["items"] if item["type"] == "overdue"]
+    assert [item["title"] for item in tasks] == ["Send the quote"]
+    assert {"kind": "task", "id": row["id"]} in written["sentences"][0]["cites"]
+
+
+async def test_nothing_is_sent_above_the_ceiling_or_without_a_model(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await page(world.admin, world.general, "Board minutes", level_rank=20)
+    await set_ceiling(world, 10)
+    fake = install_models(monkeypatch)
+    echo(fake)
+    assert await summary(world.owner, "POST") == {"state": "limited", "sentences": []}
+    await set_ceiling(world, None)
+    offline = install_models(monkeypatch, chat=False)
+    assert await summary(world.owner) == {"state": "no_model", "sentences": []}
+    assert await summary(world.owner, "POST") == {"state": "no_model", "sentences": []}
+    assert fake.requests == offline.requests == []
+
+
+async def test_a_failed_answer_is_not_kept(world: World, model: FakeChat) -> None:
+    await page(world.admin, world.general, "Launch plan", level_rank=0)
+    model.status = 500
+    assert await summary(world.owner, "POST") == {"state": "failed", "sentences": []}
+    model.status = 200
+    assert (await summary(world.owner, "POST"))["state"] == "ready"
+
+
+async def test_hidden_projects_stay_out_and_the_day_is_today(world: World, model: FakeChat) -> None:
+    await page(world.admin, world.general, "Launch plan", level_rank=0)
+    response = await world.owner.client.patch(
+        "/notifications/settings",
+        json={"briefing_enabled": False, "briefing_hidden_projects": [world.general]},
+    )
+    assert response.status_code == 200, response.text
+    settings = (await world.owner.client.get("/notifications/settings")).json()
+    assert (settings["briefing_enabled"], settings["briefing_hidden_projects"]) == (
+        False,
+        [world.general],
+    )
+    assert await summary(world.owner, "POST") == {"state": "empty", "sentences": []}
+    assert model.requests == []
+    far = (datetime.now(UTC).date() + timedelta(days=3)).isoformat()
+    response = await world.owner.client.get("/me/home/briefing/summary", params={"day": far})
+    assert response.status_code == 422
+    assert response.json()["code"] == "briefing.day_out_of_range"

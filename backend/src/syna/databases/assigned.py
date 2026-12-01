@@ -21,6 +21,7 @@ from syna.workspaces.models import Project, Role
 class HomePageItem(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
+    project_id: uuid.UUID
     project_slug: str
     project_name: str
     title: str
@@ -53,7 +54,6 @@ class TaskStatus(BaseModel):
 
 class AssignedTask(HomeAssignedRow):
     database_id: uuid.UUID
-    project_id: uuid.UUID
     status_name: str | None
     status: TaskStatus | None
 

@@ -1,22 +1,26 @@
 """Personal Home projections. Each source is filtered before ordering or deriving a title."""
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import permissions
-from syna.auth.principal import PrincipalDep
+from syna.auth.principal import Principal, PrincipalDep
 from syna.connections import service as connections
 from syna.connections.models import Connection, ConnectionState
 from syna.databases.assigned import HomeAssignedRow, HomePageItem, assigned_rows
 from syna.db import SessionDep
+from syna.errors import responses
+from syna.home import briefing
 from syna.memory.models import MemoryItem, ReviewStatus
 from syna.memory.router import _review_inbox
+from syna.notifications import preferences
 from syna.notifications import service as notifications
 from syna.notifications.models import Notification
 from syna.pages.models import Page
@@ -34,6 +38,7 @@ REPLY_KINDS = ("direct_message", "thread_reply", "comment_reply")
 class HomeReview(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
+    project_id: uuid.UUID
     title: str
     pending: bool
     raised_at: datetime
@@ -42,6 +47,7 @@ class HomeReview(BaseModel):
 class HomeSource(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
+    project_id: uuid.UUID
     project_slug: str
     project_name: str
     name: str
@@ -67,15 +73,53 @@ class HomeFeed(BaseModel):
     )
 
 
+@router.get("/me/home/briefing/summary", responses=responses(422))
+async def get_briefing_summary(
+    principal: PrincipalDep, session: SessionDep, day: date, language: briefing.Language = "en"
+) -> briefing.BriefingSummaryOut:
+    """Today's summary of the briefing if a model wrote it, otherwise whether one can.
+
+    `day` is the reader's today. Never calls a model. Each sentence is shown only while
+    the caller can read every item it cites."""
+    briefing.check_day(day)
+    items = await _briefing_items(session, principal, day)
+    return await briefing.read(session, principal, items, day, language)
+
+
+@router.post("/me/home/briefing/summary", responses=responses(422))
+async def write_briefing_summary(
+    principal: PrincipalDep, session: SessionDep, day: date, language: briefing.Language = "en"
+) -> briefing.BriefingSummaryOut:
+    """Write today's summary of the briefing, once a day per language: a later call reads
+    the one already written. `failed` when no model answered; nothing is kept then."""
+    briefing.check_day(day)
+    items = await _briefing_items(session, principal, day)
+    return await briefing.write(session, principal, items, day, language)
+
+
+async def _briefing_items(session: AsyncSession, principal: Principal, day: date):
+    chosen = await preferences.get_preferences(session, principal.user_id)
+    feed = await home_feed(session, principal)
+    return briefing.candidates(feed, day, chosen.briefing_hidden_projects)
+
+
 @router.get("/me/home")
 async def get_home(
     principal: PrincipalDep, session: SessionDep, workspace_id: uuid.UUID | None = None
 ) -> HomeFeed:
+    return await home_feed(session, principal, workspace_id)
+
+
+async def home_feed(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None = None
+) -> HomeFeed:
+    """What Home shows the principal now, in one workspace or in all of them."""
     scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
     readable = (
         select(
             Page.id,
             Page.workspace_id,
+            Page.project_id,
             Page.title,
             Page.updated_at,
             Project.slug.label("project_slug"),
@@ -101,6 +145,7 @@ async def get_home(
         select(
             Connection.id,
             Connection.workspace_id,
+            Connection.project_id,
             Project.slug.label("project_slug"),
             Project.name.label("project_name"),
             Connection.name,
@@ -117,6 +162,7 @@ async def get_home(
     reviews = reviews.with_only_columns(
         MemoryItem.id,
         MemoryItem.workspace_id,
+        MemoryItem.project_id,
         func.coalesce(func.nullif(MemoryItem.title, ""), func.left(MemoryItem.body, 160)).label(
             "title"
         ),
