@@ -54,19 +54,23 @@ export function useBriefingSummary(userId: string, day: string, enabled: boolean
   })
 }
 
-/** Writes today's summary, once a day: the server answers with the one written before. */
-export function useWriteBriefingSummary(userId: string, day: string) {
+type SummaryRequest = { userId: string; day: string; language: SummaryLanguage }
+
+/**
+ * Writes today's summary, once a day: the server answers with the one written before. The
+ * person, day and language travel with each call, so a late answer fills its own entry.
+ */
+export function useWriteBriefingSummary() {
   const queryClient = useQueryClient()
-  const language = useSummaryLanguage()
   return useMutation({
-    mutationFn: () =>
+    mutationFn: ({ language }: SummaryRequest) =>
       unwrap(
         api.POST('/api/v1/me/home/briefing/summary', {
           params: { query: { time_zone: timeZone(), language } },
         }),
       ),
     // A failed attempt keeps nothing: the summary can still be written.
-    onSuccess: (summary) => {
+    onSuccess: (summary, { userId, day, language }) => {
       if (summary.state !== 'failed')
         queryClient.setQueryData(summaryKey(userId, day, language), summary)
     },

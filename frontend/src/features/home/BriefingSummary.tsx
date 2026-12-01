@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/Button'
 import type { BriefingSummary as Summary } from './api'
-import { useWriteBriefingSummary } from './api'
+import { useSummaryLanguage, useWriteBriefingSummary } from './api'
 import { eventKey } from './feed'
 import type { HomeItem } from './feed'
 
@@ -30,7 +30,9 @@ export function BriefingSummary({
   listed: ReadonlyMap<string, HomeItem>
 }) {
   const { t } = useTranslation('home')
-  const write = useWriteBriefingSummary(userId, today)
+  const write = useWriteBriefingSummary()
+  const language = useSummaryLanguage()
+  const request = { userId, day: today, language }
   if (summary?.state !== 'available' && summary?.state !== 'ready') return null
   const numbers = new Map<string, number>()
   const sentences = summary.sentences.flatMap((sentence) => {
@@ -57,7 +59,7 @@ export function BriefingSummary({
         <p role="status" className="min-w-0 flex-1 text-sm">
           {t('briefing.summary.failed')}
         </p>
-        <Button size="sm" variant="ghost" onClick={() => write.mutate()}>
+        <Button size="sm" variant="ghost" onClick={() => write.mutate(request)}>
           {t('briefing.retry')}
         </Button>
       </div>
@@ -95,7 +97,7 @@ export function BriefingSummary({
       className="mb-2.5 rounded-sm bg-subtle p-3 text-fg-muted"
       onToggle={(event) => {
         if (event.currentTarget.open && summary.state === 'available' && !write.isPending)
-          write.mutate()
+          write.mutate(request)
       }}
     >
       <summary className="w-fit cursor-pointer rounded-xs text-sm font-semibold focus-visible:shadow-focus focus-visible:outline-none">
