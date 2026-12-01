@@ -8,7 +8,12 @@ import { syncableSelection } from './SyncSelectionButton'
 
 afterEach(() => vi.unstubAllGlobals())
 
-const text = (id: string, children: unknown[] = []) => ({ id, type: 'paragraph', children })
+const text = (id: string, children: unknown[] = [], content: unknown[] = []) => ({
+  id,
+  type: 'paragraph',
+  content,
+  children,
+})
 
 function editorWith(blocks: unknown[], parents: Record<string, string | undefined> = {}) {
   return {
@@ -24,6 +29,16 @@ it('offers to sync only text blocks that sit side by side', () => {
   expect(syncableSelection(editorWith([text('a', [image])]))).toEqual([])
   expect(syncableSelection(editorWith([text('a'), text('b')], { b: 'a' }))).toEqual([])
   expect(syncableSelection(editorWith([]))).toEqual([])
+})
+
+it('offers to sync no text holding what a synced block would lose', () => {
+  const words = { type: 'text', text: 'See ', styles: {} }
+  const mention = { type: 'pageMention', props: { pageId: 'p' } }
+  const link = { type: 'link', href: 'https://example.com', content: [words] }
+  expect(syncableSelection(editorWith([text('a', [], [words])]))).toEqual(['a'])
+  expect(syncableSelection(editorWith([text('a', [], [words, mention])]))).toEqual([])
+  expect(syncableSelection(editorWith([text('a', [], [link])]))).toEqual([])
+  expect(syncableSelection(editorWith([text('a', [text('b', [], [mention])])]))).toEqual([])
 })
 
 it('makes and places the block in one request, asking again once for a block not yet there', async () => {

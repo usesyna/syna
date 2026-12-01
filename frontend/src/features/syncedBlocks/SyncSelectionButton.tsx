@@ -19,14 +19,24 @@ const TEXT_BLOCKS = new Set([
   'toggleListItem',
 ])
 
+interface Run {
+  type: string
+}
+
 interface Shape {
   id: string
   type: string
+  content?: unknown
   children: Shape[]
 }
 
+const runs = (block: Shape): Run[] => (Array.isArray(block.content) ? block.content : []) as Run[]
+
+// Text only: a link or an inline element (a mention, a citation) would be lost.
 const onlyText = (block: Shape): boolean =>
-  TEXT_BLOCKS.has(block.type) && block.children.every(onlyText)
+  TEXT_BLOCKS.has(block.type) &&
+  runs(block).every((run) => run.type === 'text') &&
+  block.children.every(onlyText)
 
 /** The selected blocks, when they can become one synced block: text only, side by side. */
 export function syncableSelection(editor: PageEditor): string[] {
