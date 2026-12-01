@@ -67,15 +67,20 @@ def _section(body: str) -> list[tuple[str, bool]]:
     return [(text, done) for text, done in entries[:MAX_ACTIONS]]
 
 
-def written_actions(body: str, names: Collection[str] = ()) -> list[Written]:
+def written_actions(
+    body: str,
+    names: Collection[str] = (),
+    assigned: Collection[tuple[str, str]] = (),
+) -> list[Written]:
     """The checklist under the first heading "Action items", in order.
 
     Only that section counts: a line of the transcript that looks like a heading must
     not add items.
 
     The last words in brackets name the owner only when they are one of ``names`` (people
-    as :func:`fold` writes them: the members of the workspace, those at the meeting);
-    otherwise they are part of the text.
+    as :func:`fold` writes them: the members of the workspace, those at the meeting) or when
+    the provider gave exactly them as the assignee of exactly that text (``assigned``, pairs
+    of folded text and owner); otherwise they are part of the text.
 
     Each one is identified by a hash of its folded text and how many identical ones came
     before it, which does not change when other lines are added or reordered, nor when
@@ -86,7 +91,11 @@ def written_actions(body: str, names: Collection[str] = ()) -> list[Written]:
     seen: dict[str, int] = {}
     for line, done in _section(body):
         text, owner = line, None
-        if (named := _TRAILING_NAME.match(line)) and fold(named.group(2)) in names:
+        named = _TRAILING_NAME.match(line)
+        if named and (
+            fold(named.group(2)) in names
+            or (fold(named.group(1)), fold(named.group(2))) in assigned
+        ):
             text, owner = named.group(1), named.group(2).strip()
         key = fold(text)
         count = seen[key] = seen.get(key, 0) + 1

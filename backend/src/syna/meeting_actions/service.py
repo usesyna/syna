@@ -235,6 +235,21 @@ def _assignee(properties: list[Property], settings: dict[str, Any]) -> Property 
     )
 
 
+def _assigned(item: MemoryItem) -> set[tuple[str, str]]:
+    """The assignees the provider gave, as the folded text of the action and its owner. They
+    are owners even when nobody at the meeting or in the workspace has that name."""
+    given = item.meta.get("action_owners")
+    if not isinstance(given, list):
+        return set()
+    return {
+        (fold(entry["text"]), fold(entry["assignee"]))
+        for entry in given
+        if isinstance(entry, dict)
+        and isinstance(entry.get("text"), str)
+        and isinstance(entry.get("assignee"), str)
+    }
+
+
 async def _read(
     session: AsyncSession, principal: Principal, item: MemoryItem
 ) -> list[ActionProposal]:
@@ -246,7 +261,7 @@ async def _read(
     links = await _links(session, item.id)
     shown = await _readable_rows(session, principal, list(links.values()))
     proposals = []
-    for action in written_actions(item.body, folded_names):
+    for action in written_actions(item.body, folded_names, _assigned(item)):
         owner = action.owner
         ids = members.get(fold(owner), []) if owner else []
         linked = links.get(action.id)

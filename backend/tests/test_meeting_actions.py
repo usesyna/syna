@@ -52,6 +52,7 @@ async def meeting(
     level_rank: int = 10,
     body: str = BODY,
     external_id: str | None = None,
+    metadata: dict | None = None,
 ) -> uuid.UUID:
     result = await service.upsert_source_item(
         db,
@@ -64,7 +65,7 @@ async def meeting(
             type="transcript",
             title="Sync export",
             body=body,
-            metadata={"participants": ["Elena Villa", "Olivia Owner"]},
+            metadata=metadata or {"participants": ["Elena Villa", "Olivia Owner"]},
         ),
     )
     await db.commit()
@@ -470,3 +471,28 @@ async def test_an_approved_item_keeps_its_link_when_only_its_owner_changes(
     assert after["id"] == first["id"]
     assert after["created"]
     assert after["row"]["id"] == created.json()["rows"][0]["id"]
+
+
+async def test_an_assignee_the_provider_gave_is_the_owner_even_if_nobody_has_that_name(
+    world: World, db
+) -> None:
+    body = "## Action items\n- [ ] Send the contract (Zoe Stranger)\n- [ ] Book the room (Annex)"
+    item_id = await meeting(
+        db,
+        world.general,
+        body=body,
+        metadata={
+            "participants": [],
+            "action_owners": [{"text": "Send the contract", "assignee": "Zoe Stranger"}],
+        },
+    )
+    found = {i["text"]: i for i in (await proposals(world.editor, item_id))["items"]}
+
+    zoe = found["Send the contract"]
+    assert (zoe["owner_name"], zoe["user_id"], zoe["owner_ambiguous"]) == (
+        "Zoe Stranger",
+        None,
+        False,
+    )
+    # A transcript imported before that, or text that only looks like an owner, stays text.
+    assert found["Book the room (Annex)"]["owner_name"] is None
