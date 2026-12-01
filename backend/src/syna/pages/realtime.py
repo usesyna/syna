@@ -684,6 +684,7 @@ class Room:
             if session is None:
                 session = await stack.enter_async_context(SessionLocal())
             await self.lock_tenancy(session)
+            await self.lock_renamed_row(session, self.agent_revision)
             # The page row lock also waits for an earlier store whose commit is in flight.
             await self.merge_stored(session)
             if previous := self._unconfirmed_store:
@@ -752,6 +753,14 @@ class Room:
                 .with_for_update(key_share=True)
             )
         ).one_or_none()
+
+    async def lock_renamed_row(
+        self, session: AsyncSession, agent_revision: service.AgentRevision | None
+    ) -> None:
+        """Lock the values of a row an agent renames before its page: an edit of its cells
+        takes them in this order too."""
+        if self.kind is PageKind.ROW and agent_revision is not None and agent_revision.title:
+            await service.lock_row_version(session, self.page_id)
 
     async def merge_stored(self, session: AsyncSession) -> None:
         """Apply what another process stored since this room last did (an automation's write).
@@ -1051,6 +1060,7 @@ class RoomManager:
                     user_document = editor_id is not None and room.kind in DOCUMENT_KINDS
                     if user_document:
                         await reading.lock_sources(session, page_id)
+                    await room.lock_renamed_row(session, agent_revision)
                     await room.merge_stored(session)
                     if base_version is not None and room.version != base_version:
                         raise VersionConflict(room.version)

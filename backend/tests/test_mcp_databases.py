@@ -1830,6 +1830,35 @@ async def test_update_rows_locks_workspaces_then_projects_then_databases(
     assert order[:3] == ["workspace", "project", "databases"]
 
 
+async def test_a_row_rename_by_update_page_takes_the_row_before_its_page(
+    api: Api, world: World, tasks: dict
+) -> None:
+    spec = uuid.UUID(tasks["spec"]["id"])
+    async with connect(await token(api, world.editor)) as client:
+        async with SessionLocal() as cells:
+            # A cell edit holds the row's values and goes on to the page.
+            await cells.execute(
+                sql("SELECT 1 FROM database_rows WHERE id = :id FOR NO KEY UPDATE"), {"id": spec}
+            )
+            renaming = asyncio.create_task(
+                call(
+                    client,
+                    "update_page",
+                    id=str(spec),
+                    markdown="Draft it.",
+                    mode="append",
+                    title="Spec",
+                )
+            )
+            await wait_until_blocked(renaming)
+            assert not renaming.done()
+            # The rename waits for the row without holding its page.
+            await cells.execute(select(Page.id).where(Page.id == spec).with_for_update(nowait=True))
+            await cells.commit()
+        reply = await renaming
+    assert not reply.is_error
+
+
 async def test_update_rows_does_not_deadlock_with_a_project_trash_taking_the_workspace_first(
     api: Api, world: World, tasks: dict
 ) -> None:

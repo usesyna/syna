@@ -1237,8 +1237,9 @@ async def _record_cover(session: AsyncSession, page: Page, metadata: dict[str, A
     )
 
 
-async def _lock_row_version(session: AsyncSession, row_id: uuid.UUID) -> None:
-    """Take the row's values lock without moving its version on."""
+async def lock_row_version(session: AsyncSession, row_id: uuid.UUID) -> None:
+    """Take the row's values lock without moving its version on: before its page's lock, as
+    writing its values does."""
     # Plain SQL: the row's model lives in a package that imports this one.
     await session.execute(
         text("INSERT INTO database_rows (id) VALUES (:id) ON CONFLICT DO NOTHING"), {"id": row_id}
@@ -2133,7 +2134,7 @@ async def store_content(
     )
     if renames_row:
         # The row before its page, as writing its values locks them.
-        await _lock_row_version(session, page_id)
+        await lock_row_version(session, page_id)
     page = (
         await session.execute(
             select(
