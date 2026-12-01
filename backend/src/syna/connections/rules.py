@@ -51,17 +51,11 @@ def _invalid(detail: str) -> HTTPException:
 async def _managed(
     session: AsyncSession, principal: Principal, connection_id: uuid.UUID
 ) -> Connection:
-    """A connection whose rules the caller manages, locked against concurrent changes."""
-    connection = await session.get(Connection, connection_id)
-    if connection is not None and connection.scope is ConnectionScope.INSTANCE:
-        if not await permissions.is_instance_admin(session, principal):
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Connection not found")
-        connection = await session.get(
-            Connection, connection_id, with_for_update={"key_share": True}, populate_existing=True
-        )
-        if connection is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Connection not found")
-        return connection
+    """A connection whose rules the caller manages, locked against concurrent changes.
+
+    Reading them needs the same: their conditions and destinations describe content and
+    workspaces (an instance connection's, only to instance admins in a browser session).
+    """
     return await service.get_connection(session, principal, connection_id, manage=True, lock=True)
 
 

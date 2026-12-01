@@ -625,6 +625,7 @@ async def test_an_instance_connection_goes_through_its_lifecycle_with_instance_a
         assert (
             await client.post(f"{url}/actions/create_note", json={"input": {"title": "x"}})
         ).status_code == 404
+        assert (await client.get(f"{url}/routing-rules")).status_code == 404
     listed = await world.admin.client.get(f"/workspaces/{world.acme}/connections")
     assert listed.json() == []
 
