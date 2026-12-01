@@ -325,7 +325,12 @@ function CreateProjectForm({
           chosen ? 'grid gap-x-8 gap-y-5 md:grid-cols-2' : 'space-y-5',
         )}
       >
-        <div className="space-y-5">
+        {/* The choices sent stay as they are until the project is created. */}
+        <div
+          className="space-y-5"
+          inert={create.isPending}
+          aria-busy={create.isPending || undefined}
+        >
           <DialogDescription>
             {template ? t('create.from', { name: template.name }) : t('create.lead')}
           </DialogDescription>

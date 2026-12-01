@@ -328,17 +328,36 @@ describe('the new project dialog', () => {
     expect(screen.getByRole('radio', { name: /Only people you add/ })).toBeChecked()
   })
 
-  it('refreshes the database list for the parts sent, not those checked after', async () => {
+  it('keeps the choices sent on screen and locked while the project is created', async () => {
     let finish: (value: unknown) => void = () => {}
     post.mockReturnValue(new Promise((resolve) => (finish = resolve)))
     const user = userEvent.setup()
     const queries = open()
     const invalidate = vi.spyOn(queries, 'invalidateQueries')
     await user.click(screen.getByRole('button', { name: /Customize/ }))
+    await user.click(screen.getByRole('radio', { name: /Everyone in Acme/ }))
     await user.type(screen.getByRole('textbox', { name: 'Project name' }), 'Riva{Enter}')
     await waitFor(() => expect(post).toHaveBeenCalledOnce())
-    await user.click(screen.getByRole('checkbox', { name: /^Decisions/ }))
-    expect(screen.getByRole('checkbox', { name: /^Decisions/ })).not.toBeChecked()
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      body: { visibility: 'workspace', template: { id: 'client', skip: [] } },
+    })
+    // The configuration cannot change while the request is pending, so the plan stays the one sent.
+    const audience = screen.getByRole('radio', { name: /Everyone in Acme/ })
+    const decisions = screen.getByRole('checkbox', { name: /^Decisions/ })
+    for (const control of [
+      audience,
+      screen.getByRole('radio', { name: /Only people you add/ }),
+      decisions,
+      screen.getByRole('textbox', { name: 'Project name' }),
+      screen.getByRole('combobox'),
+    ]) {
+      expect(control.closest('[inert]')).toHaveAttribute('aria-busy', 'true')
+    }
+    expect(audience).toBeChecked()
+    expect(decisions).toBeChecked()
+    expect(screen.getByRole('region', { name: 'Will be created' })).toHaveTextContent(
+      'Workspace project',
+    )
     finish({
       data: { id: 'p1', slug: 'riva', name: 'Riva' },
       response: new Response(null, { status: 201 }),
