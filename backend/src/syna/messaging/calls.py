@@ -38,7 +38,7 @@ from syna.errors import ApiError
 from syna.google import accounts as google_accounts
 from syna.google import meet
 from syna.google.models import GoogleAccount
-from syna.messaging import messages
+from syna.messaging import conversations, messages
 from syna.messaging.access import ConversationAccess, require_access
 from syna.messaging.conversations import ROW_LOCK
 from syna.messaging.models import Message
@@ -312,6 +312,10 @@ async def start_call(
         link = fill(settings.call_link_template or "", room_name())
     _admit(by_person, access.user_id)
     _admit(by_conversation, conversation.id)
+    # Joining a public channel first, as a first post does (the membership, then the
+    # conversation): taken the other way round, the two would wait for each other.
+    joining = access.member is None
+    access = await conversations.ensure_member(session, access, announce=False)
     # Access read again under the conversation's lock, before Google is asked for anything:
     # a removal from the channel either came first and is seen here, or waits for the call.
     await session.refresh(conversation, with_for_update=ROW_LOCK)
@@ -329,6 +333,8 @@ async def start_call(
         call={"url": link, "host": host},
         admitted=True,
     )
+    if joining and access.member is not None:
+        await conversations.publish_member_added(session, access.conversation, access.member)
     await events.emit(
         session,
         "conversation.start_call",

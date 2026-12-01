@@ -26,7 +26,7 @@ from syna.db import SessionLocal
 from syna.google import accounts, meet, oauth
 from syna.google.models import GoogleAccount, GoogleRevocation
 from syna.messaging import calls, throttle
-from syna.messaging.models import Conversation, ConversationMember
+from syna.messaging.models import Conversation, ConversationMember, NotifyLevel
 from syna.ratelimit import RateLimiter
 
 from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
@@ -1243,6 +1243,45 @@ async def test_a_removal_from_the_channel_before_the_call_locks_it_creates_no_me
     assert response.status_code == 404, response.text
     # Google is not even asked for an access token.
     assert google.requests == []
+
+
+async def test_a_call_joining_a_channel_locks_it_as_a_first_post_does(
+    world: World, google: FakeGoogle
+) -> None:
+    channel = await meet_calls(world)
+    await connect(world.admin, google)
+    google.requests.clear()
+    async with SessionLocal() as posting:
+        # A first post of the same person has joined the channel, not yet committed, and is
+        # about to lock the conversation.
+        posting.add(
+            ConversationMember(
+                workspace_id=world.acme,
+                conversation_id=channel["id"],
+                user_id=world.admin.id,
+                notify=NotifyLevel.ALL,
+            )
+        )
+        await posting.flush()
+        call = asyncio.create_task(start(world.admin, channel))
+        try:
+            await wait_until_blocked(call)
+            assert not call.done()
+            # The call waits for the membership without holding the conversation, and before
+            # asking Google for anything: the post goes on.
+            await posting.execute(
+                select(Conversation.id)
+                .where(Conversation.id == channel["id"])
+                .with_for_update(key_share=True, nowait=True)
+            )
+            assert google.requests == []
+        finally:
+            await posting.rollback()
+    response = await call
+    assert response.status_code == 201, response.text
+    assert len(google.spaces) == 1
+    members = await world.admin.client.get(f"/conversations/{channel['id']}/members")
+    assert str(world.admin.id) in {member["user_id"] for member in members.json()}
 
 
 async def test_meet_calls_stop_when_the_instance_loses_its_client(
