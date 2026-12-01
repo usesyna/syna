@@ -328,3 +328,34 @@ async def test_the_person_property_a_tracker_assigns_by_is_the_one_filled(world:
 
     [target] = (await proposals(world.editor, item_id))["targets"]
     assert target["assignee_property_id"] == owner["id"] != reviewer["id"]
+
+
+async def test_a_database_that_is_not_a_tracker_receives_nothing(world: World, db) -> None:
+    plain = await create_database(world.owner, world.general, "Plain list")
+    await add_property(world.owner, plain, "Owner", "person")
+    item_id = await meeting(db, world.general)
+    [first, *_] = (await proposals(world.editor, item_id))["items"]
+
+    refused = await approve(world.editor, item_id, plain["id"], [{"id": first["id"], "title": "A"}])
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "meeting_actions.not_a_tracker"
+
+
+async def test_a_tracker_that_lost_its_status_receives_nothing(world: World, db) -> None:
+    tracker = await make_preset(world.owner, world.general, "issue-tracker")
+    item_id = await meeting(db, world.general)
+    found = await proposals(world.editor, item_id)
+    [first, *_] = found["items"]
+    [target] = found["targets"]
+    status = next(p for p in tracker["properties"] if p["type"] == "status")
+    removed = await world.owner.client.delete(
+        f"/databases/{tracker['id']}/properties/{status['id']}"
+    )
+    assert removed.status_code in (200, 204), removed.text
+
+    assert (await proposals(world.editor, item_id))["targets"] == []
+    refused = await approve(
+        world.editor, item_id, target["id"], [{"id": first["id"], "title": "A"}]
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "meeting_actions.not_a_tracker"

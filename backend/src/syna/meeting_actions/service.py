@@ -172,8 +172,8 @@ async def _targets(
     for page in candidates:
         properties, settings = schemas.get(page.id, ([], {}))
         active = Schema(properties).active
-        assignee = _assignee(active, settings)
-        if assignee is None or _first(active, T.STATUS) is None:
+        assignee = _tracker_assignee(active, settings)
+        if assignee is None:
             continue
         if page.project_id not in editable:
             project = await get_project_access(session, principal, page.project_id)
@@ -220,6 +220,14 @@ async def _targets(
 
 def _first(properties: list[Property], kind: T) -> Property | None:
     return next((prop for prop in properties if prop.type is kind), None)
+
+
+def _tracker_assignee(properties: list[Property], settings: dict[str, Any]) -> Property | None:
+    """The property an action item is assigned by, when the database looks like a tracker:
+    it has a person property to assign and a status. Listing and approving share this."""
+    if _first(properties, T.STATUS) is None:
+        return None
+    return _assignee(properties, settings)
 
 
 def _assignee(properties: list[Property], settings: dict[str, Any]) -> Property | None:
@@ -315,6 +323,11 @@ async def approve(
     found = await get_database(session, principal, payload.database_id, Role.EDITOR)
     if found.page.workspace_id != item.workspace_id:
         raise ItemNotFound()
+    if (
+        _tracker_assignee(Schema(found.database.properties).active, found.database.task_settings)
+        is None
+    ):
+        raise _conflict("not_a_tracker", "This database has no person and status property")
     level = max(found.page.level_rank, item.level_rank)
     if not await _may_receive(session, principal, item, found.page, level):
         raise ApiError(409, "content.source_audience", "This audience cannot read the meeting")
