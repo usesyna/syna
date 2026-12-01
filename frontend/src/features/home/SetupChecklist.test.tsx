@@ -18,9 +18,12 @@ let memory: {
 }[] = []
 
 let posted: string[] = []
+/** Every request the checklist made. */
+let seen: string[] = []
 
 afterEach(() => {
   posted = []
+  seen = []
   memory = []
   vi.unstubAllGlobals()
   localStorage.clear()
@@ -61,6 +64,7 @@ function Where() {
 function mount(fetcher: (url: URL) => Response, who: Workspace = workspace) {
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
+    seen.push(url.pathname)
     if (request.method === 'POST' && url.pathname.endsWith('/pages')) {
       posted.push(url.pathname)
       return Response.json({
@@ -146,6 +150,28 @@ it('hides the first steps with a way to undo it', async () => {
     expect(isDismissed('ada', 'studio')).toBe(false)
   } finally {
     unmount()
+  }
+})
+
+it('reads nothing while the guide is hidden, and starts again when it is shown', async () => {
+  await i18n.changeLanguage('en')
+  localStorage.setItem('syna.setup-checklist.ada.studio', 'hidden')
+  const unmount = mount(quiet)
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByRole('region', { name: 'First steps' })).toBeNull()
+    expect(seen).toEqual([])
+  } finally {
+    unmount()
+  }
+  localStorage.clear()
+  const shown = mount(quiet)
+  try {
+    expect(await screen.findByRole('region', { name: 'First steps' })).toBeVisible()
+    expect(seen.some((path) => path.endsWith('/memory/items'))).toBe(true)
+    expect(seen.some((path) => path.endsWith('/ask/conversations'))).toBe(true)
+  } finally {
+    shown()
   }
 })
 

@@ -60,7 +60,8 @@ const glyphs: Record<StepId, LucideIcon> = {
 /**
  * The way to a first answer you can check, from what the API reports: a project, content, a
  * model and the question. For the people who run the workspace; it disappears once the first
- * question is asked, and stays away once hidden in this browser.
+ * question is asked, and stays away once hidden in this browser. A hidden guide reads nothing:
+ * its requests start only once it is drawn.
  */
 export function SetupChecklist({
   workspace,
@@ -70,15 +71,44 @@ export function SetupChecklist({
   /** Under the ways to begin: the next step stays marked but has no filled button, and no source step (they offer it). */
   quiet?: boolean
 }) {
+  const userId = useMe().data?.user.id
+  if (userId === undefined) return null
+  return <Dismissable workspace={workspace} quiet={quiet} userId={userId} />
+}
+
+function Dismissable({
+  workspace,
+  quiet,
+  userId,
+}: {
+  workspace: Workspace
+  quiet: boolean
+  userId: string
+}) {
+  const [hidden, hide, show] = useChecklistDismissed(userId, workspace.id)
+  if (hidden) return null
+  return <Checklist workspace={workspace} quiet={quiet} userId={userId} hide={hide} show={show} />
+}
+
+function Checklist({
+  workspace,
+  quiet,
+  userId,
+  hide,
+  show,
+}: {
+  workspace: Workspace
+  quiet: boolean
+  userId: string
+  hide: () => void
+  show: () => void
+}) {
   const { t } = useTranslation('home')
   const { t: tPages } = useTranslation('pages')
   const navigate = useNavigate()
   const workspaceLabel = useWorkspaceLabel()
   const [creatingProject, setCreatingProject] = useState(false)
   const [choosing, setChoosing] = useState(false)
-  const me = useMe().data
-  const userId = me?.user.id ?? ''
-  const [hidden, hide, show] = useChecklistDismissed(userId, workspace.id)
   const notify = useToast()
   const instance = useInstance()
   const isCompany = workspace.kind === 'company'
@@ -179,7 +209,7 @@ export function SetupChecklist({
   // The meter counts the approved rows of the guide, the optional ones and a source offered above included.
   const done = all.filter((step) => step.done).length
   // A verified answer ends the guide at once, whatever optional request is still loading or failed.
-  const shown = !hidden && Boolean(me) && answered !== true && (!settled || !finished)
+  const shown = answered !== true && (!settled || !finished)
 
   // Nothing shared with a reader yet: say so, and offer the search rather than steps they cannot do.
   const noAccess = audience === 'reader' && projects.data?.length === 0
