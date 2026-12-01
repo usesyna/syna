@@ -13145,7 +13145,7 @@ export interface components {
       effective_on?: string | null
       /**
        * First Context
-       * @description Both.
+       * @description Both: required.
        */
       first_context?: string | null
       /**
@@ -13158,10 +13158,10 @@ export interface components {
        * Revisions
        * @description The review revision of each fact as read: a change since gives 409.
        */
-      revisions?: string[] | null
+      revisions: string[]
       /**
        * Second Context
-       * @description Both.
+       * @description Both: required.
        */
       second_context?: string | null
       /**

@@ -9016,7 +9016,7 @@
                 "type": "null"
               }
             ],
-            "description": "Both.",
+            "description": "Both: required.",
             "title": "First Context"
           },
           "merged_text": {
@@ -9037,21 +9037,14 @@
             "$ref": "#/components/schemas/Resolution"
           },
           "revisions": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "maxItems": 2,
-                "minItems": 2,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "description": "The review revision of each fact as read: a change since gives 409.",
-            "title": "Revisions"
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Revisions",
+            "type": "array"
           },
           "second_context": {
             "anyOf": [
@@ -9063,7 +9056,7 @@
                 "type": "null"
               }
             ],
-            "description": "Both.",
+            "description": "Both: required.",
             "title": "Second Context"
           },
           "winner_id": {
@@ -9081,7 +9074,8 @@
           }
         },
         "required": [
-          "resolution"
+          "resolution",
+          "revisions"
         ],
         "title": "ContradictionResolve",
         "type": "object"
