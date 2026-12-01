@@ -58,6 +58,7 @@ from syna.mcp.organisation import pickable_members
 from syna.mcp.tools import (
     PAGE_IDS,
     Arguments,
+    AssistantActor,
     Call,
     Id,
     LevelRank,
@@ -690,31 +691,24 @@ async def list_my_tasks(call: Call, args: ListMyTasks) -> Outcome:
     scope = permissions.access_scope_cte(
         call.principal, workspace_id=args.workspace_id, project_id=args.project_id
     )
+    # A direct call reads one row past the page to tell there is more, and keeps it in its
+    # final check, since has_more reveals it. Ask reads only the page: a row it is not given
+    # must not decide what it may be given, so a full page offers the next offset instead.
+    lookahead = 0 if isinstance(call.actor, AssistantActor) else 1
     tasks = await assigned_rows(
         call.session,
         call.principal,
         scope,
         database_id=args.database_id,
         offset=args.offset,
-        limit=args.limit + 1,
+        limit=args.limit + lookahead,
     )
     page = tasks[: args.limit]
-    # The rows and their databases were loaded as objects, so they are followed already; the
-    # extra one only tells there is more, and what is left of it is a dependency.
-    kept = {task.id for task in page} | {task.database_id for task in page}
-    call.authorization.demote(
-        {
-            found_id: task.workspace_id
-            for task in tasks
-            for found_id in (task.id, task.database_id)
-            if found_id not in kept
-        }
-    )
     out = [
         dict(task.model_dump(mode="json"), uri=content.page_uri(task.id), untrusted=True)
         for task in page
     ]
-    more = len(tasks) > args.limit
+    more = len(tasks) >= args.limit if not lookahead else len(tasks) > args.limit
     lines = [
         f"- {task.title} [{task.project_name} / {task.database_title}"
         + (f", {task.status_name}" if task.status_name else "")

@@ -1291,3 +1291,30 @@ async def test_a_hidden_id_in_a_batch_reads_as_not_found(
     assert f"{missing}: not found" in read_pages.text
     for result in (items, read_pages):
         assert "Osprey" not in result.dump()
+
+
+async def test_my_tasks_recheck_the_row_that_tells_there_is_more(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """has_more shows that a row past the page exists: once it is unreadable, nothing leaves."""
+    database = await create_database(world.owner, world.general, "Studio", level_rank=0)
+    reviewer = await add_property(world.owner, database, "Reviewer", "person")
+    mine = {reviewer["id"]: [str(world.editor.id)]}
+    older = await create_row(world.owner, database, "Older task", values=mine)
+    await create_row(world.owner, database, "Newer task", values=mine)
+    _, created = await api.token(world.editor)
+    spec = tools.TOOLS["list_my_tasks"]
+
+    async def then_raised(call, args):
+        outcome = await spec.handler(call, args)
+        await _set(Page, Page.id == uuid.UUID(older["id"]), level_rank=20)
+        return outcome
+
+    monkeypatch.setitem(
+        tools.TOOLS, "list_my_tasks", dataclasses.replace(spec, handler=then_raised)
+    )
+    async with connect(created["token"]) as client:
+        late = await call(client, "list_my_tasks", limit=1)
+
+    assert late.error is not None
+    assert "has_more" not in late.dump()
