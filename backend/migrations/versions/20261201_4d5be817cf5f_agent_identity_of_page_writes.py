@@ -1,7 +1,7 @@
 """Remember which agent wrote a page revision and the last change of a page.
 
 Revision ID: 4d5be817cf5f
-Revises: b4d81f2a6c07
+Revises: 2bb2130ce8c2
 """
 
 from collections.abc import Sequence
@@ -11,7 +11,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "4d5be817cf5f"
-down_revision: str | Sequence[str] | None = "b4d81f2a6c07"
+down_revision: str | Sequence[str] | None = "2bb2130ce8c2"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
