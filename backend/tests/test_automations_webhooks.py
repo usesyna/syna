@@ -765,6 +765,49 @@ async def test_a_change_of_the_webhook_waits_for_an_attempt_in_progress(
     assert delivery.status is WebhookDeliveryStatus.DELIVERED
 
 
+async def test_a_revocation_waits_for_the_request_it_would_have_stopped(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world)
+    rule = await create_rule(
+        world.admin, world.acme, **webhook_rule(world, webhook, project_id=None)
+    )
+    item = await note(db, world.editor, world.general, "Release", "We deploy on Friday.")
+    admin = world.admin.id
+    changes = {
+        "level": f"UPDATE memory_items SET level_rank = 20 WHERE id = '{item.id}'",
+        "trash": f"UPDATE memory_items SET trashed_at = now(), trash_reason = 'x' "
+        f"WHERE id = '{item.id}'",
+        "demotion": f"UPDATE workspace_members SET role = 'editor' WHERE user_id = '{admin}' "
+        f"AND workspace_id = '{world.acme}'",
+        "rule": f"UPDATE automation_rules SET enabled = false WHERE id = '{rule['id']}'",
+    }
+    seen: dict[str, str] = {}
+
+    async def receive(request: httpx.Request) -> httpx.Response:
+        """While the request is in flight, other sessions revoke what allowed it."""
+        for name, change in changes.items():
+            async with SessionLocal() as other:
+                await other.execute(text("SET LOCAL lock_timeout = '300ms'"))
+                try:
+                    await other.execute(text(change))
+                    seen[name] = "went through"
+                except DBAPIError:
+                    seen[name] = "waits"
+                await other.rollback()
+        return httpx.Response(200)
+
+    monkeypatch.setattr(
+        webhooks, "client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(receive))
+    )
+    await run_due()
+    await attempt_all(webhook)
+    assert seen == dict.fromkeys(changes, "waits")
+    [delivery] = await deliveries(webhook)
+    assert delivery.status is WebhookDeliveryStatus.DELIVERED
+
+
 async def test_a_test_request_is_signed_and_logged(world: World, receiver: Receiver) -> None:
     webhook = await create_webhook(world)
     response = await world.admin.client.post(f"/automation-webhooks/{webhook['id']}/test")

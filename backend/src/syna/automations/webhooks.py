@@ -63,7 +63,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException, status
-from sqlalchemy import cast, func, or_, select, update
+from sqlalchemy import Row, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import hmac_sha256
@@ -87,11 +87,13 @@ from syna.automations.schemas import (
     RuleWebhookAction,
 )
 from syna.config import get_settings
+from syna.databases.models import DatabaseRow
 from syna.db import SessionLocal
 from syna.errors import ApiError, raise_on_unique
 from syna.memory.access import get_readable
 from syna.memory.errors import ItemNotFound
 from syna.memory.models import MemoryItem, MemoryKind
+from syna.pages.models import Page
 from syna.permissions import Principal, Role
 from syna.workspaces.models import ConfidentialityLevel, Project
 
@@ -798,7 +800,8 @@ async def _send(
 async def _undeliverable(
     session: AsyncSession, webhook: AutomationWebhook, delivery: AutomationWebhookDelivery
 ) -> str | None:
-    """Why the delivery may no longer go out, checked with the owner's access as it is now."""
+    """Why the delivery may no longer go out, checked with the owner's access as it is now,
+    under the locks of :func:`_lock`."""
     from syna.automations import engine
 
     if webhook.paused_at is not None:
@@ -922,13 +925,62 @@ def _drop(delivery: AutomationWebhookDelivery, reason: str) -> None:
     delivery.error = reason
 
 
+async def _lock(session: AsyncSession, found: Row[Any]) -> AutomationWebhook | None:
+    """Share-lock what an attempt checks, in the order a publication of a rule locks it: the
+    tenancy, the rule, the webhook, the grants of the rule's owner, then the row and its page
+    and the item. A privacy change of the item or row, a demotion of the owner, a change of
+    the rule or of the webhook waits for the attempt. None while the workspace is in the
+    trash: the delivery waits for its restore."""
+    from syna.automations import engine
+
+    if not await permissions.lock_active_tenancy(session, found.workspace_id, None):
+        return None
+    if found.project_id is not None:
+        # In the trash, the item is not readable: :func:`_undeliverable` says so.
+        await permissions.lock_active_tenancy(session, found.workspace_id, found.project_id)
+    rule = None
+    if found.rule_id is not None:
+        rule = await session.get(
+            AutomationRule,
+            found.rule_id,
+            with_for_update={"read": True},
+            populate_existing=True,
+        )
+    webhook = await session.get(
+        AutomationWebhook,
+        found.webhook_id,
+        with_for_update={"read": True, "key_share": True},
+        populate_existing=True,
+    )
+    if webhook is None:
+        return None
+    if rule is not None:
+        owner, _, _ = await engine.owner_access(session, rule)
+        if owner is not None:
+            await permissions.lock_membership(session, owner, found.workspace_id)
+    if found.row_id is not None:
+        row_id = uuid.UUID(found.row_id)
+        # As writing its values does: the row before its page.
+        await session.execute(
+            select(DatabaseRow.id).where(DatabaseRow.id == row_id).with_for_update(read=True)
+        )
+        await session.execute(select(Page.id).where(Page.id == row_id).with_for_update(read=True))
+    if found.item_id is not None:
+        await session.execute(
+            select(MemoryItem.id).where(MemoryItem.id == found.item_id).with_for_update(read=True)
+        )
+    return webhook
+
+
 async def attempt(delivery_id: uuid.UUID) -> None:
     """Send a waiting delivery once its attempt is due. Safe to run twice or early: a settled
     delivery, or one whose next attempt is still ahead, is left alone.
 
-    The webhook is locked before the delivery, as a change of the webhook (its address,
-    level, pause or deletion) locks it before dropping what waits: the change waits for
-    the attempt, which is never left between a request sent and its outcome recorded.
+    What it checks is locked first (:func:`_lock`) and stays locked until the outcome is
+    recorded: a change of any of it waits for the request, or the request for the change
+    and then sees it. The webhook is locked before the delivery, as a change of the webhook
+    (its address, level, pause or deletion) locks it before dropping what waits: the
+    attempt is never left between a request sent and its outcome recorded.
     """
     due = (
         AutomationWebhookDelivery.id == delivery_id,
@@ -936,18 +988,27 @@ async def attempt(delivery_id: uuid.UUID) -> None:
         AutomationWebhookDelivery.next_attempt_at <= func.now(),
     )
     async with SessionLocal() as session:
-        webhook_id = await session.scalar(select(AutomationWebhookDelivery.webhook_id).where(*due))
-        if webhook_id is None:
-            return
-        webhook = await session.scalar(
-            select(AutomationWebhook)
-            .where(
-                AutomationWebhook.id == webhook_id,
-                permissions.active_workspace(AutomationWebhook.workspace_id),
+        found = (
+            await session.execute(
+                select(
+                    AutomationWebhookDelivery.webhook_id,
+                    AutomationWebhookDelivery.rule_id,
+                    AutomationWebhookDelivery.item_id,
+                    AutomationWebhookDelivery.payload["row"]["id"].astext.label("row_id"),
+                    AutomationWebhook.workspace_id,
+                    MemoryItem.project_id,
+                )
+                .join(
+                    AutomationWebhook,
+                    AutomationWebhook.id == AutomationWebhookDelivery.webhook_id,
+                )
+                .outerjoin(MemoryItem, MemoryItem.id == AutomationWebhookDelivery.item_id)
+                .where(*due)
             )
-            .with_for_update(read=True, key_share=True)
-            .execution_options(populate_existing=True)
-        )
+        ).one_or_none()
+        if found is None:
+            return
+        webhook = await _lock(session, found)
         if webhook is None:
             return
         delivery = await session.scalar(
