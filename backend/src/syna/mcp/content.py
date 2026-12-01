@@ -5,7 +5,9 @@ and a mention of a page ``[title](syna://page/<id>)``; a whiteboard embedded in 
 page is a paragraph of its own reading ``[title](syna://whiteboard/<id>)``, and a
 database shown in it ``[title](syna://database/<id>)`` or, with a saved view,
 ``[title](syna://database/<id>/views/<view id>)``. An HTML embed reads
-``[title](syna://html-page/<id>)``, optionally with ``/height/<pixels>``. Markdown written
+``[title](syna://html-page/<id>)``, optionally with ``/height/<pixels>``. A synced block
+reads ``[synced block](syna://synced-block/<id>)``: its address only, never its title or
+content. Markdown written
 by an agent turns those links back into citations, mentions and embedded blocks (a
 paragraph holding nothing but the link), so reading a page and writing it back
 keeps them. Toggle lists, callouts, columns, files and images with a caption or a preview
@@ -63,6 +65,7 @@ _REFERENCE_NODES = {
 # Not resources of the server: these addresses only stand for the blocks of a page.
 _WHITEBOARD_ADDRESS = re.compile(r"syna://whiteboard/([0-9a-fA-F-]{36})")
 _HTML_ADDRESS = re.compile(r"syna://html-page/([0-9a-fA-F-]{36})(?:/height/([0-9]{1,4}))?")
+_SYNCED_ADDRESS = re.compile(r"syna://synced-block/([0-9a-fA-F-]{36})")
 _DATABASE_ADDRESS = re.compile(r"syna://database/([0-9a-fA-F-]{36})(?:/views/([0-9a-fA-F-]{36}))?")
 # The id of a block, as the editor makes them; one of another shape is never shown.
 BLOCK_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
@@ -181,6 +184,15 @@ def _block_of_address(value: str) -> Json | None:
         if html[2] is not None:
             attrs[document.HTML_HEIGHT_ATTRIBUTE] = int(html[2])
         return {"type": document.HTML_PAGE_BLOCK, "attrs": attrs}
+    synced = _SYNCED_ADDRESS.fullmatch(value.strip())
+    if synced is not None:
+        try:
+            return {
+                "type": document.SYNCED_BLOCK,
+                "attrs": {document.SYNCED_BLOCK_ATTRIBUTE: str(uuid.UUID(synced[1]))},
+            }
+        except ValueError:
+            return None
     match = _DATABASE_ADDRESS.fullmatch(value.strip())
     if match is None:
         return None
@@ -336,6 +348,9 @@ def _linked(
             if type(height) is int and 0 < height < 10_000:
                 address += f"/height/{height}"
             return line(text, address)
+        if node.get("type") == document.SYNCED_BLOCK:
+            target = _uuid_attr(node, document.SYNCED_BLOCK_ATTRIBUTE)
+            return None if target is None else line("synced block", f"syna://synced-block/{target}")
         if node.get("type") == document.DATABASE_VIEW_BLOCK:
             target = _uuid_attr(node, document.DATABASE_ATTRIBUTE)
             if target is None or (text := label(mentioned, target)) is None:

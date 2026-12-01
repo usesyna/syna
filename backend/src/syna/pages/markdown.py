@@ -95,6 +95,8 @@ _EMBEDS = {
     WHITEBOARD_BLOCK: ("whiteboardId", "Whiteboard", "/whiteboards/"),
     DATABASE_VIEW_BLOCK: ("databaseId", "Database", PAGE_LINK_PREFIX),
 }
+# A synced block (``syna.pages.document``) holds only its id: an export leaves it out.
+SYNCED_BLOCK = "syncedBlock"
 MAX_HEADING_LEVEL = 3
 # The layout block of columns (``syna.pages.document``): its ``column`` elements hold blocks.
 COLUMN_LIST = "columnList"
@@ -1061,7 +1063,7 @@ def _group_markdown(
                     )
                     separator = "\n" if all_items else "\n\n"
                     text = text + separator + _indent(inner, indent or 4)
-        if not text.strip() and kind in ("paragraph", CHILD_PAGES, *_EMBEDS):
+        if not text.strip() and kind in ("paragraph", CHILD_PAGES, SYNCED_BLOCK, *_EMBEDS):
             previous = kind
             if line is None:
                 continue

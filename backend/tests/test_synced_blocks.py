@@ -1,0 +1,229 @@
+"""Synced blocks: read through their original page, never copied into the pages showing them."""
+
+import uuid
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.config import get_settings
+from syna.mcp import content as mcp_content
+from syna.pages import document
+from syna.pages.markdown import page_content_to_markdown
+from syna.pages.models import Page
+from syna.sharing.limits import public_limiter
+
+from .conftest import Actor, Api, World
+from .test_exports import build, download, request
+from .test_page_memory import mirror_of, run_job
+from .test_pages import create
+from .test_sharing import allow, read, store
+from .test_sharing import publish as share
+from .test_sites import PUBLIC
+from .test_sites import publish as publish_site
+
+SECRET = "Launch moves to May"
+
+
+@pytest.fixture
+def enabled(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(get_settings(), "synced_blocks_enabled", True)
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+
+
+def shown(block_id: str, container_id: str = "synced") -> dict:
+    return {
+        "type": "blockContainer",
+        "attrs": {"id": container_id},
+        "content": [{"type": "syncedBlock", "attrs": {"syncedBlockId": block_id}}],
+    }
+
+
+async def settle(page_id: str, block_id: str) -> None:
+    """Store a page showing the block, then let the job that follows run."""
+    await store(page_id, shown(block_id))
+    await run_job(page_id)
+
+
+async def make(actor: Actor, page_id: str, title: str = "Status", lines=None) -> dict:
+    response = await actor.client.post(
+        f"/pages/{page_id}/synced-blocks",
+        json={"title": title, "lines": lines if lines is not None else [SECRET]},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def test_synced_blocks_are_off_by_default(world: World) -> None:
+    page = await create(world.editor, world.general, "Origin")
+    client = world.editor.client
+    response = await client.post(f"/pages/{page['id']}/synced-blocks", json={"title": "Status"})
+    assert response.status_code == 404
+    assert response.json()["code"] == "synced_block.not_found"
+    listed = await client.get(f"/workspaces/{world.acme}/synced-blocks")
+    assert listed.status_code == 404
+    instance = await client.get("/instance")
+    assert "synced_blocks" not in instance.json()["capabilities"]
+
+
+async def test_readers_of_the_original_read_it_and_its_editors_change_it(
+    world: World, enabled: None
+) -> None:
+    instance = await world.editor.client.get("/instance")
+    assert "synced_blocks" in instance.json()["capabilities"]
+    # Level 10: the editor (clearance 10) and the admin reach it, the viewer (0) does not.
+    origin = await create(world.editor, world.general, "Launch status", level_rank=10)
+    block = await make(world.editor, origin["id"])
+    assert block["source"] == {"page_id": origin["id"], "title": "Launch status", "level_rank": 10}
+    assert block["can_edit"] is True
+    url = f"/synced-blocks/{block['id']}"
+
+    for outsider in (world.viewer, world.outsider):
+        hidden = await outsider.client.get(url)
+        assert hidden.status_code == 404
+        assert SECRET not in hidden.text
+        assert (await outsider.client.get(f"{url}/revisions")).status_code == 404
+    assert (await world.viewer.client.get(f"/workspaces/{world.acme}/synced-blocks")).json() == []
+    assert (await world.admin.client.get(url)).json()["lines"] == [SECRET]
+
+    found = await world.editor.client.get(
+        f"/workspaces/{world.acme}/synced-blocks", params={"q": "launch"}
+    )
+    assert [choice["id"] for choice in found.json()] == [block["id"]]
+    missing = await world.editor.client.get(
+        f"/workspaces/{world.acme}/synced-blocks", params={"q": "nothing like it"}
+    )
+    assert missing.json() == []
+
+    # A reader who may not edit the original reads it and cannot change it.
+    open_origin = await create(world.editor, world.general, "Open", level_rank=0)
+    open_block = await make(world.editor, open_origin["id"], lines=["Visible"])
+    open_url = f"/synced-blocks/{open_block['id']}"
+    read_only = await world.viewer.client.get(open_url)
+    assert (read_only.status_code, read_only.json()["can_edit"]) == (200, False)
+    refused = await world.viewer.client.put(
+        open_url, json={"title": "Mine", "lines": [], "base_version": 1}
+    )
+    assert refused.status_code == 403
+
+    changed = await world.editor.client.put(
+        url, json={"title": "Status", "lines": ["One\nTwo", "  ", "Three"], "base_version": 1}
+    )
+    assert changed.status_code == 200, changed.text
+    assert (changed.json()["lines"], changed.json()["version"]) == (["One", "Two", "Three"], 2)
+    stale = await world.editor.client.put(
+        url, json={"title": "Status", "lines": [], "base_version": 1}
+    )
+    assert stale.status_code == 409
+    assert stale.json()["code"] == "synced_block.version_conflict"
+
+    revisions = (await world.editor.client.get(f"{url}/revisions")).json()
+    assert [revision["lines"] for revision in revisions] == [["One", "Two", "Three"], [SECRET]]
+    restored = await world.editor.client.post(f"{url}/revisions/{revisions[1]['id']}/restore")
+    assert (restored.json()["lines"], restored.json()["version"]) == ([SECRET], 3)
+
+    # In the trash, the original takes the block with it.
+    assert (await world.editor.client.delete(f"/pages/{origin['id']}")).status_code == 204
+    assert (await world.editor.client.get(url)).status_code == 404
+
+
+async def test_a_page_showing_a_synced_block_never_holds_its_content(
+    world: World, api: Api, db: AsyncSession, enabled: None
+) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=10)
+    block = await make(world.editor, origin["id"])
+    host = await create(world.editor, world.general, "Plan", level_rank=0)
+    await settle(host["id"], block["id"])
+
+    stored = await db.scalar(
+        select(Page).where(Page.id == host["id"]).execution_options(populate_existing=True)
+    )
+    await db.refresh(stored, ["content_text", "content_json"])
+    assert SECRET not in stored.content_text
+    assert document.embedded_synced_blocks(stored.content_json) == [uuid.UUID(block["id"])]
+    assert SECRET not in page_content_to_markdown(stored.content_json)
+    mirror = await mirror_of(db, host["id"])
+    assert mirror is None or SECRET not in (mirror.body or "")
+
+    # Shown in: the pages the reader can open.
+    shown_in = (await world.editor.client.get(f"/synced-blocks/{block['id']}")).json()
+    assert [place["title"] for place in shown_in["shown_in"]] == ["Plan"]
+
+    # Agents read and write back only its address.
+    markdown = mcp_content.to_markdown(stored.content_json, {}, {})
+    assert f"syna://synced-block/{block['id']}" in markdown
+    assert SECRET not in markdown
+    back = mcp_content.from_markdown(markdown)
+    assert document.embedded_synced_blocks(back) == document.embedded_synced_blocks(
+        stored.content_json
+    )
+
+    # An export of the workspace holds the host page without the block.
+    archive = await download(world.admin, await build(await request(world.admin, world.acme)))
+    assert SECRET not in archive.read("pages/general/Plan.md").decode()
+
+    # The public of a link gets nothing of it.
+    public_limiter.clear()
+    await allow(world)
+    link = await share(world.editor, host["id"])
+    served = await read(api.client(), link["link"]["token"])
+    assert served.status_code == 200, served.text
+    assert SECRET not in served.text
+    assert "syncedBlock" not in served.text
+    assert block["id"] not in served.text
+    public_limiter.clear()
+
+
+async def test_a_site_shows_a_placeholder_for_a_synced_block(
+    world: World, api: Api, enabled: None
+) -> None:
+    public_limiter.clear()
+    await allow(world)
+    origin = await create(world.editor, world.general, "Launch status", level_rank=0)
+    block = await make(world.editor, origin["id"])
+    home = await create(world.editor, world.general, "Home", level_rank=0)
+    await settle(home["id"], block["id"])
+    await publish_site(world, root_id=home["id"])
+    public = await api.client().get(f"{PUBLIC}/items/{home['id']}")
+    assert public.status_code == 200, public.text
+    assert public.json()["content"]["content"][0]["content"][0]["content"] == [
+        {"type": "siteEmbed"}
+    ]
+    assert SECRET not in public.text
+    assert block["id"] not in public.text
+    public_limiter.clear()
+
+
+async def test_detaching_needs_every_reader_of_the_page_to_read_the_original(
+    world: World, enabled: None
+) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=10)
+    block = await make(world.editor, origin["id"])
+    url = f"/synced-blocks/{block['id']}/detach"
+
+    async def check(page: dict, actor: Actor = world.editor) -> dict:
+        response = await actor.client.get(url, params={"page_id": page["id"]})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    same = await create(world.editor, world.general, "Same level", level_rank=10)
+    assert await check(same) == {"allowed": True, "reason": None}
+    wider = await create(world.editor, world.general, "Everyone", level_rank=0)
+    assert await check(wider) == {"allowed": False, "reason": "audience"}
+
+    public_limiter.clear()
+    await allow(world)
+    await share(world.editor, same["id"])
+    assert await check(same) == {"allowed": False, "reason": "public"}
+    public_limiter.clear()
+
+    # Who cannot read the block learns nothing; who cannot edit the page may not detach.
+    hidden = await world.viewer.client.get(url, params={"page_id": wider["id"]})
+    assert hidden.status_code == 404
+    open_origin = await create(world.editor, world.general, "Open", level_rank=0)
+    open_block = await make(world.editor, open_origin["id"])
+    refused = await world.viewer.client.get(
+        f"/synced-blocks/{open_block['id']}/detach", params={"page_id": wider["id"]}
+    )
+    assert refused.status_code == 403
