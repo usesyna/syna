@@ -558,3 +558,33 @@ async def test_the_approver_is_the_reporter_of_the_issue(world: World, db) -> No
     ).json()
     assert detail["values"][target["assignee_property_id"]] == [str(world.editor.id)]
     assert detail["values"][reporter["id"]] == [str(world.admin.id)]
+
+
+async def test_the_reporter_cannot_be_named_by_its_name_either(world: World, db) -> None:
+    tracker = await make_preset(world.owner, world.general, "issue-tracker")
+    item_id = await meeting(db, world.general)
+    found = await proposals(world.admin, item_id)
+    support = next(i for i in found["items"] if i["text"].startswith("Prepare"))
+    reporter = next(p for p in tracker["properties"] if p["name"] == "Reporter")
+
+    # The id first and the name after it: the later key must not win.
+    created = await approve(
+        world.admin,
+        item_id,
+        tracker["id"],
+        [
+            {
+                "id": support["id"],
+                "title": "Prepare the answer",
+                "values": {
+                    reporter["id"]: [str(world.admin.id)],
+                    "Reporter": [str(world.viewer.id)],
+                },
+            }
+        ],
+    )
+    assert created.status_code == 201, created.text
+    detail = (
+        await world.admin.client.get(f"/database-rows/{created.json()['rows'][0]['id']}")
+    ).json()
+    assert detail["values"][reporter["id"]] == [str(world.admin.id)]

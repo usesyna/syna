@@ -400,7 +400,15 @@ async def approve(
     for approval in payload.items:
         values = dict(approval.values)
         if reporter is not None:
-            # Who approves raises the issue, whoever the meeting gave it to.
+            # Who approves raises the issue, whoever the meeting gave it to: the property is
+            # taken out of the input however it is keyed (by id or by exact name).
+            schema = Schema(database.properties)
+            values = {
+                key: value
+                for key, value in values.items()
+                if (prop := schema.get(key) or schema.by_name(key)) is None
+                or prop.id != reporter.id
+            }
             values[reporter.id] = [str(principal.user_id)]
         row_id = await rows.create_row(
             session,
