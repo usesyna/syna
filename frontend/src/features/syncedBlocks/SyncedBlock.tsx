@@ -160,7 +160,7 @@ export function SyncedBlockView({
         }
       />
     )
-  } else if (!synced.data) {
+  } else if (!synced.data || !synced.isAuthorized) {
     body = (
       <div
         role="status"

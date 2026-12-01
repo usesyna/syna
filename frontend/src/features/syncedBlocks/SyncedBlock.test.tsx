@@ -38,7 +38,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function show(answer: (path: string, method: string) => Response, data?: SyncedBlock) {
+function show(
+  answer: (path: string, method: string) => Response,
+  data?: SyncedBlock,
+  readAt = Date.now(),
+) {
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
     if (url.pathname === '/api/v1/auth/me') return Response.json(ME)
@@ -48,7 +52,7 @@ function show(answer: (path: string, method: string) => Response, data?: SyncedB
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(queryKeys.me, ME)
-  if (data) client.setQueryData(syncedBlockKeys.block(data.id), data)
+  if (data) client.setQueryData(syncedBlockKeys.block(data.id), data, { updatedAt: readAt })
   const editor = { isEditable: true, replaceBlocks: vi.fn(), removeBlocks: vi.fn() }
   render(
     <QueryClientProvider client={client}>
@@ -280,4 +284,17 @@ it('keeps a draft only where it was written, for whoever wrote it', async () => 
   expect(screen.queryByLabelText('Block title')).toBeNull()
   act(() => forSession('me'))
   expect(screen.queryByLabelText('Block title')).toBeNull()
+})
+
+it('shows a content read long ago only once the server confirms it again', async () => {
+  // Read on another page a while ago; access to the original was revoked since.
+  show(
+    () =>
+      Response.json({ detail: 'x', code: 'synced_block.not_found', params: {} }, { status: 404 }),
+    block,
+    Date.now() - 60_000,
+  )
+  expect(screen.queryByText('Status on 20 November')).toBeNull()
+  expect(await screen.findByText('Not available to you')).toBeInTheDocument()
+  expect(screen.queryByText('Status on 20 November')).toBeNull()
 })

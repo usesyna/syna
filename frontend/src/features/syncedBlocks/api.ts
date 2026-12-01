@@ -24,20 +24,28 @@ export function useSyncedBlocksEnabled(): boolean {
   return hasCapability(useInstance().data, 'synced_blocks')
 }
 
+/** How long an answer of the server stands for the reader's access to a synced block. */
+export const SYNCED_FRESH_MS = 20_000
+
 /**
  * The content of a synced block, for a reader of its original page. Anyone else gets a 404,
- * which never changes on a retry. Other pages may change it: it is read again now and then.
+ * which never changes on a retry. Other pages may change it, and the reader may lose access
+ * to the original: it is read again every {@link SYNCED_FRESH_MS}, in a tab in the background
+ * too. An answer older than that is stale: the block shows it only once read again
+ * (`isAuthorized`).
  */
 export function useSyncedBlock(id: string, enabled = true) {
-  return useQuery({
+  const query = useQuery({
     queryKey: syncedBlockKeys.block(id),
     queryFn: () =>
       unwrap(api.GET('/api/v1/synced-blocks/{block_id}', { params: { path: { block_id: id } } })),
     enabled: enabled && Boolean(id),
     retry: (count, error) => failureOf(error) === 'other' && count < 2,
-    refetchInterval: 20_000,
-    staleTime: 5_000,
+    refetchInterval: SYNCED_FRESH_MS,
+    refetchIntervalInBackground: true,
+    staleTime: SYNCED_FRESH_MS,
   })
+  return { ...query, isAuthorized: !query.isStale || query.isFetchedAfterMount }
 }
 
 /** The synced blocks this person can read in a workspace, matching the query. */

@@ -154,6 +154,8 @@ export function useSidebarContents(
       ['sidebar', 'contents'],
       ['favourites'],
       notificationKeys.counts,
+      // Synced blocks are read through their original page: none is shown again unchecked.
+      ['synced-blocks'],
     ])
       void client.resetQueries({ queryKey })
     forgetBriefingSummaries(client)
