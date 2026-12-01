@@ -450,7 +450,7 @@
       "channelMissing": "This channel is gone or out of your reach. Choose another one.",
       "approvalDestination": "A digest that waits for approval goes to a page that exists or to a channel.",
       "approverMember": "The approver must be a member of this workspace.",
-      "approverAccess": "The approver must be able to edit the page, or read the channel. Choose someone else."
+      "approverAccess": "The approver must be an editor of the page, or of the channel’s project and read the channel. Choose someone else."
     },
     "trigger": {
       "label": "What starts the rule",

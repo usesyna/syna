@@ -450,7 +450,7 @@
       "channelMissing": "Questo canale non c'è più o non è alla tua portata. Scegline un altro.",
       "approvalDestination": "Un riepilogo che attende l'approvazione va in una pagina che esiste o in un canale.",
       "approverMember": "Chi approva deve essere membro di questo spazio.",
-      "approverAccess": "Chi approva deve poter modificare la pagina, o leggere il canale. Scegli un'altra persona."
+      "approverAccess": "Chi approva deve poter modificare la pagina, oppure il progetto del canale e leggere il canale. Scegli un'altra persona."
     },
     "trigger": {
       "label": "Cosa fa partire la regola",
