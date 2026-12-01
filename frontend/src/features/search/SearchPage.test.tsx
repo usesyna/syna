@@ -11,10 +11,12 @@ vi.mock('@/api/hooks', () => ({
   isAdminRole: (role: string) => role === 'admin' || role === 'owner',
   useWorkspaces: () => [{ id: 'w1' }],
 }))
+const workspaceCrumb = vi.hoisted(() => vi.fn())
 vi.mock('@/features/shell/WorkspaceContext', async () => ({
   ShellPageContext: (await import('react')).createContext(null),
   useCurrentWorkspace: () => ({ id: 'w1', slug: 'acme', name: 'Acme', role: 'member' }),
   usePageTitle: () => {},
+  useWorkspaceCrumb: workspaceCrumb,
 }))
 vi.mock('@/features/shell/workspaceLabel', () => ({
   useWorkspaceLabel: () => (workspace: { name: string }) => workspace.name,
@@ -101,11 +103,11 @@ describe('search page operators', () => {
     input.focus()
     typeAt(input, 'okta kind:', 10)
     const offered = screen.getByRole('list', { name: 'Complete the filter' })
-    expect(within(offered).getAllByRole('button').map((chip) => chip.textContent)).toEqual([
-      'kind:page',
-      'kind:source',
-      'kind:fact',
-    ])
+    expect(
+      within(offered)
+        .getAllByRole('button')
+        .map((chip) => chip.textContent),
+    ).toEqual(['kind:page', 'kind:source', 'kind:fact'])
     typeAt(input, 'okta kind:f', 11)
     fireEvent.click(within(offered).getByRole('button', { name: 'kind:fact' }))
     expect(url().get('kind')).toBe('fact')
@@ -292,6 +294,17 @@ describe('where the search looks', () => {
       renderPage('/search?q=okta', allWorkspaces)
       expect(url().get(name)).toBe(value)
       expect(url().get('q')).toBe('okta')
+    },
+  )
+
+  it.each([
+    ['?q=okta&scope=all', false],
+    ['?q=okta&workspace=w1', true],
+  ] as const)(
+    'names the workspace in the breadcrumb only when it is searched (%s)',
+    (search, shown) => {
+      renderPage(`/search${search}`)
+      expect(workspaceCrumb).toHaveBeenLastCalledWith(shown)
     },
   )
 

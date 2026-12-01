@@ -42,6 +42,7 @@ import {
   ShellPageContext,
   useCurrentWorkspace,
   usePageTitle,
+  useWorkspaceCrumb,
 } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
@@ -195,6 +196,8 @@ export function SearchPage() {
     label: scopeLabel,
     allByDefault,
   } = useSearchScope(state, workspace)
+  // The workspace of the address leads the breadcrumb only while the search looks there.
+  useWorkspaceCrumb(scope !== null && scope.kind !== 'all' && scope.workspace.id === workspace.id)
   // The default goes into the address: a copied link searches the same place, whatever the
   // sidebar of whoever opens it shows.
   const unqualified = !state.all && !state.workspace && !state.project

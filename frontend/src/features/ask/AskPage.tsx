@@ -34,6 +34,7 @@ import {
   TopBarSlot,
   useCurrentWorkspace,
   usePageTitle,
+  useWorkspaceCrumb,
 } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { NARROW_SCREEN, PHONE, useMediaQuery } from '@/lib/useMediaQuery'
@@ -135,6 +136,8 @@ export function AskPage() {
   )
   const scope = (conversationId ? saved : pin ? pinned : addressScope) ?? fallback
   const scopeLocked = Boolean(conversationId) || pin !== null
+  // The workspace of the address leads the breadcrumb only while the question is asked there.
+  useWorkspaceCrumb(!scopeUnknown && scope.kind !== 'all' && scope.workspace.id === workspace.id)
   // The workspace the question is asked in: its models, rules and admins, wherever this page is.
   const home = savedUnknown
     ? (savedWorkspace ?? workspace)

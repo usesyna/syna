@@ -28,6 +28,8 @@ export interface ShellPageValue {
   workspace: Workspace
   /** Sets the breadcrumb and the document title. Ancestors first. */
   setTitle: (crumbs: (string | Crumb)[]) => void
+  /** Whether the breadcrumb starts with the workspace of the address. */
+  setWorkspaceCrumb?: (shown: boolean) => void
   topBarSlots: TopBarSlots
   openGallery?: OpenGallery
 }
@@ -63,6 +65,18 @@ export function usePageTitle(...crumbs: (string | Crumb)[]): void {
   useEffect(() => {
     setTitle?.(JSON.parse(key) as (string | Crumb)[])
   }, [setTitle, key])
+}
+
+/**
+ * Leaves the workspace of the address out of the breadcrumb while the page is not about it,
+ * such as a search of every workspace.
+ */
+export function useWorkspaceCrumb(shown: boolean): void {
+  const setWorkspaceCrumb = useContext(ShellPageContext)?.setWorkspaceCrumb
+  useEffect(() => {
+    setWorkspaceCrumb?.(shown)
+    return () => setWorkspaceCrumb?.(true)
+  }, [setWorkspaceCrumb, shown])
 }
 
 /** Renders the controls of the current page into a place of the top bar. */

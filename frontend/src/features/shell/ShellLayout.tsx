@@ -155,6 +155,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [creatingProject, setCreatingProject] = useState(false)
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
+  const [workspaceCrumb, setWorkspaceCrumb] = useState(true)
   const [backSlot, setBackSlot] = useState<HTMLElement | null>(null)
   const [levelSlot, setLevelSlot] = useState<HTMLElement | null>(null)
   const [presenceSlot, setPresenceSlot] = useState<HTMLElement | null>(null)
@@ -283,6 +284,7 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
         ? {
             workspace,
             setTitle,
+            setWorkspaceCrumb,
             topBarSlots,
             allWorkspaces: !solo,
             requestCreate: setDestination,
@@ -722,7 +724,8 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
             topBar={
               <TopBar
                 workspaceControl={
-                  controlWorkspace && (
+                  controlWorkspace &&
+                  workspaceCrumb && (
                     <button
                       title={ts('solo', { name: label(controlWorkspace) })}
                       aria-label={ts('solo', { name: label(controlWorkspace) })}
