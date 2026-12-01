@@ -1034,6 +1034,7 @@ async def attempt(delivery_id: uuid.UUID) -> None:
             return
         code, error = await _send(webhook, delivery, delivery.payload)
         # Attempts of the same webhook settle one at a time: the run of failures is counted right.
+        # Without ``read`` this is FOR NO KEY UPDATE, which conflicts with itself.
         await session.refresh(webhook, with_for_update={"key_share": True})
         await _settle(session, webhook, delivery, code, error)
         await session.commit()
