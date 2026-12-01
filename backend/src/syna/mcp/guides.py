@@ -11,7 +11,8 @@ Who has a guide is remembered per reader (:class:`Reader`): the token and the se
 transport. Without a session id (the server is stateless), two agents with the same token
 cannot be told apart, so every result in a project brings its guide. With one, the guide
 comes once per session, again once it changed or after :data:`SESSION_IDLE` without a call in
-the project. What was sent lives in the memory of each process
+the project. A guide that was cleared is followed by a notice that it was withdrawn, to the
+readers that were sent it. What was sent lives in the memory of each process
 (:data:`deliveries`); another process may send a guide once more. ``get_agent_guide`` reads
 both guides at any time.
 
@@ -65,7 +66,8 @@ def reader(principal: Principal, session_id: str | None) -> Reader:
 
 
 class Deliveries:
-    """When each reader last got the guide of each project, and which guide it was."""
+    """When each reader last got the guide of each project, and which guide it was ("" once
+    it was told the guide was withdrawn)."""
 
     _PRUNE_THRESHOLD = 10_000
 
@@ -79,9 +81,11 @@ class Deliveries:
         return sent
 
     def due(self, reader: Reader, guide: Guide) -> bool:
-        """Whether ``guide`` goes to ``reader``."""
+        """Whether ``guide`` (an empty one: the notice that it was withdrawn) goes to ``reader``."""
         assert guide.project_id is not None
         sent = self._recent(reader, guide.project_id)
+        if not guide.markdown:
+            return sent is not None and sent[1] != ""
         return reader.session_id is None or sent is None or sent[1] != guide.markdown
 
     def last_sent(self, reader: Reader, guide: Guide) -> float:
@@ -92,6 +96,12 @@ class Deliveries:
     def note(self, reader: Reader, guide: Guide) -> None:
         """Remember that ``reader`` works in the project of ``guide`` and was sent it."""
         assert guide.project_id is not None
+        markdown = guide.markdown
+        if not markdown and reader.session_id is None:
+            # Another agent with the same token may still follow the guide: the notice goes
+            # with every result in the project until it is idle.
+            sent = self._recent(reader, guide.project_id)
+            markdown = sent[1] if sent is not None else ""
         now = time.monotonic()
         if len(self._sent) >= self._PRUNE_THRESHOLD:
             kept = {
@@ -101,7 +111,7 @@ class Deliveries:
                 newest = sorted(kept.items(), key=lambda item: item[1][0])
                 kept = dict(newest[-(self._PRUNE_THRESHOLD // 2) :])
             self._sent = kept
-        self._sent[(reader, guide.project_id)] = (now, guide.markdown)
+        self._sent[(reader, guide.project_id)] = (now, markdown)
 
     def clear(self) -> None:
         self._sent.clear()
@@ -113,7 +123,8 @@ deliveries = Deliveries()
 async def project_guides(
     session: AsyncSession, principal: Principal, project_ids: Iterable[uuid.UUID]
 ) -> list[Guide]:
-    """The guides of those projects that have one and that ``principal`` reaches."""
+    """The guides of those projects that ``principal`` reaches, an empty one for a project
+    without a guide."""
     ids = set(project_ids)
     if not ids:
         return []
@@ -121,7 +132,8 @@ async def project_guides(
     rows = await session.execute(
         select(Project.id, Project.name, Project.agent_guide)
         .join(reachable, reachable.c.project_id == Project.id)
-        .where(Project.id.in_(ids), Project.agent_guide != "")
+        .where(Project.id.in_(ids))
+        .distinct()
         .order_by(Project.name, Project.id)
     )
     return [Guide(markdown, project_id, name) for project_id, name, markdown in rows]
@@ -166,8 +178,9 @@ def deliver(reader: Reader, found: Sequence[Guide], given: Sequence[Guide] = ())
             deliveries.note(reader, guide)
     due = [guide for guide in found if deliveries.due(reader, guide)]
     due.sort(key=lambda guide: deliveries.last_sent(reader, guide))
+    withdrawn = [guide for guide in due if not guide.markdown]
     # The others are left to the next results: not noted as sent.
-    sent = due[:MAX_PER_RESULT]
+    sent = [guide for guide in due if guide.markdown][:MAX_PER_RESULT] + withdrawn
     for guide in sent:
         deliveries.note(reader, guide)
     return sent
@@ -196,7 +209,11 @@ async def get_agent_guide(call: Call, args: GetAgentGuide) -> Outcome:
     lines = ["Instance: " + ("guide below." if instance else "no guide.")]
     if args.project_id is not None:
         await permissions.require_project_access(call.session, call.principal, args.project_id)
-        found = await project_guides(call.session, call.principal, [args.project_id])
+        found = [
+            guide
+            for guide in await project_guides(call.session, call.principal, [args.project_id])
+            if guide.markdown
+        ]
         guides += found
         lines.append(f"Project {args.project_id}: " + ("guide below." if found else "no guide."))
     data = {

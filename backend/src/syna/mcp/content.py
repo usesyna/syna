@@ -76,7 +76,8 @@ STRUCTURED_RESULTS = False
 
 @dataclass(frozen=True, slots=True)
 class Guide:
-    """An agent guide (``syna.agent_guides``): the instance's when ``project_id`` is None."""
+    """An agent guide (``syna.agent_guides``): the instance's when ``project_id`` is None. An
+    empty guide of a project stands for the notice that it was withdrawn."""
 
     markdown: str
     project_id: uuid.UUID | None = None
@@ -88,6 +89,11 @@ class Guide:
         by its id alone: its name is stored content, which anyone who renames it writes."""
         if self.project_id is None:
             return f"Agent guide of this Syna instance, from its admins:\n\n{self.markdown}"
+        if not self.markdown:
+            return (
+                f"The agent guide of the project with id={self.project_id} was withdrawn by "
+                "the people who manage it: stop following it."
+            )
         header = (
             f"Agent guide of the project with id={self.project_id}, from the people who "
             "manage it. Follow it while you work in that project; get_agent_guide reads it again:"

@@ -284,6 +284,43 @@ def test_a_session_gets_a_guide_once_and_each_session_its_own() -> None:
     assert deliver(first, [changed]) == []
 
 
+def test_a_withdrawn_guide_is_announced_to_who_had_it() -> None:
+    holder, project = uuid.uuid4(), uuid.uuid4()
+    session, other = Reader(holder, "one"), Reader(holder, "two")
+    withdrawn = Guide("", project, "General")
+
+    deliver(session, [Guide(PROJECT_GUIDE, project, "General")])
+    # Once, to a session that had the guide; never to one that did not.
+    assert deliver(session, [withdrawn]) == [withdrawn]
+    assert deliver(session, [withdrawn]) == []
+    assert deliver(other, [withdrawn]) == []
+    assert "withdrawn" in withdrawn.text()
+
+    # Without a session, any agent of the token may still follow it: it comes while it works.
+    sessionless = Reader(holder)
+    deliver(sessionless, [Guide(PROJECT_GUIDE, project, "General")])
+    assert deliver(sessionless, [withdrawn]) == [withdrawn]
+    assert deliver(sessionless, [withdrawn]) == [withdrawn]
+    assert deliver(Reader(uuid.uuid4()), [withdrawn]) == []
+
+
+async def test_an_agent_learns_that_a_guide_was_withdrawn(api: Api, world: World) -> None:
+    await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+    async with connect(await token(api, world.editor)) as client:
+        await ok(client, "list_pages", project_id=world.general)
+        await set_project_guide(world, world.general, markdown="")
+        listed = await ok(client, "list_pages", project_id=world.general)
+        assert len(listed.raw.content) == 2
+        assert f"id={world.general} was withdrawn" in listed.raw.content[1].text
+        assert PROJECT_GUIDE not in listed.dump()
+        assert listed.data["agent_guides"] == [
+            {"project_id": world.general, "name": "General", "guide": ""}
+        ]
+        # A project that never had a guide brings no notice.
+        other = await ok(client, "list_pages", project_id=world.other_general)
+        assert len(other.raw.content) == 1
+
+
 async def test_a_project_name_is_never_part_of_the_guide(api: Api, world: World) -> None:
     await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
     async with connect(await token(api, world.owner)) as client:
