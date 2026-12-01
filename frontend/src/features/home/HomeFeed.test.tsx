@@ -779,6 +779,11 @@ it('writes the summary when first opened, citing only what the briefing lists', 
       if (!url.pathname.endsWith('/me/home/briefing/summary')) return undefined
       if (request.method === 'GET') return Response.json({ state: 'available', sentences: [] })
       written.push(url.searchParams.get('language') ?? '')
+      // Today and what is due are the server's to read, in the zone Home uses.
+      expect(url.searchParams.get('time_zone')).toBe(
+        Intl.DateTimeFormat().resolvedOptions().timeZone,
+      )
+      expect(url.searchParams.has('day')).toBe(false)
       return Response.json({
         state: 'ready',
         sentences: [
