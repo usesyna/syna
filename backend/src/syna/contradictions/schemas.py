@@ -96,6 +96,6 @@ class ContradictionResolve(BaseModel):
     )
     winner_id: uuid.UUID | None = Field(default=None, description="Keep and supersede.")
     effective_on: date | None = Field(default=None, description="Supersede.")
-    first_context: Context | None = Field(default=None, description="Both.")
-    second_context: Context | None = Field(default=None, description="Both.")
+    first_context: Context | None = Field(default=None, description="Both: required.")
+    second_context: Context | None = Field(default=None, description="Both: required.")
     merged_text: Body | None = Field(default=None, description="Merge.")

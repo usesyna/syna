@@ -56,6 +56,42 @@ const pair = {
   can_resolve: true,
 }
 
+function renderPage(entry = '/') {
+  const workspace = { id: 'workspace', slug: 'workspace', kind: 'personal' } as Workspace
+  render(
+    <MemoryRouter initialEntries={[entry]}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <ShellPageContext.Provider
+          value={{
+            workspace,
+            setTitle: () => {},
+            topBarSlots: { level: null, presence: null, actions: null },
+          }}
+        >
+          <TooltipProvider>
+            <ContradictionsPage />
+          </TooltipProvider>
+        </ShellPageContext.Provider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+}
+
+/** The requests every render makes, then ``handle`` for the rest. */
+function stubApi(handle: (request: Request, pathname: string) => Promise<Response> | Response) {
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const { pathname } = new URL(request.url)
+    if (pathname === '/api/v1/workspaces/workspace/projects') {
+      return Response.json([{ id: 'project', name: 'Sales', role: 'editor' }])
+    }
+    if (pathname === '/api/v1/workspaces/workspace/members') return Response.json([])
+    if (pathname === '/api/v1/memory/contradictions/count') return Response.json({ count: 1 })
+    return handle(request, pathname)
+  })
+}
+
 it('shows both facts side by side and saves a supersession with its date', async () => {
   await i18n.changeLanguage('en')
   const decisions: unknown[] = []
@@ -77,24 +113,7 @@ it('shows both facts side by side and saves a supersession with its date', async
     }
     throw new Error(`Unexpected request: ${pathname}`)
   })
-  const workspace = { id: 'workspace', slug: 'workspace', kind: 'personal' } as Workspace
-  render(
-    <MemoryRouter>
-      <QueryClientProvider client={new QueryClient()}>
-        <ShellPageContext.Provider
-          value={{
-            workspace,
-            setTitle: () => {},
-            topBarSlots: { level: null, presence: null, actions: null },
-          }}
-        >
-          <TooltipProvider>
-            <ContradictionsPage />
-          </TooltipProvider>
-        </ShellPageContext.Provider>
-      </QueryClientProvider>
-    </MemoryRouter>,
-  )
+  renderPage()
 
   expect(await screen.findByRole('heading', { name: 'Two facts disagree' })).toBeVisible()
   expect(screen.getByText('The payment terms differ.')).toBeVisible()
@@ -116,6 +135,45 @@ it('shows both facts side by side and saves a supersession with its date', async
       revisions: ['r30', 'r60'],
       winner_id: 'sixty',
       effective_on: '2026-12-01',
+    },
+  ])
+})
+
+it('keeps both facts only with the context in which each holds', async () => {
+  await i18n.changeLanguage('en')
+  const decisions: unknown[] = []
+  stubApi(async (request, pathname) => {
+    if (pathname === '/api/v1/memory/contradictions') {
+      return Response.json({ items: decisions.length ? [] : [pair], next_cursor: null })
+    }
+    if (pathname === '/api/v1/memory/contradictions/pair/resolve') {
+      decisions.push(await request.json())
+      return Response.json({ ...pair, status: 'resolved', resolution: 'both' })
+    }
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  renderPage()
+
+  fireEvent.click(await screen.findByRole('button', { name: /keep both/i }))
+  const save = screen.getByRole('button', { name: /save decision/i })
+  fireEvent.change(screen.getByLabelText('When fact 1 holds'), {
+    target: { value: 'Invoices until November' },
+  })
+  expect(save).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('When fact 2 holds'), { target: { value: '   ' } })
+  expect(save).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('When fact 2 holds'), {
+    target: { value: 'Invoices from December' },
+  })
+  fireEvent.click(save)
+
+  expect(await screen.findByRole('heading', { name: "You're all caught up" })).toBeVisible()
+  expect(decisions).toEqual([
+    {
+      resolution: 'both',
+      revisions: ['r30', 'r60'],
+      first_context: 'Invoices until November',
+      second_context: 'Invoices from December',
     },
   ])
 })

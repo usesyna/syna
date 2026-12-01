@@ -353,6 +353,12 @@ async def test_ask_names_an_open_contradiction_and_a_supersession(
 async def test_both_gives_ask_the_context_of_each_fact(world: World, fake: FakeChat) -> None:
     await pair(world, level_rank=0)
     [found] = await listed(world.owner)
+    for blank in ({"first_context": "invoices issued until November"}, {"second_context": " "}):
+        response = await world.owner.client.post(
+            f"/memory/contradictions/{found['id']}/resolve",
+            json={"resolution": "both", "revisions": revisions(found), **blank},
+        )
+        assert response.status_code == 422, response.text
     await resolve(
         world.owner,
         found["id"],

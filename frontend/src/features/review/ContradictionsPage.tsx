@@ -394,7 +394,13 @@ function DecisionForm({
   const [revisions] = useState(() => pair.facts.map((fact) => fact.item.review_revision ?? ''))
 
   const ready =
-    action === 'supersede' ? Boolean(date) : action === 'merge' ? Boolean(merged.trim()) : true
+    action === 'supersede'
+      ? Boolean(date)
+      : action === 'merge'
+        ? Boolean(merged.trim())
+        : action === 'both'
+          ? contexts.every((value) => value.trim())
+          : true
 
   async function submit(event?: FormEvent) {
     event?.preventDefault()
@@ -403,8 +409,8 @@ function DecisionForm({
     if (action === 'keep' || action === 'supersede') decision.winner_id = winner
     if (action === 'supersede') decision.effective_on = date
     if (action === 'both') {
-      decision.first_context = contexts[0]!.trim() || null
-      decision.second_context = contexts[1]!.trim() || null
+      decision.first_context = contexts[0]!.trim()
+      decision.second_context = contexts[1]!.trim()
     }
     if (action === 'merge') decision.merged_text = merged.trim()
     setPending(true)
@@ -501,6 +507,8 @@ function DecisionForm({
               {t('contradictions.form.context', { number: index + 1 })}
               <Textarea
                 rows={2}
+                required
+                autoFocus={index === 0}
                 maxLength={800}
                 value={contexts[index]}
                 onChange={(event) =>

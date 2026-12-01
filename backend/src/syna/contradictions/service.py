@@ -508,6 +508,9 @@ async def resolve(
         raise ApiError(422, "contradiction.winner", "Choose one of the two facts.")
     if resolution is Resolution.SUPERSEDE and decision.effective_on is None:
         raise ApiError(422, "contradiction.date", "Say from when the chosen fact applies.")
+    contexts = [_clean(decision.contexts.get(fact.id)) for fact in (first, second)]
+    if resolution is Resolution.BOTH and not all(contexts):
+        raise ApiError(422, "contradiction.contexts", "Say when each of the two facts holds.")
     merged_text = (decision.merged_text or "").strip()
     if resolution is Resolution.MERGE and not merged_text:
         raise ApiError(422, "contradiction.merged_text", "Write the fact that replaces both.")
@@ -540,8 +543,7 @@ async def resolve(
     row.winner_id = winner.id if winner and resolution is not Resolution.MERGE else None
     row.effective_on = decision.effective_on if resolution is Resolution.SUPERSEDE else None
     if resolution is Resolution.BOTH:
-        row.first_context = _clean(decision.contexts.get(first.id))
-        row.second_context = _clean(decision.contexts.get(second.id))
+        row.first_context, row.second_context = contexts
     row.merged_id = merged.id if merged else None
     row.decided_by_id = principal.user_id
     row.decided_at = datetime.now(UTC)

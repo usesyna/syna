@@ -128,7 +128,7 @@
     "help": {
       "keep": "Answers will use the fact you choose. The other one is set aside and stays in its sources and in the history.",
       "supersede": "The fact you choose applies from the date you give. The other stays in the history and in the pages that cite it.",
-      "both": "Say when each fact holds, so answers can tell the two cases apart. You can leave them empty when the facts are about different things.",
+      "both": "Say when each fact holds, so answers can tell the two cases apart.",
       "merge": "Write the fact to keep. It keeps the sources of both, and the two original texts stay in the history."
     },
     "form": {

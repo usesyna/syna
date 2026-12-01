@@ -128,7 +128,7 @@
     "help": {
       "keep": "Il fatto scelto sarà quello usato nelle risposte. L’altro resterà nelle fonti e nello storico come scartato da questa revisione.",
       "supersede": "Il fatto scelto varrà dalla data indicata. L’altro rimarrà nello storico e nelle pagine che lo citano.",
-      "both": "Indica quando vale ciascun fatto, così le risposte distinguono i due casi. Puoi lasciarli vuoti se i fatti parlano di cose diverse.",
+      "both": "Indica quando vale ciascun fatto, così le risposte distinguono i due casi.",
       "merge": "Scrivi il fatto da tenere. Conserverà le fonti di entrambi e i due testi originali resteranno nello storico."
     },
     "form": {
