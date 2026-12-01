@@ -98,11 +98,13 @@ def check_flow(
 async def complete(
     session: AsyncSession, user_id: uuid.UUID, flow: dict[str, Any], code: str
 ) -> GoogleAccount:
-    """Exchange the code and store the grant, which must hold every scope asked for."""
+    """Exchange the code and store the grant, which must hold every scope asked for, those
+    naming the account included."""
     grant = await oauth.exchange_code(
         code=code, redirect_uri=redirect_uri(), verifier=str(flow["verifier"])
     )
-    if not set(flow.get("scopes") or ()) <= set(grant.scopes):
+    requested = oauth.scope_set([*oauth.IDENTITY_SCOPES, *(flow.get("scopes") or ())])
+    if not requested <= oauth.scope_set(grant.scopes):
         await oauth.revoke(grant.refresh_token)
         raise GoogleError(
             "google.scope_denied", "Allow every permission Google asks about to connect"

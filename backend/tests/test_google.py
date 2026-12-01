@@ -28,6 +28,7 @@ CLIENT_ID = "syna-test.apps.googleusercontent.com"
 CLIENT_SECRET = "google-client-secret"
 REDIRECT_URI = "http://localhost:5180/api/v1/google/callback"
 MEET_LINK = "https://meet.google.com/abc-mnop-xyz"
+EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email"
 
 
 class FakeGoogle:
@@ -63,11 +64,9 @@ class FakeGoogle:
         assert query["access_type"] == "offline"
         assert query["prompt"] == "consent"
         assert query["scope"].split() == ["openid", "email", meet.SCOPE]
-        granted = [
-            "openid",
-            "https://www.googleapis.com/auth/userinfo.email",
-            *(scope for scope in query["scope"].split()[2:] if scope not in drop),
-        ]
+        # Google answers ``email`` with its full address.
+        asked = [EMAIL_SCOPE if scope == "email" else scope for scope in query["scope"].split()]
+        granted = [scope for scope in asked if scope not in drop]
         code = secrets.token_urlsafe(12)
         self.grants[code] = {
             "challenge": query["code_challenge"],
@@ -304,8 +303,11 @@ async def test_refusing_at_google_connects_nothing(world: World, google: FakeGoo
     assert (await account_of(world.editor))["connected"] is False
 
 
-async def test_every_scope_asked_for_must_be_granted(world: World, google: FakeGoogle) -> None:
-    assert await connect(world.editor, google, drop=(meet.SCOPE,)) == {
+@pytest.mark.parametrize("missing", ["openid", EMAIL_SCOPE, meet.SCOPE])
+async def test_every_scope_asked_for_must_be_granted(
+    world: World, google: FakeGoogle, missing: str
+) -> None:
+    assert await connect(world.editor, google, drop=(missing,)) == {
         "google_error": "google.scope_denied"
     }
     assert (await account_of(world.editor))["connected"] is False

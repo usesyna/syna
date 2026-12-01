@@ -23,6 +23,11 @@ REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 ISSUERS = ("https://accounts.google.com", "accounts.google.com")
 # What names the account in Syna: its id and its address. Features add their own scopes.
 IDENTITY_SCOPES = ("openid", "email")
+# Short names Google answers with their full address in the scopes it granted.
+_SCOPE_ALIASES = {
+    "email": "https://www.googleapis.com/auth/userinfo.email",
+    "profile": "https://www.googleapis.com/auth/userinfo.profile",
+}
 TIMEOUT = 10
 
 # Replaced in tests by an httpx mock transport.
@@ -54,6 +59,11 @@ def client() -> httpx.AsyncClient:
         follow_redirects=False,
         trust_env=False,
     )
+
+
+def scope_set(scopes: list[str] | tuple[str, ...]) -> frozenset[str]:
+    """Scopes compared by what they allow, whichever name Google used for them."""
+    return frozenset(_SCOPE_ALIASES.get(scope, scope) for scope in scopes)
 
 
 def _unreachable() -> GoogleError:
