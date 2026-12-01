@@ -320,5 +320,22 @@
       "removing": "Questa connessione è in corso di rimozione insieme alle sue importazioni."
     },
     "continue": "Continua"
+  },
+  "actions": {
+    "title": "Action items",
+    "create": "Crea issue",
+    "created": "Issue creata",
+    "done": "Fatta durante la riunione",
+    "open": "Aperta",
+    "notMember": "non è un membro",
+    "dialogTitle": "Crea issue dalla riunione",
+    "tracker": "Tracker di destinazione",
+    "assignee": "Assegnatario",
+    "unassigned": "Non assegnata",
+    "unmatched": "{{name}} non corrisponde a un membro.",
+    "due": "Scadenza",
+    "type": "Tipo",
+    "visibility": "L'issue cita la riunione e non può essere letta da più persone della riunione stessa. Livello della riunione: {{level}}.",
+    "createdToast": "Issue {{name}} creata"
   }
 }

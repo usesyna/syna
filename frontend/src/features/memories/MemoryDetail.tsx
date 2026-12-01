@@ -58,6 +58,7 @@ import { useShortcuts } from './keys'
 import { FactContradictions } from './FactContradictions'
 import { LevelDialog } from './LevelDialog'
 import { Markdown } from './Markdown'
+import { MeetingBody } from './MeetingBody'
 import { ItemIcon, ItemLevel, TrustMark, useSourceName, useTypeName } from './marks'
 import { NoteDialog } from './NoteDialog'
 import { ReportDialog } from './ReportDialog'
@@ -139,6 +140,7 @@ function DetailBody({
 
   const isNote = item.kind === 'source' && item.source_type === 'manual'
   const isFile = isFileItem(item)
+  const isMeeting = item.kind === 'source' && item.item_type === 'transcript'
   const trashed = Boolean(item.trashed_at)
   const source = sourceInfo(item.source_type)
   const sourceLabel = sourceName(item.source_type)
@@ -424,7 +426,9 @@ function DetailBody({
             ) : null}
             {/* The memory's own words are read on paper, even inside the glass panel. */}
             <div className={cn(variant === 'panel' && 'paper rounded-lg px-4 py-3')}>
-              {item.body_format === 'markdown' ? (
+              {isMeeting && !trashed ? (
+                <MeetingBody item={item} />
+              ) : item.body_format === 'markdown' ? (
                 <Markdown>{item.body}</Markdown>
               ) : (
                 <p className="text-md leading-relaxed whitespace-pre-wrap">{item.body}</p>

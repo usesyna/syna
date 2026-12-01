@@ -320,5 +320,22 @@
       "removing": "This connection is being removed with its imports."
     },
     "continue": "Continue"
+  },
+  "actions": {
+    "title": "Action items",
+    "create": "Create issue",
+    "created": "Issue created",
+    "done": "Done in the meeting",
+    "open": "Open",
+    "notMember": "not a member",
+    "dialogTitle": "Create issue from the meeting",
+    "tracker": "Tracker",
+    "assignee": "Assignee",
+    "unassigned": "Unassigned",
+    "unmatched": "{{name}} is not a member of this workspace.",
+    "due": "Due date",
+    "type": "Type",
+    "visibility": "The issue cites the meeting and is never more widely readable than it. Meeting level: {{level}}.",
+    "createdToast": "Issue {{name}} created"
   }
 }
