@@ -1,7 +1,9 @@
-import { AtSign, FolderInput, ListChecks, ShieldCheck } from 'lucide-react'
+import { AtSign, FolderInput, GitCompareArrows, ListChecks, ShieldCheck } from 'lucide-react'
 import { memo, useContext, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
+import { useWorkspaces } from '@/api/hooks'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Avatar } from '@/components/ui/Avatar'
@@ -17,6 +19,9 @@ import { useShortcuts } from '@/features/memories/keys'
 import { useMemoryItem } from '@/features/memories/api'
 import { projectActivityEdited } from '@/features/projects/activityEvents'
 import { kindOf } from '@/features/notifications/kinds'
+import { ContradictionPreview } from '@/features/review/ContradictionPreview'
+import { statement, useContradictions } from '@/features/review/contradictions'
+import type { Contradiction } from '@/features/review/contradictions'
 import {
   ShellPageContext,
   TopBarSlot,
@@ -109,6 +114,18 @@ function Queue({
     for (const kind of ['all', ...kinds] as const) totals[kind] += fields[kind]
   }
   const [selection, setSelection] = useState<string | null>(null)
+  const [pairId, setPairId] = useState<string | null>(null)
+  const workspaces = useWorkspaces()
+  const showsPairs = tab === 'all' || tab === 'review'
+  const pairQuery = useContradictions(
+    shell.allWorkspaces ? undefined : workspace.id,
+    undefined,
+    'open',
+    showsPairs,
+  )
+  const pairs = showsPairs ? (pairQuery.data?.pages[0]?.items ?? []) : []
+  totals.all += pairs.length
+  totals.review += pairs.length
   const list = useRef<HTMLDivElement>(null)
   const actions = useInboxActions(hide)
   const { grouped, ordered } = useMemo(() => {
@@ -126,7 +143,8 @@ function Queue({
     )
     return { grouped, ordered: grouped.flat() }
   }, [items, groupBy, label, language])
-  const current = ordered.find((i) => i.id === selection) ?? ordered[0]
+  const pair = pairs.find((item) => item.id === pairId) ?? (ordered.length ? undefined : pairs[0])
+  const current = pair ? undefined : (ordered.find((i) => i.id === selection) ?? ordered[0])
   const review = current?.kind === 'review' ? current : undefined
   const factQuery = useMemoryItem(review?.id, review?.fact.updated_at)
   const fact = factQuery.data
@@ -191,6 +209,15 @@ function Queue({
     if (notice.kind === 'message_reminder') return sentence
     return [notice.actor ?? noticeText('someone'), sentence].join(' ')
   }
+  const pairSlug = pair && workspaces.find((item) => item.id === pair.workspace_id)?.slug
+  const pairDetail = pair && pairSlug && (
+    <ContradictionPreview
+      key={pair.id}
+      pair={pair}
+      workspaceSlug={pairSlug}
+      personal={workspaces.find((item) => item.id === pair.workspace_id)?.kind === 'personal'}
+    />
+  )
   const detail = current && (
     <Detail
       key={current.id}
@@ -272,6 +299,7 @@ function Queue({
                 onClick={() => {
                   setTab(kind)
                   setSelection(null)
+                  setPairId(null)
                 }}
                 className={cn(
                   'flex shrink-0 items-center gap-1 border-b-2 border-transparent px-1 py-2 text-xs text-fg-muted hover:text-fg focus-visible:shadow-focus',
@@ -291,6 +319,14 @@ function Queue({
             </div>
           )}
           {loading && <ListLoading className="px-6" />}
+          {pairs.length > 0 && (
+            <PairSection
+              pairs={pairs}
+              selected={pair?.id}
+              onSelect={(id) => setPairId(id)}
+              detail={phone ? pairDetail : undefined}
+            />
+          )}
           {grouped.map((group) => {
             const first = group[0]!
             const Icon = icons[first.kind]
@@ -320,7 +356,10 @@ function Queue({
                         item={item}
                         title={title(item)}
                         selected={current?.id === item.id}
-                        onSelect={setSelection}
+                        onSelect={(id) => {
+                          setPairId(null)
+                          setSelection(id)
+                        }}
                       />
                       {phone && current?.id === item.id && detail}
                     </li>
@@ -329,13 +368,13 @@ function Queue({
               </section>
             )
           })}
-          {phone && !loading && !current && (
+          {phone && !loading && !current && !pair && (
             <EmptyState title={t('caughtUp')} description={t('empty')} className="p-6" />
           )}
         </div>
         {!phone && (
           <div className="min-w-0 overflow-y-auto">
-            {detail ??
+            {(pair ? pairDetail : detail) ??
               (!loading && (
                 <EmptyState title={t('caughtUp')} description={t('empty')} className="p-8" />
               ))}
@@ -344,6 +383,59 @@ function Queue({
       </div>
       <FileDialog capture={actions.filing} onClose={actions.closeFile} />
     </>
+  )
+}
+
+/** Facts that disagree, above the rest of the review queue: each opens a preview. */
+function PairSection({
+  pairs,
+  selected,
+  onSelect,
+  detail,
+}: {
+  pairs: Contradiction[]
+  selected: string | undefined
+  onSelect: (id: string) => void
+  detail?: ReactNode
+}) {
+  const { t, i18n } = useTranslation('review')
+  return (
+    <section className="mt-4">
+      <h2 className="mb-1 flex items-center gap-2 px-2 text-xs font-semibold text-fg-muted">
+        <GitCompareArrows aria-hidden className="size-4" />
+        {t('contradictions.inbox.title')} <Count value={pairs.length} />
+      </h2>
+      <ul>
+        {pairs.map((pair) => (
+          <li key={pair.id}>
+            <button
+              type="button"
+              aria-current={selected === pair.id || undefined}
+              onClick={() => onSelect(pair.id)}
+              className={cn(
+                'flex w-full items-start gap-2 rounded-sm p-2 text-left hover:bg-subtle focus-visible:shadow-focus',
+                selected === pair.id && 'bg-secondary-soft',
+              )}
+            >
+              <GitCompareArrows aria-hidden className="mt-0.5 size-4 shrink-0 text-warning-text" />
+              <span className="min-w-0">
+                <span className="line-clamp-2 text-sm font-medium">
+                  {t('contradictions.inbox.row', {
+                    first: statement(pair.facts[0]!),
+                    second: statement(pair.facts[1]!),
+                  })}
+                </span>
+                <span className="mt-1 block text-xs text-fg-subtle">
+                  {t(`contradictions.relation.${pair.relation}`)} ·{' '}
+                  {formatRelative(pair.created_at, i18n.language)}
+                </span>
+              </span>
+            </button>
+            {selected === pair.id && detail}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
