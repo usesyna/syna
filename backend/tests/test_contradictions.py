@@ -1,11 +1,11 @@
-"""Contradicting facts: found after approval, shown to who reads both, resolved."""
+"""Contradicting facts: found after approval, shown to who reads both, resolved, named by Ask."""
 
 import json
 from collections.abc import Callable
 
 import pytest
 
-from .ask_support import FAST_MODEL, FakeChat, install_models
+from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask, install_models
 from .conftest import Actor, Api, World
 from .search_support import install_embeddings, run_jobs
 from .test_llm import set_ceiling
@@ -245,3 +245,45 @@ async def test_merge_writes_one_fact_from_both(world: World, fake: FakeChat) -> 
     assert merged["body"] == merged_text
     assert merged["review_status"] == "approved"
     await run_jobs()
+
+
+async def test_ask_names_an_open_contradiction_and_a_supersession(
+    world: World, fake: FakeChat
+) -> None:
+    first, second = await pair(world, level_rank=0)
+    await ask(world.viewer.client, "At how many days does Farmacie Riunite pay?")
+    [prompt] = fake.prompts(CHAT_MODEL)
+    assert "disagree and no reviewer has decided yet" in prompt
+
+    [found] = await listed(world.owner)
+    await resolve(world.owner, found["id"], 422, resolution="supersede", winner_id=second["id"])
+    await resolve(
+        world.owner,
+        found["id"],
+        resolution="supersede",
+        winner_id=second["id"],
+        effective_on="2026-12-01",
+    )
+    await ask(world.viewer.client, "At how many days does Farmacie Riunite pay?")
+    prompt = fake.prompts(CHAT_MODEL)[-1]
+    assert "from 2026-12-01" in prompt
+    assert "say that an older one existed" in prompt
+    assert first["id"]
+
+
+async def test_both_gives_ask_the_context_of_each_fact(world: World, fake: FakeChat) -> None:
+    await pair(world, level_rank=0)
+    [found] = await listed(world.owner)
+    await resolve(
+        world.owner,
+        found["id"],
+        resolution="both",
+        first_context="invoices issued until November",
+        second_context="invoices issued from December",
+    )
+    [history] = await listed(world.viewer, status="resolved")
+    assert history["first_context"] == "invoices issued until November"
+    await ask(world.viewer.client, "At how many days does Farmacie Riunite pay?")
+    [prompt] = fake.prompts(CHAT_MODEL)
+    assert '"invoices issued from December"' in prompt
+    assert "both hold, in different cases" in prompt
