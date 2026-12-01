@@ -395,7 +395,9 @@
     "channel_unavailable_one": "Il canale è archiviato, non esiste più o è fuori dalla tua portata",
     "channel_unavailable_other": "Il canale è archiviato, non esiste più o è fuori dalla tua portata ({{count}})",
     "chain_limit_one": "{{count}} riga ha raggiunto il limite di tre regole in catena.",
-    "chain_limit_other": "{{count}} righe hanno raggiunto il limite di tre regole in catena."
+    "chain_limit_other": "{{count}} righe hanno raggiunto il limite di tre regole in catena.",
+    "awaiting_approval_one": "Ha preparato una bozza che attende l'approvazione",
+    "awaiting_approval_other": "Ha preparato {{count}} bozze che attendono l'approvazione"
   },
   "editor": {
     "newTitle": "Nuova regola",
@@ -445,7 +447,10 @@
       "channelProject": "Questo canale lo leggono anche persone che non possono leggere il progetto della regola. Scegli un canale dello stesso progetto.",
       "channelLevel": "Il livello del canale è più basso di tutti gli elementi che la regola legge. Scegli un canale di livello più alto, oppure abbassa il livello minimo della regola.",
       "channelTarget": "Le regole pubblicano solo nei canali aperti di questo spazio di lavoro: non nei messaggi diretti né nei canali archiviati.",
-      "channelMissing": "Questo canale non c'è più o non è alla tua portata. Scegline un altro."
+      "channelMissing": "Questo canale non c'è più o non è alla tua portata. Scegline un altro.",
+      "approvalDestination": "Un riepilogo che attende l'approvazione va in una pagina che esiste o in un canale.",
+      "approverMember": "Chi approva deve essere membro di questo spazio.",
+      "approverAccess": "Chi approva deve poter modificare la pagina, o leggere il canale. Scegli un'altra persona."
     },
     "trigger": {
       "label": "Cosa fa partire la regola",
@@ -482,7 +487,9 @@
       "minutes_one": "{{count}} minuto",
       "minutes_other": "{{count}} minuti",
       "hours_one": "{{count}} ora",
-      "hours_other": "{{count}} ore"
+      "hours_other": "{{count}} ore",
+      "days_one": "{{count}} giorno",
+      "days_other": "{{count}} giorni"
     },
     "kinds": {
       "source": "Elementi e note",
@@ -565,7 +572,15 @@
       "noModel": "Senza un modello, il riepilogo elenca cosa è cambiato.",
       "channel": "In un canale",
       "channelHelp": "Pubblicato a nome della regola, solo con ciò che ogni lettore del canale può leggere.",
-      "heading": "Titolo del messaggio"
+      "heading": "Titolo del messaggio",
+      "approval": {
+        "title": "Approvazione",
+        "help": "La regola prepara il riepilogo e attende: viene pubblicato solo se chi approva lo approva in tempo, dalla sua Inbox.",
+        "unavailable": "Disponibile per una pagina che esiste o un canale.",
+        "toggle": "Attendi l'approvazione prima di pubblicare",
+        "approver": "Chi approva",
+        "validFor": "Valida per"
+      }
     },
     "notify": {
       "who": "Chi avvisare",

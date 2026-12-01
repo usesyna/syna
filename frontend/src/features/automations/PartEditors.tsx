@@ -1038,6 +1038,7 @@ function DigestSettings({ draft, onChange, workspace }: PartEditorProps) {
                   conversation_id: null,
                   per_project: next === 'perProject',
                   page_id: next === 'page' ? action.page_id : null,
+                  approval: next === 'page' ? action.approval : null,
                 },
           )
         }
@@ -1109,7 +1110,96 @@ function DigestSettings({ draft, onChange, workspace }: PartEditorProps) {
         onChange={(max_items) => set({ ...action, max_items })}
       />
       <p className="text-xs leading-snug text-fg-subtle">{t('editor.digest.noModel')}</p>
+      <DigestApproval
+        action={action}
+        onChange={set}
+        workspace={workspace}
+        available={where === 'page' || where === 'channel'}
+      />
     </div>
+  )
+}
+
+const VALIDITY_HOURS = [24, 48, 72, 168]
+
+/** Hold the digest for a person to approve before it is written or posted. */
+function DigestApproval({
+  action,
+  onChange,
+  workspace,
+  available,
+}: {
+  action: Extract<Action, { type: 'digest' }>
+  onChange: (action: Extract<Action, { type: 'digest' }>) => void
+  workspace: Workspace
+  available: boolean
+}) {
+  const { t } = useTranslation('automations')
+  const me = useMe().data
+  const members = useMembers(workspace.id, workspace.kind !== 'personal').data
+  const people =
+    members?.map((member) => ({ value: member.user_id, label: member.name })) ??
+    (me ? [{ value: me.user.id, label: me.user.name }] : [])
+  const approval = action.approval
+  const hours = approval
+    ? [...new Set([...VALIDITY_HOURS, approval.valid_hours])].sort((a, b) => a - b)
+    : VALIDITY_HOURS
+  return (
+    <Block
+      title={t('editor.digest.approval.title')}
+      help={t(available ? 'editor.digest.approval.help' : 'editor.digest.approval.unavailable')}
+    >
+      <Switch
+        label={<span className="text-sm">{t('editor.digest.approval.toggle')}</span>}
+        checked={Boolean(approval)}
+        disabled={!available && !approval}
+        onCheckedChange={(on) =>
+          onChange({
+            ...action,
+            approval: on
+              ? { approver_id: me?.user.id ?? people[0]?.value ?? '', valid_hours: 48 }
+              : null,
+          })
+        }
+      />
+      {approval ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <FormField label={t('editor.digest.approval.approver')}>
+            <Select
+              value={approval.approver_id}
+              onChange={(event) =>
+                onChange({ ...action, approval: { ...approval, approver_id: event.target.value } })
+              }
+            >
+              {people.map((person) => (
+                <option key={person.value} value={person.value}>
+                  {person.label}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField label={t('editor.digest.approval.validFor')}>
+            <Select
+              value={approval.valid_hours}
+              onChange={(event) =>
+                onChange({
+                  ...action,
+                  approval: { ...approval, valid_hours: Number(event.target.value) },
+                })
+              }
+            >
+              {hours.map((value) => (
+                <option key={value} value={value}>
+                  {value % 24
+                    ? t('editor.duration.hours', { count: value })
+                    : t('editor.duration.days', { count: value / 24 })}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        </div>
+      ) : null}
+    </Block>
   )
 }
 

@@ -395,7 +395,9 @@
     "channel_unavailable_one": "The channel is archived, gone or out of reach",
     "channel_unavailable_other": "The channel is archived, gone or out of reach ({{count}})",
     "chain_limit_one": "{{count}} row hit the three-rule chain limit.",
-    "chain_limit_other": "{{count}} rows hit the three-rule chain limit."
+    "chain_limit_other": "{{count}} rows hit the three-rule chain limit.",
+    "awaiting_approval_one": "Prepared a draft that waits for approval",
+    "awaiting_approval_other": "Prepared {{count}} drafts that wait for approval"
   },
   "editor": {
     "newTitle": "New rule",
@@ -445,7 +447,10 @@
       "channelProject": "This channel is read by people who can't read the rule's project. Choose a channel of the same project.",
       "channelLevel": "The channel's level is lower than every item the rule reads. Choose a channel at a higher level, or lower the rule's lowest level.",
       "channelTarget": "Rules post only in the open channels of this workspace: not in direct messages or archived channels.",
-      "channelMissing": "This channel is gone or out of your reach. Choose another one."
+      "channelMissing": "This channel is gone or out of your reach. Choose another one.",
+      "approvalDestination": "A digest that waits for approval goes to a page that exists or to a channel.",
+      "approverMember": "The approver must be a member of this workspace.",
+      "approverAccess": "The approver must be able to edit the page, or read the channel. Choose someone else."
     },
     "trigger": {
       "label": "What starts the rule",
@@ -482,7 +487,9 @@
       "minutes_one": "{{count}} minute",
       "minutes_other": "{{count}} minutes",
       "hours_one": "{{count}} hour",
-      "hours_other": "{{count}} hours"
+      "hours_other": "{{count}} hours",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days"
     },
     "kinds": {
       "source": "Items and notes",
@@ -565,7 +572,15 @@
       "noModel": "Without a model, the digest lists what changed.",
       "channel": "In a channel",
       "channelHelp": "Posted as the rule, only with what every reader of the channel can read.",
-      "heading": "Heading of the message"
+      "heading": "Heading of the message",
+      "approval": {
+        "title": "Approval",
+        "help": "The rule prepares the digest and waits: it is published only if the approver approves it in time, from their inbox.",
+        "unavailable": "Available for a page that exists or a channel.",
+        "toggle": "Wait for approval before publishing",
+        "approver": "Approver",
+        "validFor": "Valid for"
+      }
     },
     "notify": {
       "who": "Who to notify",

@@ -77,6 +77,7 @@ export function defaultAction(
         per_project: false,
         title: 'Weekly digest',
         max_items: 40,
+        approval: null,
       }
     case 'notify':
       return { type, user_ids: [], conversation_id: null }
@@ -181,6 +182,13 @@ export function checkDraft(draft: Draft): Problem[] {
   if (action.type === 'digest' && action.target === 'channel' && !action.conversation_id) {
     problems.push({ part: 'action', key: 'channelRequired' })
   }
+  if (
+    action.type === 'digest' &&
+    action.approval &&
+    (action.per_project || (action.target === 'page' && !action.page_id))
+  ) {
+    problems.push({ part: 'action', key: 'approvalDestination' })
+  }
   if (action.type === 'notify' && action.user_ids.length === 0 && !action.conversation_id) {
     problems.push({ part: 'action', key: 'peopleRequired' })
   }
@@ -214,6 +222,8 @@ const CHANNEL_PROBLEMS: Record<string, string> = {
   'automation_rule.channel_audience:level': 'channelLevel',
   'automation_rule.channel_target': 'channelTarget',
   'conversation.not_found': 'channelMissing',
+  'automation_rule.unknown_approver': 'approverMember',
+  'automation_rule.approver_access': 'approverAccess',
 }
 
 /** Which part a refusal of the server is about, with its words. */
