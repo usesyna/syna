@@ -8,6 +8,17 @@ const REFERENCE =
 const KINDS = ['user:', 'channel:', 'page:', 'whiteboard:', 'memory:']
 const BROADCASTS = ['everyone]]', 'here]]', 'syna]]']
 
+const UUID = 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'
+
+/** Whether text starts a UUID as a reference writes it, with one closing bracket at most. */
+function uuidPrefix(text: string): boolean {
+  const id = text.length > UUID.length ? text.slice(0, UUID.length) : text
+  if (text.length > UUID.length && text.slice(UUID.length) !== ']') return false
+  return [...id].every((char, index) =>
+    UUID[index] === '-' ? char === '-' : /[0-9a-fA-F]/.test(char),
+  )
+}
+
 /** The excerpt without a reference its end cut in two; other text with brackets stays. */
 function withoutCutReference(text: string): string {
   const start = text.lastIndexOf('[[')
@@ -17,8 +28,7 @@ function withoutCutReference(text: string): string {
     !rest.includes(']]') &&
     (KINDS.some(
       (kind) =>
-        kind.startsWith(rest) ||
-        (rest.startsWith(kind) && /^[0-9a-fA-F-]{0,36}\]?$/.test(rest.slice(kind.length))),
+        kind.startsWith(rest) || (rest.startsWith(kind) && uuidPrefix(rest.slice(kind.length))),
     ) ||
       BROADCASTS.some((broadcast) => broadcast.startsWith(rest)))
   return cut ? `${text.slice(0, start)}…` : text

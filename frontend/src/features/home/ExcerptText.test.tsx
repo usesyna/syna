@@ -31,6 +31,10 @@ it('reads page references as their titles and other references as words, never a
   expect(container).toHaveTextContent('Use [[ for links')
   rerender(<ExcerptText text="Ends with [[note" />)
   expect(container).toHaveTextContent('Ends with [[note')
+  rerender(<ExcerptText text="Ends with [[page:abc]" />)
+  expect(container).toHaveTextContent('Ends with [[page:abc]')
+  rerender(<ExcerptText text={`Cut at [[page:${PAGE}]`} />)
+  expect(container).toHaveTextContent('Cut at …')
 
   // Access lost since: the title seen before is not shown again.
   lookup.isError = true
