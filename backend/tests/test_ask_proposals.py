@@ -1296,22 +1296,32 @@ async def test_an_explicit_base_version_is_kept_when_the_row_changed_before_the_
     assert (await get_row(world.editor, row))["values"][points["id"]] == 5
 
 
-async def test_a_row_renamed_while_it_is_proposed_shows_the_title_that_goes_with_its_version(
+async def test_a_row_renamed_and_raised_while_it_is_proposed_is_shown_as_it_was_read(
     db: AsyncSession, world: World, conversation: AskConversation, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    database = await create_database(world.editor, world.general, "Tasks")
-    row = await create_row(world.editor, database, "Ship")
+    database = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    row = await create_row(world.editor, database, "Ship", level_rank=0)
     resolve = proposals._resolve
 
-    async def renamed_after_resolving(*args, **kwargs):
+    async def changed_after_resolving(*args, **kwargs):
         resolved = await resolve(*args, **kwargs)
         await update_row(world.editor, row, {}, title="Launch")
+        raised = await world.owner.client.put(f"/pages/{row['id']}/level", json={"level_rank": 30})
+        assert raised.status_code == 200, raised.text
         return resolved
 
-    monkeypatch.setattr(proposals, "_resolve", renamed_after_resolving)
+    monkeypatch.setattr(proposals, "_resolve", changed_after_resolving)
     proposed = await _propose(
         world.editor, conversation, "update_row", {"row_id": row["id"], "values": {}}
     )
 
-    assert proposed.proposal.preview["target"]["title"] == "Launch"
-    assert proposed.proposal.arguments["base_version"] == 1
+    # The title, the level and the version are those of one read, none of them a later one.
+    assert proposed.proposal.preview["target"]["title"] == "Ship"
+    assert proposed.proposal.arguments["base_version"] == 0
+    [source] = proposed.read.sources.values()
+    assert source.level_rank == 0
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 409
+    assert (await _stored(db, proposed.proposal.id)).status == "stale"

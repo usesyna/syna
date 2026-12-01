@@ -212,6 +212,8 @@ class _Resolved:
     # A fact: the memory items it rests on. A reply: the first message of its thread.
     evidence: list[MemoryItem] = field(default_factory=list)
     thread: AskProposalThread | None = None
+    # A row: its version, read with its title, level and role in one statement.
+    row_version: int | None = None
 
 
 async def _editable_page(
@@ -229,6 +231,34 @@ async def _editable_page(
     ):
         raise _unreachable()
     return found.page
+
+
+async def _editable_row(
+    session: AsyncSession, principal: Principal, row_id: uuid.UUID
+) -> tuple[Page, int]:
+    """The row and its version, read in one permission filtered statement: its title, level
+    and version are those of one moment, whatever is renamed or raised after."""
+    version = (
+        select(func.coalesce(DatabaseRow.version, 0))
+        .where(DatabaseRow.id == Page.id)
+        .scalar_subquery()
+    )
+    found = (
+        await session.execute(
+            pages.visible_pages(principal)
+            .add_columns(version.label("row_version"))
+            .where(Page.id == row_id)
+            .execution_options(populate_existing=True)
+        )
+    ).one_or_none()
+    if (
+        found is None
+        or found.Page.trashed_at is not None
+        or found.Page.kind is not PageKind.ROW
+        or not found.role.at_least(Role.EDITOR)
+    ):
+        raise _unreachable()
+    return found.Page, found.row_version
 
 
 async def _editable_project(
@@ -337,8 +367,10 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
             )
             return _in_place(database, "database")
         case "update_row":
-            row = await _editable_page(session, principal, args.row_id, {PageKind.ROW})
-            return _in_place(row, "database_row")
+            row, version = await _editable_row(session, principal, args.row_id)
+            resolved = _in_place(row, "database_row")
+            resolved.row_version = version
+            return resolved
         case "trash_rows":
             database = await _editable_page(
                 session, principal, args.database_id, {PageKind.DATABASE}
@@ -727,20 +759,9 @@ async def propose(
         elif tool == "update_row" and model.base_version is None:
             # A version the caller read is kept: it is what they saw. Without one, the person
             # is shown the row as it is now, so an edit made before they confirm makes the
-            # proposal stale instead of being overwritten. The title shown and the version
-            # come from one statement, so a rename in between cannot pair one with the other.
-            seen = (
-                await session.execute(
-                    select(Page.title, DatabaseRow.version)
-                    .select_from(Page)
-                    .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
-                    .where(Page.id == model.row_id)
-                )
-            ).one_or_none()
-            if seen is None or resolved.subject is None:
-                raise _unreachable()
-            resolved.subject = (*resolved.subject[:2], seen.title)
-            args["base_version"] = seen.version or 0
+            # proposal stale instead of being overwritten. The title shown, the level read
+            # and the version come from one statement (:func:`_editable_row`).
+            args["base_version"] = resolved.row_version or 0
     except ProposalRefused as refused:
         # It tells about the target, as a reply about the proposal would.
         refused.read = read
