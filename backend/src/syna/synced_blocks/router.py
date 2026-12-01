@@ -1,11 +1,11 @@
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -72,6 +72,28 @@ class SyncedBlockContent(BaseModel):
     )
 
 
+class SyncedBlockCreate(SyncedBlockContent):
+    anchor_id: str | None = Field(
+        default=None,
+        pattern=BLOCK_ID_PATTERN,
+        description="The block of the page where it was asked for: it takes the place of "
+        "that block when it is an empty paragraph, else comes right after it. Without it, "
+        "the block goes at the end of the page.",
+    )
+    replace_ids: list[Annotated[str, StringConstraints(pattern=BLOCK_ID_PATTERN)]] = Field(
+        default_factory=list,
+        max_length=MAX_LINES,
+        description="Blocks of text of the page, side by side, to make it from: it takes "
+        "their text (a first heading or wholly bold block as the title, the others as lines) "
+        "and their place. Leave `title` and `lines` empty with it.",
+    )
+
+
+class SyncedBlockCreated(BaseModel):
+    block: SyncedBlockOut
+    container_id: str = Field(description="The block of the page that shows it.")
+
+
 class SyncedBlockUpdate(SyncedBlockContent):
     base_version: int = Field(ge=1)
 
@@ -135,15 +157,26 @@ async def _out(session: AsyncSession, principal: Principal, found: service.Found
 @router.post(
     "/pages/{page_id}/synced-blocks",
     status_code=status.HTTP_201_CREATED,
-    responses=responses(403, 404, 409, 422),
+    responses=responses(401, 403, 404, 409, 413, 422),
 )
 async def create_synced_block(
-    page_id: uuid.UUID, payload: SyncedBlockContent, principal: PrincipalDep, session: SessionDep
-) -> SyncedBlockOut:
-    """Make a synced block whose original is this page. The caller must edit the page."""
-    found = await service.create(session, principal, page_id, payload.title, payload.lines)
-    await session.commit()
-    return await _out(session, principal, found)
+    page_id: uuid.UUID, payload: SyncedBlockCreate, principal: PrincipalDep, session: SessionDep
+) -> SyncedBlockCreated:
+    """Make a synced block whose original is this page and show it there, in one change of
+    the page. The caller must edit the page. 409 `synced_block.blocks_missing` when the
+    page no longer holds `anchor_id` or `replace_ids`: nothing is made."""
+    found, container_id = await service.create(
+        session,
+        principal,
+        page_id,
+        title=payload.title,
+        lines=payload.lines,
+        anchor_id=payload.anchor_id,
+        replace_ids=payload.replace_ids,
+    )
+    return SyncedBlockCreated(
+        block=await _out(session, principal, found), container_id=container_id
+    )
 
 
 @router.get("/workspaces/{workspace_id}/synced-blocks", responses=responses(404))

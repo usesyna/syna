@@ -923,6 +923,15 @@ def _text_block(kind: str, content: list[Json]) -> Json:
     return {"type": "blockContainer", "attrs": {"id": str(uuid.uuid4())}, "content": [block]}
 
 
+def synced_container(block_id: uuid.UUID) -> Json:
+    """A new block of the page showing a synced block (see "Synced blocks")."""
+    return {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [{"type": SYNCED_BLOCK, "attrs": {SYNCED_BLOCK_ATTRIBUTE: str(block_id)}}],
+    }
+
+
 def synced_text_blocks(title: str, lines: list[str]) -> list[Json]:
     """The content of a synced block as ordinary blocks, as the editor shows it: the title
     in bold, then one bullet per line, a leading "Label:" in bold."""
@@ -969,3 +978,86 @@ def detach_synced_block(
         for offset, node in enumerate(replacement):
             insert_node(parent, index + offset, node)
     return True
+
+
+def place_block(doc: Doc, node: Json, anchor_id: str | None) -> None:
+    """Add a block where the slash menu was opened, in the block ``anchor_id``: in its place
+    when it is an empty paragraph, else right after it; at the end of the page without an
+    anchor. `AnchorError` when the anchor is not in the page."""
+    if anchor_id is None:
+        append_content(doc, {"type": "doc", "content": [{"type": "blockGroup", "content": [node]}]})
+        return
+    parent, index, container = _container_of(doc, anchor_id)
+    elements = _elements_of(container)
+    empty = len(elements) == 1 and elements[0].tag == "paragraph" and not node_text(elements[0])
+    with doc.transaction():
+        if empty:
+            del parent.children[index]
+            insert_node(parent, index, node)
+        else:
+            insert_node(parent, index + 1, node)
+
+
+# The blocks whose text may become a synced block.
+SYNCABLE_BLOCKS = frozenset(
+    {
+        "paragraph",
+        "heading",
+        "quote",
+        "bulletListItem",
+        "numberedListItem",
+        "checkListItem",
+        "toggleListItem",
+    }
+)
+
+
+class NotText(ValueError):
+    """A block holds something other than text: it cannot become part of a synced block."""
+
+
+def _block_lines(container: XmlElement) -> list[str]:
+    elements = _elements_of(container)
+    if not elements or elements[0].tag not in SYNCABLE_BLOCKS:
+        raise NotText("Only text blocks can be synced")
+    lines = [node_text(elements[0])]
+    for group in elements[1:]:
+        for child in _elements_of(group) if group.tag == "blockGroup" else []:
+            lines += _block_lines(child)
+    return lines
+
+
+def _is_title(block: XmlElement) -> bool:
+    if block.tag == "heading":
+        return True
+    texts = [node for node in node_json(block).get("content", []) if node.get("type") == "text"]
+    return (
+        block.tag == "paragraph"
+        and bool(texts)
+        and all(any(mark.get("type") == "bold" for mark in node.get("marks", [])) for node in texts)
+    )
+
+
+def take_synced_text(doc: Doc, container_ids: list[str], node: Json) -> tuple[str, list[str]]:
+    """Put ``node`` in place of blocks of the page that sit side by side, as one change,
+    and return their text as the title and the lines of a synced block: the first block is
+    the title when it is a heading or wholly bold; every other block, nested ones included,
+    is a line. `AnchorError` when a block is not in the page or not beside the others,
+    `NotText` when one holds anything but text."""
+    parent, _, _ = _container_of(doc, container_ids[0])
+    siblings = {
+        child.attributes.get("id"): (index, child)
+        for index, child in enumerate(parent.children)
+        if isinstance(child, XmlElement) and child.tag == "blockContainer"
+    }
+    if any(container_id not in siblings for container_id in container_ids):
+        raise AnchorError("The blocks are not side by side in the page")
+    chosen = sorted(dict(siblings[container_id] for container_id in container_ids).items())
+    lines = [line for _, container in chosen for line in _block_lines(container)]
+    first = _elements_of(chosen[0][1])[0]
+    title = lines.pop(0) if _is_title(first) else ""
+    with doc.transaction():
+        for index, _ in reversed(chosen):
+            del parent.children[index]
+        insert_node(parent, chosen[0][0], node)
+    return title, lines

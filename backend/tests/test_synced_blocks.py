@@ -15,6 +15,7 @@ from syna.pages import document
 from syna.pages.markdown import page_content_to_markdown
 from syna.pages.models import ContentDependency, Page, PageReference, ReferenceTarget
 from syna.sharing.limits import public_limiter
+from syna.synced_blocks.models import SyncedBlock
 from syna.workspaces.models import Project
 
 from .conftest import Actor, Api, World
@@ -71,7 +72,7 @@ async def make(actor: Actor, page_id: str, title: str = "Status", lines=None) ->
         json={"title": title, "lines": lines if lines is not None else [SECRET]},
     )
     assert response.status_code == 201, response.text
-    return response.json()
+    return response.json()["block"]
 
 
 async def test_synced_blocks_are_off_by_default(world: World, api: Api) -> None:
@@ -505,3 +506,97 @@ async def test_detaching_rechecks_who_reads_the_page_at_the_change(
     assert refused.status_code == 409
     assert refused.json()["code"] == "synced_block.detach_refused"
     assert refused.json()["params"] == {"reason": "audience"}
+
+
+def text_block(container_id: str, kind: str, text: str, *children: dict, bold=False) -> dict:
+    node: dict = {"type": kind, "attrs": {"level": 2} if kind == "heading" else {}}
+    if text:
+        run: dict = {"type": "text", "text": text}
+        if bold:
+            run["marks"] = [{"type": "bold"}]
+        node["content"] = [run]
+    return {"type": "blockContainer", "attrs": {"id": container_id}, "content": [node, *children]}
+
+
+async def count_blocks(db: AsyncSession) -> int:
+    return await db.scalar(select(func.count()).select_from(SyncedBlock))
+
+
+async def test_a_new_synced_block_is_shown_where_it_was_asked_for(
+    world: World, db: AsyncSession, enabled: None
+) -> None:
+    page = await create(world.editor, world.general, "Plan")
+    await store(
+        page["id"], text_block("intro", "paragraph", "Intro"), text_block("empty", "paragraph", "")
+    )
+    url = f"/pages/{page['id']}/synced-blocks"
+
+    # In place of an empty line.
+    made = await world.editor.client.post(url, json={"anchor_id": "empty"})
+    assert made.status_code == 201, made.text
+    first = made.json()
+    blocks = document.top_level_nodes(await stored_json(db, page["id"]))
+    assert [node["attrs"]["id"] for node in blocks] == ["intro", first["container_id"]]
+    assert blocks[1]["content"][0]["attrs"] == {"syncedBlockId": first["block"]["id"]}
+
+    # Right after a line of text.
+    made = await world.editor.client.post(url, json={"anchor_id": "intro"})
+    second = made.json()
+    blocks = document.top_level_nodes(await stored_json(db, page["id"]))
+    assert [node["attrs"]["id"] for node in blocks] == [
+        "intro",
+        second["container_id"],
+        first["container_id"],
+    ]
+
+    # Nowhere to show it: nothing is made.
+    before = await count_blocks(db)
+    missing = await world.editor.client.post(url, json={"anchor_id": "gone"})
+    assert (missing.status_code, missing.json()["code"]) == (409, "synced_block.blocks_missing")
+    assert await count_blocks(db) == before
+
+
+async def test_blocks_of_text_become_a_synced_block_in_their_place(
+    world: World, db: AsyncSession, enabled: None
+) -> None:
+    page = await create(world.editor, world.general, "Plan")
+    await store(
+        page["id"],
+        text_block("before", "paragraph", "Before"),
+        text_block("title", "paragraph", "Status", bold=True),
+        text_block("owner", "paragraph", "Owner: Sara"),
+        text_block(
+            "list",
+            "bulletListItem",
+            "Ship it",
+            {"type": "blockGroup", "content": [text_block("later", "paragraph", "Later")]},
+        ),
+        text_block("after", "paragraph", "After"),
+    )
+    url = f"/pages/{page['id']}/synced-blocks"
+    both = await world.editor.client.post(url, json={"title": "Mine", "replace_ids": ["owner"]})
+    assert both.status_code == 422
+
+    made = await world.editor.client.post(url, json={"replace_ids": ["owner", "title", "list"]})
+    assert made.status_code == 201, made.text
+    created = made.json()
+    assert (created["block"]["title"], created["block"]["lines"]) == (
+        "Status",
+        ["Owner: Sara", "Ship it", "Later"],
+    )
+    blocks = document.top_level_nodes(await stored_json(db, page["id"]))
+    assert [node["attrs"]["id"] for node in blocks] == ["before", created["container_id"], "after"]
+    revisions = await world.editor.client.get(f"/synced-blocks/{created['block']['id']}/revisions")
+    assert [revision["version"] for revision in revisions.json()] == [1]
+
+    # Anything but text stays a block of the page.
+    image = {
+        "type": "blockContainer",
+        "attrs": {"id": "image"},
+        "content": [{"type": "image", "attrs": {"url": "https://example.com/a.png"}}],
+    }
+    await store(page["id"], text_block("one", "paragraph", "One"), image)
+    before = await count_blocks(db)
+    refused = await world.editor.client.post(url, json={"replace_ids": ["one", "image"]})
+    assert (refused.status_code, refused.json()["code"]) == (422, "synced_block.not_text")
+    assert await count_blocks(db) == before

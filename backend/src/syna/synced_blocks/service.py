@@ -18,7 +18,13 @@ from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
 from syna.permissions import Principal
 from syna.sharing.service import has_public_link, lock_audience
 from syna.sites.models import PublicSite
-from syna.synced_blocks.models import MAX_LINE, MAX_LINES, SyncedBlock, SyncedBlockRevision
+from syna.synced_blocks.models import (
+    MAX_LINE,
+    MAX_LINES,
+    MAX_TITLE,
+    SyncedBlock,
+    SyncedBlockRevision,
+)
 from syna.workspaces.models import Role
 
 # The most synced blocks a search returns, and the most revisions a block lists.
@@ -47,17 +53,22 @@ class Found:
         return self.source.access.role.at_least(Role.EDITOR)
 
 
+def _too_long() -> ApiError:
+    return ApiError(
+        422,
+        "synced_block.too_long",
+        "A synced block holds a title of at most {max_title} characters and at most "
+        "{max_lines} lines of {max_line} characters.",
+        params={"max_title": MAX_TITLE, "max_lines": MAX_LINES, "max_line": MAX_LINE},
+    )
+
+
 def clean_lines(lines: list[str]) -> list[str]:
     """One line per entry, without blank lines; refused when too many or too long."""
     kept = [part.strip() for line in lines for part in line.replace("\r", "\n").split("\n")]
     kept = [line for line in kept if line]
     if len(kept) > MAX_LINES or any(len(line) > MAX_LINE for line in kept):
-        raise ApiError(
-            422,
-            "synced_block.too_long",
-            "A synced block holds at most {max_lines} lines of {max_line} characters.",
-            params={"max_lines": MAX_LINES, "max_line": MAX_LINE},
-        )
+        raise _too_long()
     return kept
 
 
@@ -135,36 +146,92 @@ async def _record(
     )
 
 
-async def create(
-    session: AsyncSession, principal: Principal, page_id: uuid.UUID, title: str, lines: list[str]
-) -> Found:
-    """A synced block whose original is the page, which the caller must be able to edit."""
-    require_enabled()
-    source = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
-    await _lock_source(session, principal, source.page)
-    fresh = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
-    if fresh.page.project_id != source.page.project_id:
-        raise _moved()
-    source = fresh
-    if source.page.kind not in DOCUMENT_KINDS:
+def _document(found: pages.PageAccess) -> None:
+    if found.page.kind not in DOCUMENT_KINDS:
         raise ApiError(
             409,
             "synced_block.not_a_document",
             "Synced blocks are made on document pages and database rows",
         )
-    block = SyncedBlock(
-        workspace_id=source.page.workspace_id,
-        source_page_id=source.page.id,
-        title=title.strip(),
-        lines=clean_lines(lines),
-        version=1,
-        created_by_id=principal.user_id,
-        updated_by_id=principal.user_id,
-    )
-    session.add(block)
-    await session.flush()
-    await _record(session, block, source.page, principal.user_id)
-    return Found(block, source)
+
+
+async def create(
+    session: AsyncSession,
+    principal: Principal,
+    page_id: uuid.UUID,
+    *,
+    title: str,
+    lines: list[str],
+    anchor_id: str | None = None,
+    replace_ids: list[str] | None = None,
+) -> tuple[Found, str]:
+    """A synced block whose original is the page, which the caller must be able to edit,
+    shown in the page in the same change; returns it with the block of the page showing it.
+
+    Made either from ``title`` and ``lines``, shown where the slash menu was opened in the
+    block ``anchor_id`` (:func:`document.place_block`), or from blocks of the page side by
+    side (``replace_ids``), whose text it takes and whose place it takes
+    (:func:`document.take_synced_text`). Both are written through the page's room and
+    checked right before, under the locks held until the change commits: when the page
+    cannot take it, nothing is made, and nothing is left without a page showing it.
+    """
+    require_enabled()
+    source = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
+    _document(source)
+    if replace_ids and (title.strip() or lines):
+        raise ApiError(
+            422,
+            "synced_block.content_given",
+            "A synced block made from blocks of the page takes their text",
+        )
+    block_id = uuid.uuid4()
+    container = document.synced_container(block_id)
+
+    async def write(locked: AsyncSession, draft: Any) -> None:
+        if not await _credential_holds(locked, principal):
+            raise ApiError(401, "auth.required", "Not authenticated")
+        await _lock_source(locked, principal, source.page)
+        fresh = await pages.get_page(locked, principal, page_id, Role.EDITOR, in_trash=False)
+        if fresh.page.project_id != source.page.project_id:
+            raise _moved()
+        _document(fresh)
+        made_title, made_lines = title, lines
+        try:
+            if replace_ids:
+                made_title, made_lines = document.take_synced_text(draft, replace_ids, container)
+            else:
+                document.place_block(draft, container, anchor_id)
+        except document.AnchorError as exc:
+            raise ApiError(
+                409, "synced_block.blocks_missing", "The page no longer holds those blocks"
+            ) from exc
+        except document.NotText as exc:
+            raise ApiError(
+                422, "synced_block.not_text", "Only blocks of text can become a synced block"
+            ) from exc
+        if len(made_title.strip()) > MAX_TITLE:
+            raise _too_long()
+        block = SyncedBlock(
+            id=block_id,
+            workspace_id=fresh.page.workspace_id,
+            source_page_id=fresh.page.id,
+            title=made_title.strip(),
+            lines=clean_lines(made_lines),
+            version=1,
+            created_by_id=principal.user_id,
+            updated_by_id=principal.user_id,
+        )
+        locked.add(block)
+        await locked.flush()
+        await _record(locked, block, fresh.page, principal.user_id)
+
+    try:
+        await rooms.write(page_id, None, editor_id=source.access.user_id, draft_change=write)
+    except DocumentTooLarge as exc:
+        raise ApiError(413, "page.too_large", f"The page would be too large: {exc}") from exc
+    except PageGone as exc:
+        raise ApiError(404, "page.not_found", "Page not found") from exc
+    return await find(session, principal, block_id), container["attrs"]["id"]
 
 
 async def update(
