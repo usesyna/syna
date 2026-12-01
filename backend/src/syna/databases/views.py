@@ -264,10 +264,7 @@ async def visible_config(
     return config
 
 
-# What a shown filter holds in place of a related row, or a page of a page property, the
-# reader cannot read.
-HIDDEN_ROW = "(hidden row)"
-HIDDEN_PAGE = "(hidden page)"
+HIDDEN_ROW, HIDDEN_PAGE = query.HIDDEN_ROW, query.HIDDEN_PAGE
 # What the operand of a condition suspended by a change of type named, by the type it was
 # written for: kept as its ``reference``.
 REFERENCES = {T.RELATION: "row", T.PAGE: "page"}
@@ -374,17 +371,15 @@ async def visible_filter(
     return redact(node) if hidden else node
 
 
-async def keep_hidden_conditions(
+async def restore_hidden_conditions(
     computer: Computer, schema: Schema, saved: Any, edited: Any, *, project_id: uuid.UUID
-) -> Any:
-    """``edited``, a filter replacing ``saved``, with each condition the reader was shown as
-    :data:`HIDDEN_ROW` or :data:`HIDDEN_PAGE` put back as saved. Every condition naming a
-    row or a page the reader cannot read must come back so (they may move it, not drop or
-    change it): a filter that leaves one out is refused, so a hidden condition is never
-    lost."""
+) -> tuple[Any, bool]:
+    """``edited``, a filter in place of ``saved``, with each condition the reader was shown as
+    :data:`HIDDEN_ROW` or :data:`HIDDEN_PAGE` put back as saved; and whether every condition
+    of ``saved`` naming a row or a page the reader cannot read came back so."""
     hidden = await _hidden_conditions(computer, schema, saved, project_id) if saved else []
     if not hidden:
-        return edited
+        return edited, True
     waiting: dict[tuple[Any, Any, bool], list[dict[str, Any]]] = {}
     for leaf in hidden:
         key = (leaf.get("property"), leaf.get("operator"), leaf.get("needs_repair") is True)
@@ -401,12 +396,25 @@ async def keep_hidden_conditions(
             current.get("operator"),
             current.get("needs_repair") is True,
         )
-        if current.get("value") in (HIDDEN_ROW, HIDDEN_PAGE) and waiting.get(key):
+        if current.get("value") in query.HIDDEN_OPERANDS and waiting.get(key):
             return dict(waiting[key].pop(0))
         return current
 
     restored = restore(edited)
-    if any(waiting.values()):
+    return restored, not any(waiting.values())
+
+
+async def keep_hidden_conditions(
+    computer: Computer, schema: Schema, saved: Any, edited: Any, *, project_id: uuid.UUID
+) -> Any:
+    """``edited``, a filter replacing ``saved``, with the hidden conditions put back
+    (:func:`restore_hidden_conditions`). Every condition naming a row or a page the reader
+    cannot read must come back so (they may move it, not drop or change it): a filter that
+    leaves one out is refused, so a hidden condition is never lost."""
+    restored, complete = await restore_hidden_conditions(
+        computer, schema, saved, edited, project_id=project_id
+    )
+    if not complete:
         raise ApiError(
             422,
             "database_view.hidden_filter_conditions",

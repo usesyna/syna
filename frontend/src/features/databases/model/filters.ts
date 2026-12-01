@@ -404,6 +404,25 @@ const UUID = /^[0-9a-f]{8}-?([0-9a-f]{4}-?){3}[0-9a-f]{12}$/i
 export function isRecordId(value: unknown): value is string {
   return typeof value === 'string' && UUID.test(value)
 }
+
+// What a saved condition shows in place of a row or a page the reader cannot read.
+const HIDDEN_OPERANDS: Partial<Record<PropertyType, string>> = {
+  relation: '(hidden row)',
+  page: '(hidden page)',
+}
+
+/**
+ * Whether a condition is one of the saved view shown with a row or a page the reader
+ * cannot read: the server puts the operand back, so it finds what the saved one finds.
+ */
+export function hidesOperand(prop: Property | undefined, leaf: FilterLeaf): boolean {
+  return (
+    !!prop &&
+    !leaf.needs_repair &&
+    OPERATORS[prop.type].includes(leaf.operator) &&
+    HIDDEN_OPERANDS[prop.type] === leaf.value
+  )
+}
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 function isDay(value: unknown): boolean {

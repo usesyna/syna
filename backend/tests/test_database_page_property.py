@@ -505,3 +505,47 @@ async def test_a_suspended_filter_hides_its_page_even_once_purged(api: Api, worl
     assert (await owner.client.delete(f"/pages/{minutes['id']}")).status_code == 204
     assert (await world.admin.client.post(f"/pages/{minutes['id']}/purge")).status_code == 204
     assert await shown_to_editor() == ["(hidden page)", True, True]
+
+
+async def test_a_view_filter_tried_with_a_hidden_page_finds_what_the_saved_one_finds(
+    world: World,
+) -> None:
+    owner, editor = world.owner, world.editor
+    database = await create_database(owner, world.general, "Tasks", level_rank=0)
+    key = (await add_property(owner, database, "Docs", "page"))["id"]
+    minutes = await page(owner, world.general, "Board minutes", level_rank=20)
+    handbook = await page(owner, world.general, "Handbook", level_rank=0)
+    for title, linked in (("Minutes", minutes), ("Handbook", handbook)):
+        await update_row(owner, await create_row(owner, database, title), {key: [linked["id"]]})
+    await create_row(owner, database, "Empty")
+    view = await filtered_view(
+        owner, database, {"property": key, "operator": "contains", "value": minutes["id"]}
+    )
+    shown, _ = await saved_filter(editor, database, view)
+    hidden = shown["or"][0]
+    assert hidden["value"] == "(hidden page)"
+
+    async def tried(actor: Actor, condition: dict) -> list[str]:
+        result = await run_query(
+            actor, database, view_id=view["id"], filter=condition, filter_mode="replace"
+        )
+        return sorted(row["title"] for row in result["rows"])
+
+    # As the saved filter: the editor cannot read the page, so no row is found.
+    assert await tried(editor, shown) == []
+    either = {"property": key, "operator": "contains", "value": handbook["id"]}
+    assert await tried(editor, {"or": [hidden, either]}) == ["Handbook"]
+    assert await tried(owner, {"or": [{**hidden, "value": minutes["id"]}, either]}) == [
+        "Handbook",
+        "Minutes",
+    ]
+    # Only a condition of the view comes back: one it does not have is refused.
+    refused = await editor.client.post(
+        f"/databases/{database['id']}/query",
+        json={
+            "view_id": view["id"],
+            "filter": {**hidden, "operator": "does_not_contain"},
+            "filter_mode": "replace",
+        },
+    )
+    assert refused.status_code == 422, refused.text

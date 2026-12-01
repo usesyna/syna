@@ -300,6 +300,24 @@ def clean_filter(
     return walk(node, 0)
 
 
+# What a filter of a view shows in place of a related row, or a page of a page property, the
+# reader cannot read (``syna.databases.views.visible_filter``).
+HIDDEN_ROW = "(hidden row)"
+HIDDEN_PAGE = "(hidden page)"
+HIDDEN_OPERANDS = (HIDDEN_ROW, HIDDEN_PAGE)
+
+
+def _shows_hidden(node: Any) -> bool:
+    """Whether a filter holds a condition as a view shows it with its operand hidden."""
+    if not isinstance(node, Mapping):
+        return False
+    for join in ("and", "or"):
+        if join in node:
+            children = node[join]
+            return isinstance(children, list) and any(_shows_hidden(child) for child in children)
+    return node.get("value") in HIDDEN_OPERANDS
+
+
 def usable_filter(node: Mapping[str, Any] | None, schema: Schema) -> dict[str, Any] | None:
     """Drop obsolete conditions and groups left empty by them before evaluating a view."""
     if not node:
@@ -1101,12 +1119,33 @@ async def plan_for_reader(
         filter_revision = view.filter_revision
     saved_filter = config.get("filter")
     suspended = any(leaf.get("needs_repair") is True for leaf in _leaves(saved_filter))
+    moment = now or datetime.now(UTC)
+    computer = Computer(session, reader, now=moment)
+    computer.use_schema(database.id, schema)
+    if owner is not None:
+        computer.consumed_pages[owner.id] = (owner.project_id, owner.level_rank)
+    # The filter of the view as it was shown, edited: the conditions shown with their operand
+    # hidden find what the saved ones find.
+    restoring = bool(not suspended and saved_filter and _shows_hidden(spec.filter))
+    # A page cell names pages of the project of its row, which is that of the database.
+    project_id = (
+        await session.scalar(select(Page.project_id).where(Page.id == database.id))
+        if restoring or any(prop.type is T.PAGE for prop in schema.all)
+        else None
+    )
     filters = []
     if not suspended:
         if spec.filter_mode != "replace" and (saved := usable_filter(saved_filter, schema)):
             filters.append(saved)
         if spec.filter:
-            filters.append(clean_filter(spec.filter, schema))
+            edited: Any = spec.filter
+            if restoring and project_id is not None:
+                from syna.databases import views
+
+                edited, _ = await views.restore_hidden_conditions(
+                    computer, schema, saved_filter, edited, project_id=project_id
+                )
+            filters.append(clean_filter(edited, schema))
     tree = {"and": filters} if filters else None
     sorts = []
     if not (suspended or spec.chart_only or spec.chart_bucket is not None):
@@ -1128,11 +1167,6 @@ async def plan_for_reader(
     if group_prop is not None and group_prop.type not in GROUPABLE:
         group_prop = None
 
-    moment = now or datetime.now(UTC)
-    computer = Computer(session, reader, now=moment)
-    computer.use_schema(database.id, schema)
-    if owner is not None:
-        computer.consumed_pages[owner.id] = (owner.project_id, owner.level_rank)
     base = rows_select().where(
         Page.parent_id == database.id,
         Page.trashed_at.is_(None),
@@ -1157,12 +1191,6 @@ async def plan_for_reader(
             except ApiError:
                 continue
             (page_targets if prop.type is T.PAGE else relation_targets).append(target)
-    # A page cell names pages of the project of its row, which is that of the database.
-    project_id = (
-        await session.scalar(select(Page.project_id).where(Page.id == database.id))
-        if any(prop.type is T.PAGE for prop in schema.all)
-        else None
-    )
     if page_targets and project_id is not None:
         linked = await computer.linked_pages(page_targets, project_id)
         # Which rows contain a page depends on it being readable: linked_pages notes it.

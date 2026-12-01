@@ -215,6 +215,24 @@ describe('unsaved view changes', () => {
     expect(spec.filter).toEqual(filter)
     expect(spec.filter_suspended).toBeUndefined()
   })
+
+  it('keeps a condition shown with a hidden page for the server to evaluate as saved', () => {
+    const linked: Property[] = [
+      ...props,
+      { id: 'd', name: 'Docs', type: 'page', config: {}, deleted_at: null },
+      { id: 'e', name: 'Tasks', type: 'relation', config: {}, deleted_at: null },
+    ]
+    const filter = {
+      or: [
+        { property: 'd', operator: 'contains', value: '(hidden page)' },
+        { property: 'e', operator: 'contains', value: '(hidden row)' },
+        { property: 'd', operator: 'contains', value: 'not a page' },
+        { property: 'e', operator: 'contains', value: '(hidden page)' },
+      ],
+    }
+    const spec = querySpec({ ...DEFAULT_CONFIG, filter }, linked, '', 'view-1', 0)
+    expect(spec.filter).toEqual({ or: filter.or.slice(0, 2) })
+  })
 })
 
 describe('properties of a view', () => {

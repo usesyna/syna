@@ -1,4 +1,11 @@
-import { countLeaves, filterNeedsRepair, isComplete, leafFits, toApiFilter } from './filters'
+import {
+  countLeaves,
+  filterNeedsRepair,
+  hidesOperand,
+  isComplete,
+  leafFits,
+  toApiFilter,
+} from './filters'
 import type { FilterNode, GroupKey, Property, QueryGroup, Sort, ViewConfig } from './types'
 import { GROUPABLE_TYPES, NOT_SORTABLE } from './types'
 
@@ -224,8 +231,10 @@ export function querySpec(
       return { and: node.and.map(prune).filter((child): child is FilterNode => !!child) }
     if ('or' in node)
       return { or: node.or.map(prune).filter((child): child is FilterNode => !!child) }
-    // A condition that no longer fits its property is left out, as the server does.
-    return leafFits(known.get(node.property), node) ? node : null
+    // A condition that no longer fits its property is left out, as the server does; one
+    // shown with a hidden row or page is kept for the server to evaluate as saved.
+    const prop = known.get(node.property)
+    return leafFits(prop, node) || hidesOperand(prop, node) ? node : null
   }
   const groupProp = config.group_by ? known.get(config.group_by) : undefined
   return {
