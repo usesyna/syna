@@ -48,7 +48,6 @@ from syna.mcp.drawing import (
     new_id,
 )
 from syna.mcp.tools import (
-    EVERY,
     Arguments,
     Call,
     Id,
@@ -721,7 +720,7 @@ class AddElements(Arguments):
     AddElements,
     target="whiteboard",
     writes=True,
-    replay={"whiteboard": {"id": "whiteboard"}, "created": [{"id": "part", "ref": "part"}]},
+    replay={"whiteboard": {"id": "whiteboard"}, "created": [{"id": "part"}]},
     description=(
         "Draw elements on a whiteboard you can edit, on top of what is there, in one change. "
         "It needs no base_version. Kinds and fields are in the schema. "
@@ -999,8 +998,9 @@ class AddDiagram(Arguments):
     writes=True,
     replay={
         "whiteboard": {"id": "whiteboard"},
-        "nodes": {EVERY: "part"},
-        "edges": [{"id": "part", "from": "part", "to": "part"}],
+        # The element ids of the nodes in the order given, without the caller's names.
+        "nodes": ["part"],
+        "edges": [{"id": "part"}],
     },
     description=(
         "Draw a diagram on a whiteboard you can edit from nodes and edges: the server lays it "

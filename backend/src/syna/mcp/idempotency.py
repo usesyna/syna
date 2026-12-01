@@ -37,7 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import permissions
 from syna.ask.provenance import SourceKind, readable_rows
 from syna.mcp.models import McpIdempotencyKey
-from syna.mcp.tools import EVERY, IDEMPOTENCY_KEY, TOOLS, Call, Outcome, ReplayIds, ToolError
+from syna.mcp.tools import IDEMPOTENCY_KEY, TOOLS, Call, Outcome, ReplayIds, ToolError
 from syna.messaging import access as conversation_access
 from syna.messaging.messages import VISIBLE_IN_HISTORY
 from syna.messaging.models import Conversation, Message, ScheduledMessage
@@ -156,24 +156,19 @@ def _ids(replay: ReplayIds | list[Any] | str, value: Any) -> Any:
     if isinstance(replay, str):
         return value if isinstance(value, str) and value else None
     if isinstance(replay, list):
-        if not isinstance(value, list):
+        # A dict keyed by the caller's names keeps its values only.
+        items = list(value.values()) if isinstance(value, dict) else value
+        if not isinstance(items, list):
             return None
-        return [kept for item in value if (kept := _ids(replay[0], item)) is not None] or None
+        return [kept for item in items if (kept := _ids(replay[0], item)) is not None] or None
     if not isinstance(value, dict):
         return None
     kept = {
         name: found
-        for name, inner in _shape(replay, value)
+        for name, inner in replay.items()
         if (found := _ids(inner, value.get(name))) is not None
     }
     return kept or None
-
-
-def _shape(replay: ReplayIds, value: dict[str, Any]) -> Iterator[tuple[str, Any]]:
-    """Each key ``replay`` names in ``value`` with the shape of what it holds."""
-    if EVERY in replay:
-        return ((name, replay[EVERY]) for name in value)
-    return iter(replay.items())
 
 
 def _named(replay: ReplayIds | list[Any] | str, value: Any) -> Iterator[tuple[str, Any]]:
@@ -184,7 +179,7 @@ def _named(replay: ReplayIds | list[Any] | str, value: Any) -> Iterator[tuple[st
         for item in value if isinstance(value, list) else ():
             yield from _named(replay[0], item)
     elif isinstance(value, dict):
-        for name, inner in _shape(replay, value):
+        for name, inner in replay.items():
             if name in value:
                 yield from _named(inner, value[name])
 

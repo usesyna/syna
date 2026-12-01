@@ -581,7 +581,9 @@ async def test_a_reply_to_a_deleted_root_with_replies_is_replayed(api: Api, worl
             assert again.data[field]["thread_root_id"] == root["id"], name
 
 
-async def test_drawing_on_a_whiteboard_is_done_once_per_key(api: Api, world: World) -> None:
+async def test_drawing_on_a_whiteboard_is_done_once_per_key(
+    api: Api, world: World, db: AsyncSession
+) -> None:
     _, token = await api.token(world.editor)
     async with connect(token["token"]) as client:
         board = (await ok(client, "create_whiteboard", project_id=world.general, title="W")).data[
@@ -590,15 +592,15 @@ async def test_drawing_on_a_whiteboard_is_done_once_per_key(api: Api, world: Wor
         elements = {
             "whiteboard_id": board["id"],
             "elements": [
-                {"kind": "rectangle", "ref": "box", "x": 0, "y": 0, "text": "Box"},
+                {"kind": "rectangle", "ref": "my-ref-box", "x": 0, "y": 0, "text": "Box"},
                 {"kind": "text", "x": 0, "y": 100, "text": "Note"},
             ],
             "idempotency_key": "e",
         }
         diagram = {
             "whiteboard_id": board["id"],
-            "nodes": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}],
-            "edges": [{"from": "a", "to": "b"}],
+            "nodes": [{"id": "my-node-a", "label": "A"}, {"id": "my-node-b", "label": "B"}],
+            "edges": [{"from": "my-node-a", "to": "my-node-b"}],
             "idempotency_key": "d",
         }
         added = await ok(client, "add_whiteboard_elements", **elements)
@@ -612,12 +614,17 @@ async def test_drawing_on_a_whiteboard_is_done_once_per_key(api: Api, world: Wor
 
     assert added_again.data["replayed"] is True
     assert added_again.data["whiteboard"] == {"id": board["id"]}
-    assert added_again.data["created"] == [
-        {key: item[key] for key in ("id", "ref") if key in item} for item in added.data["created"]
-    ]
+    # Ids only: nothing the caller wrote (refs, the names of nodes) is kept or shown again.
+    assert added_again.data["created"] == [{"id": item["id"]} for item in added.data["created"]]
     assert drawn_again.data["replayed"] is True
-    assert drawn_again.data["nodes"] == drawn.data["nodes"]
-    assert drawn_again.data["edges"] == drawn.data["edges"]
+    assert drawn_again.data["nodes"] == list(drawn.data["nodes"].values())
+    assert drawn_again.data["edges"] == [{"id": edge["id"]} for edge in drawn.data["edges"]]
+    kept = await db.scalars(
+        select(McpIdempotencyKey.result).where(McpIdempotencyKey.key.in_(["e", "d"]))
+    )
+    for shown in [str(added_again.data), str(drawn_again.data), *map(str, kept)]:
+        assert "my-ref-box" not in shown
+        assert "my-node-" not in shown
     assert read.data["element_count"] == count
     assert read.data["whiteboard"]["version"] == drawn.data["whiteboard"]["version"]
 
@@ -652,7 +659,7 @@ async def test_a_drawing_lost_after_its_room_commit_is_replayed(api: Api, world:
     assert again.data["replayed"] is True
     assert read.data["element_count"] == 1
     [element] = read.data["elements"]
-    assert again.data["created"] == [{"id": element["id"], "ref": "s"}]
+    assert again.data["created"] == [{"id": element["id"]}]
 
 
 async def _principal(token: dict) -> Principal:
