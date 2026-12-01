@@ -607,13 +607,13 @@ async def test_disconnecting_revokes_at_google_and_forgets(
     [refresh] = google.refresh_tokens
     response = await world.editor.client.delete("/google/account")
     assert response.status_code == 200
-    assert response.json() == {"revoked": True}
+    assert response.json() == {"revocation": "revoked"}
     assert google.revoked == [refresh]
     assert (await account_of(world.editor))["connected"] is False
     [event] = await api.audit(world.owner, action="google_account.disconnect")
     assert event["metadata"] == {"revocation": "revoked"}
     # Nothing to disconnect is fine.
-    assert (await world.editor.client.delete("/google/account")).json() == {"revoked": True}
+    assert (await world.editor.client.delete("/google/account")).json() == {"revocation": "none"}
 
 
 @pytest.mark.parametrize(
@@ -634,7 +634,10 @@ async def test_a_revocation_google_does_not_confirm_is_tried_again(
     [refresh] = google.refresh_tokens
     google.revoke_answer = answer
     response = await world.editor.client.delete("/google/account")
-    assert response.json() == {"revoked": False}
+    assert response.json() == {"revocation": "pending"}
+    # Disconnecting again says the same while Google has yet to confirm.
+    again = await world.editor.client.delete("/google/account")
+    assert again.json() == {"revocation": "pending"}
     # Syna stops using it at once.
     assert (await account_of(world.editor))["connected"] is False
     assert (await start(world.editor, channel)).json()["code"] == "call.google_required"
@@ -660,6 +663,19 @@ async def test_a_revocation_google_does_not_confirm_is_tried_again(
     assert retried["metadata"] == {"revocation": "revoked", "attempts": 3}
     # Nothing is left to try.
     assert await retry_due(db) == 0
+    again = await world.editor.client.delete("/google/account")
+    assert again.json() == {"revocation": "none"}
+
+
+async def test_disconnecting_says_when_the_access_cannot_be_revoked(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    await connect(world.editor, google)
+    await db.execute(update(GoogleAccount).values(refresh_token="not-a-ciphertext"))
+    await db.commit()
+    response = await world.editor.client.delete("/google/account")
+    assert response.json() == {"revocation": "abandoned"}
+    assert google.revoked == []
 
 
 async def test_retries_wait_longer_after_each_failure(
@@ -756,13 +772,15 @@ async def test_a_google_account_two_people_connected_stays_with_the_other(
     await connect(world.editor, google)
     await connect(world.admin, google)
     # Revoking would end the admin's grant too: Google ends every token of the account.
-    assert (await world.editor.client.delete("/google/account")).json() == {"revoked": False}
+    response = await world.editor.client.delete("/google/account")
+    assert response.json() == {"revocation": "shared"}
     assert google.revoked == []
     [event] = await api.audit(world.owner, action="google_account.disconnect")
     assert event["metadata"] == {"revocation": "shared"}
     assert (await start(world.admin, channel)).status_code == 201
     # The last one to let it go revokes it.
-    assert (await world.admin.client.delete("/google/account")).json() == {"revoked": True}
+    response = await world.admin.client.delete("/google/account")
+    assert response.json() == {"revocation": "revoked"}
     assert google.refresh_tokens == {}
 
 
@@ -939,7 +957,7 @@ async def test_a_disconnect_waits_for_a_call_using_the_grant(
     finally:
         release.set()
     assert (await call).status_code == 201
-    assert (await disconnect).json() == {"revoked": True}
+    assert (await disconnect).json() == {"revocation": "revoked"}
     assert google.revoked == [refresh]
 
 
@@ -1162,7 +1180,7 @@ async def test_without_a_client_the_profile_offers_no_meetings(
     assert (account["connected"], account["meet"]) == (True, False)
     # It can still be disconnected.
     response = await world.editor.client.delete("/google/account")
-    assert response.json() == {"revoked": True}
+    assert response.json() == {"revocation": "revoked"}
 
 
 async def test_meet_calls_stop_when_the_instance_loses_its_client(

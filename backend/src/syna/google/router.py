@@ -3,6 +3,7 @@
 import logging
 import re
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, status
 from fastapi.responses import RedirectResponse
@@ -63,9 +64,14 @@ async def get_google_account(
 
 
 class GoogleDisconnectOut(BaseModel):
-    revoked: bool = Field(
-        description="Google confirmed the access ended (or none was connected). Otherwise "
-        "Syna has stopped using it all the same, and keeps telling Google until it confirms."
+    revocation: Literal["revoked", "pending", "shared", "abandoned", "none"] = Field(
+        description="What became of the access, which Syna stops using at once: `revoked` "
+        "(Google confirmed it ended), `pending` (Google has yet to confirm: Syna keeps asking, "
+        "also when nothing is connected any more but an earlier access is still being "
+        "revoked), `shared` (someone else in Syna connected the same Google account, whose "
+        "access revoking would end too: Google keeps it until they disconnect), `abandoned` "
+        "(the stored access cannot be read, so Syna cannot ask Google to end it) or `none` "
+        "(nothing was connected)."
     )
 
 
@@ -76,7 +82,7 @@ async def disconnect_google_account(
     """Stop using the connected Google account at once and revoke its grant at Google."""
     revocation = await accounts.disconnect(session, principal.user_id)
     await session.commit()
-    return GoogleDisconnectOut(revoked=revocation in (None, "revoked"))
+    return GoogleDisconnectOut(revocation=revocation or "none")
 
 
 @router.post("/connect", responses=responses(403, 409, 422))

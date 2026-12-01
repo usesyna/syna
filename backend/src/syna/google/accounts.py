@@ -427,13 +427,18 @@ async def _forget(session: AsyncSession, account: GoogleAccount, **metadata: str
 
 
 async def disconnect(session: AsyncSession, user_id: uuid.UUID) -> Revocation | None:
-    """Disconnect the person's Google account; what became of its grant, or None when there
-    was none."""
+    """Disconnect the person's Google account; what became of its grant. With none
+    connected, ``pending`` while a grant they gave up is still being revoked, else None."""
     await lock_person(session, user_id)
     account = await get_account(session, user_id)
-    if account is None:
-        return None
-    return await _forget(session, account)
+    if account is not None:
+        return await _forget(session, account)
+    pending = await session.scalar(
+        select(GoogleRevocation.id)
+        .where(GoogleRevocation.user_id == user_id, GoogleRevocation.revoked_at.is_(None))
+        .limit(1)
+    )
+    return "pending" if pending is not None else None
 
 
 async def _on_deactivate(session: AsyncSession, event: events.Event) -> None:
