@@ -20,14 +20,17 @@ from syna.synced_blocks.models import MAX_LINE, MAX_LINES, MAX_TITLE
 
 class SyncedBlockRoute(APIRoute):
     """While the instance keeps synced blocks off, every route answers 404 before anything
-    else: who is signed in, the path and the body are not even read."""
+    else: who is signed in, the path and the body are not even read. What a route answers
+    is for the caller alone and as of now: never kept by a browser or a proxy."""
 
     def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
         handler = super().get_route_handler()
 
         async def gated(request: Request) -> Response:
             service.require_enabled()
-            return await handler(request)
+            response = await handler(request)
+            response.headers["Cache-Control"] = "private, no-store"
+            return response
 
         return gated
 
@@ -152,10 +155,9 @@ async def list_synced_blocks(
 
 @router.get("/synced-blocks/{block_id}", responses=responses(404))
 async def get_synced_block(
-    block_id: uuid.UUID, principal: PrincipalDep, session: SessionDep, response: Response
+    block_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> SyncedBlockOut:
     """The content, for a caller who can read the original page; 404 for anyone else."""
-    response.headers["Cache-Control"] = "private, no-store"
     found = await service.find(session, principal, block_id)
     return await _out(session, principal, found)
 

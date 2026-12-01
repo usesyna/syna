@@ -133,8 +133,12 @@ async def test_readers_of_the_original_read_it_and_its_editors_change_it(
     assert stale.status_code == 409
     assert stale.json()["code"] == "synced_block.version_conflict"
 
-    revisions = (await world.editor.client.get(f"{url}/revisions")).json()
+    listed_revisions = await world.editor.client.get(f"{url}/revisions")
+    revisions = listed_revisions.json()
     assert [revision["lines"] for revision in revisions] == [["One", "Two", "Three"], [SECRET]]
+    # Nothing a reader is answered is kept for later, or for someone else.
+    for answer in (listed_revisions, found, await world.editor.client.get(url)):
+        assert answer.headers["cache-control"] == "private, no-store"
     # A restore names the version it was chosen from: a stale one changes nothing.
     stale_restore = await world.editor.client.post(
         f"{url}/revisions/{revisions[1]['id']}/restore", json={"base_version": 1}
@@ -245,6 +249,8 @@ async def test_detaching_needs_every_reader_of_the_page_to_read_the_original(
     public_limiter.clear()
 
     # Who cannot read the block learns nothing; who cannot edit the page may not detach.
+    decided = await world.editor.client.get(url, params={"page_id": wider["id"]})
+    assert decided.headers["cache-control"] == "private, no-store"
     hidden = await world.viewer.client.get(url, params={"page_id": wider["id"]})
     assert hidden.status_code == 404
     open_origin = await create(world.editor, world.general, "Open", level_rank=0)
