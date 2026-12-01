@@ -105,7 +105,12 @@ def session(config: ImapConfig, secrets: ImapSecrets) -> Iterator[imaplib.IMAP4]
             client.login(quote(config.username), secrets.password.get_secret_value())
         except imaplib.IMAP4.abort:
             raise
-        except (imaplib.IMAP4.error, UnicodeError):
+        except UnicodeError:
+            raise InvalidConfigurationError(
+                "The IMAP login needs an ASCII username and password.",
+                fix="Use a username and password, or an app password, with ASCII characters only.",
+            ) from None
+        except imaplib.IMAP4.error:
             raise InvalidConfigurationError(
                 "The IMAP login failed.",
                 fix="Verify the username and password. Your provider may require an app password.",

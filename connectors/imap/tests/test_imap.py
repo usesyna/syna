@@ -168,3 +168,12 @@ async def test_siblings_linked_by_absent_parent_and_copies(mailbox):
     (updated,) = (await run.pull(first.cursor)).upserts
     assert updated.external_id == thread.external_id
     assert updated.metadata["messages"] == 3
+
+
+async def test_non_ascii_credentials_are_not_reported_as_wrong(mailbox):
+    run = mailbox.tester()
+    run.secrets["password"] = "pässword"
+    failed = await run.check()
+    assert not failed.ok
+    assert "ASCII" in failed.message
+    run.assert_no_secret_leaked(failed)
