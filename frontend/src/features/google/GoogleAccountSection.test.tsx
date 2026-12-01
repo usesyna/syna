@@ -84,6 +84,8 @@ describe('GoogleAccountSection', () => {
     mount([], CONNECTED)
     expect(await screen.findByText('nora@gmail.com')).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Connect again' })).toBeNull()
+    // Syna cannot create meetings without Google on the server, whatever the grant allows.
+    expect(screen.queryByText('Syna can create Google Meet meetings for your calls.')).toBeNull()
     expect(screen.getByRole('button', { name: 'Disconnect' })).toBeVisible()
   })
 })

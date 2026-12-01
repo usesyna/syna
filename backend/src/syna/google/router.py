@@ -20,7 +20,10 @@ class GoogleAccountOut(BaseModel):
     connected: bool
     email: str | None = Field(description="The address of the connected Google account.")
     scopes: list[str] = Field(description="What the person allowed Syna to do.")
-    meet: bool = Field(description="Starting a call can create a Google Meet meeting with it.")
+    meet: bool = Field(
+        description="Starting a call can create a Google Meet meeting with it: the grant allows "
+        "it and the instance's Google OAuth client can use it now."
+    )
     connected_at: datetime | None
 
 
@@ -54,7 +57,7 @@ async def get_google_account(
         connected=True,
         email=account.email,
         scopes=account.scopes,
-        meet=meet.SCOPE in account.scopes,
+        meet=accounts.usable(account) and meet.SCOPE in account.scopes,
         connected_at=account.updated_at,
     )
 

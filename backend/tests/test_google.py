@@ -1152,6 +1152,19 @@ async def test_a_refused_post_creates_no_meeting(
     assert google.requests == []
 
 
+async def test_without_a_client_the_profile_offers_no_meetings(
+    world: World, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await connect(world.editor, google)
+    assert (await account_of(world.editor))["meet"] is True
+    monkeypatch.setattr(get_settings(), "google_client_id", None)
+    account = await account_of(world.editor)
+    assert (account["connected"], account["meet"]) == (True, False)
+    # It can still be disconnected.
+    response = await world.editor.client.delete("/google/account")
+    assert response.json() == {"revoked": True}
+
+
 async def test_meet_calls_stop_when_the_instance_loses_its_client(
     world: World, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
 ) -> None:

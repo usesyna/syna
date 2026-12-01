@@ -81,7 +81,9 @@ function GoogleAccountState({
               ? t('section.since', { date: formatDate(account.connected_at, i18n.language) })
               : t('section.connected')}
           </p>
-          {account.meet ? <p className="text-sm text-fg-muted">{t('section.meet')}</p> : null}
+          {account.meet && available ? (
+            <p className="text-sm text-fg-muted">{t('section.meet')}</p>
+          ) : null}
         </div>
       </div>
       <p className="text-xs text-fg-subtle">{t('section.privacy')}</p>
