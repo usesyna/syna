@@ -1,17 +1,24 @@
 """Action items of a meeting: proposed for review, and approved into the rows of a tracker."""
 
+import asyncio
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.db import SessionLocal
+from syna.meeting_actions.models import MeetingActionRow
 from syna.meeting_actions.parsing import written_actions
 from syna.memory import service
 from syna.memory.content import SourceItem
 from syna.pages.models import ContentDependency
+from syna.permissions import UNLIMITED_CLEARANCE, Role, WorkspaceAccess
+from syna.workspaces import service as workspaces
+from syna.workspaces.models import Project, ProjectVisibility
 
-from .conftest import World
+from .conftest import Api, World, wait_until_blocked
 from .database_support import add_property, create_database
+from .test_permissions import add_to_project
 from .test_templates import make_preset
 
 BODY = """Meeting on 2026-11-23 at 09:00 UTC, 28 minutes.
@@ -359,3 +366,55 @@ async def test_a_tracker_that_lost_its_status_receives_nothing(world: World, db)
     )
     assert refused.status_code == 409, refused.text
     assert refused.json()["code"] == "meeting_actions.not_a_tracker"
+
+
+async def test_a_source_project_made_private_while_approving_stops_the_approval(
+    world: World, db, api: Api
+) -> None:
+    """The approval waits for a pending visibility change and checks the audience again."""
+    tracker = await make_preset(world.owner, world.general, "issue-tracker")
+    ops = await api.create_project(world.owner, world.acme, "Ops")
+    await add_to_project(world.owner, ops["id"], world.editor)
+    item_id = await meeting(db, ops["id"])
+    [first, *_] = (await proposals(world.editor, item_id))["items"]
+
+    async with SessionLocal() as changing:
+        await changing.execute(
+            update(Project)
+            .where(Project.id == uuid.UUID(ops["id"]))
+            .values(visibility=ProjectVisibility.PRIVATE)
+        )
+        approving = asyncio.create_task(
+            approve(world.editor, item_id, tracker["id"], [{"id": first["id"], "title": "A"}])
+        )
+        await wait_until_blocked(approving)
+        assert not approving.done()
+        await changing.commit()
+    response = await approving
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "content.source_audience"
+    assert await db.scalar(select(MeetingActionRow.id)) is None
+
+
+async def test_an_editor_downgraded_while_approving_creates_nothing(world: World, db) -> None:
+    """The approver's role is read again once the grants are locked."""
+    tracker = await make_preset(world.owner, world.general, "issue-tracker")
+    item_id = await meeting(db, world.general)
+    [first, *_] = (await proposals(world.editor, item_id))["items"]
+    owner = WorkspaceAccess(world.owner.id, uuid.UUID(world.acme), Role.OWNER, UNLIMITED_CLEARANCE)
+
+    async with SessionLocal() as changing:
+        await workspaces.update_member(
+            changing, owner, world.editor.id, role=Role.VIEWER, clearance_rank=None, status=None
+        )
+        approving = asyncio.create_task(
+            approve(world.editor, item_id, tracker["id"], [{"id": first["id"], "title": "A"}])
+        )
+        await wait_until_blocked(approving)
+        assert not approving.done()
+        await changing.commit()
+    response = await approving
+
+    assert response.status_code in (403, 404), response.text
+    assert await db.scalar(select(MeetingActionRow.id)) is None

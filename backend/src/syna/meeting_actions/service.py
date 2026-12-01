@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import permissions
 from syna.ask.provenance import Place, Provenance, check_target, marked
 from syna.auth.models import User, UserKind
 from syna.databases import rows
@@ -38,6 +39,7 @@ from syna.workspaces.models import (
     Project,
     ProjectVisibility,
     Role,
+    Workspace,
     WorkspaceMember,
 )
 
@@ -306,9 +308,25 @@ async def approve(
     item_id: uuid.UUID,
     payload: MeetingActionsApprove,
 ) -> MeetingActionsApproved:
-    await access.get_readable(session, principal, item_id)
-    # One approval at a time per meeting: two people never create the same row. What the
-    # meeting says and where it stands are read again once the lock is held.
+    item = await access.get_readable(session, principal, item_id)
+    if not _is_meeting(item):
+        raise ItemNotFound()
+    database_page = await get_database(session, principal, payload.database_id, Role.EDITOR)
+    if database_page.page.workspace_id != item.workspace_id:
+        raise ItemNotFound()
+    # Locked in the order a change of access takes its locks, so that one waits for the other:
+    # the workspace, the projects of the meeting and of the database (by id), the approver's
+    # grants, then the meeting. Everything that decides whether the approval may commit is
+    # read again once they are held: a project made private or an editor downgraded in the
+    # meantime stops it.
+    meeting_project = item.project_id
+    database_project = database_page.page.project_id
+    await session.execute(
+        select(Workspace.id).where(Workspace.id == item.workspace_id).with_for_update(read=True)
+    )
+    await pages.lock_tree(session, meeting_project, database_project)
+    await permissions.lock_membership(session, principal, item.workspace_id)
+    # One approval at a time per meeting: two people never create the same row.
     await session.execute(
         select(MemoryItem.id)
         .where(MemoryItem.id == item_id)
@@ -323,10 +341,10 @@ async def approve(
     found = await get_database(session, principal, payload.database_id, Role.EDITOR)
     if found.page.workspace_id != item.workspace_id:
         raise ItemNotFound()
-    if (
-        _tracker_assignee(Schema(found.database.properties).active, found.database.task_settings)
-        is None
-    ):
+    if item.project_id != meeting_project or found.page.project_id != database_project:
+        raise _conflict("moved", "The meeting or the database moved: try again")
+    database = await rows.lock_with_partners(session, found.id, exclusive=True)
+    if _tracker_assignee(Schema(database.properties).active, database.task_settings) is None:
         raise _conflict("not_a_tracker", "This database has no person and status property")
     level = max(found.page.level_rank, item.level_rank)
     if not await _may_receive(session, principal, item, found.page, level):
