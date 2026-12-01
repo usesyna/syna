@@ -476,3 +476,32 @@ async def test_a_saved_filter_hides_a_page_moved_out_of_the_project(api: Api, wo
     await move(owner, handbook, world.general)
     shown, _ = await saved_filter(owner, database, view)
     assert shown["or"] == [condition, {**edited, "value": None}]
+
+
+async def test_a_suspended_filter_hides_its_page_even_once_purged(api: Api, world: World) -> None:
+    owner, editor = world.owner, world.editor
+    database = await create_database(owner, world.general, "Tasks", level_rank=0)
+    key = (await add_property(owner, database, "Docs", "page"))["id"]
+    minutes = await page(owner, world.general, "Board minutes", level_rank=20)
+    view = await filtered_view(
+        owner, database, {"property": key, "operator": "contains", "value": minutes["id"]}
+    )
+    converted = await owner.client.post(
+        f"/databases/{database['id']}/properties/{key}/convert", json={"type": "text"}
+    )
+    assert converted.status_code == 200, converted.text
+
+    async def shown_to_editor() -> list[str]:
+        shown, listed = await saved_filter(editor, database, view)
+        _, created = await api.token(editor)
+        async with connect(created["token"]) as client:
+            described = await ok(client, "get_database", id=database["id"])
+        texts = [listed, described.dump()]
+        assert all(minutes["id"] not in text for text in texts)
+        assert shown["or"][0]["needs_repair"] is True
+        return [shown["or"][0]["value"], *("(hidden page)" in text for text in texts)]
+
+    assert await shown_to_editor() == ["(hidden page)", True, True]
+    assert (await owner.client.delete(f"/pages/{minutes['id']}")).status_code == 204
+    assert (await world.admin.client.post(f"/pages/{minutes['id']}/purge")).status_code == 204
+    assert await shown_to_editor() == ["(hidden page)", True, True]

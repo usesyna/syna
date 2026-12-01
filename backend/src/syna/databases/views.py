@@ -268,6 +268,9 @@ async def visible_config(
 # reader cannot read.
 HIDDEN_ROW = "(hidden row)"
 HIDDEN_PAGE = "(hidden page)"
+# What the operand of a condition suspended by a change of type named, by the type it was
+# written for: kept as its ``reference``.
+REFERENCES = {T.RELATION: "row", T.PAGE: "page"}
 
 
 def _filter_leaves(node: Any) -> list[dict[str, Any]]:
@@ -326,6 +329,9 @@ async def _hidden_conditions(
         shown = {str(row.id) for row in readable_rows}
         pages = await computer.linked_pages([leaf["value"] for leaf in suspended], project_id)
         shown.update(str(page.id) for page in pages)
+        # A condition suspended with the type it was written for names a row or a page: hidden
+        # unless readable, even once its target is gone. One suspended before that names one
+        # if a row or a page has its id.
         stored = {
             str(page_id)
             for page_id in await computer.session.scalars(select(Page.id).where(Page.id.in_(ids)))
@@ -333,16 +339,18 @@ async def _hidden_conditions(
         hidden.extend(
             leaf
             for leaf in suspended
-            if (value := str(uuid.UUID(leaf["value"]))) in stored and value not in shown
+            if (value := str(uuid.UUID(leaf["value"]))) not in shown
+            and (leaf.get("reference") in REFERENCES.values() or value in stored)
         )
     order = {id(leaf): index for index, leaf in enumerate(_filter_leaves(node))}
     return sorted(hidden, key=lambda leaf: order[id(leaf)])
 
 
 def _hidden_marker(schema: Schema, leaf: Mapping[str, Any]) -> str:
+    if leaf.get("needs_repair") is True:
+        return HIDDEN_PAGE if leaf.get("reference") == REFERENCES[T.PAGE] else HIDDEN_ROW
     prop = schema.get(str(leaf.get("property")), deleted=True)
-    page = leaf.get("needs_repair") is not True and prop is not None and prop.type is T.PAGE
-    return HIDDEN_PAGE if page else HIDDEN_ROW
+    return HIDDEN_PAGE if prop is not None and prop.type is T.PAGE else HIDDEN_ROW
 
 
 async def visible_filter(
@@ -627,11 +635,13 @@ def clean_config(
     return result
 
 
-def _suspend_filter(node: dict[str, Any], property_id: str) -> dict[str, Any] | None:
+def _suspend_filter(
+    node: dict[str, Any], property_id: str, reference: str | None
+) -> dict[str, Any] | None:
     """Return the suspended tree when it references the property."""
     for join in ("and", "or"):
         if join in node:
-            replacements = [_suspend_filter(child, property_id) for child in node[join]]
+            replacements = [_suspend_filter(child, property_id, reference) for child in node[join]]
             if any(replacement is not None for replacement in replacements):
                 return {
                     join: [
@@ -641,7 +651,10 @@ def _suspend_filter(node: dict[str, Any], property_id: str) -> dict[str, Any] | 
                 }
             return None
     if node["property"] == property_id:
-        return {**node, "needs_repair": True}
+        suspended = {**node, "needs_repair": True}
+        if reference is not None and "reference" not in node:
+            suspended["reference"] = reference
+        return suspended
     return None
 
 
@@ -649,10 +662,13 @@ async def suspend_property_filters(
     session: AsyncSession,
     database_id: uuid.UUID,
     property_id: str,
+    written_for: PropertyType,
     *,
     restore: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Keep conditions intact and snapshot affected filters for conversion undo."""
+    """Keep conditions intact and snapshot affected filters for conversion undo. A condition
+    on a relation or a page keeps what its operand names (``written_for``: the type of the
+    property before the change), so the operand stays hidden from those who cannot read it."""
     changes = {}
     statement = (
         select(DatabaseView)
@@ -674,7 +690,7 @@ async def suspend_property_filters(
         ):
             after = previous["filter"]
         else:
-            after = _suspend_filter(before, property_id)
+            after = _suspend_filter(before, property_id, REFERENCES.get(written_for))
             if after is None:
                 continue
         view.config = {**view.config, "filter": after}
