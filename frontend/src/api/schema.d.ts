@@ -7194,6 +7194,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/pages/{page_id}/synced-blocks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Create Synced Block
+     * @description Make a synced block whose original is this page. The caller must edit the page.
+     */
+    post: operations['create_synced_block']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/pages/{page_id}/templates': {
     parameters: {
       query?: never
@@ -8348,6 +8368,90 @@ export interface paths {
     get: operations['suggest_memory']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/synced-blocks/{block_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Synced Block
+     * @description The content, for a caller who can read the original page; 404 for anyone else.
+     */
+    get: operations['get_synced_block']
+    /**
+     * Update Synced Block
+     * @description Change the content on every page that shows it. The caller must edit the original.
+     */
+    put: operations['update_synced_block']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/synced-blocks/{block_id}/detach': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Check Synced Block Detach
+     * @description Whether the content may become ordinary text of a page that shows it.
+     */
+    get: operations['check_synced_block_detach']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/synced-blocks/{block_id}/revisions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Synced Block Revisions
+     * @description The latest changes of the content, newest first.
+     */
+    get: operations['list_synced_block_revisions']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/synced-blocks/{block_id}/revisions/{revision_id}/restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Restore Synced Block Revision
+     * @description Write the content of a revision again, as a new change seen on every page.
+     */
+    post: operations['restore_synced_block_revision']
     delete?: never
     options?: never
     head?: never
@@ -10165,6 +10269,26 @@ export interface paths {
      * @description Back to the default sidebar.
      */
     delete: operations['reset_sidebar_layout']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/synced-blocks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Synced Blocks
+     * @description The synced blocks the caller can read, to show one on a page.
+     */
+    get: operations['list_synced_blocks']
+    put?: never
+    post?: never
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -22817,7 +22941,7 @@ export interface components {
      * ReferenceTarget
      * @enum {string}
      */
-    ReferenceTarget: 'memory_item' | 'page' | 'whiteboard' | 'attachment'
+    ReferenceTarget: 'memory_item' | 'page' | 'whiteboard' | 'attachment' | 'synced_block'
     /** ReferencesLookup */
     ReferencesLookup: {
       /**
@@ -25918,6 +26042,121 @@ export interface components {
      * @enum {string}
      */
     SuspendReason: 'level_raised' | 'trashed' | 'moved' | 'setting_off' | 'cannot_publish'
+    /** SyncedBlockChoice */
+    SyncedBlockChoice: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      source: components['schemas']['SyncedBlockSource']
+      /** Title */
+      title: string
+    }
+    /** SyncedBlockContent */
+    SyncedBlockContent: {
+      /**
+       * Lines
+       * @description One entry per line, at most 1000 characters each.
+       */
+      lines?: string[]
+      /** Title */
+      title?: string
+    }
+    /** SyncedBlockDetach */
+    SyncedBlockDetach: {
+      /** Allowed */
+      allowed: boolean
+      /**
+       * Reason
+       * @description `audience`: some readers of the page cannot read the original; `public`: the page is published with a link or a site.
+       */
+      reason: ('audience' | 'public') | null
+    }
+    /** SyncedBlockOut */
+    SyncedBlockOut: {
+      /**
+       * Can Edit
+       * @description Whether the caller can edit the original page.
+       */
+      can_edit: boolean
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Lines */
+      lines: string[]
+      /**
+       * Shown In
+       * @description The pages showing the block that the caller can open, the original included.
+       */
+      shown_in: components['schemas']['SyncedBlockPlacement'][]
+      /** @description The original page, which decides who reads it. */
+      source: components['schemas']['SyncedBlockSource']
+      /** Title */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /** Version */
+      version: number
+    }
+    /** SyncedBlockPlacement */
+    SyncedBlockPlacement: {
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /** Title */
+      title: string
+    }
+    /** SyncedBlockRevisionOut */
+    SyncedBlockRevisionOut: {
+      /** Author Name */
+      author_name: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Lines */
+      lines: string[]
+      /** Title */
+      title: string
+    }
+    /** SyncedBlockSource */
+    SyncedBlockSource: {
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /** Title */
+      title: string
+    }
+    /** SyncedBlockUpdate */
+    SyncedBlockUpdate: {
+      /** Base Version */
+      base_version: number
+      /**
+       * Lines
+       * @description One entry per line, at most 1000 characters each.
+       */
+      lines?: string[]
+      /** Title */
+      title?: string
+    }
     /**
      * SystemEventOut
      * @description What happened to the conversation, as data to translate. It carries no text: names
@@ -51096,6 +51335,77 @@ export interface operations {
       }
     }
   }
+  create_synced_block: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SyncedBlockContent']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SyncedBlockOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   save_page_template: {
     parameters: {
       query?: never
@@ -55349,6 +55659,312 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_synced_block: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        block_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SyncedBlockOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_synced_block: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        block_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SyncedBlockUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SyncedBlockOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  check_synced_block_detach: {
+    parameters: {
+      query: {
+        page_id: string
+      }
+      header?: never
+      path: {
+        block_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SyncedBlockDetach']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_synced_block_revisions: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        block_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SyncedBlockRevisionOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  restore_synced_block_revision: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        block_id: string
+        revision_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SyncedBlockOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -61634,6 +62250,57 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_synced_blocks: {
+    parameters: {
+      query?: {
+        q?: string
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SyncedBlockChoice'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
