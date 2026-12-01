@@ -1318,9 +1318,11 @@ async def _record_write(
     provenance,
     *,
     receipt: Callable[[AsyncSession], Awaitable[None]] | None = None,
+    read: Collection[uuid.UUID] = (),
 ) -> None:
     """Write the block, if the owner may still edit the page where the sources were chosen
-    and every input is still readable by everyone who reads the page.
+    and every input is still readable by everyone who reads the page; ``read``, the items
+    a draft read itself, also still in the rule's project (:func:`_left_rule_project`).
 
     The inputs and their projects are locked before the page, in the order a change of
     their level or audience takes them before it blanks the block.
@@ -1343,6 +1345,7 @@ async def _record_write(
         ctx.session, page.workspace_id, page.project_id, page.level_rank, page.id
     )
     usable = await current_levels(ctx, inputs, scope, lock=True) is not None
+    usable = usable and not await _left_rule_project(ctx, read)
     fresh = await _editable_page(ctx, page.id, lock=True)
     if fresh is None or (fresh.project_id, fresh.level_rank) != chosen_for:
         await ctx.session.commit()
@@ -2008,6 +2011,19 @@ async def _prepare_page_draft(
     )
 
 
+async def _left_rule_project(ctx: RunContext, read: Collection[uuid.UUID]) -> bool:
+    """Whether an item a draft read itself is no longer in the project of its rule, which a
+    run would now leave out. The caller holds the items locked (:func:`current_levels`)."""
+    if ctx.rule.project_id is None or not read:
+        return False
+    left = await ctx.session.scalar(
+        select(MemoryItem.id)
+        .where(MemoryItem.id.in_(read), MemoryItem.project_id != ctx.rule.project_id)
+        .limit(1)
+    )
+    return left is not None
+
+
 async def publish_draft(
     ctx: RunContext,
     draft: AutomationPublication,
@@ -2016,7 +2032,8 @@ async def publish_draft(
 ) -> None:
     """Publish an approved digest as its rule's run would have, with the checks made now.
 
-    ``ctx.caller`` is the approver: what is published is read by them too. The rule, the
+    ``ctx.caller`` is the approver: what is published is read by them too. What the draft
+    read itself is still in the rule's project, as a run filters it. The rule, the
     grants and what the draft read as it was read are checked and held by the caller
     (``publications``), who commits the message of a channel with the outcome; the
     change of a page commits itself, with ``receipt``.
@@ -2036,7 +2053,9 @@ async def publish_draft(
         if await channel_has_guests(ctx.session, channel):
             ctx.skip("confidentiality")
             return
-        if await current_levels(ctx, inputs, channel=channel, lock=True) is None:
+        if await current_levels(
+            ctx, inputs, channel=channel, lock=True
+        ) is None or await _left_rule_project(ctx, draft.read_ids):
             raise SourcesChanged()
         with rule_writes():
             await _post(
@@ -2065,7 +2084,15 @@ async def publish_draft(
         )
     )
     await _record_write(
-        ctx, binding, page, statements, NOTHING_CHANGED, inputs, draft.provenance, receipt=receipt
+        ctx,
+        binding,
+        page,
+        statements,
+        NOTHING_CHANGED,
+        inputs,
+        draft.provenance,
+        receipt=receipt,
+        read=draft.read_ids,
     )
 
 

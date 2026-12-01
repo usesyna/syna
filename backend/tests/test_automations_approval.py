@@ -878,6 +878,46 @@ async def test_a_replacing_draft_does_not_tell_what_the_waiting_one_only_derived
     assert cited == {str(fact.id)}
 
 
+@pytest.mark.parametrize("target", ["page", "channel"])
+async def test_a_draft_is_not_published_once_what_it_read_leaves_the_rules_project(
+    api: Api, world: World, db: AsyncSession, target: str
+) -> None:
+    await only_defaults(world.acme)
+    sales = (await api.create_project(world.owner, world.acme, "Sales"))["id"]
+    if target == "page":
+        page = await create(world.admin, world.general, "Customer page")
+        rule = await page_rule(world, page, world.editor)
+    else:
+        channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+        rule = await create_rule(
+            world.admin,
+            world.acme,
+            name="Customer update",
+            project_id=world.general,
+            trigger={"type": "manual"},
+            action={
+                "type": "digest",
+                "target": "channel",
+                "conversation_id": channel["id"],
+                "approval": {"approver_id": str(world.editor.id)},
+            },
+        )
+    item = await note(db, world.admin, world.general, "Roadmap", "Q3 roadmap.", level_rank=0)
+    await run(world.admin, rule)
+    [card] = (await inbox(world.editor))["publications"]
+    # Still read by everyone where it goes, but no longer in the rule's project.
+    async with SessionLocal() as session:
+        await session.execute(
+            update(MemoryItem).where(MemoryItem.id == item.id).values(project_id=uuid.UUID(sales))
+        )
+        await session.commit()
+
+    approved = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert approved.json() == {"state": "failed", "reason": "sources_changed"}, approved.text
+    if target == "channel":
+        assert await rule_messages(db, channel) == []
+
+
 async def test_a_draft_whose_destination_is_out_of_reach_names_nothing_but_can_be_rejected(
     world: World, db: AsyncSession
 ) -> None:
