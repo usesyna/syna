@@ -503,6 +503,8 @@
   "tabs": {
     "runs": "Imports",
     "deliveries": "Webhook",
+    "routing": "Routing",
+    "unrouted": "To sort",
     "review": "To review",
     "actions": "Actions",
     "settings": "Settings"
@@ -723,5 +725,89 @@
   "attention": {
     "tooltip": "A source needs attention",
     "label": "{{name}}: a source needs attention"
+  },
+  "routing": {
+    "title": "Routing",
+    "lead": "Rules read from the top: the first that takes an item decides where it goes. A rule into another workspace starts once one of its admins accepts it.",
+    "if": "If",
+    "and": " and ",
+    "or": " or ",
+    "everything": "Everything:",
+    "fileIn": "file in",
+    "at": "at",
+    "privately": "for the owner alone",
+    "elsewhere": "a workspace you are not in",
+    "when": {
+      "labels": "the label is {{values}}",
+      "item_types": "the type is {{values}}",
+      "authors": "the author is {{values}}",
+      "field": "the {{field}} is {{values}}",
+      "text": "the text contains “{{values}}”"
+    },
+    "state": {
+      "active": "Active",
+      "pending": "Waiting for acceptance",
+      "paused": "Paused"
+    },
+    "reasons": {
+      "project_gone": "Its project no longer exists.",
+      "below_connection_level": "It files below the level of the source.",
+      "not_private": "The source is private now and this rule would share what it takes.",
+      "author_cannot_manage": "Its author no longer manages the source.",
+      "author_cannot_file": "Its author can no longer file into that project at this level."
+    },
+    "up": "Move up",
+    "down": "Move down",
+    "accept": "Accept",
+    "remove": "Remove rule",
+    "accepted": "Rule accepted: it files from now on",
+    "removed": "Rule removed. What it filed stays where it is",
+    "failed": "Couldn't change the rules",
+    "restTo": "Everything else goes to",
+    "restWaits": "Everything else waits to be sorted in",
+    "new": "New rule",
+    "what": "If",
+    "kinds": {
+      "labels": "the label",
+      "field": "a field of the source",
+      "item_types": "the type",
+      "authors": "the author",
+      "text": "the text"
+    },
+    "field": "Field",
+    "fieldHelp": "As the source names it: repository, channel, mailbox…",
+    "values": "is",
+    "valuesHelp": "Separate values with commas; * stands for any text.",
+    "textHelp": "Contained in the title or the text, ignoring case.",
+    "workspace": "Workspace",
+    "project": "Project",
+    "level": "Level",
+    "previewIdle": "Type what the rule takes to see how it fares on the latest items.",
+    "preview_one": "Would take {{matched}} of the latest item.",
+    "preview_other": "Would take {{matched}} of the latest {{count}} items.",
+    "previewNone_one": "Takes none of the latest item: check the conditions.",
+    "previewNone_other": "Takes none of the latest {{count}} items: check the conditions.",
+    "add": "Add rule",
+    "added": "Rule added after the others",
+    "addedPending": "Rule added: it waits for an admin of that workspace to accept it",
+    "otherWorkspace": "A rule into another workspace waits until one of its admins accepts it. It files with your access: if you lose it, the rule stops and what it takes waits.",
+    "incoming": "Rules from sources into this workspace",
+    "incomingLead": "Sources managed elsewhere that file here. A waiting rule files nothing until you accept it."
+  },
+  "unrouted": {
+    "title": "To sort",
+    "empty": "Nothing waits to be sorted.",
+    "leadConnection": "Items no rule could file yet. They are not in the memory, in search or for agents until someone files them; after 30 days without news from the source they are forgotten.",
+    "leadWorkspace": "Items sources sent here that no rule could file. They are not in the memory, in search or for agents until someone files them.",
+    "reason": {
+      "parent": "waiting for the item it belongs to",
+      "restricted": "restricted at the source",
+      "rule": "its rule is not active",
+      "none": "no rule takes it"
+    },
+    "project": "Project to file it in",
+    "file": "File",
+    "filed": "Filed in {{project}}",
+    "failed": "Couldn't file the item"
   }
 }

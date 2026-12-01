@@ -22,6 +22,9 @@ export type Delivery = Schemas['WebhookDeliveryOut']
 export type UnrestrictedItem = Schemas['UnrestrictedItemOut']
 export type ConnectionCreate = Schemas['ConnectionCreate']
 export type ConnectionUpdate = Schemas['ConnectionUpdate']
+export type RoutingRule = Schemas['RoutingRuleOut']
+export type RouteConditions = Schemas['RouteConditions']
+export type UnroutedItem = Schemas['UnroutedItemOut']
 
 export const sourceKeys = {
   connectors: ['connectors'] as const,
@@ -35,6 +38,12 @@ export const sourceKeys = {
   actions: (connectionId: string) => ['connections', 'one', connectionId, 'actions'] as const,
   audience: (connectionId: string, target?: AudienceTarget) =>
     ['connections', 'one', connectionId, 'audience', target ?? null] as const,
+  rules: (connectionId: string) => ['connections', 'one', connectionId, 'rules'] as const,
+  preview: (connectionId: string, conditions: Partial<RouteConditions>) =>
+    ['connections', 'one', connectionId, 'rules', 'preview', conditions] as const,
+  unrouted: (connectionId: string) => ['connections', 'one', connectionId, 'unrouted'] as const,
+  workspaceRules: (workspaceId: string) => ['connections', 'rules', workspaceId] as const,
+  workspaceUnrouted: (workspaceId: string) => ['connections', 'unrouted', workspaceId] as const,
 }
 
 export interface AudienceTarget {
@@ -352,6 +361,127 @@ export function runAction(connectionId: string, action: string, input: Record<st
     api.POST('/api/v1/connections/{connection_id}/actions/{action}', {
       params: { path: { connection_id: connectionId, action } },
       body: { input },
+    }),
+  )
+}
+
+// --- Routing ------------------------------------------------------------------
+
+export function useRoutingRules(connectionId: string, enabled = true) {
+  return useQuery({
+    queryKey: sourceKeys.rules(connectionId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/connections/{connection_id}/routing-rules', {
+          params: { path: { connection_id: connectionId } },
+        }),
+      ),
+    enabled,
+  })
+}
+
+/** How conditions fare on the latest items of the connection the person reads. */
+export function useRoutingPreview(
+  connectionId: string,
+  conditions: Partial<RouteConditions>,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: sourceKeys.preview(connectionId, conditions),
+    queryFn: () =>
+      unwrap(
+        api.POST('/api/v1/connections/{connection_id}/routing-rules/preview', {
+          params: { path: { connection_id: connectionId } },
+          body: { conditions: conditions as RouteConditions },
+        }),
+      ),
+    enabled,
+    staleTime: 30_000,
+  })
+}
+
+export function createRoutingRule(
+  connectionId: string,
+  body: Schemas['RoutingRuleCreate'],
+): Promise<RoutingRule> {
+  return unwrap(
+    api.POST('/api/v1/connections/{connection_id}/routing-rules', {
+      params: { path: { connection_id: connectionId } },
+      body,
+    }),
+  )
+}
+
+export function reorderRoutingRules(connectionId: string, ruleIds: string[]) {
+  return unwrap(
+    api.PUT('/api/v1/connections/{connection_id}/routing-rules/order', {
+      params: { path: { connection_id: connectionId } },
+      body: { rule_ids: ruleIds },
+    }),
+  )
+}
+
+export function acceptRoutingRule(connectionId: string, ruleId: string) {
+  return unwrap(
+    api.POST('/api/v1/connections/{connection_id}/routing-rules/{rule_id}/accept', {
+      params: { path: { connection_id: connectionId, rule_id: ruleId } },
+    }),
+  )
+}
+
+export function deleteRoutingRule(connectionId: string, ruleId: string) {
+  return unwrap(
+    api.DELETE('/api/v1/connections/{connection_id}/routing-rules/{rule_id}', {
+      params: { path: { connection_id: connectionId, rule_id: ruleId } },
+    }),
+  )
+}
+
+/** For owners and admins: the rules of any source that file into the workspace. */
+export function useWorkspaceRoutingRules(workspaceId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: sourceKeys.workspaceRules(workspaceId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/routing-rules', {
+          params: { path: { workspace_id: workspaceId } },
+        }),
+      ),
+    enabled,
+  })
+}
+
+export function useUnrouted(connectionId: string, enabled = true) {
+  return useQuery({
+    queryKey: sourceKeys.unrouted(connectionId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/connections/{connection_id}/unrouted-items', {
+          params: { path: { connection_id: connectionId } },
+        }),
+      ),
+    enabled,
+  })
+}
+
+export function useWorkspaceUnrouted(workspaceId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: sourceKeys.workspaceUnrouted(workspaceId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/unrouted-items', {
+          params: { path: { workspace_id: workspaceId } },
+        }),
+      ),
+    enabled,
+  })
+}
+
+export function fileUnrouted(unroutedId: string, projectId: string, levelRank?: number) {
+  return unwrap(
+    api.POST('/api/v1/unrouted-items/{unrouted_id}/file', {
+      params: { path: { unrouted_id: unroutedId } },
+      body: { project_id: projectId, level_rank: levelRank ?? null },
     }),
   )
 }

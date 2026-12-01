@@ -1,0 +1,570 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ArrowDown, ArrowUp, ExternalLink, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { errorMessage } from '@/api/errors'
+import { isAdminRole, useLevels, useProjects, useWorkspaces } from '@/api/hooks'
+import { FormAlert } from '@/components/FormAlert'
+import { levelName } from '@/components/LevelTag'
+import { ListLoading } from '@/components/ListLoading'
+import { LoadError } from '@/components/LoadError'
+import { Badge } from '@/components/ui/Badge'
+import { Button, IconButton } from '@/components/ui/Button'
+import { FormField } from '@/components/ui/FormField'
+import { iconSm } from '@/components/ui/icon'
+import { Input, Select } from '@/components/ui/Input'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
+import { useToast } from '@/lib/toast'
+import {
+  acceptRoutingRule,
+  createRoutingRule,
+  deleteRoutingRule,
+  fileUnrouted,
+  reorderRoutingRules,
+  sourceKeys,
+  useRoutingPreview,
+  useRoutingRules,
+} from './api'
+import type { Connection, RouteConditions, RoutingRule, UnroutedItem } from './api'
+import { clausesOf, conditionsOf, moved } from './ruleClauses'
+import type { Clause, ClauseKind } from './ruleClauses'
+import { assignableLevels } from './target'
+
+function Heading({ id, title, lead }: { id: string; title: ReactNode; lead?: ReactNode }) {
+  return (
+    <div className="mb-4">
+      <h2 id={id} className="font-display text-lg font-semibold tracking-heading">
+        {title}
+      </h2>
+      {lead ? <p className="mt-0.5 max-w-(--measure) text-sm text-fg-muted">{lead}</p> : null}
+    </div>
+  )
+}
+
+/** Refresh what a change of the rules or of what waits may have moved. */
+function useRefresh() {
+  const queryClient = useQueryClient()
+  return () =>
+    queryClient.invalidateQueries({
+      predicate: (query) =>
+        query.queryKey[0] === 'connections' &&
+        (query.queryKey.includes('rules') || query.queryKey.includes('unrouted')),
+    })
+}
+
+// --- The sentence of a rule ---------------------------------------------------
+
+function useClauseText() {
+  const { t } = useTranslation('sources')
+  return (clause: Clause) => {
+    const values = clause.values.join(t('routing.or'))
+    return clause.kind === 'field'
+      ? t('routing.when.field', { field: clause.field, values })
+      : t(`routing.when.${clause.kind}`, { values })
+  }
+}
+
+/** Where a rule files: "Acme / Syna", or a workspace the person is not in. */
+function Destination({
+  workspaceId,
+  projectId,
+}: {
+  workspaceId: string
+  projectId: string | null
+}) {
+  const { t } = useTranslation('sources')
+  const workspace = useWorkspaces().find((item) => item.id === workspaceId)
+  const project = useProjects(workspace ? workspaceId : undefined).data?.find(
+    (item) => item.id === projectId,
+  )
+  if (!workspace) return <b className="font-semibold">{t('routing.elsewhere')}</b>
+  return (
+    <b className="font-semibold">
+      {workspace.name}
+      {project ? ` / ${project.name}` : ''}
+    </b>
+  )
+}
+
+function LevelOf({ workspaceId, rank }: { workspaceId: string; rank: number }) {
+  const { t: tCommon } = useTranslation()
+  const known = useWorkspaces().some((item) => item.id === workspaceId)
+  const level = useLevels(known ? workspaceId : undefined).data?.find((item) => item.rank === rank)
+  return <b className="font-semibold">{level ? levelName(level, tCommon) : rank}</b>
+}
+
+export function RuleSentence({ rule }: { rule: RoutingRule }) {
+  const { t } = useTranslation('sources')
+  const clause = useClauseText()
+  const clauses = clausesOf(rule.conditions)
+  const where = <Destination workspaceId={rule.workspace_id} projectId={rule.project_id} />
+  const level = <LevelOf workspaceId={rule.workspace_id} rank={rule.level_rank} />
+  return (
+    <p className="min-w-0 text-sm leading-relaxed">
+      {clauses.length
+        ? `${t('routing.if')} ${clauses.map(clause).join(t('routing.and'))}, `
+        : `${t('routing.everything')} `}
+      {t('routing.fileIn')} {where} {t('routing.at')} {level}
+      {rule.private ? ` ${t('routing.privately')}` : ''}
+    </p>
+  )
+}
+
+const STATE_TONE = { active: 'success', pending: 'info', paused: 'warning' } as const
+
+function RuleState({ rule }: { rule: RoutingRule }) {
+  const { t } = useTranslation('sources')
+  const reason = rule.state_message_code
+    ? t(`routing.reasons.${rule.state_message_code.split('.').at(-1)}`, {
+        defaultValue: rule.state_message ?? '',
+      })
+    : null
+  return (
+    <span className="grid justify-items-end gap-0.5 text-right">
+      <Badge tone={STATE_TONE[rule.state]}>{t(`routing.state.${rule.state}`)}</Badge>
+      {rule.state === 'paused' && reason ? (
+        <span className="max-w-56 text-xs text-fg-subtle">{reason}</span>
+      ) : null}
+    </span>
+  )
+}
+
+// --- The rules of a connection ----------------------------------------------------
+
+export function RulesSection({ connection }: { connection: Connection }) {
+  const { t } = useTranslation('sources')
+  const notify = useToast()
+  const refresh = useRefresh()
+  const rules = useRoutingRules(connection.id)
+  const failed = (error: Error) =>
+    notify({ tone: 'error', title: t('routing.failed'), description: errorMessage(error) })
+  const reorder = useMutation({
+    mutationFn: (ids: string[]) => reorderRoutingRules(connection.id, ids),
+    onSettled: refresh,
+    onError: failed,
+  })
+  const remove = useMutation({
+    mutationFn: (rule: RoutingRule) => deleteRoutingRule(connection.id, rule.id),
+    onSuccess: () => notify({ title: t('routing.removed') }),
+    onSettled: refresh,
+    onError: failed,
+  })
+  const accept = useMutation({
+    mutationFn: (rule: RoutingRule) => acceptRoutingRule(connection.id, rule.id),
+    onSuccess: () => notify({ title: t('routing.accepted') }),
+    onSettled: refresh,
+    onError: failed,
+  })
+  const busy = reorder.isPending || remove.isPending || accept.isPending
+  const list = rules.data ?? []
+  return (
+    <section aria-labelledby="routing-title" className="grid gap-8">
+      <div>
+        <Heading id="routing-title" title={t('routing.title')} lead={t('routing.lead')} />
+        {rules.isPending ? (
+          <ListLoading rows={2} />
+        ) : rules.isError ? (
+          <LoadError error={rules.error} onRetry={rules.refetch} />
+        ) : (
+          <ol className="border-t border-border">
+            {list.map((rule, index) => (
+              <li
+                key={rule.id}
+                className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-3"
+              >
+                <span className="flex items-center gap-0.5">
+                  <IconButton
+                    size="xs"
+                    label={t('routing.up')}
+                    icon={<ArrowUp aria-hidden className={iconSm} />}
+                    disabled={busy || index === 0}
+                    onClick={() => {
+                      const next = moved(list, index, -1)
+                      if (next) reorder.mutate(next.map((item) => item.id))
+                    }}
+                  />
+                  <span className="w-5 text-center text-xs font-semibold text-fg-subtle tabular-nums">
+                    {index + 1}
+                  </span>
+                  <IconButton
+                    size="xs"
+                    label={t('routing.down')}
+                    icon={<ArrowDown aria-hidden className={iconSm} />}
+                    disabled={busy || index === list.length - 1}
+                    onClick={() => {
+                      const next = moved(list, index, 1)
+                      if (next) reorder.mutate(next.map((item) => item.id))
+                    }}
+                  />
+                </span>
+                <div className="min-w-0 flex-1 basis-60">
+                  <RuleSentence rule={rule} />
+                </div>
+                <RuleState rule={rule} />
+                <span className="flex gap-1">
+                  {rule.state === 'pending' ? (
+                    <Button size="sm" disabled={busy} onClick={() => accept.mutate(rule)}>
+                      {t('routing.accept')}
+                    </Button>
+                  ) : null}
+                  <IconButton
+                    label={t('routing.remove')}
+                    icon={<Trash2 aria-hidden className={iconSm} />}
+                    disabled={busy}
+                    onClick={() => remove.mutate(rule)}
+                  />
+                </span>
+              </li>
+            ))}
+            <li className="flex flex-wrap items-center gap-x-4 border-b border-border py-3 text-sm">
+              <span className="w-[4.75rem] shrink-0" aria-hidden />
+              <p className="min-w-0 flex-1 basis-60 text-fg-muted">
+                {connection.project_id ? (
+                  <>
+                    {t('routing.restTo')}{' '}
+                    <Destination
+                      workspaceId={connection.workspace_id}
+                      projectId={connection.project_id}
+                    />
+                  </>
+                ) : (
+                  <>
+                    {t('routing.restWaits')}{' '}
+                    <Destination workspaceId={connection.workspace_id} projectId={null} />
+                  </>
+                )}
+              </p>
+            </li>
+          </ol>
+        )}
+      </div>
+      <RuleComposer connection={connection} />
+    </section>
+  )
+}
+
+// --- A new rule -------------------------------------------------------------------
+
+const KINDS: ClauseKind[] = ['labels', 'field', 'item_types', 'authors', 'text']
+
+function RuleComposer({ connection }: { connection: Connection }) {
+  const { t } = useTranslation('sources')
+  const { t: tCommon } = useTranslation()
+  const notify = useToast()
+  const refresh = useRefresh()
+  const current = useCurrentWorkspace()
+  // A rule files where its author administers; another workspace's admins accept it.
+  const workspaces = useWorkspaces().filter(
+    (item) => item.kind === 'company' && isAdminRole(item.role),
+  )
+  const [kind, setKind] = useState<ClauseKind>('labels')
+  const [field, setField] = useState('')
+  const [text, setText] = useState('')
+  const [workspaceId, setWorkspaceId] = useState(
+    workspaces.some((item) => item.id === current.id) ? current.id : (workspaces[0]?.id ?? ''),
+  )
+  const workspace = workspaces.find((item) => item.id === workspaceId)
+  const projects = useProjects(workspaceId || undefined).data ?? []
+  const levels = assignableLevels(
+    useLevels(workspaceId || undefined).data ?? [],
+    workspace ?? current,
+  )
+  const [projectId, setProjectId] = useState('')
+  const project = projects.find((item) => item.id === projectId) ?? projects[0]
+  const [levelRank, setLevelRank] = useState<number | null>(null)
+  const level = levelRank ?? project?.default_level_rank
+  const conditions = conditionsOf(kind, text, field)
+  const preview = useRoutingPreview(connection.id, conditions ?? {}, conditions !== null)
+  const add = useMutation({
+    mutationFn: () =>
+      createRoutingRule(connection.id, {
+        conditions: (conditions ?? {}) as RouteConditions,
+        project_id: project!.id,
+        level_rank: level ?? null,
+      }),
+    onSuccess: (rule) => {
+      notify({ title: rule.state === 'pending' ? t('routing.addedPending') : t('routing.added') })
+      setText('')
+      setField('')
+    },
+    onSettled: refresh,
+  })
+  if (!workspaces.length) return null
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (project && conditions) add.mutate()
+  }
+  return (
+    <form onSubmit={submit} className="grid gap-4 rounded-md border border-border p-4">
+      <h3 className="text-md font-semibold">{t('routing.new')}</h3>
+      {add.isError ? <FormAlert>{errorMessage(add.error)}</FormAlert> : null}
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
+        <FormField label={t('routing.what')}>
+          <Select value={kind} onChange={(event) => setKind(event.target.value as ClauseKind)}>
+            {KINDS.map((item) => (
+              <option key={item} value={item}>
+                {t(`routing.kinds.${item}`)}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
+          {kind === 'field' ? (
+            <FormField label={t('routing.field')} help={t('routing.fieldHelp')}>
+              <Input
+                value={field}
+                maxLength={64}
+                onChange={(event) => setField(event.target.value)}
+              />
+            </FormField>
+          ) : null}
+          <FormField
+            label={t('routing.values')}
+            help={kind === 'text' ? t('routing.textHelp') : t('routing.valuesHelp')}
+            className={kind === 'field' ? undefined : 'sm:col-span-2'}
+          >
+            <Input value={text} maxLength={500} onChange={(event) => setText(event.target.value)} />
+          </FormField>
+        </div>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <FormField label={t('routing.workspace')}>
+          <Select
+            value={workspaceId}
+            onChange={(event) => {
+              setWorkspaceId(event.target.value)
+              setProjectId('')
+              setLevelRank(null)
+            }}
+          >
+            {workspaces.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        <FormField label={t('routing.project')}>
+          <Select
+            value={project?.id ?? ''}
+            onChange={(event) => {
+              setProjectId(event.target.value)
+              setLevelRank(null)
+            }}
+          >
+            {projects.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        <FormField label={t('routing.level')}>
+          <Select
+            value={level ?? ''}
+            onChange={(event) => setLevelRank(Number(event.target.value))}
+          >
+            {levels.map((item) => (
+              <option key={item.rank} value={item.rank}>
+                {levelName(item, tCommon)}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <p aria-live="polite" className="min-w-0 flex-1 basis-60 text-sm text-fg-muted">
+          {!conditions
+            ? t('routing.previewIdle')
+            : preview.data
+              ? preview.data.checked && !preview.data.matched
+                ? t('routing.previewNone', { count: preview.data.checked })
+                : t('routing.preview', {
+                    matched: preview.data.matched,
+                    count: preview.data.checked,
+                  })
+              : null}
+        </p>
+        <Button
+          type="submit"
+          variant="primary"
+          size="sm"
+          disabled={!conditions || !project || add.isPending}
+        >
+          {t('routing.add')}
+        </Button>
+      </div>
+      {workspaceId !== connection.workspace_id ? (
+        <p className="text-xs text-fg-subtle">{t('routing.otherWorkspace')}</p>
+      ) : null}
+    </form>
+  )
+}
+
+// --- What waits for a destination -------------------------------------------------
+
+export function UnroutedSection({
+  items,
+  isPending,
+  error,
+  onRetry,
+  lead,
+}: {
+  items: UnroutedItem[]
+  isPending?: boolean
+  error?: Error | null
+  onRetry?: () => void
+  lead: ReactNode
+}) {
+  const { t } = useTranslation('sources')
+  return (
+    <section aria-labelledby="unrouted-title">
+      <Heading id="unrouted-title" title={t('unrouted.title')} lead={lead} />
+      {isPending ? (
+        <ListLoading rows={2} />
+      ) : error ? (
+        <LoadError error={error} onRetry={onRetry} />
+      ) : items.length === 0 ? (
+        <p className="text-sm text-fg-muted">{t('unrouted.empty')}</p>
+      ) : (
+        <ul className="border-t border-border">
+          {items.map((item) => (
+            <UnroutedRow key={item.id} item={item} />
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function reasonOf(item: UnroutedItem): 'parent' | 'restricted' | 'rule' | 'none' {
+  if (item.awaiting_parent) return 'parent'
+  if (item.restricted) return 'restricted'
+  return item.rule_id ? 'rule' : 'none'
+}
+
+function UnroutedRow({ item }: { item: UnroutedItem }) {
+  const { t } = useTranslation('sources')
+  const notify = useToast()
+  const refresh = useRefresh()
+  const queryClient = useQueryClient()
+  const projects = useProjects(item.workspace_id).data ?? []
+  const [projectId, setProjectId] = useState('')
+  const project = projects.find((entry) => entry.id === projectId) ?? projects[0]
+  const file = useMutation({
+    mutationFn: () => fileUnrouted(item.id, project!.id),
+    onSuccess: () => {
+      notify({ title: t('unrouted.filed', { project: project?.name ?? '' }) })
+      void queryClient.invalidateQueries({ queryKey: sourceKeys.one(item.connection_id) })
+    },
+    onError: (error) =>
+      notify({ tone: 'error', title: t('unrouted.failed'), description: errorMessage(error) }),
+    onSettled: refresh,
+  })
+  const title = item.title ?? t('restricted.untitled')
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-3">
+      <div className="grid min-w-0 flex-1 basis-60 gap-0.5">
+        {item.url ? (
+          <a
+            href={item.url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline"
+          >
+            <span className="truncate">{title}</span>
+            <ExternalLink aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
+          </a>
+        ) : (
+          <span className="truncate font-medium">{title}</span>
+        )}
+        <span className="text-xs text-fg-subtle">
+          {item.connection_name} · {t(`unrouted.reason.${reasonOf(item)}`)}
+        </span>
+      </div>
+      {projects.length ? (
+        <div className="flex items-center gap-2">
+          <Select
+            aria-label={t('unrouted.project')}
+            className="w-44"
+            value={project?.id ?? ''}
+            onChange={(event) => setProjectId(event.target.value)}
+          >
+            {projects.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.name}
+              </option>
+            ))}
+          </Select>
+          <Button size="sm" disabled={!project || file.isPending} onClick={() => file.mutate()}>
+            {t('unrouted.file')}
+          </Button>
+        </div>
+      ) : null}
+    </li>
+  )
+}
+
+// --- Rules into a workspace -------------------------------------------------------
+
+/** For owners and admins: the rules of any source that file into this workspace. */
+export function WorkspaceRulesSection({ rules }: { rules: RoutingRule[] }) {
+  const { t } = useTranslation('sources')
+  const notify = useToast()
+  const refresh = useRefresh()
+  const failed = (error: Error) =>
+    notify({ tone: 'error', title: t('routing.failed'), description: errorMessage(error) })
+  const accept = useMutation({
+    mutationFn: (rule: RoutingRule) => acceptRoutingRule(rule.connection_id, rule.id),
+    onSuccess: () => notify({ title: t('routing.accepted') }),
+    onSettled: refresh,
+    onError: failed,
+  })
+  const remove = useMutation({
+    mutationFn: (rule: RoutingRule) => deleteRoutingRule(rule.connection_id, rule.id),
+    onSuccess: () => notify({ title: t('routing.removed') }),
+    onSettled: refresh,
+    onError: failed,
+  })
+  const ordered = [...rules].sort(
+    (a, b) => Number(b.state === 'pending') - Number(a.state === 'pending'),
+  )
+  return (
+    <section aria-labelledby="incoming-title">
+      <Heading id="incoming-title" title={t('routing.incoming')} lead={t('routing.incomingLead')} />
+      <ul className="border-t border-border">
+        {ordered.map((rule) => (
+          <li
+            key={rule.id}
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-3"
+          >
+            <div className="min-w-0 flex-1 basis-60">
+              <RuleSentence rule={rule} />
+            </div>
+            <RuleState rule={rule} />
+            <span className="flex gap-1">
+              {rule.state === 'pending' ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={accept.isPending}
+                  onClick={() => accept.mutate(rule)}
+                >
+                  {t('routing.accept')}
+                </Button>
+              ) : null}
+              <IconButton
+                label={t('routing.remove')}
+                icon={<Trash2 aria-hidden className={iconSm} />}
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(rule)}
+              />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

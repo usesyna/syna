@@ -15,12 +15,13 @@ import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
 import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
-import { useConnections, useOverview } from './api'
+import { useConnections, useOverview, useWorkspaceRoutingRules, useWorkspaceUnrouted } from './api'
 import type { Connection, Overview } from './api'
 import { canManage } from './access'
 import { Catalogue } from './CatalogPage'
 import { ConnectionActions } from './ConnectionActions'
 import { sortConnections } from './health'
+import { UnroutedSection, WorkspaceRulesSection } from './Routing'
 import {
   ConnectorGlyph,
   HealthLabel,
@@ -47,6 +48,8 @@ export function SourcesPage() {
   const projects = useProjects(workspace.id).data ?? []
   const isAdmin = workspace.kind === 'company' && isAdminRole(workspace.role)
   const overview = useOverview(workspace.id, isAdmin && !scope)
+  const incoming = useWorkspaceRoutingRules(workspace.id, isAdmin && !scope)
+  const unrouted = useWorkspaceUnrouted(workspace.id, isAdmin && !scope)
   const canCreate = sourcesTab(workspace, [], projects, scope ?? undefined).canAdd
   const createPath = sourcePaths.catalogue(workspace.slug, scope?.slug)
   useScopedTitle(t('title'))
@@ -98,6 +101,17 @@ export function SourcesPage() {
             <ConnectionGroups connections={list} scoped={Boolean(scope)} />
           </>
         )}
+        {/* What sources of the whole instance, or of other workspaces, send here. */}
+        {unrouted.data?.length ? (
+          <div className={cn(gutter, 'mt-12')}>
+            <UnroutedSection items={unrouted.data} lead={t('unrouted.leadWorkspace')} />
+          </div>
+        ) : null}
+        {incoming.data?.length ? (
+          <div className={cn(gutter, 'mt-12')}>
+            <WorkspaceRulesSection rules={incoming.data} />
+          </div>
+        ) : null}
       </div>
     </div>
   )

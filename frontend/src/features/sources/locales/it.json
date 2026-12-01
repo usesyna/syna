@@ -503,6 +503,8 @@
   "tabs": {
     "runs": "Importazioni",
     "deliveries": "Webhook",
+    "routing": "Routing",
+    "unrouted": "Da smistare",
     "review": "Da rivedere",
     "actions": "Azioni",
     "settings": "Impostazioni"
@@ -723,5 +725,89 @@
   "attention": {
     "tooltip": "Una fonte richiede attenzione",
     "label": "{{name}}: una fonte richiede attenzione"
+  },
+  "routing": {
+    "title": "Routing",
+    "lead": "Le regole si leggono dall'alto: vince la prima che prende un elemento. Una regola che porta in un altro spazio parte solo quando un suo amministratore la accetta.",
+    "if": "Se",
+    "and": " e ",
+    "or": " o ",
+    "everything": "Tutto:",
+    "fileIn": "metti in",
+    "at": "a",
+    "privately": "solo per il proprietario",
+    "elsewhere": "uno spazio di cui non fai parte",
+    "when": {
+      "labels": "l'etichetta è {{values}}",
+      "item_types": "il tipo è {{values}}",
+      "authors": "l'autore è {{values}}",
+      "field": "il campo {{field}} è {{values}}",
+      "text": "il testo contiene «{{values}}»"
+    },
+    "state": {
+      "active": "Attiva",
+      "pending": "Da accettare",
+      "paused": "In pausa"
+    },
+    "reasons": {
+      "project_gone": "Il suo progetto non esiste più.",
+      "below_connection_level": "Mette sotto il livello della fonte.",
+      "not_private": "La fonte ora è privata e questa regola condividerebbe quello che prende.",
+      "author_cannot_manage": "Chi l'ha scritta non gestisce più la fonte.",
+      "author_cannot_file": "Chi l'ha scritta non può più mettere in quel progetto a questo livello."
+    },
+    "up": "Sposta su",
+    "down": "Sposta giù",
+    "accept": "Accetta",
+    "remove": "Togli la regola",
+    "accepted": "Regola accettata: da ora mette gli elementi",
+    "removed": "Regola tolta. Quello che ha messo resta dov'è",
+    "failed": "Impossibile cambiare le regole",
+    "restTo": "Tutto il resto va in",
+    "restWaits": "Tutto il resto aspetta, da smistare, in",
+    "new": "Nuova regola",
+    "what": "Se",
+    "kinds": {
+      "labels": "l'etichetta",
+      "field": "un campo della fonte",
+      "item_types": "il tipo",
+      "authors": "l'autore",
+      "text": "il testo"
+    },
+    "field": "Campo",
+    "fieldHelp": "Come lo chiama la fonte: repository, canale, casella…",
+    "values": "è",
+    "valuesHelp": "Separa i valori con la virgola; * sta per qualsiasi testo.",
+    "textHelp": "Contenuto nel titolo o nel testo, senza badare alle maiuscole.",
+    "workspace": "Spazio",
+    "project": "Progetto",
+    "level": "Livello",
+    "previewIdle": "Scrivi cosa prende la regola per vedere come va sugli ultimi elementi.",
+    "preview_one": "Prenderebbe {{matched}} dell'ultimo elemento.",
+    "preview_other": "Prenderebbe {{matched}} degli ultimi {{count}} elementi.",
+    "previewNone_one": "Non prende l'ultimo elemento: controlla le condizioni.",
+    "previewNone_other": "Non prende nessuno degli ultimi {{count}} elementi: controlla le condizioni.",
+    "add": "Aggiungi la regola",
+    "added": "Regola aggiunta dopo le altre",
+    "addedPending": "Regola aggiunta: aspetta che un amministratore di quello spazio la accetti",
+    "otherWorkspace": "Una regola che porta in un altro spazio aspetta che un suo amministratore la accetti. Gira con il tuo accesso: se lo perdi, la regola si ferma e quello che prende aspetta.",
+    "incoming": "Regole delle fonti verso questo spazio",
+    "incomingLead": "Fonti gestite altrove che mettono qui. Una regola da accettare non mette niente finché non la accetti."
+  },
+  "unrouted": {
+    "title": "Da smistare",
+    "empty": "Niente da smistare.",
+    "leadConnection": "Elementi che nessuna regola ha ancora potuto mettere. Non sono in memoria, nella ricerca né per gli agenti finché qualcuno non li mette in un progetto; dopo 30 giorni senza notizie dalla fonte si dimenticano.",
+    "leadWorkspace": "Elementi che le fonti hanno mandato qui e nessuna regola ha potuto mettere. Non sono in memoria, nella ricerca né per gli agenti finché qualcuno non li mette in un progetto.",
+    "reason": {
+      "parent": "aspetta l'elemento a cui appartiene",
+      "restricted": "riservato nella fonte",
+      "rule": "la sua regola non è attiva",
+      "none": "nessuna regola lo prende"
+    },
+    "project": "Progetto in cui metterlo",
+    "file": "Metti lì",
+    "filed": "Messo in {{project}}",
+    "failed": "Impossibile mettere l'elemento"
   }
 }

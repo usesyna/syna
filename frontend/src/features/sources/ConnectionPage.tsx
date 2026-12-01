@@ -16,7 +16,7 @@ import { useShortcuts } from '@/features/memories/keys'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
-import { hasCapability, useConnection, useConnector, useUnrestricted } from './api'
+import { hasCapability, useConnection, useConnector, useUnrestricted, useUnrouted } from './api'
 import type { Connection, Connector } from './api'
 import { canManage } from './access'
 import { ConnectionActions } from './ConnectionActions'
@@ -28,6 +28,7 @@ import {
   SettingsSection,
 } from './ConnectionSections'
 import { abilities, healthKind } from './health'
+import { RulesSection, UnroutedSection } from './Routing'
 import {
   ConnectorGlyph,
   HealthDot,
@@ -44,7 +45,7 @@ import { sourcePaths } from './paths'
 import { connectionPath, useSourcesCrumbs } from './scope'
 import { useConnectionOps } from './useOps'
 
-type Tab = 'runs' | 'deliveries' | 'settings' | 'review' | 'actions'
+type Tab = 'runs' | 'deliveries' | 'routing' | 'unrouted' | 'settings' | 'review' | 'actions'
 
 /**
  * A connection, under the project it imports into (`p/<project>/sources/<id>`).
@@ -136,6 +137,7 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
   const connectorName = useConnectorName()(connection.connector, connection.connector_name)
   const manage = canManage(connection, { role: workspace.role, kind: workspace.kind, userId })
   const unrestricted = useUnrestricted(connection.id, manage)
+  const unrouted = useUnrouted(connection.id, manage)
   const ops = useConnectionOps()
   const can = abilities(connection)
   const { health } = connection
@@ -165,6 +167,8 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
     ? [
         ...(pull ? (['runs'] as const) : []),
         ...(webhook ? (['deliveries'] as const) : []),
+        'routing',
+        ...(unrouted.data?.length ? (['unrouted'] as const) : []),
         ...(unrestricted.data?.length ? (['review'] as const) : []),
         ...(actions ? (['actions'] as const) : []),
         'settings',
@@ -261,6 +265,9 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
                 {item === 'review' && unrestricted.data?.length ? (
                   <Count value={unrestricted.data.length} tone="accent" />
                 ) : null}
+                {item === 'unrouted' && unrouted.data?.length ? (
+                  <Count value={unrouted.data.length} tone="accent" />
+                ) : null}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -272,6 +279,14 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
           {tabs.includes('deliveries') && connector ? (
             <TabsContent value="deliveries" className="pt-6">
               <DeliveriesSection connection={connection} connector={connector} />
+            </TabsContent>
+          ) : null}
+          <TabsContent value="routing" className="pt-6">
+            <RulesSection connection={connection} />
+          </TabsContent>
+          {tabs.includes('unrouted') ? (
+            <TabsContent value="unrouted" className="pt-6">
+              <UnroutedSection items={unrouted.data ?? []} lead={t('unrouted.leadConnection')} />
             </TabsContent>
           ) : null}
           {tabs.includes('review') ? (

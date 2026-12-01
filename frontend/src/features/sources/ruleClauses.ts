@@ -1,0 +1,58 @@
+import type { RouteConditions } from './api'
+
+/** What a rule tests, as the composer offers it and the sentence says it. */
+export type ClauseKind = 'labels' | 'item_types' | 'authors' | 'field' | 'text'
+
+export interface Clause {
+  kind: ClauseKind
+  /** The field of the source, for a `field` clause (repository, channel...). */
+  field?: string
+  values: string[]
+}
+
+/** The clauses of a rule's conditions, in the order its sentence says them. */
+export function clausesOf(conditions: Partial<RouteConditions>): Clause[] {
+  const clauses: Clause[] = []
+  for (const kind of ['labels', 'item_types', 'authors'] as const) {
+    const values = conditions[kind] ?? []
+    if (values.length) clauses.push({ kind, values })
+  }
+  for (const [field, values] of Object.entries(conditions.fields ?? {})) {
+    if (values.length) clauses.push({ kind: 'field', field, values })
+  }
+  if (conditions.text_contains) clauses.push({ kind: 'text', values: [conditions.text_contains] })
+  return clauses
+}
+
+/** Values typed as a list: "syna-*, infra" gives two, blanks and repeats dropped. */
+export function splitValues(text: string): string[] {
+  return [...new Set(text.split(',').map((value) => value.trim()))].filter(Boolean)
+}
+
+/** The conditions of one clause typed in the composer; none when it says nothing yet. */
+export function conditionsOf(
+  kind: ClauseKind,
+  text: string,
+  field = '',
+): Partial<RouteConditions> | null {
+  if (kind === 'text') {
+    const value = text.trim()
+    return value ? { text_contains: value } : null
+  }
+  const values = splitValues(text)
+  if (!values.length) return null
+  if (kind === 'field') {
+    const name = field.trim()
+    return /^[A-Za-z0-9_-]{1,64}$/.test(name) ? { fields: { [name]: values } } : null
+  }
+  return { [kind]: values }
+}
+
+/** The order of the rules once the one at `index` moves by `step`; null at either end. */
+export function moved<T>(items: T[], index: number, step: -1 | 1): T[] | null {
+  const target = index + step
+  if (target < 0 || target >= items.length) return null
+  const next = [...items]
+  ;[next[index], next[target]] = [next[target]!, next[index]!]
+  return next
+}
