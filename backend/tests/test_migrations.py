@@ -1030,11 +1030,25 @@ async def test_attachment_references_backfill_from_the_stored_content(
         "WHERE page_id = :page AND target_type = 'attachment'"
     )
 
+    # The revision sets the targets it knew: the ones of later revisions come back after it.
+    targets = text(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+        "WHERE conname = 'ck_page_references_target_type'"
+    )
+    head_targets = await db.scalar(targets)
+    await db.rollback()
     await run_migration(ATTACHMENT_REFERENCES, downgrade=True)
     assert (await db.scalars(query, {"page": host["id"]})).all() == []
     await db.rollback()
     await run_migration(ATTACHMENT_REFERENCES)
     assert (await db.scalars(query, {"page": host["id"]})).all() == [shown]
+    await db.execute(
+        text(
+            "ALTER TABLE page_references DROP CONSTRAINT ck_page_references_target_type, "
+            f"ADD CONSTRAINT ck_page_references_target_type {head_targets}"
+        )
+    )
+    await db.commit()
 
     # A writer older than the revision, still running, synced the page: its references
     # lack the file. Once the upgrade is rolled out, the worker marks the page for sync.
@@ -1087,5 +1101,5 @@ async def test_reference_target_checks_match_the_models(table: str) -> None:
     assert set(values.findall(installed)) == set(values.findall(str(declared)))
     expected = {"memory_item", "page", "whiteboard"}
     if table == "page_references":
-        expected.add("attachment")
+        expected.update({"attachment", "synced_block"})
     assert set(values.findall(installed)) == expected
