@@ -803,7 +803,8 @@ def convert(
             for item in source
         ]
         people = [person for person in found if person is not None]
-        return list(dict.fromkeys(people)), len(people) != len(source)
+        unique = list(dict.fromkeys(people))
+        return unique, len(unique) != len(source)
     if old.type is T.NUMBER and new.type is T.CHECKBOX:
         return value != 0, False
     if old.type is T.CHECKBOX and new.type is T.NUMBER:

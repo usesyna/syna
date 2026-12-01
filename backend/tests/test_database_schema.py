@@ -488,6 +488,28 @@ async def test_option_to_person_conversion_resolves_each_option_on_its_own(
     ]
 
 
+async def test_option_to_person_conversion_counts_two_options_for_one_member_as_a_loss(
+    world: World,
+) -> None:
+    database = await create_database(world.editor, world.general)
+    prop = await add_property(
+        world.editor,
+        database,
+        "Owner",
+        "multi_select",
+        options=[{"name": "Admin"}, {"name": world.admin.email}],
+    )
+    both = [option_id(prop, "Admin"), option_id(prop, world.admin.email)]
+    row = await create_row(world.editor, database, values={prop["id"]: both})
+
+    preview = await convert(world, database, prop, "person", dry_run=True)
+    assert (preview["converted"], preview["lost"]) == (0, 1)
+    await convert(
+        world, database, prop, "person", preview_token=preview["preview_token"], confirm_loss=True
+    )
+    assert (await get_row(world.editor, row))["values"][prop["id"]] == [str(world.admin.id)]
+
+
 async def test_automatic_person_conversion_does_not_assign_suspended_members(world: World) -> None:
     database = await create_database(world.editor, world.general)
     prop = await add_property(world.editor, database, "Assignee", "text")
