@@ -160,7 +160,9 @@ async def test_page_cells_import_by_title_and_export_readable_titles(world: Worl
     exported = (await editor.client.get(f"/databases/{database['id']}/export")).text
     records = list(csv.reader(io.StringIO(exported)))
     docs = records[0].index("Docs")
-    assert {record[0]: record[docs] for record in records[1:]}["Both"] == "Handbook, Plan"
+    assert {record[0]: record[docs] for record in records[1:]}["Both"] == (
+        f"Handbook ({handbook['id']}), Plan ({plan['id']})"
+    )
 
 
 async def test_the_picker_lists_readable_pages_of_the_project(world: World) -> None:
@@ -326,7 +328,7 @@ async def test_an_export_reads_cells_naming_more_pages_than_a_statement_takes(
     records = list(csv.reader(io.StringIO(exported.text)))
     docs = records[0].index("Docs")
     assert {record[0]: record[docs] for record in records[1:]} == {
-        "Row 0": "Handbook",
+        "Row 0": f"Handbook ({handbook['id']})",
         "Row 1": "",
     }
 
@@ -375,9 +377,9 @@ async def test_an_export_imports_back_to_the_same_pages(world: World) -> None:
     records = list(csv.reader(io.StringIO(exported)))
     docs = records[0].index("Docs")
     cells = {record[0]: record[docs] for record in records[1:]}
-    assert cells["Comma"] == plan["id"]
-    assert cells["Newer"] == newer["id"]
-    assert cells["Plain"] == "Brief, Handbook"
+    assert cells["Comma"] == f"Plan, Q1 ({plan['id']})"
+    assert cells["Newer"] == f"Brief ({newer['id']})"
+    assert cells["Plain"] == f"Brief ({older['id']}), Handbook ({handbook['id']})"
 
     done = await owner.client.post(
         f"/databases/{target['id']}/import", json={"csv": exported, "dry_run": False}
@@ -614,3 +616,36 @@ async def test_an_export_is_made_again_when_a_page_it_names_is_raised_meanwhile(
     assert "Plan" in exported.text
     assert handbook["id"] not in exported.text
     assert "Handbook" not in exported.text
+
+
+async def test_an_export_names_the_same_pages_for_an_importer_who_reads_more(
+    world: World,
+) -> None:
+    owner, editor = world.owner, world.editor
+    source = await create_database(owner, world.general, "Tasks", level_rank=0)
+    target = await create_database(owner, world.general, "Copy", level_rank=0)
+    key = (await add_property(owner, source, "Docs", "page"))["id"]
+    copied_key = (await add_property(owner, target, "Docs", "page"))["id"]
+    # The older "Brief" is above the editor's clearance: to it, the title names the newer.
+    older = await page(owner, world.general, "Brief", level_rank=20)
+    newer = await page(owner, world.general, "Brief", level_rank=0)
+    await update_row(owner, await create_row(owner, source, "Launch"), {key: [newer["id"]]})
+
+    exported = (await editor.client.get(f"/databases/{source['id']}/export")).text
+    assert older["id"] not in exported
+    done = await owner.client.post(
+        f"/databases/{target['id']}/import", json={"csv": exported, "dry_run": False}
+    )
+    assert done.status_code == 200, done.text
+    [row] = (await run_query(owner, target))["rows"]
+    assert [item["id"] for item in row["values"][copied_key]] == [newer["id"]]
+
+    # Written by hand, a title still names the oldest page of that title the importer reads.
+    body = "Name,Docs\nBy hand,Brief\n"
+    done = await owner.client.post(
+        f"/databases/{target['id']}/import", json={"csv": body, "dry_run": False}
+    )
+    assert done.status_code == 200, done.text
+    rows = (await run_query(owner, target))["rows"]
+    by_hand = next(row for row in rows if row["title"] == "By hand")
+    assert [item["id"] for item in by_hand["values"][copied_key]] == [older["id"]]

@@ -369,6 +369,10 @@ _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _PHONE = re.compile(r"\+?[0-9 ().\-/]{3,40}( ?(ext|x)\.? ?[0-9]{1,6})?")
 _URL_SCHEMES = ("http", "https", "mailto", "tel", "ftp")
 _UUID = re.compile(r"[0-9a-fA-F]{8}-?([0-9a-fA-F]{4}-?){3}[0-9a-fA-F]{12}")
+# A page as an export writes it, "Title (id)": the id, closing the title, before the next.
+_PAGE_REFERENCE = re.compile(
+    r"\(([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\)(, |\Z)"
+)
 
 
 def _date_part(value: Any, what: str) -> str:
@@ -655,6 +659,16 @@ class MemberLookup:
         return self.by_name.get(folded)
 
 
+def page_references(text: str) -> list[str]:
+    """The ids of a page cell written as an export writes it, "Title (id), Title (id)",
+    whatever the titles hold (commas included); none for text written otherwise."""
+    ids, end = [], 0
+    for match in _PAGE_REFERENCE.finditer(text):
+        ids.append(match.group(1))
+        end = match.end()
+    return ids if end == len(text) else []
+
+
 def parse_text(
     prop: Property, text: str, lookup: Callable[[str], str | None] | None = None
 ) -> tuple[Any, bool]:
@@ -677,7 +691,9 @@ def parse_text(
             return [], False
         if kind is T.PERSON and (person := lookup(text)) is not None:
             return [person], True
-        parts = [part.strip() for part in text.split(",") if part.strip()]
+        parts = (kind is T.PAGE and page_references(text)) or [
+            part.strip() for part in text.split(",") if part.strip()
+        ]
         found = [lookup(part) for part in parts]
         ids = list(dict.fromkeys(item for item in found if item is not None))
         return ids, len(ids) == len(parts)

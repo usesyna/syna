@@ -133,11 +133,6 @@ async def _rows_csv(
         if any(prop.type is T.PERSON for prop in props)
         else None
     )
-    linkable = (
-        await _page_lookup(session, principal, found.page.project_id)
-        if any(prop.type is T.PAGE for prop in props)
-        else None
-    )
     for row in loaded:
         cells = []
         for prop in props:
@@ -145,9 +140,10 @@ async def _rows_csv(
             if prop.type is T.PERSON and members is not None:
                 ids = fitting_value(row, prop) or []
                 cell = _person_cell(prop, cell, ids, members)
-            elif prop.type is T.PAGE and linkable is not None:
-                shown = await computer.linked_pages(fitting_value(row, prop), row.project_id)
-                cell = _page_cell(prop, cell, [str(page.id) for page in shown], linkable)
+            elif prop.type is T.PAGE:
+                cell = _page_cell(
+                    await computer.linked_pages(fitting_value(row, prop), row.project_id)
+                )
             cells.append(_inert(cell))
         writer.writerow(cells)
     return output.getvalue(), len(loaded), computer
@@ -168,13 +164,10 @@ def _person_cell(prop: Property, label: str, ids: list[str], members: MemberLook
     return separator.join(ids)
 
 
-def _page_cell(
-    prop: Property, label: str, ids: list[str], lookup: Callable[[str], str | None]
-) -> str:
-    """Keep the titles when importing the exported cell links the same pages; else the ids
-    (a title with a comma, or one another page of the project has too)."""
-    parsed, valid = parse_text(prop, _inert(label), lookup)
-    return label if valid and parsed == ids else ", ".join(ids)
+def _page_cell(pages: list[Any]) -> str:
+    """Each page by its title and its id, "Title (id)": the id imports back to the same page
+    whoever imports it, where a title could name another page of the project for them."""
+    return ", ".join(f"{page.title} ({page.id})".lstrip() for page in pages)
 
 
 @dataclass
@@ -275,8 +268,8 @@ async def _relation_lookup(
 async def _page_lookup(
     session: AsyncSession, principal: Principal, project_id: uuid.UUID
 ) -> Callable[[str], str | None]:
-    """Standalone pages of the project the caller reads, by id or by title (the oldest of a
-    name): an export writes the ids of the pages a title does not name alone."""
+    """Standalone pages of the project the caller reads, by id (as an export writes them) or
+    by title (the oldest of a name, for a CSV written by hand)."""
     reader = Reader(principal)
     targets = await session.execute(
         select(Page.id, Page.title)
