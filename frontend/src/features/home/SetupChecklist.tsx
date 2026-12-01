@@ -239,6 +239,8 @@ export function SetupChecklist({
     )
   }
   const next = core.find((step) => !step.done && !step.wait)
+  // Nowhere takes the person's pages although they run the workspace: a project that does is next.
+  const noDestination = admin && eligible.length === 0
 
   // The named task itself, not a page that lists where to do it.
   const writePage = () => {
@@ -287,14 +289,15 @@ export function SetupChecklist({
     const variant = isNext && !quiet ? 'primary' : 'secondary'
     const label = t(`checklist.steps.${step.id}.action`)
     const arrow = isNext ? <ArrowRight aria-hidden /> : null
-    if (step.id === 'project' || (step.id === 'content' && eligible.length > 0)) {
+    const noPlace = step.id === 'content' && noDestination
+    if (step.id === 'project' || step.id === 'content') {
       return (
         <Button
           variant={variant}
           loading={step.id === 'content' && createPage.isPending}
-          onClick={step.id === 'project' ? () => setCreatingProject(true) : writePage}
+          onClick={step.id === 'content' && !noPlace ? writePage : () => setCreatingProject(true)}
         >
-          {label}
+          {noPlace ? t('checklist.steps.project.action') : label}
           {arrow}
         </Button>
       )
@@ -338,7 +341,11 @@ export function SetupChecklist({
             {t(`checklist.steps.${step.id}.title`)}
           </h3>
           {withBody && !step.done ? (
-            <p className="mt-0.5 text-fg-muted">{t(`checklist.steps.${step.id}.body`)}</p>
+            <p className="mt-0.5 text-fg-muted">
+              {step.id === 'content' && noDestination
+                ? t('checklist.steps.content.noDestination')
+                : t(`checklist.steps.${step.id}.body`)}
+            </p>
           ) : null}
         </div>
         <div className="ml-11 flex items-center gap-3 sm:ml-0">

@@ -667,6 +667,30 @@ it('starts the page at once in the only project whose level the person may hold'
   }
 })
 
+it('offers a new project, not a page, when no project takes pages from an admin', async () => {
+  await i18n.changeLanguage('en')
+  // Every project starts pages above the clearance of the workspace: the server would refuse.
+  const unmount = mount((url) =>
+    url.pathname.endsWith('/projects')
+      ? Response.json([
+          { ...project, default_level_rank: 3 },
+          { ...notes, default_level_rank: 3 },
+        ])
+      : url.pathname.endsWith('/pages')
+        ? Response.json([])
+        : quiet(url),
+  )
+  try {
+    expect(await screen.findByText(/No project takes pages from you yet/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Write a page/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /New project/ }))
+    expect(await screen.findByRole('dialog')).toBeVisible()
+    expect(posted).toEqual([])
+  } finally {
+    unmount()
+  }
+})
+
 it('opens the import of the project from the content step', async () => {
   await i18n.changeLanguage('en')
   const unmount = mount(withNotes)

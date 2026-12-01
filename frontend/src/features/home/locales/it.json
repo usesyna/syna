@@ -53,7 +53,8 @@
         "title": "Aggiungi il primo contenuto",
         "body": "Scrivi una pagina o importa materiale che hai già.",
         "action": "Scrivi una pagina",
-        "alt": "Importa"
+        "alt": "Importa",
+        "noDestination": "Nessun progetto accoglie ancora le tue pagine. Creane uno in cui scrivere."
       },
       "model": {
         "title": "Prepara Chiedi",

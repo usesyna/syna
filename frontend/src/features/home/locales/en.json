@@ -53,7 +53,8 @@
         "title": "Add the first content",
         "body": "Write a page or import material you already have.",
         "action": "Write a page",
-        "alt": "Import"
+        "alt": "Import",
+        "noDestination": "No project takes pages from you yet. Create one to write in."
       },
       "model": {
         "title": "Prepare Ask",
