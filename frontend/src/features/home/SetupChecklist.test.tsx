@@ -355,7 +355,7 @@ it('offers a retry when the page tree could not be read', async () => {
 
 const viewer = { ...workspace, role: 'viewer' } as Workspace
 
-it('lets a viewer ask on items they can read without seeing the connection', async () => {
+it('guides a viewer through the projects, shared content and the first answer', async () => {
   await i18n.changeLanguage('en')
   memory = [{ id: 'i1', level_rank: 0, connection_id: 'shared' }]
   const unmount = mount(
@@ -363,11 +363,85 @@ it('lets a viewer ask on items they can read without seeing the connection', asy
     viewer,
   )
   try {
-    expect(await screen.findByRole('link', { name: /Open Ask/ })).toBeVisible()
+    expect(await screen.findByRole('link', { name: /Open projects/ })).toHaveAttribute(
+      'href',
+      '/w/studio/projects',
+    )
+    expect(screen.getByRole('link', { name: 'Open project' })).toHaveAttribute(
+      'href',
+      '/w/studio/p/general',
+    )
+    expect(screen.getByRole('link', { name: /Open Ask/ })).toBeVisible()
     expect(screen.queryByText('Waiting for something shared with you')).toBeNull()
-    fireEvent.click(screen.getByRole('link', { name: /Browse projects/ }))
-    await waitFor(() => expect(screen.queryByRole('link', { name: /Browse projects/ })).toBeNull())
-    expect(screen.getByText('1 of 2 done')).toBeVisible()
+    expect(screen.getByText('0 of 3 done')).toBeVisible()
+    // Following the link alone is not progress: the screens it leads to record it.
+    fireEvent.click(screen.getByRole('link', { name: /Open projects/ }))
+    expect(screen.getByText('0 of 3 done')).toBeVisible()
+  } finally {
+    unmount()
+  }
+})
+
+it('counts browsing and opening shared content as separate steps for a viewer', async () => {
+  await i18n.changeLanguage('en')
+  localStorage.setItem('syna.setup-browsed.ada.studio', 'yes')
+  const unmount = mount(quiet, viewer)
+  try {
+    expect(await screen.findByText('1 of 3 done')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Open project' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: /Open projects/ })).toBeNull()
+  } finally {
+    unmount()
+  }
+  localStorage.setItem('syna.setup-opened.ada.studio', 'yes')
+  const again = mount(quiet, viewer)
+  try {
+    expect(await screen.findByText('2 of 3 done')).toBeVisible()
+  } finally {
+    again()
+  }
+})
+
+it('lets a viewer browse shared pages that the model may not process', async () => {
+  await i18n.changeLanguage('en')
+  memory = [{ id: 'i1', level_rank: 3, connection_id: null }]
+  const unmount = mount((url) => {
+    if (url.pathname.endsWith('/rules')) {
+      return Response.json({
+        external_processing_max_rank: 1,
+        models: [{ slot: 'chat', configured: true }],
+      })
+    }
+    return url.pathname.endsWith('/pages')
+      ? Response.json([{ ...page, level_rank: 3 }])
+      : quiet(url)
+  }, viewer)
+  try {
+    expect(await screen.findByRole('link', { name: /Open projects/ })).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Open project' })).toBeVisible()
+    expect(screen.queryByText('Waiting for something shared with you')).toBeNull()
+    expect(screen.getByText('Needs readable content')).toBeVisible()
+  } finally {
+    unmount()
+  }
+})
+
+it('tells a viewer with no shared project, offers the search and can be hidden', async () => {
+  await i18n.changeLanguage('en')
+  const unmount = mount(
+    (url) => (url.pathname.endsWith('/projects') ? Response.json([]) : quiet(url)),
+    viewer,
+  )
+  try {
+    expect(await screen.findByText(/You have nothing to open here yet/)).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Search this workspace' })).toHaveAttribute(
+      'href',
+      '/w/studio/search',
+    )
+    expect(screen.queryByText(/of 3 done/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }))
+    expect(screen.queryByRole('region', { name: 'First steps' })).toBeNull()
+    expect(isDismissed('ada', 'studio')).toBe(true)
   } finally {
     unmount()
   }

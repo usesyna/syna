@@ -81,9 +81,14 @@
         "action": "Collega un agente"
       },
       "browse": {
-        "title": "Apri ciò che è stato condiviso",
-        "body": "Guarda i progetti e le pagine che il tuo team ha condiviso con te.",
-        "action": "Sfoglia i progetti"
+        "title": "Esplora i tuoi progetti",
+        "body": "Parti dai progetti che puoi aprire.",
+        "action": "Apri progetti"
+      },
+      "shared": {
+        "title": "Apri un contenuto condiviso",
+        "body": "Apri una pagina o un database che qualcuno ha condiviso con te.",
+        "action": "Apri progetto"
       }
     },
     "lead": "Dai primi contenuti a una risposta che puoi verificare.",
@@ -106,7 +111,9 @@
     "restore": "Mostra di nuovo",
     "noneHidden": "Nessun passo iniziale è nascosto.",
     "restoreTitle": "Primi passi",
-    "restoreLead": "Riporta la guida che hai nascosto in uno spazio di lavoro."
+    "restoreLead": "Riporta la guida che hai nascosto in uno spazio di lavoro.",
+    "noAccess": "Qui non hai ancora contenuti da aprire. Chiedi a chi ti ha invitato di condividere un progetto con te.",
+    "search": "Cerca in questo spazio"
   },
   "sample": {
     "bannerTitle": "Questo è uno spazio di esempio",

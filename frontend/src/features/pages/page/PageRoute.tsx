@@ -38,6 +38,7 @@ import { CommentsPanel } from '@/features/comments/CommentsPanel'
 import { FavouriteMenuItem } from '@/features/sidebar/FavouriteControls'
 import { ShowInGraphItem } from '@/features/graph/ShowInGraph'
 import { PageReviewLine } from '@/features/health/PageReviewLine'
+import { useRecordProgress } from '@/features/home/progress'
 import { useMembers } from '@/features/people/api'
 import { PagePrivacy, PrivateStrip } from './PagePrivacy'
 import { ShareControl } from '@/features/sharing/ShareControl'
@@ -118,6 +119,12 @@ export function PageRoute() {
 
   const projectHref = project ? paths.project(workspace.slug, project.slug) : undefined
   const visiblePage = page.isError ? undefined : page.data
+  // A page or a database that opened counts for the first steps of someone it was shared with.
+  useRecordProgress(
+    workspace.id,
+    'opened',
+    Boolean(project && visiblePage?.project_id === project.id),
+  )
   usePageTitle(
     ...(project && projectHref ? [{ label: project.name, href: projectHref }] : []),
     ...(visiblePage?.breadcrumbs.map((crumb) => ({

@@ -1,7 +1,7 @@
 import type { ConversationDetail } from '@/features/ask/api'
 
 export type StepId =
-  'project' | 'content' | 'browse' | 'model' | 'answer' | 'source' | 'invite' | 'agent'
+  'project' | 'content' | 'browse' | 'shared' | 'model' | 'answer' | 'source' | 'invite' | 'agent'
 
 /** What a step that cannot be done yet is waiting for. */
 export type Wait = 'model' | 'modelAdmin' | 'content' | 'project' | 'indexing' | 'access'
@@ -38,8 +38,10 @@ interface ChecklistInput {
   readableItems?: boolean
   /** The person wrote something here: a note, a page or a whiteboard. Asked of editors only. */
   wroteContent?: boolean
-  /** A reader went to look at what was shared with them. */
+  /** A reader went to look at the projects they can open. */
   browsed?: boolean
+  /** A reader opened a page or a database that was shared with them. */
+  opened?: boolean
   /** Sources on their first sync, with nothing indexed yet. */
   indexingSources?: number
   /** Projects other than the default one that every workspace starts with. */
@@ -64,8 +66,8 @@ interface ChecklistInput {
  * What it takes to get a first answer you can verify, as real state: a project, a first piece of
  * content, a model provider and a finished answer with a source. Connecting a source, inviting a
  * teammate and an agent follow as optional steps. A personal workspace has no team project or
- * teammate to invite, an editor only contributes where they may write, a reader only opens
- * what was shared, and a step the instance cannot offer is left out.
+ * teammate to invite, an editor only contributes where they may write, a reader browses the
+ * projects, opens what was shared and asks, and a step the instance cannot offer is left out.
  */
 export function buildChecklist(input: ChecklistInput): Step[] {
   const known = <T>(value: T | undefined, test: (value: T) => boolean) =>
@@ -91,27 +93,24 @@ export function buildChecklist(input: ChecklistInput): Step[] {
           : available
   const projectDone = known(input.extraProjects, (count) => count > 0)
   const needsProject = admin && company && projectDone === false
+  // A reader may always open what was shared: the processing ceiling only limits the answers.
   const contentWait: Wait | undefined =
-    content === undefined || content
+    content === undefined || content || audience === 'reader'
       ? undefined
-      : audience === 'reader'
-        ? available === false
-          ? (input.indexingSources ?? 0) > 0
-            ? 'indexing'
-            : 'access'
+      : needsProject
+        ? 'project'
+        : audience === 'editor' && input.writableProject === false
+          ? 'access'
           : undefined
-        : needsProject
-          ? 'project'
-          : audience === 'editor' && input.writableProject === false
-            ? 'access'
-            : undefined
   const answerWait: Wait | undefined =
     input.modelConfigured === false
       ? admin
         ? 'model'
         : 'modelAdmin'
       : available === false
-        ? 'content'
+        ? (input.indexingSources ?? 0) > 0
+          ? 'indexing'
+          : 'content'
         : undefined
   const steps: Step[] = []
   if (admin && company) {
@@ -123,6 +122,13 @@ export function buildChecklist(input: ChecklistInput): Step[] {
     done: content,
     wait: contentWait,
   })
+  if (audience === 'reader') {
+    steps.push({
+      id: 'shared',
+      optional: false,
+      done: content === undefined ? undefined : input.opened === true,
+    })
+  }
   // Alone, the model step only shows while there is none; with a team it stays as proof.
   if (admin && (company || input.modelConfigured !== true)) {
     steps.push({ id: 'model', optional: false, done: input.modelConfigured })

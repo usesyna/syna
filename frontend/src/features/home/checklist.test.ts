@@ -16,6 +16,7 @@ const base = {
   sourceItems: false,
   wroteContent: false,
   browsed: false,
+  opened: false,
   indexingSources: 0,
   extraProjects: 0,
   writableProject: true,
@@ -106,14 +107,14 @@ describe('buildChecklist', () => {
       const pending = { sourceCount: 1, indexingSources: 1 }
       expect(done(pending, 'source')).toBe(true)
       expect(done(pending, 'content')).toBe(false)
-      expect(find({ ...pending, modelConfigured: true }, 'answer')?.wait).toBe('content')
+      expect(find({ ...pending, modelConfigured: true }, 'answer')?.wait).toBe('indexing')
     })
 
     it('keeps the manual content actions of a writer while the source indexes', () => {
       const pending = { sourceCount: 1, indexingSources: 1, extraProjects: 1 }
       expect(find(pending, 'content')?.wait).toBeUndefined()
       expect(find({ ...pending, audience: 'editor' }, 'content')?.wait).toBeUndefined()
-      expect(find({ ...pending, audience: 'reader' }, 'browse')?.wait).toBe('indexing')
+      expect(find({ ...pending, audience: 'reader' }, 'browse')?.wait).toBeUndefined()
     })
 
     it('does not help while nothing can be read within what the model may process', () => {
@@ -152,13 +153,25 @@ describe('buildChecklist', () => {
       expect(find({ audience: 'editor' }, 'answer')?.wait).toBe('modelAdmin')
     })
 
-    it('lets a reader open what was shared and ask', () => {
+    it('guides a reader through the projects, a shared page and the first answer', () => {
       const steps = buildChecklist({ ...base, audience: 'reader' })
-      expect(ids(steps)).toEqual(['browse', 'answer'])
-      expect(find({ audience: 'reader' }, 'browse')?.wait).toBe('access')
-      expect(done({ audience: 'reader', hasPages: true }, 'browse')).toBe(false)
-      expect(find({ audience: 'reader', hasPages: true }, 'browse')?.wait).toBeUndefined()
-      expect(done({ audience: 'reader', hasPages: true, browsed: true }, 'browse')).toBe(true)
+      expect(ids(steps)).toEqual(['browse', 'shared', 'answer'])
+      expect(steps.every((step) => !step.optional)).toBe(true)
+    })
+
+    it('tracks browsing the projects and opening shared content apart', () => {
+      const reader = { audience: 'reader' as const, hasPages: true }
+      expect(done({ ...reader, browsed: true }, 'browse')).toBe(true)
+      expect(done({ ...reader, browsed: true }, 'shared')).toBe(false)
+      expect(done({ ...reader, opened: true }, 'browse')).toBe(false)
+      expect(done({ ...reader, opened: true }, 'shared')).toBe(true)
+    })
+
+    it('never makes a reader wait to browse, whatever the model may process', () => {
+      const restricted = { audience: 'reader' as const, hasPages: false, readableItems: false }
+      expect(find(restricted, 'browse')?.wait).toBeUndefined()
+      expect(find(restricted, 'shared')?.wait).toBeUndefined()
+      expect(find({ ...restricted, modelConfigured: true }, 'answer')?.wait).toBe('content')
     })
 
     it('counts what a teammate wrote for the people who run the workspace, not for an editor', () => {

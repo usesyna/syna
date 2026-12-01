@@ -8,6 +8,7 @@ import {
   Folder,
   Link2,
   MessageCircleQuestion,
+  Search,
   Sparkles,
   Users,
 } from 'lucide-react'
@@ -41,12 +42,13 @@ import { audienceOf, buildChecklist, isSettled, indexingSources } from './checkl
 import type { Step, StepId } from './checklist'
 import { useReadableItems, useVerifiedAnswer, useWroteContent } from './api'
 import { useChecklistDismissed } from './dismissal'
-import { useBrowsed } from './progress'
+import { useProgress } from './progress'
 
 const glyphs: Record<StepId, LucideIcon> = {
   project: Folder,
   content: FileText,
-  browse: BookOpen,
+  browse: Folder,
+  shared: BookOpen,
   model: Sparkles,
   answer: MessageCircleQuestion,
   source: Link2,
@@ -103,7 +105,8 @@ export function SetupChecklist({
   const memberChat = rules.data?.models.find((slot) => slot.slot === 'chat')
   const readable = useReadableItems(workspace.id, ceiling)
   const wrote = useWroteContent(workspace.id, userId, audience !== 'reader')
-  const [browsed, markBrowsed] = useBrowsed(userId, workspace.id)
+  const browsed = useProgress(userId, workspace.id, 'browsed')
+  const opened = useProgress(userId, workspace.id, 'opened')
   const indexing =
     connections.data && ceiling !== undefined
       ? indexingSources(connections.data, ceiling)
@@ -138,6 +141,7 @@ export function SetupChecklist({
     wroteContent:
       audience === 'editor' && wrote.data !== undefined ? wrote.data !== null : undefined,
     browsed,
+    opened,
     indexingSources: indexing,
     extraProjects: projects.data?.filter((project) => !project.is_default).length,
     writableProject: projects.data ? eligible.length > 0 : undefined,
@@ -175,7 +179,42 @@ export function SetupChecklist({
   // A verified answer ends the guide at once, whatever optional request is still loading or failed.
   const shown = !hidden && Boolean(me) && answered !== true && (!settled || !finished)
 
+  // Nothing shared with a reader yet: say so, and offer the search rather than steps they cannot do.
+  const noAccess = audience === 'reader' && projects.data?.length === 0
+  const hideSteps = () => {
+    hide()
+    notify({
+      title: t('checklist.hidden'),
+      description: t('checklist.hiddenHint'),
+      action: { label: t('checklist.undo'), onClick: show },
+    })
+  }
+
   if (!shown) return null
+  if (noAccess) {
+    return (
+      <section
+        aria-labelledby="checklist-title"
+        className="grid gap-3 rounded-lg border border-border px-5 py-4"
+      >
+        <h2 id="checklist-title" className="font-display text-xl font-semibold tracking-heading">
+          {t('checklist.title')}
+        </h2>
+        <p className="max-w-prose text-fg-muted">{t('checklist.noAccess')}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button asChild variant="secondary">
+            <Link to={paths.search(workspace.slug)}>
+              <Search aria-hidden />
+              {t('checklist.search')}
+            </Link>
+          </Button>
+          <Button variant="ghost" onClick={hideSteps}>
+            {t('checklist.hide')}
+          </Button>
+        </div>
+      </section>
+    )
+  }
   if (!settled) {
     return failed.length ? (
       <section
@@ -221,10 +260,13 @@ export function SetupChecklist({
       },
     )
   }
+  // Where a reader finds what was shared: a project of their own, not the default one first.
+  const opening = projects.data?.find((project) => !project.is_default) ?? projects.data?.[0]
   const where: Record<StepId, string> = {
     project: paths.projects(workspace.slug),
     content: working ? paths.project(workspace.slug, working.slug) : paths.projects(workspace.slug),
     browse: paths.projects(workspace.slug),
+    shared: opening ? paths.project(workspace.slug, opening.slug) : paths.projects(workspace.slug),
     model: paths.settings(workspace.slug, 'models'),
     // Next to what the person wrote, so the first question reads that project; else the workspace.
     answer: paths.ask(workspace.slug, contributed?.slug),
@@ -255,7 +297,7 @@ export function SetupChecklist({
     }
     return (
       <Button asChild variant={variant}>
-        <Link to={where[step.id]} onClick={step.id === 'browse' ? markBrowsed : undefined}>
+        <Link to={where[step.id]}>
           {label}
           {arrow}
         </Link>
@@ -327,18 +369,7 @@ export function SetupChecklist({
           <h2 id="checklist-title" className="font-display text-xl font-semibold tracking-heading">
             {t('checklist.title')}
           </h2>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              hide()
-              notify({
-                title: t('checklist.hidden'),
-                description: t('checklist.hiddenHint'),
-                action: { label: t('checklist.undo'), onClick: show },
-              })
-            }}
-          >
+          <Button size="sm" variant="ghost" onClick={hideSteps}>
             {t('checklist.hide')}
           </Button>
         </div>

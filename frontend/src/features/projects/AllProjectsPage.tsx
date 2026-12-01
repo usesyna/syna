@@ -18,6 +18,7 @@ import {
   usePageTitle,
 } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { useRecordProgress } from '@/features/home/progress'
 import { CreateProjectDialog } from './CreateProjectDialog'
 import { ProjectDirectoryTable } from './ProjectDirectoryTable'
 import type { Column, DirectoryRow } from './ProjectDirectoryTable'
@@ -40,6 +41,7 @@ function ProjectDirectory({ all }: { all: boolean }) {
   const workspace = useCurrentWorkspace()
   const shell = useContext(ShellPageContext)
   const me = useMe().data!
+  useRecordProgress(workspace.id, 'browsed')
   const label = useWorkspaceLabel()
   const [search, setSearch] = useState('')
   const [workspaceFilter, setWorkspaceFilter] = useState('')

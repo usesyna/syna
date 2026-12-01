@@ -81,9 +81,14 @@
         "action": "Connect an agent"
       },
       "browse": {
-        "title": "Open what was shared",
-        "body": "See the projects and pages your team shared with you.",
-        "action": "Browse projects"
+        "title": "Explore your projects",
+        "body": "Start from the projects you can open.",
+        "action": "Open projects"
+      },
+      "shared": {
+        "title": "Open shared content",
+        "body": "Open a page or a database someone shared with you.",
+        "action": "Open project"
       }
     },
     "lead": "From first content to an answer you can check.",
@@ -106,7 +111,9 @@
     "restore": "Show again",
     "noneHidden": "No first steps are hidden.",
     "restoreTitle": "First steps",
-    "restoreLead": "Bring back the guide you hid in a workspace."
+    "restoreLead": "Bring back the guide you hid in a workspace.",
+    "noAccess": "You have nothing to open here yet. Ask whoever invited you to share a project with you.",
+    "search": "Search this workspace"
   },
   "sample": {
     "bannerTitle": "This is a sample workspace",

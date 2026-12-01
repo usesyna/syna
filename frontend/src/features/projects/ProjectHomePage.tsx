@@ -13,6 +13,7 @@ import { creatableScopes } from '@/features/sources/access'
 import { sourcePaths } from '@/features/sources/paths'
 import { paths } from '@/lib/paths'
 import { ProjectActivity } from './ProjectActivity'
+import { useRecordProgress } from '@/features/home/progress'
 import { useProjectScope } from './scope'
 
 /** The Overview tab of a project: its pages and boards, and how content gets in. */
@@ -22,6 +23,7 @@ export function ProjectHomePage() {
   const workspace = useCurrentWorkspace()
   const project = useProjectScope()!
   usePageTitle(project.name)
+  useRecordProgress(workspace.id, 'browsed')
 
   return (
     <div className="px-4 pt-6 pb-16 sm:px-8">
