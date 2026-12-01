@@ -1,5 +1,4 @@
 import {
-  Building2,
   Check,
   ChevronDown,
   ChevronRight,
@@ -13,14 +12,13 @@ import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Workspace } from '@/api/hooks'
-import { Avatar } from '@/components/ui/Avatar'
 import { IconButton } from '@/components/ui/Button'
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/Dialog'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { Kbd } from '@/components/ui/Kbd'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { WorkspaceMark } from '@/features/home/WorkspaceMark'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
@@ -48,18 +46,11 @@ export function ScopeIcon({ scope, className }: { scope: Scope | null; className
   if (!scope) return <Lock aria-hidden className={classes} />
   if (scope.kind === 'all') return <Globe aria-hidden className={classes} />
   if (scope.kind === 'project') return <FolderClosed aria-hidden className={classes} />
-  return <WorkspaceGlyph workspace={scope.workspace} className={classes} />
+  // The coloured badge a workspace wears everywhere else.
+  return <WorkspaceMark workspace={scope.workspace} />
 }
 
-function WorkspaceGlyph({ workspace, className }: { workspace: Workspace; className?: string }) {
-  return workspace.icon ? (
-    <Avatar name={workspace.name} icon={workspace.icon} shape="square" size="xs" decorative />
-  ) : (
-    <Building2 aria-hidden className={className} />
-  )
-}
-
-/** A workspace's mark in the tree: its emoji, or a building, in a small square. */
+/** The mark of every workspace in the tree: a globe in a small square. */
 function Mark({ children }: { children: ReactNode }) {
   return (
     <span
@@ -359,13 +350,7 @@ function PickerBody({
                     <Globe />
                   </Mark>
                 ) : row.scope.kind === 'workspace' ? (
-                  <Mark>
-                    {row.scope.workspace.icon ? (
-                      <span className="text-xs leading-none">{row.scope.workspace.icon}</span>
-                    ) : (
-                      <Building2 />
-                    )}
-                  </Mark>
+                  <WorkspaceMark workspace={row.scope.workspace} />
                 ) : (
                   <FolderClosed aria-hidden className={cn(iconSm, 'shrink-0 text-fg-muted')} />
                 )}

@@ -67,11 +67,17 @@ it('lists every workspace the person reads and none they only visit as a guest',
   renderPicker({ kind: 'all' })
   const list = screen.getByRole('listbox', { name: 'Where to search' })
   const options = within(list).getAllByRole('option')
-  expect(options.map((option) => option.textContent)).toEqual([
-    'All my workspaces',
-    'North',
-    'South',
-  ])
+  // The text of an option, without the badge that marks its workspace.
+  const said = (option: HTMLElement) => {
+    const copy = option.cloneNode(true) as HTMLElement
+    copy.querySelectorAll('[aria-hidden]').forEach((node) => node.remove())
+    return copy.textContent
+  }
+  expect(options.map(said)).toEqual(['All my workspaces', 'North', 'South'])
+  // Each workspace wears its coloured letter badge, as everywhere else.
+  expect(
+    options.slice(1).map((option) => option.querySelector('[aria-hidden]')?.textContent),
+  ).toEqual(['N', 'S'])
   expect(options[0]).toHaveAttribute('aria-selected', 'true')
   expect(screen.queryByText('Visited')).toBeNull()
 })
