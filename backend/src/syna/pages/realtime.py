@@ -685,6 +685,9 @@ class Room:
                 session = await stack.enter_async_context(SessionLocal())
             await self.lock_tenancy(session)
             await self.lock_renamed_row(session, self.agent_revision)
+            if self._unconfirmed_store is not None:
+                # A rename whose commit is unknown may be stored again in this transaction.
+                await self.lock_renamed_row(session, self._unconfirmed_store.agent_revision)
             # The page row lock also waits for an earlier store whose commit is in flight.
             await self.merge_stored(session)
             if previous := self._unconfirmed_store:
