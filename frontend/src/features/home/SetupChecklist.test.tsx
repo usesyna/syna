@@ -218,6 +218,25 @@ it('finds a verified answer behind more than five newer conversations', async ()
   }
 })
 
+it('leaves the feed once the answer is verified, even if an optional request failed', async () => {
+  await i18n.changeLanguage('en')
+  const unmount = mount((url) => {
+    if (url.pathname.endsWith('/invites')) return Response.json({}, { status: 500 })
+    const read = history(
+      (id) => Response.json({ id, turns: [turn([{ state: 'available' }])] }),
+      1,
+    )(url)
+    return read ?? quiet(url)
+  })
+  try {
+    await waitFor(() => expect(document.querySelector('[class*="h-40"]')).toBeNull())
+    expect(screen.queryByRole('region', { name: 'First steps' })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  } finally {
+    unmount()
+  }
+})
+
 it('offers a retry when a conversation could not be read', async () => {
   await i18n.changeLanguage('en')
   const unmount = mount((url) => {

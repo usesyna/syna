@@ -165,7 +165,8 @@ export function SetupChecklist({
   const settled = isSettled(steps)
   const finished = steps.find((step) => step.id === 'answer')?.done === true
   const done = core.filter((step) => step.done).length
-  const shown = !hidden && Boolean(me) && (!settled || !finished)
+  // A verified answer ends the guide at once, whatever optional request is still loading or failed.
+  const shown = !hidden && Boolean(me) && answered !== true && (!settled || !finished)
 
   if (!shown) return null
   if (!settled) {
