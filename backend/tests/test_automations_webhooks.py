@@ -236,6 +236,29 @@ async def test_an_address_no_longer_allowed_can_be_replaced_and_bad_ones_are_ref
     assert removed.status_code == 204, removed.text
 
 
+async def test_names_differing_only_in_case_are_refused_also_in_a_race(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = await create_webhook(world)
+    other = await create_webhook(world, name="Zapier")
+
+    async def raced(*args, **kwargs) -> None:
+        """Another request passed the check at the same time."""
+
+    monkeypatch.setattr(webhooks, "_name_free", raced)
+    url = f"/workspaces/{world.acme}/automation-webhooks"
+    created = await world.admin.client.post(url, json={"name": "N8N", "url": URL, "level_rank": 0})
+    assert created.status_code == 409, created.text
+    assert created.json()["code"] == "automation_webhook.name_taken"
+    renamed = await world.admin.client.patch(
+        f"/automation-webhooks/{other['id']}", json={"name": "n8N"}
+    )
+    assert renamed.status_code == 409, renamed.text
+    assert renamed.json()["code"] == "automation_webhook.name_taken"
+    names = [item["name"] for item in (await world.admin.client.get(url)).json()]
+    assert names == [first["name"], "Zapier"]
+
+
 # --- Rules ------------------------------------------------------------------
 
 

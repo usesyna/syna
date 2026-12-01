@@ -70,9 +70,12 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_automation_webhooks")),
-        sa.UniqueConstraint(
-            "workspace_id", "name", name=op.f("uq_automation_webhooks_workspace_id_name")
-        ),
+    )
+    op.create_index(
+        "uq_automation_webhooks_workspace_id_lower_name",
+        "automation_webhooks",
+        ["workspace_id", sa.text("lower(name)")],
+        unique=True,
     )
     op.create_index(
         op.f("ix_automation_webhooks_project_id"),
@@ -188,6 +191,9 @@ def downgrade() -> None:
         op.f("ix_automation_webhook_deliveries_item_id"), table_name="automation_webhook_deliveries"
     )
     op.drop_table("automation_webhook_deliveries")
+    op.drop_index(
+        "uq_automation_webhooks_workspace_id_lower_name", table_name="automation_webhooks"
+    )
     op.drop_index(op.f("ix_automation_webhooks_workspace_id"), table_name="automation_webhooks")
     op.drop_index(op.f("ix_automation_webhooks_project_id"), table_name="automation_webhooks")
     op.drop_table("automation_webhooks")

@@ -243,6 +243,9 @@ class AutomationOutboundWrite(Base):
     url: Mapped[str | None] = mapped_column(Text)
 
 
+NAME_INDEX = "uq_automation_webhooks_workspace_id_lower_name"
+
+
 class AutomationWebhook(UpdatedAtMixin, Base):
     """An address outside Syna that rules send signed requests to (``webhooks``).
 
@@ -259,7 +262,8 @@ class AutomationWebhook(UpdatedAtMixin, Base):
             ["confidentiality_levels.workspace_id", "confidentiality_levels.rank"],
             name="fk_automation_webhooks_level",
         ),
-        UniqueConstraint("workspace_id", "name"),
+        # Names are told apart without regard to case, as the service checks them.
+        Index(NAME_INDEX, "workspace_id", text("lower(name)"), unique=True),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(

@@ -62,6 +62,7 @@ from syna_connector_sdk import hmac_sha256
 from syna import crypto, events, jobs, net, permissions
 from syna.auth import two_step
 from syna.automations.models import (
+    NAME_INDEX,
     AutomationRule,
     AutomationWebhook,
     AutomationWebhookDelivery,
@@ -77,7 +78,7 @@ from syna.automations.schemas import (
 )
 from syna.config import get_settings
 from syna.db import SessionLocal
-from syna.errors import ApiError
+from syna.errors import ApiError, raise_on_unique
 from syna.memory.access import get_readable
 from syna.memory.errors import ItemNotFound
 from syna.memory.models import MemoryItem, MemoryKind
@@ -139,6 +140,12 @@ def within(webhook: AutomationWebhook, item: MemoryItem) -> bool:
 
 
 # --- Errors -----------------------------------------------------------------
+
+
+def _name_taken() -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT, "automation_webhook.name_taken", "A webhook has this name"
+    )
 
 
 def _not_found() -> ApiError:
@@ -334,9 +341,7 @@ async def _name_free(
     if except_id is not None:
         taken = taken.where(AutomationWebhook.id != except_id)
     if await session.scalar(taken) is not None:
-        raise ApiError(
-            status.HTTP_409_CONFLICT, "automation_webhook.name_taken", "A webhook has this name"
-        )
+        raise _name_taken()
 
 
 async def create_webhook(
@@ -367,7 +372,9 @@ async def create_webhook(
         created_by_id=principal.user_id,
     )
     session.add(webhook)
-    await session.flush()
+    # Another request may take the name meanwhile.
+    with raise_on_unique({NAME_INDEX: _name_taken}):
+        await session.flush()
     await _emit(
         session,
         "automation_webhook.create",
@@ -409,7 +416,6 @@ async def update_webhook(
     if payload.name is not None and payload.name != webhook.name:
         await _name_free(session, webhook.workspace_id, payload.name, except_id=webhook.id)
         changes["name"] = {"from": webhook.name, "to": payload.name}
-        webhook.name = payload.name
     reach_changed = False
     new_url = payload.url is not None and payload.url != webhook.url
     new_level = payload.level_rank is not None and payload.level_rank != webhook.level_rank
@@ -434,7 +440,11 @@ async def update_webhook(
         reach_changed = True
     if not changes:
         return webhook
-    await session.flush()
+    if "name" in changes:
+        # Set last: the queries above would write it before the check of its uniqueness.
+        webhook.name = changes["name"]["to"]
+    with raise_on_unique({NAME_INDEX: _name_taken}):
+        await session.flush()
     extra: dict[str, Any] = {}
     if reach_changed:
         level_name = await session.scalar(
