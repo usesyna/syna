@@ -37,7 +37,13 @@ import {
 } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { NARROW_SCREEN, PHONE, useMediaQuery } from '@/lib/useMediaQuery'
-import { askKeys, useClaimIntro, useConversation, usePreferences } from './api'
+import {
+  askKeys,
+  invalidateConversations,
+  useClaimIntro,
+  useConversation,
+  usePreferences,
+} from './api'
 import type { AskRequest, AskSource, AskTurn, Conversation, ConversationDetail } from './api'
 import { Composer, KeyHint, SCOPE_ID, ScopeMenu } from './Composer'
 import { Conversations, ConversationTitleInput } from './Conversations'
@@ -235,7 +241,7 @@ export function AskPage() {
             turns: [turn],
           },
     )
-    void queryClient.invalidateQueries({ queryKey: askKeys.conversations })
+    void invalidateConversations(queryClient)
     if (id !== conversationId) {
       ownNavigation.current = true
       keptScroll.current = scrollerRef.current?.scrollTop ?? null

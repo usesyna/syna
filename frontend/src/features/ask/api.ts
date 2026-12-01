@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -22,8 +23,18 @@ export const askKeys = {
   all: ['ask'] as const,
   conversations: ['ask', 'conversations'] as const,
   conversation: (id: string) => ['ask', 'conversation', id] as const,
+  /** Whether a workspace holds an answer with a readable source; not a list of conversations. */
+  verifiedAnswer: (workspaceId: string) => ['ask', 'verified-answer', workspaceId] as const,
   preferences: ['ask', 'preferences'] as const,
   unanswered: (workspaceId: string) => ['ask', 'unanswered', workspaceId] as const,
+}
+
+/** The conversations changed (an answer was saved, one was deleted): so did what they prove. */
+export function invalidateConversations(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: askKeys.conversations }),
+    queryClient.invalidateQueries({ queryKey: ['ask', 'verified-answer'] }),
+  ])
 }
 
 // The list endpoint returns at most 100 at a time: enough for the side column;

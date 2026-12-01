@@ -130,7 +130,7 @@ const HISTORY_PAGE = 100
 export function useVerifiedAnswer(workspaceId: string) {
   const queryClient = useQueryClient()
   return useQuery({
-    queryKey: [...askKeys.conversations, 'verified-answer', workspaceId],
+    queryKey: askKeys.verifiedAnswer(workspaceId),
     retry: false,
     queryFn: async ({ signal }) => {
       let unread = false

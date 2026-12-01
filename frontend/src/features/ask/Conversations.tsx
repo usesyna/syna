@@ -38,7 +38,13 @@ import { cn } from '@/lib/cn'
 import { formatRelative } from '@/lib/format'
 import { useToast } from '@/lib/toast'
 import { useDebouncedValue } from '@/features/search/api'
-import { askKeys, deleteConversation, useConversations, useRenameConversation } from './api'
+import {
+  askKeys,
+  deleteConversation,
+  invalidateConversations,
+  useConversations,
+  useRenameConversation,
+} from './api'
 import type { Conversation } from './api'
 import { groupHistory, historyDateLabel, shortWhen } from './days'
 import type { HistoryGroup } from './days'
@@ -93,9 +99,7 @@ export function Conversations({
     return () => {
       for (const [id, timer] of pending) {
         window.clearTimeout(timer)
-        void deleteConversation(id).then(() =>
-          queryClient.invalidateQueries({ queryKey: askKeys.conversations }),
-        )
+        void deleteConversation(id).then(() => invalidateConversations(queryClient))
       }
     }
   }, [queryClient])
@@ -119,7 +123,7 @@ export function Conversations({
         deleteConversation(conversation.id)
           .then(() => {
             queryClient.removeQueries({ queryKey: askKeys.conversation(conversation.id) })
-            return queryClient.invalidateQueries({ queryKey: askKeys.conversations })
+            return invalidateConversations(queryClient)
           })
           .catch((error: unknown) => {
             restore()

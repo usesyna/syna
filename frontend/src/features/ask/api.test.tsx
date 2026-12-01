@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { askKeys, useConversations } from './api'
+import { askKeys, useConversations, useRenameConversation } from './api'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -36,5 +36,37 @@ describe('useConversations', () => {
         { items: [], total: 0 },
       ),
     )
+  })
+})
+
+describe('useRenameConversation', () => {
+  it('sends the rename although the home guide cached its verdict beside the conversation lists', async () => {
+    const send = vi.fn<typeof fetch>().mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ id: 'c1', title: 'New' }), {
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+    vi.stubGlobal('fetch', send)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(askKeys.verifiedAnswer('w1'), true)
+    client.setQueryData([...askKeys.conversations, { q: '', workspaceId: null }], {
+      items: [{ id: 'c1', title: 'Old' }],
+      total: 1,
+    })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    const { result } = renderHook(() => useRenameConversation(), { wrapper })
+    await act(() => result.current.mutateAsync({ id: 'c1', title: 'New' }))
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(client.getQueryData(askKeys.verifiedAnswer('w1'))).toBe(true)
+    expect(
+      client.getQueryData<{ items: { title: string }[] }>([
+        ...askKeys.conversations,
+        { q: '', workspaceId: null },
+      ])?.items[0]?.title,
+    ).toBe('New')
   })
 })
