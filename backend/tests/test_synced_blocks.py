@@ -99,6 +99,7 @@ async def test_synced_blocks_are_off_by_default(world: World, api: Api) -> None:
             answer = await getattr(caller, method)(path)
             assert answer.status_code == 404, (method, path, answer.text)
             assert answer.json()["code"] == "synced_block.not_found"
+            assert answer.headers["cache-control"] == "private, no-store"
 
 
 async def test_while_off_nothing_makes_or_lists_a_synced_block(
@@ -119,7 +120,7 @@ async def test_while_off_nothing_makes_or_lists_a_synced_block(
 
 
 async def test_readers_of_the_original_read_it_and_its_editors_change_it(
-    world: World, enabled: None
+    world: World, api: Api, enabled: None
 ) -> None:
     instance = await world.editor.client.get("/instance")
     assert "synced_blocks" in instance.json()["capabilities"]
@@ -133,6 +134,7 @@ async def test_readers_of_the_original_read_it_and_its_editors_change_it(
     for outsider in (world.viewer, world.outsider):
         hidden = await outsider.client.get(url)
         assert hidden.status_code == 404
+        assert hidden.headers["cache-control"] == "private, no-store"
         assert SECRET not in hidden.text
         assert (await outsider.client.get(f"{url}/revisions")).status_code == 404
     assert (await world.viewer.client.get(f"/workspaces/{world.acme}/synced-blocks")).json() == []
@@ -168,6 +170,13 @@ async def test_readers_of_the_original_read_it_and_its_editors_change_it(
     )
     assert stale.status_code == 409
     assert stale.json()["code"] == "synced_block.version_conflict"
+    invalid = await world.editor.client.put(url, json={"title": "Status"})
+    assert invalid.status_code == 422
+    signed_out = await api.client().get(url)
+    assert signed_out.status_code == 401
+    # Nor is any refusal kept: the same request may be answered otherwise later.
+    for answer in (stale, invalid, signed_out):
+        assert answer.headers["cache-control"] == "private, no-store"
 
     listed_revisions = await world.editor.client.get(f"{url}/revisions")
     revisions = listed_revisions.json()
