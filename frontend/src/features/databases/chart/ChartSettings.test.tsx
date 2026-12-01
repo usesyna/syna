@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
@@ -51,6 +51,25 @@ it.each([
   await user.selectOptions(screen.getByRole('combobox', { name: label }), 'tags')
   expect(updateView).toHaveBeenLastCalledWith('chart-view', {
     config: { chart: { ...config, [dimension]: 'tags' } },
+  })
+})
+
+it('does not split a stack by its own axis and clears the split when the axis takes it', async () => {
+  await i18n.changeLanguage('en')
+  const user = userEvent.setup()
+  const config = { ...DEFAULT_CHART, type: 'stacked' as const, axis: 'tags' }
+  const { rerender } = render(
+    <ChartSettings config={config} onClose={vi.fn()} embedded={false} />,
+    { wrapper: TooltipProvider },
+  )
+  const split = screen.getByRole('combobox', { name: 'Split by' })
+  expect(within(split).queryByRole('option', { name: 'Tags' })).not.toBeInTheDocument()
+
+  const splitByTags = { ...config, axis: null, split: 'tags' }
+  rerender(<ChartSettings config={splitByTags} onClose={vi.fn()} embedded={false} />)
+  await user.selectOptions(screen.getByRole('combobox', { name: 'X axis' }), 'tags')
+  expect(updateView).toHaveBeenLastCalledWith('chart-view', {
+    config: { chart: { ...splitByTags, axis: 'tags', split: null } },
   })
 })
 

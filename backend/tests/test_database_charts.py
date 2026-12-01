@@ -179,6 +179,21 @@ async def test_multi_select_chart_counts_and_drills_into_each_option(
         assert {row["id"] for row in drill["rows"]} == {row["id"] for row in members}
 
 
+async def test_chart_refuses_a_split_by_the_axis_property(world: World) -> None:
+    tasks = await create_database(world.owner, world.general)
+    tags = await add_property(world.owner, tasks, "Tags", "multi_select", options=[])
+    response = await world.owner.client.post(
+        f"/databases/{tasks['id']}/views",
+        json={
+            "name": "Chart",
+            "layout": "chart",
+            "config": {"chart": {"type": "stacked", "axis": tags["id"], "split": tags["id"]}},
+        },
+    )
+    assert response.status_code == 422, response.text
+    assert "different property" in response.text
+
+
 async def test_chart_drill_down_uses_row_order_even_over_the_formula_sort_limit(
     world: World, monkeypatch
 ) -> None:

@@ -98,6 +98,7 @@ export function ChartSettings({
     // A removed or converted property can be repaired independently of the other fields.
     if (!dimensions.some((prop) => prop.id === next.axis)) next.axis = null
     if (!dimensions.some((prop) => prop.id === next.split)) next.split = null
+    if (next.split === next.axis) next.split = null
     if (!measures.some((prop) => prop.id === next.value)) {
       next.value = null
       next.aggregation = 'count'
@@ -156,7 +157,7 @@ export function ChartSettings({
             <PropertySelect
               label={t('chart.split')}
               value={config.split}
-              properties={dimensions}
+              properties={dimensions.filter((prop) => prop.id !== config.axis)}
               empty={t('chart.noSplit')}
               onChange={(split) => void save({ split })}
             />

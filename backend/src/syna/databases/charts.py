@@ -105,6 +105,8 @@ def clean_chart(raw: object, schema: Schema) -> dict:
         ref = getattr(config, key)
         if ref is not None and (schema.get(ref) is None or schema.get(ref).type not in kinds):
             raise invalid(f"The chart {key} must refer to a supported property")
+    if config.split is not None and config.split == config.axis:
+        raise invalid("The chart split must be a different property from its axis")
     if config.aggregation != "count" and config.value is None:
         raise invalid("The chart aggregation needs a number, formula or rollup property")
     if error := _calculation_error(config, schema):
