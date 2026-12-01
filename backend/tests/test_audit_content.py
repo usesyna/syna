@@ -357,7 +357,7 @@ async def test_entries_naming_a_page_purged_since_say_nothing_to_who_could_not_r
 # Keys that name no content: people, projects, levels, audiences, settings, counts... (the
 # conversation and proposal of an ``assistant.write`` are the asker's own Ask Syna ones).
 NAMES_NO_CONTENT = {
-    "action", "added", "allowed_domains", "api_key", "archive", "attachments",
+    "action", "added", "allowed_domains", "api_key", "approver_id", "archive", "attachments",
     "audience_after", "audience_before", "audience_id", "auth", "bot_id", "bot_user_id",
     "cause", "changed", "changes", "decision", "channels", "clearance_rank", "client_name", "code",
     "columns", "connector", "conversation_id", "count", "counts", "created_at",
@@ -379,16 +379,18 @@ NAMES_NO_CONTENT = {
     "revoked", "revoked_tokens", "role", "rows", "run_id", "scope", "secrets",
     "session_id", "size_bytes",
     "skipped", "slot", "source_type", "status", "stored_sign_count", "subpages", "synced",
-    "target_project_id", "target_type", "target_workspace_id", "thread_deleted", "to", "token",
+    "target", "target_project_id", "target_type", "target_workspace_id", "thread_deleted", "to",
+    "token",
     "token_id", "token_name", "tool", "trigger", "two_step", "type", "unsent_scheduled_messages",
     "user_id", "verification_days", "verification_reset_on_edit", "via", "visibility",
     "webhook_id", "widening", "written",
 }  # fmt: skip
 # Keys that name a part of what the event targets or references, and go with it: a message
 # of the target conversation, a comment thread of the target, a property or view of the
-# database. The whiteboard elements are consumed when recording provenance.
+# database, the rule of a draft. The whiteboard elements are consumed when recording
+# provenance.
 NAMES_PART_OF_TARGET = {
-    "block_id", "derived_elements", "message_id", "scheduled_message_id", "thread_id",
+    "block_id", "derived_elements", "message_id", "rule_id", "scheduled_message_id", "thread_id",
     "property_id", "property_ids", "view_id",
 }  # fmt: skip
 

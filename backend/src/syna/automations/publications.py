@@ -84,17 +84,6 @@ class PublicationOutcome(BaseModel):
     reason: Reason | None = None
 
 
-def _metadata(draft: AutomationPublication, **extra: Any) -> dict[str, Any]:
-    return {
-        "rule_id": draft.rule_id,
-        "target": draft.target,
-        "page_id": draft.page_id,
-        "conversation_id": draft.conversation_id,
-        "approver_id": draft.approver_id,
-        **extra,
-    }
-
-
 async def _emit(
     session: AsyncSession,
     verb: str,
@@ -112,7 +101,14 @@ async def _emit(
         target_id=draft.id,
         outcome=outcome,
         actor_user_id=actor_user_id,
-        metadata=_metadata(draft, **extra),
+        metadata={
+            "rule_id": draft.rule_id,
+            "target": draft.target,
+            "page_id": draft.page_id,
+            "conversation_id": draft.conversation_id,
+            "approver_id": draft.approver_id,
+            **extra,
+        },
     )
 
 

@@ -21,7 +21,7 @@ from syna.memory.models import (
 from syna.pages.models import Page
 
 from .automation_support import create_rule, only_defaults, run_due, runs_of
-from .conftest import Actor, World
+from .conftest import Actor, Api, World
 from .messaging import create_channel
 from .search_support import note
 from .test_automations_channels import rule_messages
@@ -418,6 +418,35 @@ async def test_a_draft_whose_destination_is_out_of_reach_names_nothing_but_can_b
     assert "Acquisition" not in str(card)
     rejected = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/reject")
     assert rejected.status_code == 204, rejected.text
+
+
+async def test_the_audit_of_a_draft_is_listed_only_to_who_reads_its_channel(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.owner, world.general, "board", level_rank=30)
+    rule = await create_rule(
+        world.owner,
+        world.acme,
+        name="Board update",
+        trigger={"type": "manual"},
+        action={
+            "type": "digest",
+            "target": "channel",
+            "conversation_id": channel["id"],
+            "approval": {"approver_id": str(world.owner.id)},
+        },
+    )
+    await note(db, world.owner, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.owner, rule)
+    [draft] = await drafts(rule)
+
+    def about(events: list[dict]) -> list[str]:
+        return [event["action"] for event in events if event["target_id"] == str(draft.id)]
+
+    assert about(await api.audit(world.owner, world.acme)) == ["automation_publication.prepare"]
+    # The admin does not read the channel (clearance 20, channel at 30).
+    assert about(await api.audit(world.admin, world.acme)) == []
 
 
 async def test_an_approver_is_a_member_who_reaches_the_destination(world: World) -> None:

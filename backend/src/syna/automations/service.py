@@ -29,7 +29,13 @@ from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.auth.principal import principal_of_user
 from syna.automations import actions, defaults, engine, living, publications
-from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
+from syna.automations.models import (
+    AutomationPageBlock,
+    AutomationPublication,
+    AutomationRule,
+    AutomationRun,
+    RunStatus,
+)
 from syna.automations.schedule import next_run_at
 from syna.automations.schemas import (
     ITEM_ACTIONS,
@@ -194,7 +200,9 @@ async def rule_visible(session: AsyncSession, principal: Principal, rule: Automa
     return await reach.sees(session, principal, rule)
 
 
-async def _audited_rule(session, principal, workspace_id, _include_deleted=False):
+async def _audit_reach(session, principal, workspace_id):
+    """What an audit reader reaches for the rules of a workspace: the conditions on a rule
+    (``AutomationRule``) they see, and the pages, channels and items they read."""
     scope = permissions.access_scope(principal, workspace_id=workspace_id).cte()
     page_ids = (
         select(Page.id)
@@ -211,7 +219,6 @@ async def _audited_rule(session, principal, workspace_id, _include_deleted=False
     )
     rule = AutomationRule
     rule_visible = [
-        cast(rule.id, Text) == AuditEvent.target_id,
         or_(rule.project_id.is_(None), rule.project_id.in_(select(scope.c.project_id))),
     ]
     for ref, readable in [
@@ -267,6 +274,12 @@ async def _audited_rule(session, principal, workspace_id, _include_deleted=False
         .exists()
     )
     item_ids = select(MemoryItem.id).join(scope, memory_access.readable(principal, scope))
+    return rule_visible, page_ids, channels, item_ids
+
+
+async def _audited_rule(session, principal, workspace_id, _include_deleted=False):
+    rule_visible, page_ids, _, item_ids = await _audit_reach(session, principal, workspace_id)
+    rule = AutomationRule
     run = AutomationRun
     inputs = func.unnest(run.input_ids).table_valued("id").render_derived()
     single = and_(run.target_id.is_not(None), rule.action["type"].astext.in_(list(ITEM_ACTIONS)))
@@ -293,12 +306,42 @@ async def _audited_rule(session, principal, workspace_id, _include_deleted=False
     )
     return (
         select(rule.id)
-        .where(*rule_visible, or_(AuditEvent.action != "automation_rule.run", run_visible))
+        .where(
+            cast(rule.id, Text) == AuditEvent.target_id,
+            *rule_visible,
+            or_(AuditEvent.action != "automation_rule.run", run_visible),
+        )
+        .exists()
+    )
+
+
+async def _audited_publication(session, principal, workspace_id, _include_deleted=False):
+    """The events of a draft are listed to an admin who sees its rule, reads its
+    destination and every input it was prepared from."""
+    rule_visible, page_ids, channels, item_ids = await _audit_reach(
+        session, principal, workspace_id
+    )
+    draft = AutomationPublication
+    inputs = func.unnest(draft.input_ids).table_valued("id").render_derived()
+    return (
+        select(draft.id)
+        .join(AutomationRule, AutomationRule.id == draft.rule_id)
+        .where(
+            cast(draft.id, Text) == AuditEvent.target_id,
+            *rule_visible,
+            or_(draft.page_id.is_(None), draft.page_id.in_(page_ids)),
+            or_(
+                draft.conversation_id.is_(None),
+                draft.conversation_id.in_(channels.with_only_columns(Conversation.id)),
+            ),
+            ~select(inputs.c.id).where(inputs.c.id.not_in(item_ids)).exists(),
+        )
         .exists()
     )
 
 
 audit.restrict_to_readers("automation_rule", _audited_rule)
+audit.restrict_to_readers("automation_publication", _audited_publication)
 
 
 async def readable_rule_names(
