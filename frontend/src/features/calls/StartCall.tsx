@@ -153,9 +153,13 @@ function MeetingLinkDialog({
   const [url, setUrl] = useState('')
   const [showErrors, setShowErrors] = useState(false)
   const missing = !url.trim()
+  // Google refused a connection the person has: a link of their own would not be used, since
+  // the call goes to Google first, so only connecting again is offered.
+  const asksLink = google !== 'reconnect'
 
   function submit(event: FormEvent) {
     event.preventDefault()
+    if (!asksLink) return
     setShowErrors(true)
     if (missing) return
     save.mutate({ url: url.trim(), workspaceId }, { onSuccess: onSaved })
@@ -186,7 +190,7 @@ function MeetingLinkDialog({
                     : t('link.dialogLead')}
             </DialogDescription>
             {google && canConnect ? (
-              <div className="grid gap-3 border-b border-border pb-4">
+              <div className={asksLink ? 'grid gap-3 border-b border-border pb-4' : undefined}>
                 <div>
                   <Button asChild variant="primary">
                     <a href={googleConnectUrl(pathname + search)}>
@@ -194,48 +198,54 @@ function MeetingLinkDialog({
                     </a>
                   </Button>
                 </div>
-                <p className="text-sm text-fg-muted">{t('google.orLink')}</p>
+                {asksLink ? <p className="text-sm text-fg-muted">{t('google.orLink')}</p> : null}
               </div>
             ) : null}
-            {save.isError && !fieldError(save.error) ? (
+            {asksLink && save.isError && !fieldError(save.error) ? (
               <FormAlert>{callError(save.error, t)}</FormAlert>
             ) : null}
-            <FormField
-              label={t('link.label')}
-              help={t('link.help')}
-              error={
-                showErrors && missing
-                  ? t('link.required')
-                  : fieldError(save.error)
-                    ? callError(save.error, t)
-                    : undefined
-              }
-            >
-              <Input
-                type="url"
-                inputMode="url"
-                value={url}
-                placeholder={t('link.placeholder')}
-                autoComplete="off"
-                spellCheck={false}
-                autoFocus
-                maxLength={1000}
-                onChange={(event) => setUrl(event.target.value)}
-              />
-            </FormField>
-            <p className="text-xs text-fg-subtle">{t('link.privacy')}</p>
+            {asksLink ? (
+              <>
+                <FormField
+                  label={t('link.label')}
+                  help={t('link.help')}
+                  error={
+                    showErrors && missing
+                      ? t('link.required')
+                      : fieldError(save.error)
+                        ? callError(save.error, t)
+                        : undefined
+                  }
+                >
+                  <Input
+                    type="url"
+                    inputMode="url"
+                    value={url}
+                    placeholder={t('link.placeholder')}
+                    autoComplete="off"
+                    spellCheck={false}
+                    autoFocus
+                    maxLength={1000}
+                    onChange={(event) => setUrl(event.target.value)}
+                  />
+                </FormField>
+                <p className="text-xs text-fg-subtle">{t('link.privacy')}</p>
+              </>
+            ) : null}
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               {t('link.cancel')}
             </Button>
-            <Button
-              type="submit"
-              variant={google && canConnect ? 'secondary' : 'primary'}
-              loading={save.isPending}
-            >
-              {t('link.saveAndStart')}
-            </Button>
+            {asksLink ? (
+              <Button
+                type="submit"
+                variant={google && canConnect ? 'secondary' : 'primary'}
+                loading={save.isPending}
+              >
+                {t('link.saveAndStart')}
+              </Button>
+            ) : null}
           </DialogFooter>
         </form>
       </DialogContent>
