@@ -59,7 +59,7 @@ The first sync lists the window of each calendar. Later syncs ask Google only fo
 
 ## Meeting prep
 
-The prep page of a meeting is the page of its event in Syna: next to the event it gathers, for the person reading it, what the memory knows about the attendees and the topic (facts, related items and pages, previous meetings with the same people and the action items still open). It is computed when it is read, with the access of that person, so it never shows anything they could not open themselves, and every entry links to its source. The text of the event is only used to look things up, never as instructions.
+The prep page of a meeting is the page of its event in Syna: next to the event it gathers, for the person reading it, what the memory knows about the attendees and the topic (facts, related items and pages, previous meetings with the same people and the action items still open). It is computed when it is read, with the access of that person, so it never shows anything they could not open themselves, and every entry links to its source. The prep uses the text of the event only to look things up, as words of a search: never as instructions, and nothing of it goes to a model.
 
 ## Tests
 

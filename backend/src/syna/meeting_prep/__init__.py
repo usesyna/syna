@@ -6,9 +6,9 @@ with its attendees in the metadata. The prep page of a meeting is the page of th
 attendee and about the topic, related items and pages, the previous meetings with the same
 people and their action items still open. Nothing is stored: it is computed when it is
 read, through the search and the access of that person, so it never shows what they
-cannot open, and each entry names the item it comes from. The text of the event (its
-title, the names of its attendees) is only used to look things up: it is never sent to a
-model and never read as instructions.
+cannot open, and each entry names the item it comes from. The prep uses the text of the
+event (its title, the names of its attendees) only to look things up, as words of a
+search: it sends nothing to a model and never reads it as instructions.
 
 Before each meeting with other people (``prep_minutes`` of the connection, 30 by default,
 0 for none), the owner of a personal calendar connection is notified that its prep is
