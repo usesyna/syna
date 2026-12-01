@@ -220,7 +220,10 @@ it('asks again when the person chosen no longer has the name at import', async (
   const choose = await screen.findByRole('combobox', { name: 'Choose who “Rossi, Andrea” is' })
   await waitFor(() =>
     expect(
-      Array.from(choose.querySelectorAll('option:not([disabled])'), (option) => option.value),
+      Array.from(
+        choose.querySelectorAll<HTMLOptionElement>('option:not([disabled])'),
+        (option) => option.value,
+      ),
     ).toEqual(['one']),
   )
   expect(choose).toHaveValue('')
