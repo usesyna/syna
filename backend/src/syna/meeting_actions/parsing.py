@@ -16,7 +16,7 @@ _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _ACTIONS = "action items"
 _TRANSCRIPT = "transcript"
 _LINE = re.compile(r"^\s*[-*]\s+\[([ xX])\]\s+(.+?)\s*$")
-_TRAILING_NAME = re.compile(r"^(.*\S)\s+\(([^()]+)\)$")
+_OPENING = re.compile(r"\s+\(")
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,36 @@ def fold(name: str) -> str:
     plain = unicodedata.normalize("NFKD", name)
     plain = "".join(char for char in plain if not unicodedata.combining(char))
     return " ".join(plain.casefold().split())
+
+
+def _splits(line: str) -> list[tuple[str, str]]:
+    """Every way a line ends in words in brackets, as ``(text, words)``, the last bracket first."""
+    if not line.endswith(")"):
+        return []
+    found = [
+        (line[: opening.start()], line[opening.end() : -1].strip())
+        for opening in _OPENING.finditer(line)
+    ]
+    return [(text, words) for text, words in reversed(found) if text and words]
+
+
+def _owner(
+    line: str, names: Collection[str], assigned: Collection[tuple[str, str]]
+) -> tuple[str, str | None]:
+    """The text of an action line and its owner, if the last words in brackets name one.
+
+    What the provider gave comes first, whole: its text and assignee as the connector
+    writes them, so a name with brackets of its own is not cut. Only then the end of the
+    line is read for a known name.
+    """
+    splits = _splits(line)
+    for text, words in splits:
+        if (fold(text), fold(words)) in assigned:
+            return text, words
+    for text, words in splits:
+        if fold(words) in names:
+            return text, words
+    return line, None
 
 
 def _section(body: str) -> list[tuple[str, bool]]:
@@ -90,13 +120,7 @@ def written_actions(
     found: list[Written] = []
     seen: dict[str, int] = {}
     for line, done in _section(body):
-        text, owner = line, None
-        named = _TRAILING_NAME.match(line)
-        if named and (
-            fold(named.group(2)) in names
-            or (fold(named.group(1)), fold(named.group(2))) in assigned
-        ):
-            text, owner = named.group(1), named.group(2).strip()
+        text, owner = _owner(line, names, assigned)
         key = fold(text)
         count = seen[key] = seen.get(key, 0) + 1
         found.append(

@@ -588,3 +588,10 @@ async def test_the_reporter_cannot_be_named_by_its_name_either(world: World, db)
         await world.admin.client.get(f"/database-rows/{created.json()['rows'][0]['id']}")
     ).json()
     assert detail["values"][reporter["id"]] == [str(world.admin.id)]
+
+
+async def test_an_assignee_with_brackets_of_its_own_is_still_the_owner() -> None:
+    body = "## Action items\n- [ ] Send the contract (Sam (Vendor))\n- [ ] Book the room (Annex)"
+    [contract, room] = written_actions(body, set(), {("send the contract", "sam (vendor)")})
+    assert (contract.text, contract.owner) == ("Send the contract", "Sam (Vendor)")
+    assert (room.text, room.owner) == ("Book the room (Annex)", None)
