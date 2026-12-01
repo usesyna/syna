@@ -78,6 +78,7 @@ from syna.automations.models import (
     WebhookDeliveryStatus,
 )
 from syna.automations.schemas import (
+    WEBHOOK_FIELDS,
     AutomationWebhookCreate,
     AutomationWebhookDeliveryOut,
     AutomationWebhookOut,
@@ -707,6 +708,7 @@ async def send_for(
             rule_id=ctx.rule.id,
             item_id=item.id,
             rule_revision=ctx.rule.definition_revision,
+            level_rank=item.level_rank,
             key=key[:200],
             event_type=EVENT,
             payload=payload,
@@ -825,7 +827,43 @@ async def _undeliverable(
         return "Not sent: the owner of the rule can no longer read the item"
     if not within(webhook, item):
         return "Not sent: the item is no longer within what the webhook may send"
+    # What was recorded, at the level it had then: the item may have been lowered since.
+    level = delivery.level_rank if delivery.level_rank is not None else item.level_rank
+    if level > webhook.level_rank or level > access.clearance_rank:
+        return "Not sent: the item was recorded at a level no longer within reach"
+    if not await _recorded_as_now(session, owner, webhook, delivery, item):
+        return "Not sent: the item changed since"
     return None
+
+
+async def _recorded_as_now(
+    session: AsyncSession,
+    owner: Principal,
+    webhook: AutomationWebhook,
+    delivery: AutomationWebhookDelivery,
+    item: MemoryItem,
+) -> bool:
+    """Whether what the delivery carries is what the item, and the row of a row step, would
+    give now: a body redacted, a value changed or a property deleted since is not sent."""
+    from syna.automations import row_steps
+
+    payload = delivery.payload or {}
+    recorded = payload.get("item") or {}
+    fields = [name for name in recorded if name in WEBHOOK_FIELDS]
+    body = None
+    if (row := payload.get("row")) is not None:
+        now = await row_steps.webhook_row_now(
+            session,
+            owner,
+            uuid.UUID(row["id"]),
+            [prop["id"] for prop in row.get("properties", [])],
+        )
+        if now is None:
+            return False
+        part, body, page = now
+        if part != row or page.audience_id is not None or page.level_rank > webhook.level_rank:
+            return False
+    return _item_part(item, fields, body) == recorded
 
 
 async def _pause(session: AsyncSession, webhook: AutomationWebhook, error: str) -> None:

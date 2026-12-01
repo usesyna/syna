@@ -328,6 +328,9 @@ class AutomationWebhookDelivery(Base):
     )
     # The rule's definition when it was recorded: a change of the rule drops it.
     rule_revision: Mapped[int | None] = mapped_column(BigInteger)
+    # The level of what it carries when it was recorded: it goes out only while the
+    # webhook and the owner of the rule still reach that level.
+    level_rank: Mapped[int | None] = mapped_column(Integer)
     key: Mapped[str | None] = mapped_column(String(200))
     event_type: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

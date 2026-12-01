@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from fastapi import HTTPException
 from sqlalchemy import exists, inspect, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -576,6 +577,27 @@ async def _apply(
     if pending:
         ctx.written += len(pending)
         await rows.announce_automation_change(session, row.id)
+
+
+async def webhook_row_now(
+    session: AsyncSession, owner: Principal, row_id: uuid.UUID, properties: list[str]
+) -> tuple[dict[str, Any], str, Page] | None:
+    """The row's part of a webhook request, its own text and its page, as they are now and
+    read with the owner's access; None when the row or a chosen property is gone or out of
+    their reach."""
+    try:
+        row = await get_row(session, owner, row_id)
+        database = await get_database(session, owner, row.database_id)
+        if row.row is None:
+            return None
+        current = row.row.values | {"title": row.page.title}
+        part = _webhook_row(
+            database, row, Schema(database.database.properties), current, properties
+        )
+    except (ApiError, HTTPException):
+        return None
+    body = await session.scalar(select(Page.content_text).where(Page.id == row.id))
+    return part, body or "", row.page
 
 
 def _webhook_row(

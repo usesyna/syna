@@ -511,6 +511,105 @@ async def test_a_change_of_the_rule_or_its_owner_drops_what_waits(
     }
 
 
+async def test_what_was_recorded_goes_out_only_while_the_item_still_gives_it(
+    world: World, receiver: Receiver, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def later(*args, **kwargs) -> None:
+        """The attempts are made by hand below."""
+
+    monkeypatch.setattr(webhooks, "_enqueue", later)
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world)
+    action = {"type": "webhook", "webhook_id": webhook["id"], "fields": ["title", "body"]}
+    await create_rule(
+        world.admin, world.acme, **webhook_rule(world, webhook, project_id=None, action=action)
+    )
+    item = await note(db, world.editor, world.general, "Release", "Deploy with key 1234.")
+    await run_due()
+    # The body is redacted before the attempt: the old one does not leave.
+    await db.execute(
+        update(MemoryItem).where(MemoryItem.id == item.id).values(body="Deploy with key [x].")
+    )
+    await db.commit()
+    await attempt_all(webhook)
+    assert receiver.requests == []
+    [dropped] = await deliveries(webhook)
+    assert (dropped.status, dropped.error) == (
+        WebhookDeliveryStatus.DROPPED,
+        "Not sent: the item changed since",
+    )
+
+    # Recorded at a level the owner no longer reaches, then lowered with the same content.
+    board = await note(
+        db, world.editor, world.general, "Board", "Deploy the merger plan.", level_rank=10
+    )
+    await run_due()
+    await db.execute(update(MemoryItem).where(MemoryItem.id == board.id).values(level_rank=0))
+    await db.commit()
+    lowered = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.admin.id}", json={"clearance_rank": 0}
+    )
+    assert lowered.status_code == 200, lowered.text
+    await attempt_all(webhook)
+    assert receiver.requests == []
+    latest = (await deliveries(webhook))[-1]
+    assert latest.error == "Not sent: the item was recorded at a level no longer within reach"
+
+
+async def test_a_row_sent_as_recorded_or_not_at_all(
+    world: World, receiver: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def later(*args, **kwargs) -> None:
+        """The attempts are made by hand below."""
+
+    monkeypatch.setattr(webhooks, "_enqueue", later)
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world, project_id=world.general)
+    database = await create_database(world.editor, world.general)
+    stage = (await add_property(world.editor, database, "Stage", "text"))["id"]
+    budget = (await add_property(world.editor, database, "Budget", "text"))["id"]
+    other = (await add_property(world.editor, database, "Other", "text"))["id"]
+    first = await create_row(world.editor, database, "First", values={stage: "open"})
+    second = await create_row(world.editor, database, "Second", values={stage: "open"})
+    step = {"type": "webhook", "webhook_id": webhook["id"], "properties": [stage, budget]}
+    await create_rule(
+        world.admin,
+        world.acme,
+        project_id=world.general,
+        name="Done to n8n",
+        trigger={"type": "property_changed", "property": stage, "to": "done"},
+        action={
+            "type": "database_action",
+            "database_id": database["id"],
+            "operation": "steps",
+            "steps": [step],
+        },
+    )
+    await update_row(world.editor, first, {stage: "done", budget: "10k"})
+    await update_row(world.editor, second, {stage: "done", budget: "20k"})
+    await run_due()
+    # A value not chosen changes: the first still goes out as recorded.
+    await update_row(world.editor, first, {other: "anything"})
+    # A chosen value changes: the second does not.
+    await update_row(world.editor, second, {budget: "25k"})
+    await attempt_all(webhook)
+    [body] = receiver.bodies()
+    assert body["row"]["id"] == first["id"]
+    statuses = sorted(delivery.status.value for delivery in await deliveries(webhook))
+    assert statuses == ["delivered", "dropped"]
+
+    # A chosen property deleted while a delivery waits: it is not sent.
+    await update_row(world.editor, first, {stage: "open"})
+    await update_row(world.editor, first, {stage: "done"})
+    await run_due()
+    removed = await world.editor.client.delete(f"/databases/{database['id']}/properties/{budget}")
+    assert removed.status_code in (200, 204), removed.text
+    await attempt_all(webhook)
+    assert len(receiver.requests) == 1
+    latest = (await deliveries(webhook))[-1]
+    assert latest.error == "Not sent: the item changed since"
+
+
 async def test_failures_are_retried_with_backoff_then_pause_the_webhook(
     world: World, receiver: Receiver, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
