@@ -25041,6 +25041,7 @@ export interface components {
       attachments: number
       /** Bytes */
       bytes: number
+      kind: components['schemas']['WorkspaceKind']
       /** Name */
       name: string
       /** Trashed Bytes */

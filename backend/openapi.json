@@ -38322,6 +38322,9 @@
             "title": "Bytes",
             "type": "integer"
           },
+          "kind": {
+            "$ref": "#/components/schemas/WorkspaceKind"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -38339,6 +38342,7 @@
         "required": [
           "workspace_id",
           "name",
+          "kind",
           "attachments",
           "bytes",
           "trashed_bytes"
