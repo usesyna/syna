@@ -259,7 +259,12 @@
   line-height: var(--leading-normal);
 }
 .syna-public-doc .callout > svg {
+  flex-shrink: 0;
   margin-top: 0.25em;
+}
+/* The text starts on the icon's line, as in the editor. */
+.syna-public-doc .callout > p {
+  margin-top: 0;
 }
 
 .syna-public-doc details > summary {
