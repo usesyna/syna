@@ -351,6 +351,13 @@ class MoveImportedItems(MoveDestination):
     # No search: it finds the best matches, not every one, and a move would leave some behind.
     filters: ItemConditions | None = None
     connection_id: uuid.UUID | None = None
+    level_rank: int | None = Field(
+        default=None,
+        description=(
+            "The lowest level the moved items end at, as a routing rule asks: one below is "
+            "raised to it, none goes down."
+        ),
+    )
 
     @model_validator(mode="after")
     def one_selection(self) -> Self:

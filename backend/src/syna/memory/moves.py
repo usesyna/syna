@@ -23,6 +23,7 @@ from syna.memory.service import matches_ids
 from syna.pages import dependencies
 from syna.pages.models import ContentDependency, Page
 from syna.workspaces.models import ConfidentialityLevel
+from syna.workspaces.service import ensure_level_exists
 
 
 def _imported():
@@ -144,6 +145,10 @@ async def move_imported_items(
             "The connection of these imports is being removed with them",
         )
     await _keep_restricted_at_top(session, source.workspace_id, sources)
+    if request.level_rank is not None:
+        await ensure_level_exists(session, source.workspace_id, request.level_rank)
+        for item_id, rank in sources.items():
+            sources[item_id] = max(rank, request.level_rank)
     plan = await service.plan_sources_move(
         session, source.workspace_id, source_id, target_id, sources, {}
     )
@@ -210,7 +215,12 @@ async def move_imported_items(
         workspace_id=source.workspace_id,
         target_type="project",
         target_id=source_id,
-        metadata={"target_project_id": target_id, "moved": len(moved), "item_ids": moved},
+        metadata={
+            "target_project_id": target_id,
+            "moved": len(moved),
+            "item_ids": moved,
+            "level_rank": request.level_rank,
+        },
     )
     return len(moved)
 

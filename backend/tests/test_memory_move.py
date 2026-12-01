@@ -415,3 +415,40 @@ async def test_a_restriction_uses_the_top_level_of_the_moment(db, world, monkeyp
         )
     )
     assert stored.level_rank == 50
+
+
+async def test_a_move_raises_the_items_to_the_level_asked_and_never_lowers_one(db, world):
+    low = await imported(db, world.general, "low", level_rank=10)
+    child = await imported(db, world.general, "child", level_rank=10, parent_external_id="low")
+    high = await imported(db, world.general, "high", level_rank=20)
+
+    missing = await move(
+        world.owner, world.general, world.secret, item_ids=[str(low.id)], level_rank=15
+    )
+    assert missing.status_code == 422, missing.text
+    assert missing.json()["code"] == "level.not_found"
+    for item in (low, high):
+        response = await move(
+            world.owner, world.general, world.secret, item_ids=[str(item.id)], level_rank=20
+        )
+        assert response.status_code == 200, response.text
+    for item in (low, child, high):
+        assert (await get(world.owner, item.id))["level_rank"] == 20
+    event = await db.scalar(
+        select(AuditEvent)
+        .where(AuditEvent.action == "project.moved_imported_items")
+        .order_by(AuditEvent.created_at)
+        .limit(1)
+    )
+    assert event.details["level_rank"] == 20
+
+
+async def test_a_move_never_raises_above_the_clearance_of_the_mover(db, world):
+    item = await imported(db, world.general, "one", level_rank=10)
+
+    response = await move(
+        world.admin, world.general, world.secret, item_ids=[str(item.id)], level_rank=30
+    )
+
+    assert response.status_code in (403, 404), response.text
+    assert (await get(world.owner, item.id))["level_rank"] == 10
