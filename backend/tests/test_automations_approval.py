@@ -31,7 +31,7 @@ from syna.pages.realtime import rooms
 
 from .automation_support import create_rule, only_defaults, run_due, runs_of
 from .conftest import Actor, Api, World
-from .database_support import add_property, create_database, create_row, option_id
+from .database_support import add_property, create_database, create_row, option_id, update_row
 from .messaging import create_channel
 from .search_support import note
 from .test_automations_channels import rule_messages
@@ -859,6 +859,35 @@ async def test_a_rows_digest_is_not_published_once_its_filter_property_is_gone(
 
     approved = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
     assert approved.json() == {"state": "failed", "reason": "rule_changed"}, approved.text
+    assert (await content(world.admin, page))["content"] == before
+
+
+async def test_a_rows_digest_is_not_published_once_a_row_it_tells_of_leaves_its_filter(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    deals = await create_database(world.admin, world.general, "Deals")
+    stage = await add_property(
+        world.admin, deals, "Stage", "select", options=[{"name": "Open"}, {"name": "Closed"}]
+    )
+    row = await create_row(
+        world.admin, deals, "Acme", values={stage["id"]: option_id(stage, "Open")}
+    )
+    page = await create(world.admin, world.general, "Pipeline")
+    rows = {
+        "database_id": deals["id"],
+        "filters": [
+            {"property": stage["id"], "operator": "equals", "value": option_id(stage, "Open")}
+        ],
+    }
+    rule = await page_rule(world, page, world.editor, rows=rows)
+    await run(world.admin, rule)
+    [card] = (await inbox(world.editor))["publications"]
+    before = (await content(world.admin, page))["content"]
+    await update_row(world.admin, row, {stage["id"]: option_id(stage, "Closed")})
+
+    approved = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert approved.json() == {"state": "failed", "reason": "sources_changed"}, approved.text
     assert (await content(world.admin, page))["content"] == before
 
 

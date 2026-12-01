@@ -24,7 +24,7 @@ from typing import Any, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel
-from sqlalchemy import func, select, update
+from sqlalchemy import String, cast, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
@@ -37,10 +37,13 @@ from syna.automations.models import (
     AutomationRun,
     PublicationState,
 )
+from syna.automations.schemas import RuleRowScope
 from syna.db import SessionLocal
 from syna.errors import ApiError
+from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging import access as conversation_access
 from syna.pages import service as pages
+from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, Role
 from syna.search import service as search
 from syna.workspaces.models import Project, Workspace
@@ -549,7 +552,37 @@ async def _check(
             await validate(guard, owner, draft.workspace_id, rule.project_id, definition)
         except (ApiError, HTTPException):
             return "rule_changed", None
+        # Every row it tells of still matches its filters: row changes wait for the
+        # publication on the project locked above.
+        if await _rows_left(guard, owner, rule.project_id, definition.action.rows, draft):
+            return "sources_changed", None
     return None, owner
+
+
+async def _rows_left(
+    session: AsyncSession,
+    owner: Principal,
+    project_id: uuid.UUID,
+    bound: RuleRowScope,
+    draft: AutomationPublication,
+) -> bool:
+    """Whether a row of the database the draft was prepared from no longer matches."""
+    from syna.automations.database_rules import matching_rows
+
+    matching = matching_rows(owner, project_id, bound).with_only_columns(Page.id)
+    left = await session.scalar(
+        select(MemoryItem.id)
+        .join(Page, cast(Page.id, String) == MemoryItem.external_id)
+        .where(
+            MemoryItem.id.in_(draft.input_ids),
+            MemoryItem.kind == MemoryKind.PAGE,
+            Page.parent_id == bound.database_id,
+            Page.kind == PageKind.ROW,
+            Page.id.not_in(matching),
+        )
+        .limit(1)
+    )
+    return left is not None
 
 
 async def readable_by(
