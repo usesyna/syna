@@ -43,9 +43,24 @@ def shown(block_id: str, container_id: str = "synced") -> dict:
     }
 
 
-async def settle(page_id: str, block_id: str) -> None:
+def nested(text: str) -> dict:
+    return {
+        "type": "blockGroup",
+        "content": [
+            {
+                "type": "blockContainer",
+                "attrs": {"id": "child"},
+                "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}],
+            }
+        ],
+    }
+
+
+async def settle(page_id: str, block_id: str, *children: dict) -> None:
     """Store a page showing the block, then let the job that follows run."""
-    await store(page_id, shown(block_id))
+    container = shown(block_id)
+    container["content"].extend(children)
+    await store(page_id, container)
     await run_job(page_id)
 
 
@@ -181,7 +196,7 @@ async def test_a_page_showing_a_synced_block_never_holds_its_content(
     origin = await create(world.editor, world.general, "Launch status", level_rank=10)
     block = await make(world.editor, origin["id"])
     host = await create(world.editor, world.general, "Plan", level_rank=0)
-    await settle(host["id"], block["id"])
+    await settle(host["id"], block["id"], nested("Written on the host"))
 
     stored = await db.scalar(
         select(Page).where(Page.id == host["id"]).execution_options(populate_existing=True)
@@ -219,6 +234,10 @@ async def test_a_page_showing_a_synced_block_never_holds_its_content(
     assert SECRET not in served.text
     assert "syncedBlock" not in served.text
     assert block["id"] not in served.text
+    # In its place, a placeholder with nothing of it; what the host wrote under it stays.
+    [container] = served.json()["content"]["content"][0]["content"]
+    assert container["content"][0] == {"type": "siteEmbed"}
+    assert "Written on the host" in str(container["content"][1])
     public_limiter.clear()
 
 
