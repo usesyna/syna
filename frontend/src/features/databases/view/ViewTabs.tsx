@@ -123,7 +123,7 @@ export function ViewTabs({
               role="tab"
               aria-selected={active}
               tabIndex={active ? 0 : -1}
-              draggable={canEdit && !own}
+              draggable={canEditView && !own}
               onDragStart={(event) => {
                 setDragging(item.id)
                 event.dataTransfer.effectAllowed = 'move'
@@ -171,7 +171,7 @@ export function ViewTabs({
               ) : null}
             </button>
           )
-          if (!(own ? canEditView : canEdit) || !active)
+          if (!canEditView || !active)
             return (
               <span key={item.id} className="contents">
                 {tab}

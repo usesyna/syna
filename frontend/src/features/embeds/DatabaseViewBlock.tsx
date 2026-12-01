@@ -356,9 +356,10 @@ export function EmbeddedView({
     (ownView?.id === wanted ? ownView : undefined) ??
     views.find((item) => item.id === wanted) ??
     views[0]!
-  // The block's own view is changed by the editors of the page, the others as the database.
+  // Settings are saved from a block only by the editors of its page: its own view, and a view
+  // of the database by those who also edit the database. Other readers keep changes local.
   const own = Boolean(view.page_id)
-  const canEditView = own ? canEditPage && database.trashed_at === null : canEdit
+  const canEditView = canEditPage && (own ? database.trashed_at === null : canEdit)
   const saved = useMemo(() => viewConfig(view), [view])
   const draftContext = useMemo(
     () => ({

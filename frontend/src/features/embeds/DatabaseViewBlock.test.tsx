@@ -10,11 +10,13 @@ import { TooltipProvider } from '@/components/ui/Tooltip'
 import { databaseKeys } from '@/features/databases/api'
 import { DatabaseScreen } from '@/features/databases/DatabaseScreen'
 import type { Database, QueryResult, Row, View } from '@/features/databases/model/types'
+import { encodeAdhoc } from '@/features/databases/model/viewState'
 import type { PageOut } from '@/features/pages/api'
 import { peopleKeys } from '@/features/people/api'
 import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
 import { EmbeddedView } from './DatabaseViewBlock'
+import { setBlockUi } from './state'
 
 const { post, patch } = vi.hoisted(() => ({ post: vi.fn(), patch: vi.fn() }))
 vi.mock('@/api/client', async (original) => {
@@ -292,7 +294,7 @@ it('labels the embed with the view name and the full-page link with the database
 })
 
 it('renames the active view from the embed heading', async () => {
-  setup(true, 'list', false, false, { role: 'editor' })
+  setup(true, 'list', false, false, { role: 'editor', canEditPage: true })
   patch.mockResolvedValue({ data: { id: 'view', name: 'Backlog' }, response: { ok: true } })
   const heading = screen.getByRole('textbox', { name: 'View name' })
   expect(heading).toHaveValue('Items')
@@ -303,6 +305,25 @@ it('renames the active view from the embed heading', async () => {
     params: { path: { view_id: 'view' } },
     body: { name: 'Backlog' },
   })
+})
+
+it('keeps the changes of an editor of the database who only reads the page to themselves', async () => {
+  // A sort changed from the block, kept for this reader.
+  setBlockUi('block', {
+    adhoc: encodeAdhoc({ sorts: [{ property: 'stage', direction: 'ascending' }] }) ?? '',
+  })
+  setup(true, 'table', false, false, { role: 'editor', canEditPage: false })
+  await screen.findByText('Row 1')
+  expect(screen.getAllByRole('status').some((bar) => bar.textContent?.includes('Stage'))).toBe(true)
+  // Never offered to everyone, nor any other setting of the view.
+  expect(screen.queryByRole('button', { name: 'Save for everyone' })).toBeNull()
+  expect(screen.queryByRole('textbox', { name: 'View name' })).toBeNull()
+  expect(screen.queryByRole('separator', { name: 'Resize Stage' })).toBeNull()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('tab', { name: 'Items' }))
+  expect(screen.queryByRole('menuitem', { name: 'Rename' })).toBeNull()
+  expect(patch).not.toHaveBeenCalled()
+  setBlockUi('block', { adhoc: '' })
 })
 
 const ownView: View = {
