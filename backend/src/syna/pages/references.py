@@ -2,7 +2,9 @@
 
 A page cites memory items and links to other pages through inline nodes (see
 ``syna.pages.document``). The server derives them from the stored content into
-``page_references`` on the debounced pass of ``syna.pages.mirror``.
+``page_references`` on the debounced pass of ``syna.pages.mirror``. A database row
+also links to the standalone pages its page properties name: those are read from
+its values when backlinks are asked for.
 
 References are resolved in the scope of whoever reads them. Unreadable targets
 are omitted from both structured content and reference lists.
@@ -14,7 +16,7 @@ from typing import Any
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import undefer
+from sqlalchemy.orm import aliased, undefer
 
 from syna import derived, permissions
 from syna.audiences.models import AudienceMember
@@ -25,7 +27,7 @@ from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem, MemoryKind, mirrored
 from syna.memory.schemas import RelatedItem
 from syna.pages import document, reading
-from syna.pages.models import Page, PageReference, ReferenceTarget
+from syna.pages.models import Page, PageKind, PageReference, ReferenceTarget
 from syna.pages.schemas import (
     PageCitation,
     PageMention,
@@ -492,12 +494,49 @@ async def backlinks_of(
             ),
         ),
     )
+    linking = (
+        await _rows_linking(session, target)
+        if isinstance(target, Page) and target.kind is PageKind.DOC
+        else None
+    )
     rows = await session.execute(
         visible_pages(principal)
-        .where(Page.id.in_(citing), Page.id.not_in(page_ids), Page.trashed_at.is_(None))
+        .where(
+            Page.id.in_(citing) if linking is None else or_(Page.id.in_(citing), linking),
+            Page.id.not_in(page_ids),
+            Page.trashed_at.is_(None),
+        )
         .order_by(Page.updated_at.desc(), Page.id)
     )
     return [row.Page for row in rows]
+
+
+async def _rows_linking(session: AsyncSession, page: Page) -> Any:
+    """A condition on ``Page``: a row of the project whose page property names the page."""
+    # The databases package imports the pages one as it loads.
+    from syna.databases.models import Database, DatabaseRow
+    from syna.databases.properties import PropertyType, Schema
+
+    holder = aliased(Page)
+    databases = await session.execute(
+        select(Database.id, Database.properties)
+        .join(holder, holder.id == Database.id)
+        .where(holder.project_id == page.project_id, holder.trashed_at.is_(None))
+    )
+    wanted = [str(page.id)]
+    conditions = [
+        and_(holder.parent_id == database_id, DatabaseRow.values.contains({prop.id: wanted}))
+        for database_id, properties in databases
+        for prop in Schema(properties).active
+        if prop.type is PropertyType.PAGE
+    ]
+    if not conditions:
+        return None
+    return Page.id.in_(
+        select(DatabaseRow.id)
+        .join(holder, holder.id == DatabaseRow.id)
+        .where(holder.kind == PageKind.ROW, or_(*conditions))
+    )
 
 
 # --- Lookup -----------------------------------------------------------------

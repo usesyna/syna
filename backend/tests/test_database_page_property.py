@@ -164,3 +164,27 @@ async def test_the_picker_lists_readable_pages_of_the_project(world: World) -> N
     found = await editor.client.get(path, params={"q": "pla"})
     assert [item["title"] for item in found.json()] == ["Plan"]
     assert (await world.outsider.client.get(path)).status_code == 404
+
+
+async def test_rows_that_name_a_page_are_among_its_readable_backlinks(world: World) -> None:
+    owner, editor = world.owner, world.editor
+    database = await create_database(owner, world.general, level_rank=0)
+    prop = await add_property(owner, database, "Docs", "page")
+    handbook = await page(owner, world.general, "Handbook", level_rank=0)
+    open_row = await create_row(owner, database, "Open row", level_rank=0)
+    secret_row = await create_row(owner, database, "Secret row", level_rank=20)
+    await create_row(owner, database, "Unrelated", level_rank=0)
+    for row in (open_row, secret_row):
+        await update_row(owner, row, {prop["id"]: [handbook["id"]]})
+
+    async def backlinks(actor: Actor) -> list[str]:
+        response = await actor.client.get(f"/pages/{handbook['id']}/backlinks")
+        assert response.status_code == 200, response.text
+        return sorted(item["title"] for item in response.json())
+
+    assert await backlinks(owner) == ["Open row", "Secret row"]
+    assert await backlinks(editor) == ["Open row"]
+    # A deleted property no longer links.
+    removed = await owner.client.delete(f"/databases/{database['id']}/properties/{prop['id']}")
+    assert removed.status_code == 200, removed.text
+    assert await backlinks(owner) == []
