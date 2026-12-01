@@ -1,16 +1,18 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUp } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
+import { useProjects } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { Button } from '@/components/ui/Button'
 import { Textarea } from '@/components/ui/Input'
 import { invalidateConversations } from '@/features/ask/api'
 import type { AskSource, AskTurn } from '@/features/ask/api'
 import { askPaths } from '@/features/ask/paths'
-import { ScopePlacesContext, useScopePlaces } from '@/features/ask/scope'
+import { ScopePlacesContext } from '@/features/ask/scope'
+import type { ScopePlaces } from '@/features/ask/scope'
 import { useSourceTargets } from '@/features/ask/sourceLinks'
 import { Turn } from '@/features/ask/Turn'
 import type { TurnContext, TurnView } from '@/features/ask/Turn'
@@ -40,8 +42,13 @@ export function InlineAsk({
   const { t } = useTranslation('home')
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  // The projects of every readable workspace, as Ask reads them for its source rows.
-  const places = useScopePlaces()
+  // The guide asks in this workspace: its projects, which the guide reads already, place the
+  // sources as Ask does.
+  const projects = useProjects(workspace.id)
+  const places = useMemo<ScopePlaces>(
+    () => ({ workspaces: [workspace], projects: projects.data ?? [], pending: projects.isPending }),
+    [workspace, projects.data, projects.isPending],
+  )
   const targets = useSourceTargets(places)
   const input = useRef<HTMLTextAreaElement>(null)
   const [draft, setDraft] = useState('')
