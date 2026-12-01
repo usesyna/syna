@@ -2151,3 +2151,9 @@ def test_rollup_rules_are_the_same_in_every_description() -> None:
         assert "percent_checked reads checkbox" in text
         assert '"ignored" count' in text
     assert tools.TOOLS["get_database"].writes is False
+
+
+def test_a_rollup_cell_says_how_many_values_it_ignored() -> None:
+    assert mcp_databases._text({"type": "number", "value": 10, "ignored": 1}) == "10 (1 ignored)"
+    assert mcp_databases._text({"type": "number", "value": None, "ignored": 2}) == "(2 ignored)"
+    assert mcp_databases._text({"type": "number", "value": 10}) == "10"

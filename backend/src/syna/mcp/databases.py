@@ -267,7 +267,12 @@ def _text(value: Any) -> str:
             if key in value:
                 # A related row, a sub-page or a file: its id is what a write or a read takes.
                 shown = _text(value[key])
-                return f"{shown} ({value['id']})" if key != "value" and "id" in value else shown
+                if key != "value":
+                    return f"{shown} ({value['id']})" if "id" in value else shown
+                # A rollup that skipped values of the wrong type says how many.
+                if ignored := value.get("ignored"):
+                    return f"{shown} ({ignored} ignored)".lstrip()
+                return shown
         return ""
     return " ".join(str(value).split())
 
