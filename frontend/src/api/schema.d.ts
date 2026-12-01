@@ -5518,6 +5518,37 @@ export interface paths {
     patch: operations['update_memory_item']
     trace?: never
   }
+  '/api/v1/memory/items/{item_id}/action-items': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Meeting Action Items
+     * @description The action items written in a meeting, and the databases they can be approved into.
+     *
+     *     Nothing is created by reading: an action item is a proposal until a person approves it.
+     *     Owners are matched by name to the members of the workspace.
+     */
+    get: operations['list_meeting_action_items']
+    put?: never
+    /**
+     * Approve Meeting Action Items
+     * @description Create a row of a database for each approved action item (editors of the database).
+     *
+     *     Each row cites the meeting. It takes the level of the database, or the level of the
+     *     meeting when that is higher, so the text of a meeting never becomes more widely
+     *     readable than the meeting itself. An action item that already became a row answers 409.
+     */
+    post: operations['approve_meeting_action_items']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/memory/items/{item_id}/backlinks': {
     parameters: {
       query?: never
@@ -10033,6 +10064,86 @@ export interface components {
       slug: string
       visibility: components['schemas']['ProjectVisibility']
     }
+    /** ActionApproval */
+    ActionApproval: {
+      /**
+       * Id
+       * @description The `id` of the proposal.
+       */
+      id: string
+      /** Title */
+      title: string
+      /**
+       * Values
+       * @description Keyed by property id.
+       */
+      values?: {
+        [key: string]: unknown
+      }
+    }
+    /** ActionOption */
+    ActionOption: {
+      /** Id */
+      id: string
+      /** Name */
+      name: string
+    }
+    /** ActionProposal */
+    ActionProposal: {
+      /**
+       * Created
+       * @description Whether a row was created from it, even one the caller cannot open.
+       */
+      created: boolean
+      /** Done */
+      done: boolean
+      /**
+       * Id
+       * @description Names the action item inside its meeting.
+       */
+      id: string
+      /**
+       * Owner Name
+       * @description Who the meeting gave it to, as it was written.
+       */
+      owner_name: string | null
+      row: components['schemas']['ActionRow'] | null
+      /** Text */
+      text: string
+      /**
+       * User Id
+       * @description The only workspace member with that name; null when none or several match.
+       */
+      user_id: string | null
+    }
+    /**
+     * ActionRow
+     * @description The row an action item became, when the caller can open it.
+     */
+    ActionRow: {
+      /**
+       * Database Id
+       * Format: uuid
+       */
+      database_id: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Key
+       * @description The value of the unique id property, such as `SYN-12`.
+       */
+      key: string | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Title */
+      title: string
+    }
     /** ActionRunOut */
     ActionRunOut: {
       /** Action */
@@ -10051,6 +10162,36 @@ export interface components {
       input?: {
         [key: string]: unknown
       }
+    }
+    /**
+     * ActionTarget
+     * @description A database the caller can add rows to, with the properties an action item fills.
+     */
+    ActionTarget: {
+      /** Assignee Property Id */
+      assignee_property_id: string | null
+      /** Due Property Id */
+      due_property_id: string | null
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Title */
+      title: string
+      /** Type Options */
+      type_options: components['schemas']['ActionOption'][]
+      /** Type Property Id */
+      type_property_id: string | null
     }
     /** ActivityItem */
     ActivityItem: {
@@ -18358,6 +18499,28 @@ export interface components {
        * @description Workspaces of the caller that stay out of reach until they turn on two-step verification.
        */
       workspaces_requiring_two_step: components['schemas']['TwoStepRequiredWorkspace'][]
+    }
+    /** MeetingActions */
+    MeetingActions: {
+      /** Items */
+      items: components['schemas']['ActionProposal'][]
+      /** Targets */
+      targets: components['schemas']['ActionTarget'][]
+    }
+    /** MeetingActionsApprove */
+    MeetingActionsApprove: {
+      /**
+       * Database Id
+       * Format: uuid
+       */
+      database_id: string
+      /** Items */
+      items: components['schemas']['ActionApproval'][]
+    }
+    /** MeetingActionsApproved */
+    MeetingActionsApproved: {
+      /** Rows */
+      rows: components['schemas']['ActionRow'][]
     }
     /** MeetingLinkOut */
     MeetingLinkOut: {
@@ -44888,6 +45051,126 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_meeting_action_items: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MeetingActions']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  approve_meeting_action_items: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['MeetingActionsApprove']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MeetingActionsApproved']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }

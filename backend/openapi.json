@@ -134,6 +134,164 @@
         "title": "AccessProject",
         "type": "object"
       },
+      "ActionApproval": {
+        "properties": {
+          "id": {
+            "description": "The `id` of the proposal.",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": true,
+            "description": "Keyed by property id.",
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "ActionApproval",
+        "type": "object"
+      },
+      "ActionOption": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ActionOption",
+        "type": "object"
+      },
+      "ActionProposal": {
+        "properties": {
+          "created": {
+            "description": "Whether a row was created from it, even one the caller cannot open.",
+            "title": "Created",
+            "type": "boolean"
+          },
+          "done": {
+            "title": "Done",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Names the action item inside its meeting.",
+            "title": "Id",
+            "type": "string"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the meeting gave it to, as it was written.",
+            "title": "Owner Name"
+          },
+          "row": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionRow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The only workspace member with that name; null when none or several match.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "owner_name",
+          "user_id",
+          "done",
+          "row",
+          "created"
+        ],
+        "title": "ActionProposal",
+        "type": "object"
+      },
+      "ActionRow": {
+        "description": "The row an action item became, when the caller can open it.",
+        "properties": {
+          "database_id": {
+            "format": "uuid",
+            "title": "Database Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The value of the unique id property, such as `SYN-12`.",
+            "title": "Key"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "database_id",
+          "project_id",
+          "title",
+          "key"
+        ],
+        "title": "ActionRow",
+        "type": "object"
+      },
       "ActionRunOut": {
         "properties": {
           "action": {
@@ -163,6 +321,93 @@
           }
         },
         "title": "ActionRunRequest",
+        "type": "object"
+      },
+      "ActionTarget": {
+        "description": "A database the caller can add rows to, with the properties an action item fills.",
+        "properties": {
+          "assignee_property_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Property Id"
+          },
+          "due_property_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Property Id"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type_options": {
+            "items": {
+              "$ref": "#/components/schemas/ActionOption"
+            },
+            "title": "Type Options",
+            "type": "array"
+          },
+          "type_property_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type Property Id"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "title",
+          "icon",
+          "level_rank",
+          "assignee_property_id",
+          "due_property_id",
+          "type_property_id",
+          "type_options"
+        ],
+        "title": "ActionTarget",
         "type": "object"
       },
       "ActivityItem": {
@@ -20747,6 +20992,70 @@
           "workspaces_requiring_two_step"
         ],
         "title": "Me",
+        "type": "object"
+      },
+      "MeetingActions": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActionProposal"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/ActionTarget"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "targets"
+        ],
+        "title": "MeetingActions",
+        "type": "object"
+      },
+      "MeetingActionsApprove": {
+        "properties": {
+          "database_id": {
+            "format": "uuid",
+            "title": "Database Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActionApproval"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "database_id",
+          "items"
+        ],
+        "title": "MeetingActionsApprove",
+        "type": "object"
+      },
+      "MeetingActionsApproved": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ActionRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "title": "MeetingActionsApproved",
         "type": "object"
       },
       "MeetingLinkOut": {
@@ -69048,6 +69357,178 @@
         "summary": "Update Memory Item",
         "tags": [
           "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/items/{item_id}/action-items": {
+      "get": {
+        "description": "The action items written in a meeting, and the databases they can be approved into.\n\nNothing is created by reading: an action item is a proposal until a person approves it.\nOwners are matched by name to the members of the workspace.",
+        "operationId": "list_meeting_action_items",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingActions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Meeting Action Items",
+        "tags": [
+          "meeting-actions"
+        ]
+      },
+      "post": {
+        "description": "Create a row of a database for each approved action item (editors of the database).\n\nEach row cites the meeting. It takes the level of the database, or the level of the\nmeeting when that is higher, so the text of a meeting never becomes more widely\nreadable than the meeting itself. An action item that already became a row answers 409.",
+        "operationId": "approve_meeting_action_items",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingActionsApprove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingActionsApproved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Approve Meeting Action Items",
+        "tags": [
+          "meeting-actions"
         ]
       }
     },
