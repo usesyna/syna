@@ -9,9 +9,8 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { AccountSection } from '@/features/account/Section'
 import { formatDate } from '@/lib/format'
 import { useToast } from '@/lib/toast'
-import { useDisconnectGoogle, useGoogleAccount } from './api'
+import { useConnectGoogle, useDisconnectGoogle, useGoogleAccount } from './api'
 import type { GoogleAccount } from './api'
-import { googleConnectUrl } from './links'
 
 /** The person's Google account, in their profile: shown where the server offers Google. */
 export function GoogleAccountSection() {
@@ -45,14 +44,23 @@ function GoogleAccountState({
   const { pathname } = useLocation()
   const notify = useToast()
   const disconnect = useDisconnectGoogle()
+  const connect = useConnectGoogle()
+  const connectFailed = connect.isError ? (
+    <FormAlert>{errorMessage(connect.error)}</FormAlert>
+  ) : null
 
   if (!account.connected) {
     return (
       <div className="grid max-w-96 gap-4">
+        {connectFailed}
         <p className="text-sm text-fg-muted">{t('section.notConnected')}</p>
         <div>
-          <Button asChild variant="primary">
-            <a href={googleConnectUrl(pathname)}>{t('section.connect')}</a>
+          <Button
+            variant="primary"
+            loading={connect.isPending || connect.isSuccess}
+            onClick={() => connect.mutate(pathname)}
+          >
+            {t('section.connect')}
           </Button>
         </div>
         <p className="text-xs text-fg-subtle">{t('section.privacy')}</p>
@@ -63,6 +71,7 @@ function GoogleAccountState({
   return (
     <div className="grid max-w-96 gap-4">
       {disconnect.isError ? <FormAlert>{errorMessage(disconnect.error)}</FormAlert> : null}
+      {connectFailed}
       <div className="flex items-start gap-3">
         <CircleCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-success" />
         <div className="grid min-w-0 gap-1">
@@ -78,8 +87,11 @@ function GoogleAccountState({
       <p className="text-xs text-fg-subtle">{t('section.privacy')}</p>
       <div className="flex flex-wrap gap-2">
         {available ? (
-          <Button asChild>
-            <a href={googleConnectUrl(pathname)}>{t('section.reconnect')}</a>
+          <Button
+            loading={connect.isPending || connect.isSuccess}
+            onClick={() => connect.mutate(pathname)}
+          >
+            {t('section.reconnect')}
           </Button>
         ) : null}
         <Button

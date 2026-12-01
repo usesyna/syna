@@ -1,10 +1,4 @@
-/** Connecting a Google account: where the button leads and what a failure means. */
-
-/** The address that starts connecting at Google; the browser navigates to it. */
-export function googleConnectUrl(next: string | null): string {
-  const base = '/api/v1/google/connect'
-  return next ? `${base}?next=${encodeURIComponent(next)}` : base
-}
+/** Coming back from connecting a Google account: what a failure means. */
 
 /** Every `google_error` the API can send back, mapped to the key of its message. */
 const ERROR_KEYS = {

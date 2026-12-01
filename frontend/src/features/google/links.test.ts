@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { googleConnectUrl, googleErrorKey, readReturn } from './links'
-
-describe('googleConnectUrl', () => {
-  it('carries the page to come back to', () => {
-    expect(googleConnectUrl('/w/acme/c/1?x=1')).toBe(
-      '/api/v1/google/connect?next=%2Fw%2Facme%2Fc%2F1%3Fx%3D1',
-    )
-    expect(googleConnectUrl(null)).toBe('/api/v1/google/connect')
-  })
-})
+import { googleErrorKey, readReturn } from './links'
 
 describe('googleErrorKey', () => {
   it('knows the codes of the API and falls back for anything else', () => {

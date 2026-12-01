@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router'
+import { errorMessage } from '@/api/errors'
 import { hasCapability, useInstance } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -20,7 +21,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import type { Conversation } from '@/features/conversations/api'
 import { applyMessage } from '@/features/conversations/events'
-import { googleConnectUrl } from '@/features/google/links'
+import { useConnectGoogle } from '@/features/google/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useToast } from '@/lib/toast'
 import { callError, isCode, startCall, useSaveMeetingLink } from './api'
@@ -150,6 +151,7 @@ function MeetingLinkDialog({
   const { pathname, search } = useLocation()
   const canConnect = hasCapability(useInstance().data, 'google_sign_in')
   const save = useSaveMeetingLink()
+  const connect = useConnectGoogle()
   const [url, setUrl] = useState('')
   const [showErrors, setShowErrors] = useState(false)
   const missing = !url.trim()
@@ -171,6 +173,7 @@ function MeetingLinkDialog({
       onOpenChange={(next) => {
         if (!next) {
           save.reset()
+          connect.reset()
           setShowErrors(false)
         }
         onOpenChange(next)
@@ -191,11 +194,15 @@ function MeetingLinkDialog({
             </DialogDescription>
             {google && canConnect ? (
               <div className={asksLink ? 'grid gap-3 border-b border-border pb-4' : undefined}>
+                {connect.isError ? <FormAlert>{errorMessage(connect.error)}</FormAlert> : null}
                 <div>
-                  <Button asChild variant="primary">
-                    <a href={googleConnectUrl(pathname + search)}>
-                      {google === 'reconnect' ? t('google.reconnect') : t('google.connect')}
-                    </a>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    loading={connect.isPending || connect.isSuccess}
+                    onClick={() => connect.mutate(pathname + search)}
+                  >
+                    {google === 'reconnect' ? t('google.reconnect') : t('google.connect')}
                   </Button>
                 </div>
                 {asksLink ? <p className="text-sm text-fg-muted">{t('google.orLink')}</p> : null}

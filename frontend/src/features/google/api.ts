@@ -30,3 +30,15 @@ export function useDisconnectGoogle() {
     onSuccess: () => queryClient.setQueryData(googleAccountKey, DISCONNECTED),
   })
 }
+
+/**
+ * Starts connecting a Google account: the server keeps the attempt, and the browser leaves
+ * for Google's consent page, coming back to `next`.
+ */
+export function useConnectGoogle() {
+  return useMutation({
+    mutationFn: (next: string | null) =>
+      unwrap(api.POST('/api/v1/google/connect', { body: { next } })),
+    onSuccess: ({ url }) => window.location.assign(url),
+  })
+}

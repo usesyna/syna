@@ -17,11 +17,19 @@ const NONE = { connected: false, email: null, scopes: [], meet: false, connected
 
 function mount(capabilities: string[], account: object) {
   const sent: string[] = []
+  const bodies: unknown[] = []
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
     sent.push(`${request.method} ${url.pathname}`)
     if (url.pathname.endsWith('/instance')) return Response.json({ capabilities, services: {} })
     if (request.method === 'DELETE') return new Response(null, { status: 204 })
+    if (request.method === 'POST') {
+      bodies.push(await request.json())
+      return Response.json(
+        { detail: 'No', code: 'google.not_configured', params: {} },
+        { status: 409 },
+      )
+    }
     return Response.json(account)
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -34,7 +42,7 @@ function mount(capabilities: string[], account: object) {
       </MemoryRouter>
     </QueryClientProvider>,
   )
-  return { sent, view }
+  return { sent, bodies, view }
 }
 
 describe('GoogleAccountSection', () => {
@@ -43,11 +51,16 @@ describe('GoogleAccountSection', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('offers to connect, coming back to the same page', async () => {
-    mount(['google_sign_in'], NONE)
-    const link = await screen.findByRole('link', { name: 'Connect Google' })
-    expect(link).toHaveAttribute('href', '/api/v1/google/connect?next=%2Fsettings%2Fyou%2Fprofile')
-    expect(screen.getByText('No Google account connected.')).toBeVisible()
+  it('starts connecting with a request, coming back to the same page', async () => {
+    const { sent, bodies } = mount(['google_sign_in'], NONE)
+    expect(await screen.findByText('No Google account connected.')).toBeVisible()
+    // A button, never a link another site could make the browser follow.
+    expect(screen.queryByRole('link', { name: 'Connect Google' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Connect Google' }))
+    await waitFor(() => expect(sent).toContain('POST /api/v1/google/connect'))
+    expect(bodies).toEqual([{ next: '/settings/you/profile' }])
+    // A refusal is said in place.
+    expect(await screen.findByRole('alert')).toBeVisible()
   })
 
   it('shows the connected account and disconnects it', async () => {
@@ -68,7 +81,7 @@ describe('GoogleAccountSection', () => {
 
     mount([], CONNECTED)
     expect(await screen.findByText('nora@gmail.com')).toBeVisible()
-    expect(screen.queryByRole('link', { name: 'Connect again' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Connect again' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Disconnect' })).toBeVisible()
   })
 })

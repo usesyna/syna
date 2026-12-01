@@ -66,7 +66,7 @@ describe('starting a Google Meet call', () => {
   it('without a Google account, offers to connect one or to use a link of their own', async () => {
     mount('call.google_required')
     fireEvent.click(screen.getByRole('button', { name: 'Start a call' }))
-    expect(await screen.findByRole('link', { name: 'Connect Google' })).toBeVisible()
+    expect(await screen.findByRole('button', { name: 'Connect Google' })).toBeVisible()
     expect(screen.getByLabelText('Your meeting link')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Save and start call' })).toBeVisible()
   })
@@ -74,7 +74,7 @@ describe('starting a Google Meet call', () => {
   it('when Google refuses the connection, offers only to connect it again', async () => {
     mount('call.google_reconnect')
     fireEvent.click(screen.getByRole('button', { name: 'Start a call' }))
-    expect(await screen.findByRole('link', { name: 'Connect again' })).toBeVisible()
+    expect(await screen.findByRole('button', { name: 'Connect again' })).toBeVisible()
     // A link of their own would not be used: the call goes to Google first.
     expect(screen.queryByLabelText('Your meeting link')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Save and start call' })).toBeNull()
