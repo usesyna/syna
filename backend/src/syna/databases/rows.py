@@ -214,11 +214,17 @@ async def check_all_references(
 
 
 async def linkable_pages(
-    session: AsyncSession, principal: Principal, found: DatabaseAccess, search: str, limit: int
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    search: str,
+    limit: int,
+    *,
+    ids: Sequence[uuid.UUID] | None = None,
 ) -> list[Page]:
     """Standalone pages of the project of the database that the caller reads, for the picker
     of a page property: titles containing ``search``, those starting with it first, then the
-    most recently changed."""
+    most recently changed; or, with ``ids``, the ones among them."""
     needle = search.strip()
     statement = select(Page).where(
         Page.project_id == found.page.project_id,
@@ -226,7 +232,9 @@ async def linkable_pages(
         Page.trashed_at.is_(None),
         Reader(principal).can_read(Page.project_id, Page.level_rank, Page.audience_id),
     )
-    if needle:
+    if ids is not None:
+        statement = statement.where(Page.id.in_(ids))
+    elif needle:
         statement = statement.where(Page.title.icontains(needle, autoescape=True)).order_by(
             Page.title.istartswith(needle, autoescape=True).desc()
         )

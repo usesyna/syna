@@ -173,6 +173,19 @@ async def test_the_picker_lists_readable_pages_of_the_project(world: World) -> N
     assert [item["title"] for item in found.json()] == ["Plan"]
     assert (await world.outsider.client.get(path)).status_code == 404
 
+    # A choice made earlier is found by id past the first results, and only when linkable.
+    for index in range(35):
+        await page(owner, world.general, f"Note {index}", level_rank=0)
+    first = await editor.client.get(path)
+    assert len(first.json()) == 30
+    assert roadmap["id"] not in {item["id"] for item in first.json()}
+    board = await page(owner, world.general, "Board plan", level_rank=20)
+    chosen = await editor.client.get(
+        path, params={"ids": [roadmap["id"], board["id"], database["id"]], "q": "zzz"}
+    )
+    assert chosen.status_code == 200, chosen.text
+    assert [item["title"] for item in chosen.json()] == ["Roadmap"]
+
 
 async def test_rows_that_name_a_page_are_among_its_readable_backlinks(
     world: World, db: AsyncSession
