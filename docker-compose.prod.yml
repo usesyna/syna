@@ -58,6 +58,7 @@ services:
     restart: unless-stopped
     volumes:
       - storage:/var/lib/syna/storage
+      - connector-cache:/var/cache/syna/connectors
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -79,6 +80,7 @@ services:
     restart: unless-stopped
     volumes:
       - storage:/var/lib/syna/storage
+      - connector-cache:/var/cache/syna/connectors
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -118,5 +120,6 @@ volumes:
   db-data:
   # Blob store (attachments and files), shared by the API and the worker.
   storage:
+  connector-cache:
   caddy-data:
   caddy-config:

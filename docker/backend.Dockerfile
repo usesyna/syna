@@ -38,7 +38,7 @@ FROM python:3.12.16-slim-trixie
 # git: the Git repository connector reads repositories with it. pg_dump and pg_restore
 # for `syna backup`, of the server's major version.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git postgresql-client-17 \
+    && apt-get install -y --no-install-recommends git openssh-client postgresql-client-17 \
     && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 syna \
     && useradd --system --uid 10001 --gid syna --home-dir /app --no-create-home syna \
