@@ -213,6 +213,27 @@ async def check_all_references(
             raise invalid(f"{prop.name}: {what}")
 
 
+async def linkable_pages(
+    session: AsyncSession, principal: Principal, found: DatabaseAccess, search: str, limit: int
+) -> list[Page]:
+    """Standalone pages of the project of the database that the caller reads, for the picker
+    of a page property: titles containing ``search``, those starting with it first, then the
+    most recently changed."""
+    needle = search.strip()
+    statement = select(Page).where(
+        Page.project_id == found.page.project_id,
+        Page.kind == PageKind.DOC,
+        Page.trashed_at.is_(None),
+        Reader(principal).can_read(Page.project_id, Page.level_rank, Page.audience_id),
+    )
+    if needle:
+        statement = statement.where(Page.title.icontains(needle, autoescape=True)).order_by(
+            Page.title.istartswith(needle, autoescape=True).desc()
+        )
+    statement = statement.order_by(Page.updated_at.desc(), Page.id).limit(limit)
+    return list(await session.scalars(statement))
+
+
 async def readable_references(
     session: AsyncSession, reader: Reader, schema: Schema, values: Iterable[Mapping[str, Any]]
 ) -> set[str]:

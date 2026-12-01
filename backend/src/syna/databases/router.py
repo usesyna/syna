@@ -58,6 +58,7 @@ from syna.databases.schemas import (
     DatabaseFormulaCheckResult,
     DatabaseImport,
     DatabaseImportOutcome,
+    DatabaseLinkablePage,
     DatabaseOut,
     DatabasePropertyConversion,
     DatabasePropertyConvert,
@@ -1260,6 +1261,22 @@ async def _template_and_database(
         session, principal, template.database_id, Role.EDITOR, "Template"
     )
     return template, found
+
+
+@router.get("/databases/{database_id}/linkable-pages")
+async def list_linkable_pages(
+    found: ReadableDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+    q: Annotated[str, Query(max_length=200, description="Part of a title.")] = "",
+    limit: Annotated[int, Query(ge=1, le=50)] = 30,
+) -> list[DatabaseLinkablePage]:
+    """Standalone pages of the project that a page property can point at, among the ones the
+    caller can read: titles containing the text, those starting with it first."""
+    return [
+        DatabaseLinkablePage.model_validate(page, from_attributes=True)
+        for page in await rows.linkable_pages(session, principal, found, q, limit)
+    ]
 
 
 @router.get("/databases/{database_id}/templates")

@@ -455,6 +455,14 @@ class DatabaseRelationGroupLabel(BaseModel):
     icon: str | None
 
 
+class DatabaseLinkablePage(BaseModel):
+    """A standalone page of the project a page property can point at."""
+
+    id: uuid.UUID
+    title: str
+    icon: str | None
+
+
 class DatabaseGroup(BaseModel):
     key: str | None
     count: int

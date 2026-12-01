@@ -146,3 +146,21 @@ async def test_page_cells_import_by_title_and_export_readable_titles(world: Worl
     records = list(csv.reader(io.StringIO(exported)))
     docs = records[0].index("Docs")
     assert {record[0]: record[docs] for record in records[1:]}["Both"] == "Handbook, Plan"
+
+
+async def test_the_picker_lists_readable_pages_of_the_project(world: World) -> None:
+    owner, editor = world.owner, world.editor
+    database = await create_database(owner, world.general, level_rank=0)
+    await create_row(owner, database, "Plan row")
+    roadmap = await page(owner, world.general, "Roadmap", level_rank=0)
+    plan = await page(owner, world.general, "Plan", level_rank=0)
+    await page(owner, world.general, "Plan of the board", level_rank=20)
+    await page(owner, world.secret, "Plan elsewhere")
+    path = f"/databases/{database['id']}/linkable-pages"
+
+    listed = await editor.client.get(path)
+    assert listed.status_code == 200, listed.text
+    assert {item["id"] for item in listed.json()} == {roadmap["id"], plan["id"]}
+    found = await editor.client.get(path, params={"q": "pla"})
+    assert [item["title"] for item in found.json()] == ["Plan"]
+    assert (await world.outsider.client.get(path)).status_code == 404
