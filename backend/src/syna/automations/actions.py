@@ -1696,7 +1696,7 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
             conversation_id=channel.id,
             statements=statements,
             input_ids=inputs,
-            provenance=provenance,
+            provenance=await _frozen_provenance(ctx, changed, inputs, private),
         )
         return
     if not ctx.dry_run:
@@ -1727,6 +1727,21 @@ def _digest_provenance(items, private):
     read = Provenance()
     read.add(*items)
     return marked(read, private).dump()
+
+
+async def _frozen_provenance(
+    ctx: RunContext,
+    changed: list[MemoryItem],
+    inputs: list[uuid.UUID],
+    private,
+) -> list[dict[str, Any]]:
+    """Where every input of a draft was read: the items read and what they were derived
+    from (``derived.all_inputs``: a fact, a page mirror), each as it is now."""
+    upstream = set(inputs) - {item.id for item in changed}
+    items = list(changed)
+    if upstream:
+        items += await ctx.session.scalars(select(MemoryItem).where(MemoryItem.id.in_(upstream)))
+    return _digest_provenance(items, private)
 
 
 async def _digest_statements(
@@ -1875,7 +1890,7 @@ async def digest(ctx: RunContext) -> None:
         inputs = [item.id for item in changed]
         if action.approval is not None:
             assert page is not None
-            await _prepare_page_draft(ctx, page, scope, statements, inputs, provenance)
+            await _prepare_page_draft(ctx, page, scope, statements, changed, private)
             continue
         if binding is None:
             ctx.written += 1
@@ -1889,13 +1904,16 @@ async def _prepare_page_draft(
     page: Page,
     scope: PageScope,
     statements: list[tuple[str, list[uuid.UUID]]],
-    inputs: list[uuid.UUID],
-    provenance,
+    changed: list[MemoryItem],
+    private,
 ) -> None:
-    """A digest for a page, kept for its approver while every reader of the page reads it."""
+    """A digest for a page, kept for its approver while every reader of the page reads it
+    and what it was derived from (as a channel's digest is)."""
     from syna.ask.provenance import Place, Provenance, check_target
     from syna.automations import publications
 
+    inputs = await derived.all_inputs(ctx.session, [item.id for item in changed])
+    provenance = await _frozen_provenance(ctx, changed, inputs, private)
     if await current_levels(ctx, inputs, scope) is None or await check_target(
         ctx.session,
         ctx.principal,

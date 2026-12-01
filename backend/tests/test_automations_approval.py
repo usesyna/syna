@@ -11,7 +11,13 @@ from syna.audit.models import AuditEvent
 from syna.automations import publications
 from syna.automations.models import AutomationPublication, PublicationState, RunStatus
 from syna.db import SessionLocal
-from syna.memory.models import MemoryItem
+from syna.memory.models import (
+    FactOrigin,
+    MemoryItem,
+    MemoryItemInputs,
+    MemoryKind,
+    ReviewStatus,
+)
 
 from .automation_support import create_rule, only_defaults, run_due, runs_of
 from .conftest import Actor, World
@@ -293,6 +299,70 @@ async def test_a_page_digest_is_written_only_once_approved(world: World, db: Asy
     approved = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
     assert approved.json() == {"state": "published", "reason": None}, approved.text
     assert citations((await content(world.admin, page))["content"]) == {str(visible.id)}
+
+
+async def page_rule(world: World, page: dict, approver: Actor, **action) -> dict:
+    return await create_rule(
+        world.admin,
+        world.acme,
+        name="Customer page",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={
+            "type": "digest",
+            "page_id": page["id"],
+            "approval": {"approver_id": str(approver.id)},
+            **action,
+        },
+    )
+
+
+async def derived_fact(db: AsyncSession, world: World) -> tuple[MemoryItem, MemoryItem]:
+    """A fact derived from a note that changed long ago: only the fact is in the digest."""
+    upstream = await note(db, world.admin, world.general, "Contract", "Signed terms.")
+    fact = await note(db, world.admin, world.general, "Renewal", "Renews in May.")
+    async with SessionLocal() as session:
+        await session.execute(
+            update(MemoryItem)
+            .where(MemoryItem.id == upstream.id)
+            .values(updated_at=datetime.now(UTC) - timedelta(days=30))
+        )
+        await session.execute(
+            update(MemoryItem)
+            .where(MemoryItem.id == fact.id)
+            .values(
+                kind=MemoryKind.FACT,
+                origin=FactOrigin.MANUAL,
+                review_status=ReviewStatus.APPROVED,
+                item_type="fact",
+            )
+        )
+        session.add(MemoryItemInputs(id=fact.id, input_ids=[upstream.id]))
+        await session.commit()
+    return upstream, fact
+
+
+async def test_a_page_draft_keeps_what_its_digest_was_derived_from(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.admin, world.general, "Customer page")
+    rule = await page_rule(world, page, world.editor)
+    upstream, fact = await derived_fact(db, world)
+    await run(world.admin, rule)
+
+    [draft] = await drafts(rule)
+    assert {fact.id, upstream.id} <= set(draft.input_ids)
+    assert str(upstream.id) in {source["id"] for source in draft.provenance}
+    assert not (await inbox(world.editor))["publications"][0]["withheld"]
+    async with SessionLocal() as session:
+        await session.execute(
+            update(MemoryItem).where(MemoryItem.id == upstream.id).values(level_rank=20)
+        )
+        await session.commit()
+    [card] = (await inbox(world.editor))["publications"]
+    assert card["withheld"]
+    assert card["statements"] == []
 
 
 async def test_an_approver_is_a_member_who_reaches_the_destination(world: World) -> None:
