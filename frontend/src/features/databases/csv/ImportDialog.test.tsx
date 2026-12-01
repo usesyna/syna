@@ -21,7 +21,8 @@ vi.mock('../context', () => ({
     },
     members: [
       { user_id: 'one', name: 'Rossi, Andrea', email: 'one@example.com' },
-      { user_id: 'two', name: 'Rossi, Andrea', email: 'two@example.com' },
+      // Whom the server matched, however the name is written.
+      { user_id: 'two', name: 'ROSSI, Andrea', email: 'two@example.com' },
       { user_id: 'maya', name: 'Maya Chen', email: 'maya@example.com' },
     ],
   }),
@@ -62,7 +63,9 @@ it.each(['skip', 'correct', 'choose'])(
                     params: { name: 'Rossi, Andrea' },
                   }
                 : null,
-              ambiguous_people: blocked ? ['Rossi, Andrea'] : [],
+              ambiguous_people: blocked
+                ? [{ name: 'Rossi, Andrea', user_ids: ['one', 'two'] }]
+                : [],
             },
             {
               name: 'Score',
@@ -96,7 +99,7 @@ it.each(['skip', 'correct', 'choose'])(
     const choose = screen.getByRole('combobox', { name: 'Scegli chi è «Rossi, Andrea»' })
     expect(
       Array.from(choose.querySelectorAll('option:not([disabled])'), (option) => option.textContent),
-    ).toEqual(['Rossi, Andrea (one@example.com)', 'Rossi, Andrea (two@example.com)'])
+    ).toEqual(['Rossi, Andrea (one@example.com)', 'ROSSI, Andrea (two@example.com)'])
     if (resolution === 'choose') {
       await user.selectOptions(choose, 'two')
     } else if (resolution === 'skip') {

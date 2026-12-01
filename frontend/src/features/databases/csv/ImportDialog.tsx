@@ -113,10 +113,9 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
   }
 
   const blocked = preview?.columns.some((column) => column.blocking_reason)
-  const namesakes = (name: string) =>
-    members.filter(
-      (member) => member.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase(),
-    )
+  // The members the server says a name can mean, as the people list knows them.
+  const namesakes = (userIds: string[]) =>
+    members.filter((member) => userIds.includes(member.user_id))
   const problems = preview?.columns.filter((column) => column.invalid > 0) ?? []
 
   return (
@@ -243,13 +242,15 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
                           {column.blocking_reason ? (
                             <span className="block text-warning-text">
                               {errorMessage(new ApiError(422, column.blocking_reason))}{' '}
-                              {column.ambiguous_people.some((name) => namesakes(name).length)
+                              {column.ambiguous_people.some(
+                                (entry) => namesakes(entry.user_ids).length,
+                              )
                                 ? t('csv.chooseFixOrSkip')
                                 : t('csv.fixOrSkip')}
                             </span>
                           ) : null}
-                          {column.ambiguous_people.map((name) => {
-                            const choices = namesakes(name)
+                          {column.ambiguous_people.map(({ name, user_ids }) => {
+                            const choices = namesakes(user_ids)
                             return choices.length ? (
                               <Select
                                 key={name}
