@@ -124,3 +124,24 @@ describe('cells as text', () => {
     expect(parseCellText(prop('title'), '  Two   words ', ctx)).toEqual({ value: 'Two words' })
   })
 })
+
+describe('pasting people whose names overlap', () => {
+  const ids: Record<string, string> = {
+    rossi: 'u1',
+    andrea: 'u2',
+    'rossi, andrea': 'u3',
+    'ada lovelace': 'u4',
+  }
+  const overlapping: PasteContext = { ...ctx, userIdByName: (name) => ids[name.toLowerCase()] }
+
+  it('leaves the cell alone when the text is both a full name and a list', () => {
+    expect(parseCellText(prop('person'), 'Rossi, Andrea', overlapping)).toBeUndefined()
+  })
+
+  it('still reads a full name and a plain list', () => {
+    expect(parseCellText(prop('person'), 'Ada Lovelace', overlapping)).toEqual({ value: ['u4'] })
+    expect(parseCellText(prop('person'), 'Rossi, Ada Lovelace', overlapping)).toEqual({
+      value: ['u1', 'u4'],
+    })
+  })
+})

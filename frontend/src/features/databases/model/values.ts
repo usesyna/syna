@@ -438,14 +438,16 @@ export function parseCellText(
       if (!trimmed) return { value: [] }
       const person = ctx.userIdByName(trimmed)
       if (person === null) return undefined
-      if (person !== undefined) return { value: [person] }
       const names = trimmed
         .split(',')
         .map((name) => name.trim())
         .filter(Boolean)
       if (names.length > 100) return undefined
       const ids = names.map((name) => ctx.userIdByName(name)).filter((id): id is string => !!id)
-      return names.length !== ids.length ? undefined : { value: ids }
+      const split = names.length === ids.length
+      // The text reads both as one full name and as several people: do not guess.
+      if (person !== undefined) return split && names.length > 1 ? undefined : { value: [person] }
+      return split ? { value: ids } : undefined
     }
     default:
       return undefined
