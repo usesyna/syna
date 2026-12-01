@@ -27,8 +27,16 @@ type SummaryLanguage = 'en' | 'it'
 /** The server reads today and what is due in the zone Home uses for them: the browser's. */
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 
-function summaryKey(userId: string, day: string, language: SummaryLanguage) {
-  return ['briefing-summary', userId, day, language] as const
+export type SummaryRequest = {
+  userId: string
+  day: string
+  language: SummaryLanguage
+  /** What the person snoozed: the server sends none of it to a model, and no sentence cites it. */
+  snoozed: readonly string[]
+}
+
+function summaryKey({ userId, day, language, snoozed }: SummaryRequest) {
+  return ['briefing-summary', userId, day, language, snoozed] as const
 }
 
 /** The language the summary is written in: the interface's. */
@@ -38,41 +46,38 @@ export function useSummaryLanguage(): SummaryLanguage {
 }
 
 /** Today's summary of the briefing, or whether a model can write it. Never calls a model. */
-export function useBriefingSummary(userId: string, day: string, enabled: boolean) {
-  const language = useSummaryLanguage()
+export function useBriefingSummary(request: SummaryRequest, enabled: boolean) {
+  const { language, snoozed } = request
   return useQuery({
-    queryKey: summaryKey(userId, day, language),
+    queryKey: summaryKey(request),
     enabled,
     staleTime: 60_000,
     queryFn: ({ signal }) =>
       unwrap(
         api.GET('/api/v1/me/home/briefing/summary', {
-          params: { query: { time_zone: timeZone(), language } },
+          params: { query: { time_zone: timeZone(), language, snoozed: [...snoozed] } },
           signal,
         }),
       ),
   })
 }
 
-type SummaryRequest = { userId: string; day: string; language: SummaryLanguage }
-
 /**
  * Writes today's summary, once a day: the server answers with the one written before. The
- * person, day and language travel with each call, so a late answer fills its own entry.
+ * request travels with each call, so a late answer fills its own entry.
  */
 export function useWriteBriefingSummary() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ language }: SummaryRequest) =>
+    mutationFn: ({ language, snoozed }: SummaryRequest) =>
       unwrap(
         api.POST('/api/v1/me/home/briefing/summary', {
-          params: { query: { time_zone: timeZone(), language } },
+          params: { query: { time_zone: timeZone(), language, snoozed: [...snoozed] } },
         }),
       ),
     // A failed attempt keeps nothing: the summary can still be written.
-    onSuccess: (summary, { userId, day, language }) => {
-      if (summary.state !== 'failed')
-        queryClient.setQueryData(summaryKey(userId, day, language), summary)
+    onSuccess: (summary, request) => {
+      if (summary.state !== 'failed') queryClient.setQueryData(summaryKey(request), summary)
     },
   })
 }

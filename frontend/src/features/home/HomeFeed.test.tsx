@@ -771,12 +771,25 @@ it('writes the summary when first opened, citing only what the briefing lists', 
     updated_at: '2026-11-23T08:00:00Z',
   }
   const written: string[] = []
+  localStorage.setItem(
+    'syna.home.snooze.ada',
+    JSON.stringify({ memo: localDay(new Date(Date.now() + 864e5)) }),
+  )
   renderHome(
     [workspace],
-    () => Response.json({ ...empty, changes: [{ ...page, id: 'plan', title: 'Launch plan' }] }),
+    () =>
+      Response.json({
+        ...empty,
+        changes: [
+          { ...page, id: 'plan', title: 'Launch plan' },
+          { ...page, id: 'memo', title: 'Snoozed memo' },
+        ],
+      }),
     undefined,
     (url, request) => {
       if (!url.pathname.endsWith('/me/home/briefing/summary')) return undefined
+      // What the person snoozed reaches no model and no sentence.
+      expect(url.searchParams.getAll('snoozed')).toEqual(['memo'])
       if (request.method === 'GET') return Response.json({ state: 'available', sentences: [] })
       written.push(url.searchParams.get('language') ?? '')
       // Today and what is due are the server's to read, in the zone Home uses.

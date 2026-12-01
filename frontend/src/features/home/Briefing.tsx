@@ -19,7 +19,7 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import { useBriefingSummary } from './api'
+import { useBriefingSummary, useSummaryLanguage } from './api'
 import { BriefingSummary, summaryNote } from './BriefingSummary'
 import { ExcerptText } from './ExcerptText'
 import { BRIEF_ROWS, dueDay, eventKey, localDay } from './feed'
@@ -158,6 +158,7 @@ export function Briefing({
   status,
   groups,
   listed,
+  snoozed,
   total,
   today,
   workspaces,
@@ -175,6 +176,7 @@ export function Briefing({
   status: 'loading' | 'error' | 'ready'
   groups: (readonly [BriefGroup, HomeItem[]])[]
   listed: ReadonlyMap<string, HomeItem>
+  snoozed: readonly string[]
   total: number
   today: string
   workspaces: number
@@ -192,7 +194,8 @@ export function Briefing({
   const heading = useRef<HTMLHeadingElement>(null)
   const restore = useRef<HTMLButtonElement>(null)
   const moved = useRef<boolean | null>(null)
-  const summary = useBriefingSummary(userId, today, status === 'ready' && !hidden && total > 0)
+  const request = { userId, day: today, language: useSummaryLanguage(), snoozed }
+  const summary = useBriefingSummary(request, status === 'ready' && !hidden && total > 0)
   const note = summaryNote(summary.data)
   useEffect(() => {
     // Keep the keyboard on the briefing when it is hidden or brought back.
@@ -304,7 +307,7 @@ export function Briefing({
         </div>
       ) : (
         <>
-          <BriefingSummary userId={userId} today={today} summary={summary.data} listed={listed} />
+          <BriefingSummary request={request} summary={summary.data} listed={listed} />
           <div id="home-brief-list" onKeyDown={navigate}>
             {groups.map(([group, items]) => {
               const Icon = icons[group]

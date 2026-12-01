@@ -1,8 +1,8 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/Button'
-import type { BriefingSummary as Summary } from './api'
-import { useSummaryLanguage, useWriteBriefingSummary } from './api'
+import type { BriefingSummary as Summary, SummaryRequest } from './api'
+import { useWriteBriefingSummary } from './api'
 import { eventKey } from './feed'
 import type { HomeItem } from './feed'
 
@@ -19,20 +19,16 @@ export function summaryNote(summary: Summary | undefined) {
  * is still in the briefing, and each one links to its source.
  */
 export function BriefingSummary({
-  userId,
-  today,
+  request,
   summary,
   listed,
 }: {
-  userId: string
-  today: string
+  request: SummaryRequest
   summary: Summary | undefined
   listed: ReadonlyMap<string, HomeItem>
 }) {
   const { t } = useTranslation('home')
   const write = useWriteBriefingSummary()
-  const language = useSummaryLanguage()
-  const request = { userId, day: today, language }
   if (summary?.state !== 'available' && summary?.state !== 'ready') return null
   const numbers = new Map<string, number>()
   const sentences = summary.sentences.flatMap((sentence) => {

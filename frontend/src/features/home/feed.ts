@@ -266,5 +266,13 @@ export function briefing(
     listed: new Map(
       groups.flatMap(([, list]) => list.map((item) => [eventKey(item), item] as const)),
     ),
+    /** What the person snoozed among what the briefing could list, for the summary to skip. */
+    snoozed: [
+      ...new Set(
+        [...items.queue, ...items.changes, ...items.replies, ...items.sources]
+          .filter((item) => !waiting(item))
+          .map((item) => item.id),
+      ),
+    ].sort(),
   }
 }

@@ -126,12 +126,16 @@ describe('Morning briefing', () => {
       ['review', ['jira']],
       ['message', ['r1', 'm2', 'm1']],
     ])
-    expect(ids(briefing(items, today, { late: '2026-11-24', r1: '2026-11-24' }, false))).toEqual([
+    const snoozed = { late: '2026-11-24', r1: '2026-11-24', briefing: '2026-11-24' }
+    expect(ids(briefing(items, today, snoozed, false))).toEqual([
       ['due', ['today']],
       ['change', ['c2', 'c1']],
       ['review', ['jira']],
       ['message', ['m2']],
     ])
+    // The summary skips them too; a snooze of nothing listed is not sent.
+    expect(brief.snoozed).toEqual([])
+    expect(briefing(items, today, snoozed, false).snoozed).toEqual(['late', 'r1'])
   })
 
   it('keeps the newest message of each conversation or page', () => {

@@ -138,6 +138,7 @@ export function HomeFeed({
           status={status}
           groups={groups}
           listed={brief?.listed ?? new Map()}
+          snoozed={brief?.snoozed ?? []}
           total={brief?.total ?? 0}
           today={today}
           workspaces={new Set(groups.flatMap(([, items]) => items.map((i) => i.workspace.id))).size}
