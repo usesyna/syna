@@ -1698,6 +1698,9 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
     ctx.read += len(changed)
     inputs = await derived.all_inputs(ctx.session, [item.id for item in changed])
     provenance = _digest_provenance(changed, private)
+    # Where everything was read, as it was before the model wrote from it: the checks
+    # below load the same items again as they are now.
+    frozen = await _frozen_provenance(ctx, changed, inputs, private)
     statements = await _digest_statements(ctx, changed, provenance, channel=channel)
     # What was read a while ago, as it is now: nothing of it is posted, or shown by a dry
     # run, unless every reader of the channel still reads all of it. Held until the post
@@ -1720,7 +1723,7 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
             conversation_id=channel.id,
             statements=statements,
             input_ids=inputs,
-            provenance=await _frozen_provenance(ctx, changed, inputs, private),
+            provenance=frozen,
         )
         return
     if not ctx.dry_run:
@@ -1760,7 +1763,8 @@ async def _frozen_provenance(
     private,
 ) -> list[dict[str, Any]]:
     """Where every input of a draft was read: the items read and what they were derived
-    from (``derived.all_inputs``: a fact, a page mirror), each as it is now."""
+    from (``derived.all_inputs``: a fact, a page mirror), each as it is now: taken before
+    the model writes from them, so a change meanwhile does not lower what is kept."""
     upstream = set(inputs) - {item.id for item in changed}
     items = list(changed)
     if upstream:

@@ -481,6 +481,32 @@ async def test_a_draft_read_at_a_higher_level_than_its_source_has_now_stays_with
     assert await rule_messages(db, channel) == []
 
 
+async def test_a_channel_draft_keeps_the_level_its_sources_had_when_they_were_written_from(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor)
+    item = await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=10)
+    write = actions._digest_statements
+
+    async def lowered_meanwhile(*args, **kwargs):
+        # Redacted and lowered while the digest is written from what it said before.
+        async with SessionLocal() as session:
+            await session.execute(
+                update(MemoryItem).where(MemoryItem.id == item.id).values(level_rank=0)
+            )
+            await session.commit()
+        return await write(*args, **kwargs)
+
+    monkeypatch.setattr(actions, "_digest_statements", lowered_meanwhile)
+    await run(world.admin, rule)
+
+    [draft] = await drafts(rule)
+    [read] = [source for source in draft.provenance if source["id"] == str(item.id)]
+    assert read["level_rank"] == 10
+
+
 async def test_a_page_digest_is_written_only_once_approved(world: World, db: AsyncSession) -> None:
     await only_defaults(world.acme)
     page = await create(world.admin, world.general, "Customer page")
