@@ -231,6 +231,31 @@ test('Enter moves from the title into a cold editor after its chunk loads', asyn
   }
 })
 
+test('the title, Enter and the text typed in one go all arrive', async () => {
+  const title = page.getByRole('textbox', { name: 'Title' })
+  const firstParagraph = editor(page).locator('[data-content-type="paragraph"]').first()
+  // No pause at all: the keys reach the page while it is still being created.
+  await page.goto(projectPath)
+  await page.getByRole('button', { name: 'New page', exact: true }).click()
+  await page.keyboard.type('Quick notes\nWritten straight after the title.')
+  await expect(editor(page)).toBeFocused()
+  await expect(firstParagraph).toHaveText('Written straight after the title.')
+  await expect(title).toHaveValue('Quick notes')
+  await waitSaved(page)
+
+  // Once the title has the keys, Enter comes before its own save is due.
+  await page.goto(projectPath)
+  await newPage()
+  await page.keyboard.type('Second notes\nAnd the text at once.')
+  await expect(editor(page)).toBeFocused()
+  await expect(firstParagraph).toHaveText('And the text at once.')
+  await expect(title).toHaveValue('Second notes')
+  await waitSaved(page)
+  await page.reload()
+  await expect(title).toHaveValue('Second notes')
+  await expect(firstParagraph).toHaveText('And the text at once.')
+})
+
 test('two people edit the same page and converge, each seeing the other', async ({ browser }) => {
   await page.goto(pageUrl)
   await expect(editor(page)).toContainText('buddy')
