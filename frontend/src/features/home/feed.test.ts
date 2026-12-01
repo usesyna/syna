@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Workspace } from '@/api/hooks'
 import type { Capture } from '@/features/capture/api'
-import { briefing, homeItems, prioritise } from './feed'
+import { briefing, covered, homeItems, prioritise } from './feed'
 import type { Assigned, Feed, HomeItem } from './feed'
 
 const acme = { id: 'acme', slug: 'acme', kind: 'company' } as Workspace
@@ -10,6 +10,7 @@ const capture = { id: 'clipping', title: 'Clipping', created_at: '2026-11-20' } 
 const source = {
   id: 'p',
   workspace_id: 'acme',
+  project_id: 'general-id',
   project_slug: 'general',
   project_name: 'General',
   title: 'Notes',
@@ -149,5 +150,21 @@ describe('Morning briefing', () => {
     expect(messages?.[1].map((i) => i.id)).toEqual(['r9', 'm2', 'm1'])
     const snoozed = briefing(items, today, { r9: '2026-11-24' }, true).groups
     expect(snoozed.find(([g]) => g === 'message')?.[1][0]?.id).toBe('r8')
+  })
+  it('leaves out the projects the person hid, never their messages, and lists every item', () => {
+    const item = (id: string, kind: 'page' | 'reply', project?: string) =>
+      ({ kind, id, project, at: '2026-11-21T08:00:00Z', from: id }) as HomeItem
+    const items = {
+      queue: [],
+      changes: [item('kept', 'page', 'p1'), item('left', 'page', 'p2')],
+      replies: [item('dm', 'reply')],
+      sources: [],
+    }
+    const shown = covered(items, ['p2'])
+    expect(shown.changes.map((i) => i.id)).toEqual(['kept'])
+    expect(shown.replies.map((i) => i.id)).toEqual(['dm'])
+    expect(covered(items, [])).toBe(items)
+    const brief = briefing(shown, '2026-11-21', {}, false)
+    expect([...brief.listed.keys()]).toEqual(['page:kept', 'reply:dm'])
   })
 })

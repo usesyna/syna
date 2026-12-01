@@ -21,6 +21,53 @@ export function homeFeedQuery(userId: string, workspaceId?: string) {
   }
 }
 
+export type BriefingSummary = Schemas['BriefingSummaryOut']
+type SummaryLanguage = 'en' | 'it'
+
+function summaryKey(userId: string, day: string, language: SummaryLanguage) {
+  return ['briefing-summary', userId, day, language] as const
+}
+
+/** The language the summary is written in: the interface's. */
+export function useSummaryLanguage(): SummaryLanguage {
+  const { i18n } = useTranslation()
+  return i18n.language.startsWith('it') ? 'it' : 'en'
+}
+
+/** Today's summary of the briefing, or whether a model can write it. Never calls a model. */
+export function useBriefingSummary(userId: string, day: string, enabled: boolean) {
+  const language = useSummaryLanguage()
+  return useQuery({
+    queryKey: summaryKey(userId, day, language),
+    enabled,
+    staleTime: 60_000,
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.GET('/api/v1/me/home/briefing/summary', {
+          params: { query: { day, language } },
+          signal,
+        }),
+      ),
+  })
+}
+
+/** Writes today's summary, once a day: the server answers with the one written before. */
+export function useWriteBriefingSummary(userId: string, day: string) {
+  const queryClient = useQueryClient()
+  const language = useSummaryLanguage()
+  return useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.POST('/api/v1/me/home/briefing/summary', { params: { query: { day, language } } }),
+      ),
+    // A failed attempt keeps nothing: the summary can still be written.
+    onSuccess: (summary) => {
+      if (summary.state !== 'failed')
+        queryClient.setQueryData(summaryKey(userId, day, language), summary)
+    },
+  })
+}
+
 /** Whether to offer the sample company, or how far the one this person asked for is. */
 export function useSampleStatus() {
   return useQuery({

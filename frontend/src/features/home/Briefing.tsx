@@ -6,16 +6,21 @@ import {
   FileText,
   MessageCircle,
   RefreshCw,
+  Settings,
   ShieldCheck,
 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { Button, IconButton } from '@/components/ui/Button'
+import { Button, IconButton, buttonVariants } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
+import { paths } from '@/lib/paths'
+import { useBriefingSummary } from './api'
+import { BriefingSummary, summaryNote } from './BriefingSummary'
 import { ExcerptText } from './ExcerptText'
 import { BRIEF_ROWS, dueDay, eventKey, localDay } from './feed'
 import type { BriefGroup, HomeItem } from './feed'
@@ -149,8 +154,10 @@ function Row({ item, today, actions }: { item: HomeItem; today: string; actions:
  * tomorrow.
  */
 export function Briefing({
+  userId,
   status,
   groups,
+  listed,
   total,
   today,
   workspaces,
@@ -164,8 +171,10 @@ export function Briefing({
   busy,
   actions,
 }: {
+  userId: string
   status: 'loading' | 'error' | 'ready'
   groups: (readonly [BriefGroup, HomeItem[]])[]
+  listed: ReadonlyMap<string, HomeItem>
   total: number
   today: string
   workspaces: number
@@ -183,6 +192,8 @@ export function Briefing({
   const heading = useRef<HTMLHeadingElement>(null)
   const restore = useRef<HTMLButtonElement>(null)
   const moved = useRef<boolean | null>(null)
+  const summary = useBriefingSummary(userId, today, status === 'ready' && !hidden && total > 0)
+  const note = summaryNote(summary.data)
   useEffect(() => {
     // Keep the keyboard on the briefing when it is hidden or brought back.
     if (moved.current === hidden) (hidden ? restore : heading).current?.focus()
@@ -256,6 +267,15 @@ export function Briefing({
           disabled={busy || status === 'loading'}
           onClick={refresh}
         />
+        <Tooltip content={t('briefing.settings')}>
+          <Link
+            to={paths.notificationSettings}
+            aria-label={t('briefing.settings')}
+            className={buttonVariants({ variant: 'ghost', size: 'sm', iconOnly: true })}
+          >
+            <Settings aria-hidden />
+          </Link>
+        </Tooltip>
         <IconButton
           label={t('briefing.hide')}
           icon={<EyeOff aria-hidden />}
@@ -284,6 +304,7 @@ export function Briefing({
         </div>
       ) : (
         <>
+          <BriefingSummary userId={userId} today={today} summary={summary.data} listed={listed} />
           <div id="home-brief-list" onKeyDown={navigate}>
             {groups.map(([group, items]) => {
               const Icon = icons[group]
@@ -312,7 +333,7 @@ export function Briefing({
           <footer className="flex items-center justify-between gap-2 border-t border-border py-1.5 text-xs text-fg-subtle">
             <span className="flex items-center gap-1.5">
               <ShieldCheck aria-hidden className="size-3.5 shrink-0" />
-              {t('feed.sources', { count: workspaces })}
+              {note ? t(note) : t('feed.sources', { count: workspaces })}
             </span>
             {total > BRIEF_ROWS && (
               <Button

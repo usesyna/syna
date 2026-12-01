@@ -201,6 +201,7 @@
     "allSpaces": "All workspaces",
     "refresh": "Refresh the briefing",
     "hide": "Hide for today",
+    "settings": "Briefing preferences",
     "hidden": "Hidden for today",
     "restore": "Restore",
     "empty": "Nothing new for you today.",
@@ -213,6 +214,15 @@
       "change": "Changes",
       "review": "To review",
       "message": "Messages"
+    },
+    "summary": {
+      "title": "Summary",
+      "writing": "Writing the summary…",
+      "failed": "The summary isn’t available. The list is up to date.",
+      "nothing": "Nothing to summarise today.",
+      "noModel": "Lists only. No model is set up.",
+      "limited": "Lists only. The processing limits of the workspaces apply.",
+      "cite": "Open source {{number}}: {{title}}"
     }
   },
   "excerpt": {

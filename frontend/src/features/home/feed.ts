@@ -21,6 +21,8 @@ type Source =
 export type HomeItem = Source & {
   id: string
   workspace: Workspace
+  /** The project it belongs to; messages and captures have none. */
+  project?: string
   title: string
   place?: string
   href: string
@@ -51,6 +53,7 @@ export function homeItems(feed: Feed, spaces: Workspace[], captures: Capture[]) 
           kind: 'page',
           id: page.id,
           workspace,
+          project: page.project_id,
           title: page.title,
           place: page.project_name,
           at: page.updated_at,
@@ -71,6 +74,7 @@ export function homeItems(feed: Feed, spaces: Workspace[], captures: Capture[]) 
         row,
         id: row.id,
         workspace,
+        project: row.project_id,
         title: row.title,
         place: row.database_title,
         at: row.updated_at,
@@ -85,6 +89,7 @@ export function homeItems(feed: Feed, spaces: Workspace[], captures: Capture[]) 
         id: review.id,
         pending: review.pending,
         workspace,
+        project: review.project_id,
         title: review.title,
         at: review.raised_at,
         href: paths.memory(workspace.slug, review.id),
@@ -128,6 +133,7 @@ export function homeItems(feed: Feed, spaces: Workspace[], captures: Capture[]) 
         since: source.last_success_at,
         id: source.id,
         workspace,
+        project: source.project_id,
         title: source.name,
         place: source.project_name,
         at: source.updated_at,
@@ -184,6 +190,26 @@ export function prioritise(
   }
 }
 
+type BriefItems = {
+  queue: HomeItem[]
+  changes: HomeItem[]
+  replies: HomeItem[]
+  sources: HomeItem[]
+}
+
+/** What the briefing may list: nothing of the projects the person left out of it. */
+export function covered(items: BriefItems, hidden: readonly string[]): BriefItems {
+  if (!hidden.length) return items
+  const left = new Set(hidden)
+  const keep = (list: HomeItem[]) => list.filter((item) => !item.project || !left.has(item.project))
+  return {
+    queue: keep(items.queue),
+    changes: keep(items.changes),
+    replies: keep(items.replies),
+    sources: keep(items.sources),
+  }
+}
+
 export type BriefGroup = 'due' | 'change' | 'review' | 'message'
 export const BRIEF_ROWS = 5
 
@@ -194,7 +220,7 @@ export const BRIEF_ROWS = 5
  * Collapsed, it shows the first item of each group in turn, up to five rows.
  */
 export function briefing(
-  items: { queue: HomeItem[]; changes: HomeItem[]; replies: HomeItem[]; sources: HomeItem[] },
+  items: BriefItems,
   today: string,
   snoozed: Record<string, string>,
   expanded: boolean,
@@ -232,5 +258,13 @@ export function briefing(
   const shown = groups
     .map(([group, list]) => [group, expanded ? list : list.filter((i) => picked.has(i))] as const)
     .filter(([, list]) => list.length > 0)
-  return { groups: shown, total, keys: new Set(shown.flatMap(([, list]) => list.map(eventKey))) }
+  return {
+    groups: shown,
+    total,
+    keys: new Set(shown.flatMap(([, list]) => list.map(eventKey))),
+    /** Every item of the briefing, shown or not, by event key: what the summary may cite. */
+    listed: new Map(
+      groups.flatMap(([, list]) => list.map((item) => [eventKey(item), item] as const)),
+    ),
+  }
 }

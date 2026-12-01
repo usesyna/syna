@@ -8,6 +8,7 @@ import { ListLoading } from '@/components/ListLoading'
 import { WorkspaceMark } from './WorkspaceMark'
 import { useCaptureInbox } from '@/features/capture/api'
 import { useInboxVisibility } from '@/features/inbox/visibility'
+import { useNotificationSettings } from '@/features/notifications/api'
 import { timeAgo } from '@/features/pages/time'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
@@ -17,7 +18,7 @@ import { favouriteKey } from '@/features/sidebar/favourites'
 import { useSidebarData } from '@/features/sidebar/navigation'
 import { homeFeedQuery } from './api'
 import { Briefing } from './Briefing'
-import { briefing, eventKey, homeItems, localDay } from './feed'
+import { briefing, covered, eventKey, homeItems, localDay } from './feed'
 import type { HomeItem } from './feed'
 import { HomeQueue, useHomeActions } from './HomeQueue'
 
@@ -62,6 +63,8 @@ export function HomeFeed({
   const query = useQuery(homeFeedQuery(userId, workspaceId))
   // The briefing is personal: the workspace filter narrows only the queue, pages and favourites.
   const everywhere = useQuery(homeFeedQuery(userId))
+  // What the person chose about the briefing; the defaults when it cannot be read.
+  const settings = useNotificationSettings()
   const inbox = useCaptureInbox()
   const selected = spaces.filter((w) => !workspaceId || w.id === workspaceId)
   const personal = selected.some((w) => w.kind === 'personal')
@@ -107,34 +110,48 @@ export function HomeFeed({
     ? everywhere.isFetching
       ? 'loading'
       : 'error'
-    : everywhere.data
+    : everywhere.data && !settings.isPending
       ? 'ready'
       : 'loading'
-  const brief = everywhere.data
-    ? briefing(homeItems(everywhere.data, spaces, []), today, snoozed, briefExpanded)
-    : undefined
+  const shown = settings.data?.briefing_enabled ?? true
+  const brief =
+    everywhere.data && shown
+      ? briefing(
+          covered(
+            homeItems(everywhere.data, spaces, []),
+            settings.data?.briefing_hidden_projects ?? [],
+          ),
+          today,
+          snoozed,
+          briefExpanded,
+        )
+      : undefined
   const groups = brief?.groups ?? []
   const hidden = BRIEFING in snoozed
   const tomorrow = new Date()
   tomorrow.setDate(tomorrow.getDate() + 1)
   return (
     <>
-      <Briefing
-        status={status}
-        groups={groups}
-        total={brief?.total ?? 0}
-        today={today}
-        workspaces={new Set(groups.flatMap(([, items]) => items.map((i) => i.workspace.id))).size}
-        updatedAt={everywhere.dataUpdatedAt}
-        expanded={briefExpanded}
-        onExpand={() => setBriefExpanded(!briefExpanded)}
-        hidden={hidden}
-        onHide={() => hide(BRIEFING, localDay(tomorrow))}
-        onRestore={() => hide(BRIEFING)}
-        refresh={refresh}
-        busy={everywhere.isFetching || live.isFetching || queries.some((q) => q.isFetching)}
-        actions={actions}
-      />
+      {shown && (
+        <Briefing
+          userId={userId}
+          status={status}
+          groups={groups}
+          listed={brief?.listed ?? new Map()}
+          total={brief?.total ?? 0}
+          today={today}
+          workspaces={new Set(groups.flatMap(([, items]) => items.map((i) => i.workspace.id))).size}
+          updatedAt={everywhere.dataUpdatedAt}
+          expanded={briefExpanded}
+          onExpand={() => setBriefExpanded(!briefExpanded)}
+          hidden={hidden}
+          onHide={() => hide(BRIEFING, localDay(tomorrow))}
+          onRestore={() => hide(BRIEFING)}
+          refresh={refresh}
+          busy={everywhere.isFetching || live.isFetching || queries.some((q) => q.isFetching)}
+          actions={actions}
+        />
+      )}
       <HomeQueue
         items={
           status === 'ready' && !hidden && brief

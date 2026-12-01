@@ -201,6 +201,7 @@
     "allSpaces": "Tutti gli spazi",
     "refresh": "Aggiorna il briefing",
     "hide": "Nascondi per oggi",
+    "settings": "Preferenze del briefing",
     "hidden": "Nascosto per oggi",
     "restore": "Ripristina",
     "empty": "Nessuna novità per te oggi.",
@@ -213,6 +214,15 @@
       "change": "Novità",
       "review": "Da rivedere",
       "message": "Messaggi"
+    },
+    "summary": {
+      "title": "Riepilogo",
+      "writing": "Scrittura del riepilogo…",
+      "failed": "Il riepilogo non è disponibile. L’elenco è aggiornato.",
+      "nothing": "Niente da riassumere oggi.",
+      "noModel": "Solo elenchi. Nessun modello configurato.",
+      "limited": "Solo elenchi. Si applicano i limiti di elaborazione degli spazi.",
+      "cite": "Apri la fonte {{number}}: {{title}}"
     }
   },
   "excerpt": {

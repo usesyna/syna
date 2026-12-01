@@ -66,11 +66,14 @@ function renderHome(
   spaces: Workspace[],
   home: (url: URL) => Response | Promise<Response>,
   workspaceId?: string,
+  other?: (url: URL, request: Request) => Response | undefined,
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: spaces })
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
+    const answer = other?.(url, request)
+    if (answer) return answer
     if (url.pathname.endsWith('/me/home')) return home(url)
     if (url.pathname.endsWith('/capture/inbox')) return Response.json([])
     if (url.searchParams.get('section') === 'navigation')
@@ -755,4 +758,88 @@ it('refreshes the shared Home feed once from the unfiltered briefing', async () 
   await waitFor(() => expect(refresh).toBeEnabled())
   expect(home).toHaveBeenCalledTimes(before + 1)
   client.clear()
+})
+
+it('writes the summary when first opened, citing only what the briefing lists', async () => {
+  await i18n.changeLanguage('en')
+  const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const page = {
+    workspace_id: workspace.id,
+    project_id: 'general-id',
+    project_slug: 'general',
+    project_name: 'General',
+    updated_at: '2026-11-23T08:00:00Z',
+  }
+  const written: string[] = []
+  renderHome(
+    [workspace],
+    () => Response.json({ ...empty, changes: [{ ...page, id: 'plan', title: 'Launch plan' }] }),
+    undefined,
+    (url, request) => {
+      if (!url.pathname.endsWith('/me/home/briefing/summary')) return undefined
+      if (request.method === 'GET') return Response.json({ state: 'available', sentences: [] })
+      written.push(url.searchParams.get('language') ?? '')
+      return Response.json({
+        state: 'ready',
+        sentences: [
+          { text: 'The launch plan changed.', cites: [{ kind: 'page', id: 'plan' }] },
+          { text: 'Something you no longer see.', cites: [{ kind: 'page', id: 'gone' }] },
+        ],
+      })
+    },
+  )
+  const brief = within(await screen.findByRole('region', { name: 'Morning briefing' }))
+  expect(brief.getByRole('link', { name: 'Briefing preferences' })).toHaveAttribute(
+    'href',
+    '/settings/you/notifications',
+  )
+  const summary = await brief.findByText('Summary')
+  expect(written).toEqual([])
+  fireEvent.click(summary)
+  expect(await brief.findByText('The launch plan changed.')).toBeVisible()
+  expect(written).toEqual(['en'])
+  expect(brief.getByRole('link', { name: 'Open source 1: Launch plan' })).toHaveAttribute(
+    'href',
+    '/w/studio/p/general/pages/plan',
+  )
+  expect(brief.queryByText('Something you no longer see.')).toBeNull()
+})
+
+it('shows lists only without a model, and follows the briefing preferences', async () => {
+  await i18n.changeLanguage('en')
+  const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const page = {
+    workspace_id: workspace.id,
+    project_slug: 'general',
+    project_name: 'General',
+    updated_at: '2026-11-23T08:00:00Z',
+  }
+  let settings = { briefing_enabled: true, briefing_hidden_projects: ['hidden-id'] }
+  const feed = {
+    ...empty,
+    changes: [
+      { ...page, project_id: 'general-id', id: 'plan', title: 'Launch plan' },
+      { ...page, project_id: 'hidden-id', id: 'memo', title: 'Hidden memo' },
+    ],
+  }
+  const client = renderHome(
+    [workspace],
+    () => Response.json(feed),
+    undefined,
+    (url) => {
+      if (url.pathname.endsWith('/me/home/briefing/summary'))
+        return Response.json({ state: 'no_model', sentences: [] })
+      if (url.pathname.endsWith('/notifications/settings')) return Response.json(settings)
+      return undefined
+    },
+  )
+  const brief = within(await screen.findByRole('region', { name: 'Morning briefing' }))
+  expect(await brief.findByText('Lists only. No model is set up.')).toBeVisible()
+  expect(brief.queryByText('Summary')).toBeNull()
+  expect(brief.getByText('Launch plan')).toBeVisible()
+  expect(brief.queryByText('Hidden memo')).toBeNull()
+
+  settings = { briefing_enabled: false, briefing_hidden_projects: [] }
+  await act(() => client.invalidateQueries({ queryKey: ['notifications'] }))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Morning briefing' })).toBeNull())
 })
