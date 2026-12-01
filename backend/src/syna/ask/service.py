@@ -75,7 +75,7 @@ from syna.ask import asker
 from syna.ask.provenance import Provenance, Source, SourceKind, recorded_sources_readable
 from syna.auth.principal import still_valid
 from syna.contradictions import service as contradictions
-from syna.contradictions.models import Resolution
+from syna.contradictions.models import Relation, Resolution
 from syna.contradictions.models import Status as PairStatus
 from syna.llm import settings as llm_settings
 from syna.llm.types import ModelConfig
@@ -508,7 +508,18 @@ def _relation_notes(
         first, second = numbers.get(relation.first_id), numbers.get(relation.second_id)
         if first is None or second is None:
             continue
-        if relation.status is PairStatus.OPEN:
+        if relation.status is PairStatus.OPEN and relation.relation is Relation.DUPLICATE:
+            notes.append(f"Sources [{first}] and [{second}] say the same thing: count them once.")
+        elif relation.status is PairStatus.OPEN and relation.relation is Relation.UPDATE:
+            new, old = (
+                (first, second) if relation.newer_id == relation.first_id else (second, first)
+            )
+            notes.append(
+                f"Source [{new}], written later, may update source [{old}] and no reviewer "
+                f"has confirmed it yet: give source [{new}], say that source [{old}] said "
+                "otherwise before, and do not present either as confirmed."
+            )
+        elif relation.status is PairStatus.OPEN:
             notes.append(
                 f"Sources [{first}] and [{second}] disagree and no reviewer has decided yet: "
                 "give both, say that they disagree, and do not choose one."

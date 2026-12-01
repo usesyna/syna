@@ -26,7 +26,19 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
 from psycopg.errors import LockNotAvailable
-from sqlalchemy import ColumnElement, Float, Select, Text, and_, cast, func, literal, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    Float,
+    Select,
+    Text,
+    and_,
+    cast,
+    func,
+    literal,
+    or_,
+    select,
+    tuple_,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -766,6 +778,9 @@ class Between:
 
     first_id: uuid.UUID
     second_id: uuid.UUID
+    relation: Relation
+    # The fact written later: the one that may update the other.
+    newer_id: uuid.UUID
     status: Status
     resolution: Resolution | None
     winner_id: uuid.UUID | None
@@ -785,8 +800,13 @@ async def between(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> lis
         return []
     first = aliased(MemoryItem)
     second = aliased(MemoryItem)
-    rows = await session.scalars(
-        select(FactContradiction)
+    rows = await session.execute(
+        select(
+            FactContradiction,
+            (tuple_(first.created_at, first.id) > tuple_(second.created_at, second.id)).label(
+                "first_is_newer"
+            ),
+        )
         .join(first, first.id == FactContradiction.first_id)
         .join(second, second.id == FactContradiction.second_id)
         .where(
@@ -808,6 +828,8 @@ async def between(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> lis
         Between(
             row.first_id,
             row.second_id,
+            row.relation,
+            row.first_id if first_is_newer else row.second_id,
             row.status,
             row.resolution,
             row.winner_id,
@@ -815,5 +837,5 @@ async def between(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> lis
             row.first_context,
             row.second_context,
         )
-        for row in rows
+        for row, first_is_newer in rows
     ]

@@ -1,6 +1,7 @@
 """Contradicting facts: found after approval, shown to who reads both, resolved, named by Ask."""
 
 import json
+import re
 from collections.abc import Callable
 
 import pytest
@@ -561,3 +562,32 @@ async def test_two_facts_checked_before_their_vectors_find_each_other(
     assert len(comparisons(fake)) == 1
     [found] = await listed(world.owner)
     assert {entry["item"]["id"] for entry in found["facts"]} == {first["id"], second["id"]}
+
+
+async def test_ask_tells_a_duplicate_and_an_update_from_a_contradiction(
+    world: World, fake: FakeChat
+) -> None:
+    question = "At how many days does Farmacie Riunite pay?"
+    await pair(world, THIRTY, f"  {THIRTY.lower()} ", level_rank=0)
+    await ask(world.viewer.client, question)
+    prompt = fake.prompts(CHAT_MODEL)[-1]
+    assert "say the same thing: count them once" in prompt
+    assert "disagree" not in prompt
+
+    async with SessionLocal() as session:
+        await session.execute(text("DELETE FROM memory_fact_contradictions"))
+        await session.commit()
+    judge(fake, "update", "The terms were extended.")
+    await fact(world.owner, world.general, SIXTY, level_rank=0)
+    await run_jobs()
+    await ask(world.viewer.client, question)
+    prompt = fake.prompts(CHAT_MODEL)[-1]
+    assert "disagree" not in prompt
+    # The fact written later is named as the one that may update the other.
+    updates = re.findall(r"Source \[(\d+)\], written later, may update source \[(\d+)\]", prompt)
+    numbered = dict(re.findall(r'number="(\d+)">\n.*?\n.*?\n\n(.*?)\n</source', prompt, re.S))
+    # The new fact against each of the two older ones, the same thing twice.
+    assert len(updates) == 2
+    for new, old in updates:
+        assert numbered[new] == SIXTY
+        assert numbered[old].lower().strip() == THIRTY.lower()
