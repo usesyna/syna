@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -30,12 +30,25 @@ vi.mock('@/api/hooks', () => ({
 }))
 
 // The site of the project the page leaves: live, unless a test says it already is offline.
-const site = vi.hoisted(() => ({ publishedAt: '2026-11-30T10:00:00Z' as string | null }))
+const site = vi.hoisted(() => ({
+  publishedAt: '2026-11-30T10:00:00Z' as string | null,
+  // Holds the answer back when a test wants to see the dialog before it comes, or to fail it.
+  gate: null as Promise<void> | null,
+  fails: false,
+}))
 vi.mock('@/features/sites/api', () => ({
   sitePath: (slug: string) => `/s/${slug}`,
-  useProjectSite: (project?: string) => ({
-    data: project ? { published_at: site.publishedAt } : undefined,
-  }),
+  useProjectSite: (project?: string) =>
+    useQuery({
+      queryKey: ['project-site', project],
+      queryFn: async () => {
+        await site.gate
+        if (site.fails) throw new Error('site unavailable')
+        return { published_at: site.publishedAt }
+      },
+      enabled: !!project,
+      retry: false,
+    }),
 }))
 
 vi.mock('@/components/AudienceGain', () => ({ MoveAudience: () => null }))
@@ -142,6 +155,40 @@ describe('MoveDialog', () => {
       )
     } finally {
       site.publishedAt = '2026-11-30T10:00:00Z'
+    }
+  })
+
+  it('claims neither a live nor an offline site while its state is unknown', async () => {
+    let answer = () => {}
+    site.gate = new Promise((resolve) => (answer = resolve))
+    site.publishedAt = null
+    try {
+      renderDialog()
+      await userEvent.click(screen.getByText('Top level of Lab'))
+      expect(await screen.findByText(/If the site is published, it goes offline/)).toBeVisible()
+      expect(screen.queryByText(/published site/)).toBeNull()
+      expect(screen.queryByText(/is offline now/)).toBeNull()
+      answer()
+      expect(await screen.findByText(/The site is offline now/)).toBeVisible()
+      expect(screen.queryByText(/If the site is published/)).toBeNull()
+    } finally {
+      site.gate = null
+      site.publishedAt = '2026-11-30T10:00:00Z'
+    }
+  })
+
+  it('keeps the neutral wording when the state of the site cannot be read', async () => {
+    site.fails = true
+    try {
+      renderDialog()
+      await userEvent.click(screen.getByText('Top level of Lab'))
+      expect(await screen.findByText(/If the site is published/)).toBeVisible()
+      // Let the failed read settle: the wording stays.
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(screen.getByText(/If the site is published/)).toBeVisible()
+      expect(screen.queryByText(/published site/)).toBeNull()
+    } finally {
+      site.fails = false
     }
   })
 

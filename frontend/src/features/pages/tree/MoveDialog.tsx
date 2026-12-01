@@ -262,12 +262,14 @@ export function SiteGoingOffline({
   const { t } = useTranslation('pages')
   const state = useProjectSite(site ? projectId : undefined)
   if (!site) return null
-  const offline = state.data !== undefined && state.data.published_at === null
-  return (
-    <Callout tone="warning">
-      {t(offline ? 'move.siteAlreadyOffline' : 'move.siteOffline', { path: sitePath(site) })}
-    </Callout>
-  )
+  // Until the state of the site is known, the wording claims neither that it is live nor offline.
+  const wording =
+    state.data === undefined
+      ? 'move.siteOfflineUnknown'
+      : state.data.published_at === null
+        ? 'move.siteAlreadyOffline'
+        : 'move.siteOffline'
+  return <Callout tone="warning">{t(wording, { path: sitePath(site) })}</Callout>
 }
 
 function Choices({

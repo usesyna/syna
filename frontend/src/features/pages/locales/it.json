@@ -156,6 +156,7 @@
     "privateFile": "un file privato",
     "siteOffline": "Questo spostamento cambia la posizione della pagina iniziale del sito pubblicato {{path}}: il sito va offline finché non viene pubblicato di nuovo.",
     "siteAlreadyOffline": "Questo spostamento cambia la posizione della pagina iniziale del sito {{path}}. Il sito è già offline e resta offline finché non viene pubblicato di nuovo.",
+    "siteOfflineUnknown": "Questo spostamento cambia la posizione della pagina iniziale del sito {{path}}. Se il sito è pubblicato, va offline finché non viene pubblicato di nuovo.",
     "cancel": "Annulla",
     "submit": "Sposta qui",
     "moved": "«{{title}}» spostata in {{destination}}",

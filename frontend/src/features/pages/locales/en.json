@@ -156,6 +156,7 @@
     "privateFile": "a private file",
     "siteOffline": "This move changes where the start page of the published site {{path}} sits: the site goes offline until it is published again.",
     "siteAlreadyOffline": "This move changes where the start page of the site {{path}} sits. The site is offline now and stays offline until it is published again.",
+    "siteOfflineUnknown": "This move changes where the start page of the site {{path}} sits. If the site is published, it goes offline until it is published again.",
     "cancel": "Cancel",
     "submit": "Move here",
     "moved": "“{{title}}” moved to {{destination}}",
