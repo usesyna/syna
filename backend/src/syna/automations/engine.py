@@ -661,6 +661,33 @@ async def _inactive_project(
     )
 
 
+async def trigger_holds(
+    session: AsyncSession, rule: AutomationRule, run: AutomationRun | None
+) -> bool:
+    """Whether what started ``run`` would start it now, as :func:`_run_chunk` checks it: no
+    project it involves is in the trash, and the item or page it was for is still there
+    and meets the rule's conditions. For the draft of a run, approved later."""
+    item_id = page_id = None
+    if run is not None and run.target_id is not None:
+        if run.target_type == "page":
+            page_id = run.target_id
+        else:
+            item_id = run.target_id
+    if await _inactive_project(session, rule, item_id, page_id) is not None:
+        return False
+    item: MemoryItem | None = None
+    if item_id is not None:
+        item = await session.get(MemoryItem, item_id, populate_existing=True)
+        if item is None or item.trashed_at is not None:
+            return False
+    elif run is not None and page_id is not None and run.trigger == "page":
+        page = await session.get(Page, page_id, populate_existing=True)
+        if page is None or page.audience_id is not None or page.trashed_at is not None:
+            return False
+        item = await page_mirror(session, page_id)
+    return item is None or matches(rule, definition_of(rule).conditions, item)
+
+
 async def run_rule(
     *,
     rule_id: uuid.UUID,

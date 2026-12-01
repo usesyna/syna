@@ -333,6 +333,38 @@ async def test_a_draft_of_a_disabled_rule_is_not_published(world: World, db: Asy
     assert ("automation_publication.publish", "failure") in await audited(draft.id)
 
 
+async def test_a_draft_whose_triggering_item_no_longer_matches_is_not_published(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    await create_rule(
+        world.admin,
+        world.acme,
+        name="Outages",
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "OUTAGE"},
+        action={
+            "type": "digest",
+            "target": "channel",
+            "conversation_id": channel["id"],
+            "approval": {"approver_id": str(world.editor.id)},
+        },
+    )
+    item = await note(db, world.editor, world.general, "Status", "Outage in Milan.", level_rank=0)
+    await run_due()
+    [card] = (await inbox(world.editor))["publications"]
+    async with SessionLocal() as session:
+        await session.execute(
+            update(MemoryItem).where(MemoryItem.id == item.id).values(body="All clear in Milan.")
+        )
+        await session.commit()
+
+    response = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert response.json() == {"state": "failed", "reason": "sources_changed"}, response.text
+    assert await rule_messages(db, channel) == []
+
+
 async def test_a_rule_change_waits_for_the_publication_in_progress(
     world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

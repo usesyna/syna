@@ -4,8 +4,9 @@ A digest rule with ``approval`` does not write its page or post in its channel: 
 run keeps the digest as a draft (``AutomationPublication``) for the approver, who
 finds it in their inbox with its destination and deadline. Approving it publishes
 exactly the draft, with the checks of a run made again at that moment: the rule is
-unchanged and its owner still runs it, the destination is still there, and every
-source is still readable by the destination's readers and by the approver.
+unchanged and its owner still runs it, what started its run would still start it, the
+destination is still there, and every source is still readable by the destination's
+readers and by the approver.
 Rejected, expired (``expire_due``), replaced by a newer draft or withdrawn when its
 rule changes (``withdraw``), it is never published.
 
@@ -30,7 +31,12 @@ from syna import events, jobs, permissions
 from syna.ask.provenance import recorded_sources_readable
 from syna.auth.models import User
 from syna.auth.principal import principal_of_user
-from syna.automations.models import AutomationPublication, AutomationRule, PublicationState
+from syna.automations.models import (
+    AutomationPublication,
+    AutomationRule,
+    AutomationRun,
+    PublicationState,
+)
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.messaging import access as conversation_access
@@ -509,6 +515,10 @@ async def _check(
     owner, _, _ = await engine.owner_access(guard, rule)
     if owner is None:
         return "owner_lost_access", None
+    # What started the run that prepared it would still start it.
+    run = await guard.get(AutomationRun, draft.run_id) if draft.run_id is not None else None
+    if not await engine.trigger_holds(guard, rule, run):
+        return "sources_changed", None
     if draft.page_id is not None:
         # Where the page is now waits for the publication (a move, a level change, the
         # trash), whatever the rule's project: the approver edits it there until it is written.
