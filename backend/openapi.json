@@ -5332,14 +5332,15 @@
             "type": "array"
           },
           "state": {
-            "description": "`ready`: the sentences of today; `available`: a model can write them (POST); `empty`: nothing to summarise; `no_model`: no workspace with something to summarise has a model; `limited`: its external processing ceiling leaves nothing; `failed`: the model did not answer, try again.",
+            "description": "`ready`: the sentences of today; `available`: a model can write them (POST); `empty`: nothing to summarise; `no_model`: no workspace with something to summarise has a model; `limited`: its external processing ceiling leaves nothing; `failed`: no model answered with a usable sentence, try again; `off`: the reader turned the briefing off.",
             "enum": [
               "ready",
               "available",
               "empty",
               "no_model",
               "limited",
-              "failed"
+              "failed",
+              "off"
             ],
             "title": "State",
             "type": "string"
@@ -62423,16 +62424,16 @@
     },
     "/api/v1/me/home/briefing/summary": {
       "get": {
-        "description": "Today's summary of the briefing if a model wrote it, otherwise whether one can.\n\n`day` is the reader's today. Never calls a model. Each sentence is shown only while\nthe caller can read every item it cites.",
+        "description": "Today's summary of the briefing if a model wrote it, otherwise whether one can.\n\nToday and what is due are read in `time_zone`, the reader's. `snoozed`: the items the\nreader put off until a later day, which no sentence shown cites. Never calls a model.\nEach sentence is shown only while the caller can read every item it cites. `off` when\nthe caller turned the briefing off.",
         "operationId": "get_briefing_summary",
         "parameters": [
           {
             "in": "query",
-            "name": "day",
-            "required": true,
+            "name": "time_zone",
+            "required": false,
             "schema": {
-              "format": "date",
-              "title": "Day",
+              "default": "UTC",
+              "title": "Time Zone",
               "type": "string"
             }
           },
@@ -62448,6 +62449,26 @@
               ],
               "title": "Language",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "snoozed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Snoozed"
             }
           }
         ],
@@ -62497,16 +62518,16 @@
         ]
       },
       "post": {
-        "description": "Write today's summary of the briefing, once a day per language: a later call reads\nthe one already written. `failed` when no model answered; nothing is kept then.",
+        "description": "Write today's summary of the briefing, once a day per language: a later call reads\nthe one already written. Today and what is due are read in `time_zone`, the reader's;\nthe items in `snoozed` are not sent to a model.\n`failed` when no model answered with a usable sentence; nothing is kept then. `off`,\nwithout calling a model, when the caller turned the briefing off.",
         "operationId": "write_briefing_summary",
         "parameters": [
           {
             "in": "query",
-            "name": "day",
-            "required": true,
+            "name": "time_zone",
+            "required": false,
             "schema": {
-              "format": "date",
-              "title": "Day",
+              "default": "UTC",
+              "title": "Time Zone",
               "type": "string"
             }
           },
@@ -62522,6 +62543,26 @@
               ],
               "title": "Language",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "snoozed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Snoozed"
             }
           }
         ],
@@ -68006,6 +68047,7 @@
     },
     "/api/v1/notifications/settings": {
       "get": {
+        "description": "The caller's settings. An access token sees only the projects it reaches among those\nthe briefing leaves out.",
         "operationId": "get_notification_settings",
         "responses": {
           "200": {
@@ -68043,7 +68085,7 @@
         ]
       },
       "patch": {
-        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices, and\n`paused_until` who is interrupted: a browser session only (403 `auth.session_required`\nfor an access token). A change of `paused_until` is shown to the people who see the\ncaller (`status.changed`) and counts towards the changes of status (429\n`status.rate_limited`).",
+        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices,\n`paused_until` who is interrupted, and `briefing_hidden_projects` spans every workspace:\na browser session only (403 `auth.session_required` for an access token). An access\ntoken sees only the projects it reaches among those the briefing leaves out. A change of\n`paused_until` is shown to the people who see the caller (`status.changed`) and counts\ntowards the changes of status (429 `status.rate_limited`).",
         "operationId": "update_notification_settings",
         "requestBody": {
           "content": {

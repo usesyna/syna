@@ -4782,15 +4782,20 @@ export interface paths {
      * Get Briefing Summary
      * @description Today's summary of the briefing if a model wrote it, otherwise whether one can.
      *
-     *     `day` is the reader's today. Never calls a model. Each sentence is shown only while
-     *     the caller can read every item it cites.
+     *     Today and what is due are read in `time_zone`, the reader's. `snoozed`: the items the
+     *     reader put off until a later day, which no sentence shown cites. Never calls a model.
+     *     Each sentence is shown only while the caller can read every item it cites. `off` when
+     *     the caller turned the briefing off.
      */
     get: operations['get_briefing_summary']
     put?: never
     /**
      * Write Briefing Summary
      * @description Write today's summary of the briefing, once a day per language: a later call reads
-     *     the one already written. `failed` when no model answered; nothing is kept then.
+     *     the one already written. Today and what is due are read in `time_zone`, the reader's;
+     *     the items in `snoozed` are not sent to a model.
+     *     `failed` when no model answered with a usable sentence; nothing is kept then. `off`,
+     *     without calling a model, when the caller turned the briefing off.
      */
     post: operations['write_briefing_summary']
     delete?: never
@@ -5778,7 +5783,11 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    /** Get Notification Settings */
+    /**
+     * Get Notification Settings
+     * @description The caller's settings. An access token sees only the projects it reaches among those
+     *     the briefing leaves out.
+     */
     get: operations['get_notification_settings']
     put?: never
     post?: never
@@ -5789,11 +5798,12 @@ export interface paths {
      * Update Notification Settings
      * @description Change the settings present in the body; the others keep their value.
      *
-     *     `push_enabled` and `message_text` decide what leaves the server towards devices, and
-     *     `paused_until` who is interrupted: a browser session only (403 `auth.session_required`
-     *     for an access token). A change of `paused_until` is shown to the people who see the
-     *     caller (`status.changed`) and counts towards the changes of status (429
-     *     `status.rate_limited`).
+     *     `push_enabled` and `message_text` decide what leaves the server towards devices,
+     *     `paused_until` who is interrupted, and `briefing_hidden_projects` spans every workspace:
+     *     a browser session only (403 `auth.session_required` for an access token). An access
+     *     token sees only the projects it reaches among those the briefing leaves out. A change of
+     *     `paused_until` is shown to the people who see the caller (`status.changed`) and counts
+     *     towards the changes of status (429 `status.rate_limited`).
      */
     patch: operations['update_notification_settings']
     trace?: never
@@ -11451,10 +11461,10 @@ export interface components {
       sentences: components['schemas']['BriefingSentence'][]
       /**
        * State
-       * @description `ready`: the sentences of today; `available`: a model can write them (POST); `empty`: nothing to summarise; `no_model`: no workspace with something to summarise has a model; `limited`: its external processing ceiling leaves nothing; `failed`: the model did not answer, try again.
+       * @description `ready`: the sentences of today; `available`: a model can write them (POST); `empty`: nothing to summarise; `no_model`: no workspace with something to summarise has a model; `limited`: its external processing ceiling leaves nothing; `failed`: no model answered with a usable sentence, try again; `off`: the reader turned the briefing off.
        * @enum {string}
        */
-      state: 'ready' | 'available' | 'empty' | 'no_model' | 'limited' | 'failed'
+      state: 'ready' | 'available' | 'empty' | 'no_model' | 'limited' | 'failed' | 'off'
     }
     /** CallCreate */
     CallCreate: {
@@ -40979,9 +40989,10 @@ export interface operations {
   }
   get_briefing_summary: {
     parameters: {
-      query: {
-        day: string
+      query?: {
+        time_zone?: string
         language?: 'en' | 'it'
+        snoozed?: string[] | null
       }
       header?: never
       path?: never
@@ -41020,9 +41031,10 @@ export interface operations {
   }
   write_briefing_summary: {
     parameters: {
-      query: {
-        day: string
+      query?: {
+        time_zone?: string
         language?: 'en' | 'it'
+        snoozed?: string[] | null
       }
       header?: never
       path?: never
