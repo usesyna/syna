@@ -398,6 +398,8 @@ class UploadLinkArgs(UploadTarget):
 
 
 def _signature(body: str) -> str:
+    # Bumping the version prefix invalidates every outstanding link, even unexpired ones:
+    # clients must request a fresh link after an upgrade that does (links live 15 minutes).
     key = get_settings().secret_key.get_secret_value().encode()
     digest = hmac.new(key, b"syna mcp upload link v2:" + body.encode(), hashlib.sha256)
     return base64.urlsafe_b64encode(digest.digest()).decode().rstrip("=")
