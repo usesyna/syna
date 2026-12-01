@@ -12,7 +12,7 @@ how that link comes to exist:
 * ``both``: the person's own link when they saved one, a fresh room otherwise;
 * ``google_meet``: a new Google Meet meeting of the person's connected Google account
   (``syna.google``), or their own link when they have not connected one. Only on an
-  instance with a Google OAuth client.
+  instance with a Google OAuth client: without one, calls are off (:func:`effective_mode`).
 
 The link is data of the message (``Message.system_event``: ``{"event": "call.started",
 "url", "host"}``), shown to the readers of the conversation and nobody else. The text of
@@ -203,6 +203,14 @@ def check_google(settings: workspace_settings.WorkspaceSettings) -> None:
         )
 
 
+def effective_mode(settings: workspace_settings.WorkspaceSettings) -> Mode:
+    """How calls start now: Google Meet calls are off while the instance has no Google OAuth
+    client, whatever the workspace saved."""
+    if settings.calls == "google_meet" and not google.configured():
+        return "off"
+    return settings.calls
+
+
 def template_host(settings: workspace_settings.WorkspaceSettings) -> str | None:
     if settings.calls not in ("rooms", "both") or not settings.call_link_template:
         return None
@@ -269,13 +277,14 @@ async def start_call(
     conversation = access.conversation
     workspace = await session.get_one(Workspace, conversation.workspace_id)
     settings = workspace_settings.get_settings(workspace)
-    if settings.calls == "off":
+    mode = effective_mode(settings)
+    if mode == "off":
         raise ApiError(
             status.HTTP_409_CONFLICT, "call.off", "Calls are turned off in this workspace"
         )
     own = await saved_link(session, access.user_id)
     google_account = None
-    if settings.calls == "google_meet":
+    if mode == "google_meet":
         google_account = await google_accounts.account_with(session, access.user_id, meet.SCOPE)
         if google_account is None and not own:
             raise ApiError(
@@ -285,7 +294,7 @@ async def start_call(
             )
     if google_account is not None:
         link = None
-    elif settings.calls in ("personal", "google_meet") or (settings.calls == "both" and own):
+    elif mode in ("personal", "google_meet") or (mode == "both" and own):
         if not own:
             raise ApiError(
                 status.HTTP_409_CONFLICT,

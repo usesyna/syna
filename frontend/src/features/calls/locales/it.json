@@ -86,7 +86,7 @@
     "honestKept": "Dentro Syna il link resta nella sua conversazione: memoria, ricerca, e-mail e notifiche push dicono solo che qualcuno ha avviato una chiamata. I bot aggiunti a una conversazione la leggono come chiunque altro, quindi ricevono anche il link.",
     "confidential": "Per il lavoro riservato usa un server Jitsi dell'azienda oppure link con sala d'attesa.",
     "googleMeet": "Ognuno collega il proprio account Google una volta sola, nel profilo. Syna chiede a Google solo una nuova riunione, non invia nulla della conversazione, e la riunione segue le regole dell'organizzazione Google di chi chiama.",
-    "googleUnavailable": "L'accesso con Google non è più configurato su questo server: finché non lo sarà di nuovo, le chiamate usano i link personali."
+    "googleUnavailable": "L'accesso con Google non è più configurato su questo server: nessuno può avviare chiamate qui finché non lo sarà di nuovo o finché non scegli un altro modo."
   },
   "google": {
     "dialogTitle": "Collega Google per avviare le chiamate",

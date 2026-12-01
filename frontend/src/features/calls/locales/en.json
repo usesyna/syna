@@ -86,7 +86,7 @@
     "honestKept": "Inside Syna the link stays in its conversation: the memory, search, e-mails and push notifications only say that someone started a call. Bots added to a conversation read it like anyone else there, so they receive the link too.",
     "confidential": "For confidential work, run your own Jitsi server or use links with a waiting room.",
     "googleMeet": "Everyone connects their Google account once, in their profile. Syna asks Google only for a new meeting, never sends anything about the conversation, and the meeting follows the rules of the caller's Google organisation.",
-    "googleUnavailable": "Google sign-in is no longer set up on this server: calls use people's own links until it is again."
+    "googleUnavailable": "Google sign-in is no longer set up on this server: nobody can start a call here until it is again, or until you choose another way."
   },
   "google": {
     "dialogTitle": "Connect Google to start calls",

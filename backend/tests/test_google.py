@@ -587,10 +587,16 @@ async def test_meet_calls_stop_when_the_instance_loses_its_client(
 ) -> None:
     channel = await meet_calls(world)
     await connect(world.editor, google)
+    await world.admin.client.put("/auth/me/meeting-link", json={"url": "https://zoom.us/j/9"})
     monkeypatch.setattr(get_settings(), "google_client_id", None)
-    response = await start(world.editor, channel)
-    assert response.status_code == 409
-    assert response.json()["code"] == "call.google_required"
+    # The conversation screens no longer offer calls.
+    workspace = (await world.editor.client.get(f"/workspaces/{world.acme}")).json()
+    assert workspace["calls"] == "off"
+    # Whoever tries all the same is told calls are off, with a Google account or a saved link.
+    for actor in (world.editor, world.admin):
+        response = await start(actor, channel)
+        assert response.status_code == 409
+        assert response.json()["code"] == "call.off"
     assert google.spaces == []
     # Other settings of the workspace can still be changed.
     other = await world.owner.client.patch(

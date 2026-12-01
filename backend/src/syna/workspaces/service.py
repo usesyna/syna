@@ -304,7 +304,7 @@ def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> Work
             None if role is Role.GUEST else settings.get_settings(workspace).index_direct_messages
         ),
         guests=None if role is Role.GUEST else settings.get_settings(workspace).guests,
-        calls=settings.get_settings(workspace).calls,
+        calls=calls.effective_mode(settings.get_settings(workspace)),
         call_room_host=calls.template_host(settings.get_settings(workspace)),
     )
 

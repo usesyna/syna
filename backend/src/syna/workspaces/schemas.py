@@ -75,7 +75,8 @@ class WorkspaceOut(BaseModel):
     calls: Literal["off", "rooms", "personal", "both", "google_meet"] = Field(
         default="off",
         description="How calls are started in conversations (the workspace setting `calls`), "
-        "so that the conversation screens offer them, guests included.",
+        "so that the conversation screens offer them, guests included. `off` when the "
+        "setting is `google_meet` and the instance has no Google sign-in.",
     )
     call_room_host: str | None = Field(
         default=None,
