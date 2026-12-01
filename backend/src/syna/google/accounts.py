@@ -21,7 +21,7 @@ from syna.auth.oidc import new_pkce_verifier
 from syna.auth.sso import app_url
 from syna.config import get_settings
 from syna.google import configured, oauth
-from syna.google.models import GoogleAccount, GoogleConnectAttempt
+from syna.google.models import GoogleAccount, GoogleConnectAttempt, GoogleRevocation
 
 CALLBACK_PATH = "/api/v1/google/callback"
 ATTEMPT_LIFETIME = timedelta(minutes=10)
@@ -163,6 +163,7 @@ async def complete(
 ) -> GoogleAccount:
     """Exchange the code and store the grant, which must hold every scope asked for, those
     naming the account included, for a person still active in a session still open."""
+    started = await session.scalar(select(func.clock_timestamp()))
     grant = await oauth.exchange_code(
         code=code, redirect_uri=redirect_uri(), verifier=attempt.verifier
     )
@@ -174,28 +175,43 @@ async def complete(
             UserSession.expires_at > func.now(),
         )
     )
-    if not signed_in:
-        await oauth.revoke(grant.refresh_token)
-        raise GoogleError(
-            "google.invalid_state", "This connection expired or was started elsewhere: try again"
-        )
+    refusal = None
     requested = oauth.scope_set([*oauth.IDENTITY_SCOPES, *attempt.scopes])
     granted = oauth.scope_set(grant.scopes)
-    if not requested <= granted:
-        await oauth.revoke(grant.refresh_token)
-        raise GoogleError(
+    if not signed_in:
+        refusal = GoogleError(
+            "google.invalid_state", "This connection expired or was started elsewhere: try again"
+        )
+    elif not requested <= granted:
+        refusal = GoogleError(
             "google.scope_denied", "Allow every permission Google asks about to connect"
         )
-    if not granted <= requested:
+    elif not granted <= requested:
         # More than Syna asked for: it keeps no access beyond what it says it uses.
-        await oauth.revoke(grant.refresh_token)
-        raise GoogleError(
+        refusal = GoogleError(
             "google.scope_unexpected", "Google granted more than Syna asked for: try again"
         )
+    if refusal is not None:
+        # Given back, unless someone in Syna keeps a grant of the same Google account, which
+        # revoking would end too: the person reconnecting with fewer permissions keeps theirs.
+        await release(session, user_id, grant.subject, grant.refresh_token)
+        raise refusal
+    await _lock_subject(session, grant.subject)
+    ended = await session.scalar(
+        select(GoogleRevocation.id)
+        .where(GoogleRevocation.subject == grant.subject, GoogleRevocation.revoked_at >= started)
+        .limit(1)
+    )
+    if ended is not None:
+        # Revoked at Google while this connection was under way: the new token ended with it.
+        raise GoogleError("google.refused", "Google ended this connection meanwhile: try again")
+    # Consenting again outweighs giving the grant up: revoking it later would end this one.
+    await session.execute(
+        delete(GoogleRevocation).where(
+            GoogleRevocation.subject == grant.subject, GoogleRevocation.revoked_at.is_(None)
+        )
+    )
     previous = await get_account(session, user_id)
-    if previous is not None and previous.subject != grant.subject:
-        # Another Google account takes its place: its grant is no longer of use.
-        await _revoke(previous)
     values = {
         "subject": grant.subject,
         "email": grant.email,
@@ -208,6 +224,9 @@ async def complete(
             index_elements=[GoogleAccount.user_id], set_={**values, "updated_at": func.now()}
         )
     )
+    if previous is not None and previous.subject != grant.subject:
+        # Another Google account takes its place: its grant is no longer of use.
+        await release(session, user_id, previous.subject, _decrypted(previous.refresh_token))
     await events.emit(
         session,
         "google_account.connect",
@@ -261,34 +280,88 @@ def connector_credentials(account: GoogleAccount) -> tuple[dict[str, Any], dict[
 
 # --- Disconnecting --------------------------------------------------------------
 
+# What became of a grant given up: ``revoked`` (Google confirmed it), ``pending`` (tried
+# again until Google confirms), ``shared`` (someone in Syna still keeps a grant of the same
+# Google account, which revoking would end too) or ``abandoned`` (the stored token cannot be
+# read, or Google never confirmed in time).
+Revocation = str
+# How long a grant Google never confirmed revoking is tried again.
+REVOCATION_RETRY_FOR = timedelta(days=30)
+# How long a confirmed revocation is remembered, for the connections under way at the time.
+REVOCATION_KEPT_FOR = timedelta(days=1)
 
-async def _revoke(account: GoogleAccount) -> bool:
+
+def _decrypted(token: str) -> str | None:
     try:
-        return await oauth.revoke(crypto.decrypt(account.refresh_token))
+        return crypto.decrypt(token)
     except crypto.DecryptionError:
-        return False
+        return None
 
 
-async def _forget(session: AsyncSession, account: GoogleAccount) -> bool:
-    """Revoke the grant at Google, then delete it whatever Google answered."""
-    revoked = await _revoke(account)
+async def _lock_subject(session: AsyncSession, subject: str) -> None:
+    """Grants of one Google account are revoked and kept one at a time."""
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended("google:" + subject, 0)))
+    )
+
+
+async def _shared(session: AsyncSession, subject: str) -> bool:
+    found = await session.scalar(
+        select(GoogleAccount.id).where(GoogleAccount.subject == subject).limit(1)
+    )
+    return found is not None
+
+
+async def release(
+    session: AsyncSession, user_id: uuid.UUID | None, subject: str, refresh_token: str | None
+) -> Revocation:
+    """Give up a grant Syna no longer keeps: revoke it at Google unless it is shared, and
+    keep it for :func:`retry_revocations` when Google does not confirm."""
+    await _lock_subject(session, subject)
+    if await _shared(session, subject):
+        return "shared"
+    if refresh_token is None:
+        # Unreadable with the key of the server: nothing can revoke it.
+        return "abandoned"
+    revoked = await oauth.revoke(refresh_token)
+    session.add(
+        GoogleRevocation(
+            subject=subject,
+            user_id=user_id,
+            refresh_token=None if revoked else crypto.encrypt(refresh_token),
+            attempts=1,
+            revoked_at=func.clock_timestamp() if revoked else None,
+        )
+    )
+    await session.flush()
+    return "revoked" if revoked else "pending"
+
+
+async def _forget(session: AsyncSession, account: GoogleAccount, **metadata: str) -> Revocation:
+    """Stop using the grant at once, then give it up at Google; the audit log says how that
+    went."""
     await session.execute(delete(GoogleAccount).where(GoogleAccount.id == account.id))
-    return revoked
-
-
-async def disconnect(session: AsyncSession, user_id: uuid.UUID) -> None:
-    await lock_person(session, user_id)
-    account = await get_account(session, user_id)
-    if account is None:
-        return
-    revoked = await _forget(session, account)
+    revocation = await release(
+        session, account.user_id, account.subject, _decrypted(account.refresh_token)
+    )
     await events.emit(
         session,
         "google_account.disconnect",
         target_type="user",
-        target_id=user_id,
-        metadata={"revoked": revoked},
+        target_id=account.user_id,
+        metadata={"revocation": revocation, **metadata},
     )
+    return revocation
+
+
+async def disconnect(session: AsyncSession, user_id: uuid.UUID) -> Revocation | None:
+    """Disconnect the person's Google account; what became of its grant, or None when there
+    was none."""
+    await lock_person(session, user_id)
+    account = await get_account(session, user_id)
+    if account is None:
+        return None
+    return await _forget(session, account)
 
 
 async def _on_deactivate(session: AsyncSession, event: events.Event) -> None:
@@ -300,7 +373,69 @@ async def _on_deactivate(session: AsyncSession, event: events.Event) -> None:
     await lock_person(session, uuid.UUID(event.target_id))
     account = await get_account(session, uuid.UUID(event.target_id))
     if account is not None:
-        await _forget(session, account)
+        await _forget(session, account, reason="deactivated")
 
 
 events.subscribe(_on_deactivate, actions=["user.deactivate"])
+
+
+async def retry_revocations(session: AsyncSession, *, limit: int = 100) -> int:
+    """Try again the revocations Google has not confirmed, one transaction each, and forget
+    the confirmed ones once no connection can still be under way. How many were tried."""
+    await session.execute(
+        delete(GoogleRevocation).where(
+            GoogleRevocation.revoked_at < func.now() - REVOCATION_KEPT_FOR
+        )
+    )
+    await session.commit()
+    pending = list(
+        await session.scalars(
+            select(GoogleRevocation.id)
+            .where(GoogleRevocation.revoked_at.is_(None))
+            .order_by(GoogleRevocation.created_at)
+            .limit(limit)
+        )
+    )
+    for revocation_id in pending:
+        await _retry(session, revocation_id)
+        await session.commit()
+    return len(pending)
+
+
+async def _retry(session: AsyncSession, revocation_id: uuid.UUID) -> None:
+    row = await session.scalar(
+        select(GoogleRevocation)
+        .where(GoogleRevocation.id == revocation_id, GoogleRevocation.revoked_at.is_(None))
+        .with_for_update(skip_locked=True)
+    )
+    if row is None:
+        return
+    await _lock_subject(session, row.subject)
+    audit = {"target_type": "user", "target_id": row.user_id}
+    if await _shared(session, row.subject):
+        # The same Google account was connected again meanwhile: revoking would end it.
+        await session.delete(row)
+        await events.emit(
+            session, "google_account.revoke", metadata={"revocation": "shared"}, **audit
+        )
+        return
+    token = _decrypted(row.refresh_token or "")
+    row.attempts += 1
+    if token is not None and await oauth.revoke(token):
+        row.refresh_token = None
+        row.revoked_at = func.clock_timestamp()
+        await events.emit(
+            session,
+            "google_account.revoke",
+            metadata={"revocation": "revoked", "attempts": row.attempts},
+            **audit,
+        )
+    elif row.created_at < datetime.now(UTC) - REVOCATION_RETRY_FOR or token is None:
+        await session.delete(row)
+        await events.emit(
+            session,
+            "google_account.revoke",
+            outcome="failure",
+            metadata={"revocation": "abandoned", "attempts": row.attempts},
+            **audit,
+        )

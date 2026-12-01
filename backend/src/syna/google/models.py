@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -51,3 +51,23 @@ class GoogleConnectAttempt(Base):
     scopes: Mapped[list[str]] = mapped_column(ARRAY(Text))
     next_path: Mapped[str | None] = mapped_column(Text)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class GoogleRevocation(Base):
+    """A grant Syna gave up, by the Google account it belongs to (``subject``).
+
+    Google ends every token of a person for the OAuth client when one is revoked, so a
+    grant is revoked only while no person in Syna keeps one of the same Google account.
+    Until Google confirms, the row keeps the refresh token, encrypted, and a periodic task
+    tries again; once confirmed, ``revoked_at`` is set and the token cleared, which tells a
+    connection of the same Google account that was under way that its new token ended too.
+    """
+
+    __tablename__ = "google_revocations"
+
+    subject: Mapped[str] = mapped_column(String(255), index=True)
+    # Whose grant it was, for the audit log.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    refresh_token: Mapped[str | None] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

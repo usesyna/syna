@@ -59,11 +59,21 @@ async def get_google_account(
     )
 
 
-@router.delete("/account", status_code=status.HTTP_204_NO_CONTENT, responses=responses(403))
-async def disconnect_google_account(principal: SessionPrincipalDep, session: SessionDep) -> None:
-    """Revoke the grant at Google and forget it. Nothing to do when none is connected."""
-    await accounts.disconnect(session, principal.user_id)
+class GoogleDisconnectOut(BaseModel):
+    revoked: bool = Field(
+        description="Google confirmed the access ended (or none was connected). Otherwise "
+        "Syna has stopped using it all the same, and keeps telling Google until it confirms."
+    )
+
+
+@router.delete("/account", responses=responses(403))
+async def disconnect_google_account(
+    principal: SessionPrincipalDep, session: SessionDep
+) -> GoogleDisconnectOut:
+    """Stop using the connected Google account at once and revoke its grant at Google."""
+    revocation = await accounts.disconnect(session, principal.user_id)
     await session.commit()
+    return GoogleDisconnectOut(revoked=revocation in (None, "revoked"))
 
 
 @router.post("/connect", responses=responses(403, 409, 422))
@@ -127,7 +137,8 @@ async def complete_google_connection(
         assert signed_in.session_id is not None  # take_attempt matched a session
         await accounts.complete(session, signed_in.user_id, signed_in.session_id, attempt, code)
     except accounts.GoogleError as failure:
-        await session.rollback()
+        # Nothing is kept, except a grant given back that Google has yet to confirm.
+        await session.commit()
         return _redirect(accounts.return_url(attempt.next_path, google_error=failure.code))
     await session.commit()
     return _redirect(accounts.return_url(attempt.next_path, google="connected"))

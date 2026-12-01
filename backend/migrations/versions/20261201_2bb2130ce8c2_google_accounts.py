@@ -1,5 +1,5 @@
-"""Keep the Google account each person connected, with its encrypted refresh token, and
-the connections started and not yet back from Google.
+"""Keep the Google account each person connected, with its encrypted refresh token, the
+connections started and not yet back from Google, and the grants given up at Google.
 
 Revision ID: 2bb2130ce8c2
 Revises: af30db59cb64
@@ -68,6 +68,28 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_google_connect_attempts")),
         sa.UniqueConstraint("state_hash", name=op.f("uq_google_connect_attempts_state_hash")),
     )
+    op.create_table(
+        "google_revocations",
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.Column("subject", sa.String(length=255), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=True),
+        sa.Column("refresh_token", sa.Text(), nullable=True),
+        sa.Column("attempts", sa.Integer(), server_default=sa.text("0"), nullable=False),
+        sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
+        sa.ForeignKeyConstraint(
+            ["user_id"],
+            ["users.id"],
+            name=op.f("fk_google_revocations_user_id_users"),
+            ondelete="SET NULL",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_google_revocations")),
+    )
+    op.create_index(
+        op.f("ix_google_revocations_subject"), "google_revocations", ["subject"], unique=False
+    )
     op.create_index(
         op.f("ix_google_connect_attempts_session_id"),
         "google_connect_attempts",
@@ -91,5 +113,8 @@ def downgrade() -> None:
         WHERE settings->>'calls' = 'google_meet'
         """
     )
+    # Grants Google has not confirmed revoking are forgotten with the table: the version
+    # before has nothing to retry them with.
+    op.drop_table("google_revocations")
     op.drop_table("google_connect_attempts")
     op.drop_table("google_accounts")

@@ -183,11 +183,15 @@ async def access_token(refresh_token: str) -> str:
 
 
 async def revoke(token: str) -> bool:
-    """Revoke a grant at Google; whether Google confirmed it (or already knew it ended)."""
+    """Revoke a grant at Google: whether Google confirmed it ended, or answered that the
+    token is not valid any more (``invalid_token``). Anything else, a timeout or another
+    refusal, leaves it to be tried again."""
     try:
         async with client() as http:
             response = await http.post(REVOKE_URL, data={"token": token})
-    except (httpx.HTTPError, net.BlockedDestination):
+            body = response.json() if response.status_code == 400 else None
+    except (httpx.HTTPError, ValueError, net.BlockedDestination):
         return False
-    # 400 ``invalid_token``: the grant had already ended.
-    return response.status_code in (200, 400)
+    if response.status_code == 200:
+        return True
+    return isinstance(body, dict) and body.get("error") == "invalid_token"

@@ -6,6 +6,7 @@ import hashlib
 import logging
 import secrets
 import time
+from datetime import timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -14,14 +15,14 @@ import jwt
 import pytest
 from httpx import AsyncClient, Response
 from pydantic import SecretStr
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_google_common import GoogleAuthConfig, GoogleAuthSecrets
 
 from syna import crypto
 from syna.config import get_settings
 from syna.google import accounts, meet, oauth
-from syna.google.models import GoogleAccount
+from syna.google.models import GoogleAccount, GoogleRevocation
 from syna.messaging import calls, throttle
 from syna.ratelimit import RateLimiter
 
@@ -56,6 +57,10 @@ class FakeGoogle:
         # Claims the next id tokens are issued with, over the usual ones.
         self.id_token_claims: dict[str, Any] = {}
         self.held: dict[str, tuple[asyncio.Event, asyncio.Event]] = {}
+        # Refresh token -> the Google account it belongs to.
+        self.subjects: dict[str, str] = {}
+        # How the revocation endpoint answers instead, when set.
+        self.revoke_answer: Response | type[Exception] | None = None
 
     def consent(
         self,
@@ -111,6 +116,7 @@ class FakeGoogle:
             return Response(400, json={"error": "invalid_grant"})
         refresh = "1//" + secrets.token_urlsafe(16)
         self.refresh_tokens[refresh] = grant["scopes"]
+        self.subjects[refresh] = grant["subject"]
         claims = {
             "iss": "https://accounts.google.com",
             "aud": CLIENT_ID,
@@ -159,6 +165,21 @@ class FakeGoogle:
         self.spaces.append(space)
         return Response(200, json=space)
 
+    def _revoke(self, request: httpx.Request) -> Response:
+        if isinstance(self.revoke_answer, Response):
+            return self.revoke_answer
+        if self.revoke_answer is not None:
+            raise self.revoke_answer("Google is down", request=request)
+        token = self._form(request).get("token", "")
+        self.revoked.append(token)
+        if token not in self.refresh_tokens:
+            return Response(400, json={"error": "invalid_token"})
+        # Google ends the whole grant of the person for the client: every token of theirs.
+        subject = self.subjects[token]
+        for other in [key for key, owner in self.subjects.items() if owner == subject]:
+            self.refresh_tokens.pop(other, None)
+        return Response(200)
+
     def hold(self, endpoint: str) -> tuple[asyncio.Event, asyncio.Event]:
         """Keep the next requests to ``endpoint`` (``code`` exchanges or Meet ``spaces``)
         waiting: the first event is set when one arrives, the second lets them go on."""
@@ -176,15 +197,13 @@ class FakeGoogle:
         self.requests.append(request)
         url = f"{request.url.scheme}://{request.url.host}{request.url.path}"
         if url == oauth.TOKEN_URL:
+            response = self._token(request)
             if "grant_type=authorization_code" in request.content.decode():
+                # Held once Google has issued the tokens, before they reach Syna.
                 await self._wait("code")
-            return self._token(request)
+            return response
         if url == oauth.REVOKE_URL:
-            token = self._form(request).get("token", "")
-            self.revoked.append(token)
-            if self.refresh_tokens.pop(token, None) is None:
-                return Response(400, json={"error": "invalid_token"})
-            return Response(200)
+            return self._revoke(request)
         if url == meet.SPACES_URL and request.method == "POST":
             await self._wait("spaces")
             return self._spaces(request)
@@ -478,39 +497,173 @@ async def test_disconnecting_revokes_at_google_and_forgets(
     await connect(world.editor, google)
     [refresh] = google.refresh_tokens
     response = await world.editor.client.delete("/google/account")
-    assert response.status_code == 204
+    assert response.status_code == 200
+    assert response.json() == {"revoked": True}
     assert google.revoked == [refresh]
     assert (await account_of(world.editor))["connected"] is False
     [event] = await api.audit(world.owner, action="google_account.disconnect")
-    assert event["metadata"] == {"revoked": True}
+    assert event["metadata"] == {"revocation": "revoked"}
     # Nothing to disconnect is fine.
-    assert (await world.editor.client.delete("/google/account")).status_code == 204
+    assert (await world.editor.client.delete("/google/account")).json() == {"revoked": True}
 
 
-async def test_a_google_refusal_to_revoke_still_forgets(
-    world: World, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.ConnectError,
+        httpx.ReadTimeout,
+        Response(503),
+        Response(400, json={"error": "invalid_request"}),
+    ],
+    ids=["down", "timeout", "unavailable", "bad-request"],
+)
+async def test_a_revocation_google_does_not_confirm_is_tried_again(
+    api: Api, db: AsyncSession, world: World, google: FakeGoogle, answer: Any
+) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    [refresh] = google.refresh_tokens
+    google.revoke_answer = answer
+    response = await world.editor.client.delete("/google/account")
+    assert response.json() == {"revoked": False}
+    # Syna stops using it at once.
+    assert (await account_of(world.editor))["connected"] is False
+    assert (await start(world.editor, channel)).json()["code"] == "call.google_required"
+    [event] = await api.audit(world.owner, action="google_account.disconnect")
+    assert event["metadata"] == {"revocation": "pending"}
+    # The grant waits, encrypted, for Google to answer.
+    [pending] = (await db.scalars(select(GoogleRevocation))).all()
+    assert pending.refresh_token is not None
+    assert pending.refresh_token != refresh
+    assert crypto.decrypt(pending.refresh_token) == refresh
+    assert refresh in google.refresh_tokens
+    # Still down: kept for later.
+    assert await accounts.retry_revocations(db) == 1
+    assert refresh in google.refresh_tokens
+    google.revoke_answer = None
+    assert await accounts.retry_revocations(db) == 1
+    assert google.refresh_tokens == {}
+    db.expire_all()
+    [done] = (await db.scalars(select(GoogleRevocation))).all()
+    assert (done.refresh_token, done.revoked_at is not None, done.attempts) == (None, True, 3)
+    [retried] = await api.audit(world.owner, action="google_account.revoke")
+    assert retried["metadata"] == {"revocation": "revoked", "attempts": 3}
+    # Nothing is left to try.
+    assert await accounts.retry_revocations(db) == 0
+
+
+async def test_a_revocation_never_confirmed_is_given_up_after_a_while(
+    api: Api, db: AsyncSession, world: World, google: FakeGoogle
 ) -> None:
     await connect(world.editor, google)
+    google.revoke_answer = Response(503)
+    await world.editor.client.delete("/google/account")
+    await db.execute(
+        update(GoogleRevocation).values(
+            created_at=func.now() - accounts.REVOCATION_RETRY_FOR - timedelta(minutes=1)
+        )
+    )
+    await db.commit()
+    await accounts.retry_revocations(db)
+    assert await db.scalar(select(GoogleRevocation)) is None
+    [event] = await api.audit(world.owner, action="google_account.revoke")
+    assert (event["outcome"], event["metadata"]["revocation"]) == ("failure", "abandoned")
 
-    def down(request: httpx.Request) -> Response:
-        raise httpx.ConnectError("down", request=request)
 
-    monkeypatch.setattr(oauth, "transport", httpx.MockTransport(down))
-    assert (await world.editor.client.delete("/google/account")).status_code == 204
-    assert (await account_of(world.editor))["connected"] is False
-
-
+@pytest.mark.parametrize("down", [False, True], ids=["google-up", "google-down"])
 async def test_deactivating_the_account_ends_the_connection(
-    db: AsyncSession, world: World, google: FakeGoogle
+    api: Api, db: AsyncSession, world: World, google: FakeGoogle, down: bool
 ) -> None:
     await connect(world.editor, google)
     [refresh] = google.refresh_tokens
+    if down:
+        google.revoke_answer = httpx.ConnectError
     response = await world.owner.client.patch(
         f"/instance/users/{world.editor.id}", json={"is_active": False}
     )
     assert response.status_code == 200, response.text
-    assert google.revoked == [refresh]
     assert await db.scalar(select(GoogleAccount)) is None
+    [event] = await api.audit(world.owner, action="google_account.disconnect")
+    assert event["target_id"] == str(world.editor.id)
+    assert event["metadata"] == {
+        "revocation": "pending" if down else "revoked",
+        "reason": "deactivated",
+    }
+    if down:
+        assert await db.scalar(select(GoogleRevocation.refresh_token)) is not None
+    else:
+        assert google.revoked == [refresh]
+
+
+# --- One Google account, one grant ----------------------------------------------------------
+
+
+async def test_a_google_account_two_people_connected_stays_with_the_other(
+    api: Api, world: World, google: FakeGoogle
+) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    await connect(world.admin, google)
+    # Revoking would end the admin's grant too: Google ends every token of the account.
+    assert (await world.editor.client.delete("/google/account")).json() == {"revoked": False}
+    assert google.revoked == []
+    [event] = await api.audit(world.owner, action="google_account.disconnect")
+    assert event["metadata"] == {"revocation": "shared"}
+    assert (await start(world.admin, channel)).status_code == 201
+    # The last one to let it go revokes it.
+    assert (await world.admin.client.delete("/google/account")).json() == {"revoked": True}
+    assert google.refresh_tokens == {}
+
+
+async def test_reconnecting_with_fewer_permissions_keeps_the_grant(
+    world: World, google: FakeGoogle
+) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    [refresh] = google.refresh_tokens
+    assert await connect(world.editor, google, drop=(meet.SCOPE,)) == {
+        "google_error": "google.scope_denied"
+    }
+    # Revoking the narrower token would have ended the grant the person has.
+    assert google.revoked == []
+    assert refresh in google.refresh_tokens
+    assert (await account_of(world.editor))["connected"] is True
+    assert (await start(world.editor, channel)).status_code == 201
+
+
+async def test_connecting_again_cancels_a_revocation_still_pending(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    google.revoke_answer = Response(503)
+    await world.editor.client.delete("/google/account")
+    google.revoke_answer = None
+    await connect(world.editor, google)
+    assert await db.scalar(select(GoogleRevocation)) is None
+    assert await accounts.retry_revocations(db) == 0
+    assert google.revoked == []
+    assert (await start(world.editor, channel)).status_code == 201
+
+
+async def test_a_connection_under_way_when_its_google_account_is_revoked_keeps_nothing(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    await connect(world.editor, google)
+    google.revoke_answer = Response(503)
+    await world.editor.client.delete("/google/account")
+    google.revoke_answer = None
+    code, state = google.consent(await begin(world.editor.client))
+    arrived, release = google.hold("code")
+    finishing = asyncio.create_task(callback(world.editor.client, code, state))
+    try:
+        await asyncio.wait_for(arrived.wait(), 5)
+        # The earlier grant is revoked now, and with it the token being issued.
+        assert await accounts.retry_revocations(db) == 1
+    finally:
+        release.set()
+    assert (await finishing)[1] == {"google_error": "google.refused"}
+    assert (await account_of(world.editor))["connected"] is False
 
 
 # --- One change at a time ---------------------------------------------------------------
@@ -534,7 +687,7 @@ async def test_a_disconnect_waits_for_a_call_using_the_grant(
     finally:
         release.set()
     assert (await call).status_code == 201
-    assert (await disconnect).status_code == 204
+    assert (await disconnect).json() == {"revoked": True}
     assert google.revoked == [refresh]
 
 

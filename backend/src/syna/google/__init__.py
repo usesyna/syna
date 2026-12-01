@@ -21,11 +21,20 @@ Connecting (``syna.google.accounts``)
    granted must be exactly those asked for (``include_granted_scopes=false``: never
    folded with earlier grants of the client), and the refresh token is stored encrypted with
    ``syna.crypto``, one Google account per person, with the granted scopes.
-3. ``DELETE /google/account`` revokes the token at Google and forgets it; deactivating
-   the account does the same.
+3. ``DELETE /google/account`` stops using the grant at once and revokes it at Google;
+   deactivating the account does the same. Google ends every token of a person for the
+   client when one is revoked, so a grant is revoked only while nobody in Syna keeps one
+   of the same Google account (``subject``), and a person reconnecting with fewer
+   permissions keeps the grant they had. A revocation Google does not confirm (a timeout,
+   an outage, any answer but success or ``invalid_token``) is kept encrypted in
+   ``google_revocations`` and tried again every 15 minutes for 30 days
+   (``google.retry_revocations``); connecting the same Google account again cancels it.
+   Connecting, disconnecting and deactivating lock the person's account, which a call
+   share-locks while it creates its meeting.
 
 Tokens never reach the browser and are never logged; the audit log keeps
-``google_account.connect`` and ``google_account.disconnect`` with the scopes. Requests to
+``google_account.connect`` with the scopes, ``google_account.disconnect`` with what became
+of the grant, and ``google_account.revoke`` for the revocations tried again. Requests to
 Google go through ``syna.net`` (tests replace :data:`syna.google.oauth.transport`).
 
 Using it
