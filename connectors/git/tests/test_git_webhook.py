@@ -3,11 +3,18 @@ import json
 from pathlib import Path
 
 import pytest
-from git_fakes import SECRETS, Recorder, SourceRepo, connect, push_request
+from git_fakes import SECRETS, Recorder, SourceRepo, connect, git, push_request
 from syna_connector_git import connector as connector_module
 from syna_connector_git import git as git_module
+from syna_connector_git.ssh import HostKeyError
 from syna_connector_git.webhook import authentic, delivery_id, pushed_branches
-from syna_connector_sdk import ItemDelete, ItemUpsert, WebhookRejectedError, WebhookRequest
+from syna_connector_sdk import (
+    ConnectorError,
+    ItemDelete,
+    ItemUpsert,
+    WebhookRejectedError,
+    WebhookRequest,
+)
 from syna_connector_sdk.testing import webhook_request
 
 SECRET = SECRETS["webhook_secret"]
@@ -126,6 +133,63 @@ async def test_a_push_brings_the_changes_since_the_last_sync(repo: SourceRepo):
     second = await tester.pull(first.cursor)
     assert [item.external_id for item in second.upserts] == [ids["docs/onboarding.md"]]
     assert second.deletes == [ids["docs/notes.txt"]]
+
+
+def baseline_file(cache: Path) -> Path:
+    return next(cache.glob(f"*/{git_module.BASELINE_FILE}"))
+
+
+@pytest.mark.parametrize("stale", [False, True])
+async def test_unchanged_pull_restores_the_webhook_baseline(
+    repo: SourceRepo, cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stale: bool
+):
+    tester = connect(repo)
+    first = await tester.pull()
+    if stale:
+        baseline_file(cache).write_text('{"scope":"old"}')
+    else:
+        cache = tmp_path / "empty"
+        monkeypatch.setenv("SYNA_CONNECTOR_CACHE_DIR", str(cache))
+
+    second = await tester.pull(first.cursor)
+    assert second.checkpoints == [first.cursor]
+    assert not second.upserts
+    assert not second.deletes
+    baseline = baseline_file(cache)
+    assert json.loads(baseline.read_text()) == {
+        "commit": repo.head(),
+        "scope": first.cursor["scope"],
+    }
+    assert git(baseline.parent, "rev-parse", git_module.SYNCED_REF) == repo.head()
+    repo.commit({"docs/new.md": "# New\n"})
+    assert [event.item.title for event in (await tester.webhook(push_request())).events] == ["New"]
+
+
+@pytest.mark.parametrize(
+    "error", [None, OSError, git_module.CacheProblem, ConnectorError, HostKeyError]
+)
+async def test_baseline_repair_only_records_a_verified_synced_head(
+    repo: SourceRepo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error
+):
+    tester = connect(repo)
+    first = await tester.pull()
+    empty = tmp_path / "empty"
+    monkeypatch.setenv("SYNA_CONNECTOR_CACHE_DIR", str(empty))
+    snapshot = connector_module._snapshot
+
+    async def changed(*args):
+        if error:
+            raise error("fetch failed")
+        repo.commit({"docs/new.md": "# New\n"})
+        return await snapshot(*args)
+
+    monkeypatch.setattr(connector_module, "_snapshot", changed)
+    if error is HostKeyError:
+        with pytest.raises(HostKeyError, match="fetch failed"):
+            await tester.pull(first.cursor)
+    else:
+        assert (await tester.pull(first.cursor)).checkpoints == [first.cursor]
+    assert not list(empty.glob(f"*/{git_module.BASELINE_FILE}"))
 
 
 async def test_pushes_to_other_branches_and_tags_are_ignored(

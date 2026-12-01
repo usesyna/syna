@@ -121,10 +121,11 @@ async def test_next_sync_emits_only_what_changed(repo: SourceRepo):
 async def test_an_unchanged_branch_downloads_nothing(
     repo: SourceRepo, monkeypatch: pytest.MonkeyPatch
 ):
-    first = await connect(repo).pull()
+    tester = connect(repo)
+    first = await tester.pull()
     recorder = Recorder()
     monkeypatch.setattr(git_module, "_spawn", recorder)
-    again = await connect(repo).pull(first.cursor)
+    again = await tester.pull(first.cursor)
     assert recorder.commands() == ["ls-remote"]
     assert again.events == [Checkpoint(first.cursor)]
 

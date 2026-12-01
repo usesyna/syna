@@ -5,7 +5,7 @@ How a sync works
 
 1. ``git ls-remote`` gives the commit at the head of the branch (the default branch when none
    is set). When the cursor says that commit was already synced with the same settings, the
-   run ends there: nothing is downloaded.
+   run only fetches it again if the webhook baseline needs rebuilding.
 2. Otherwise the head commit is fetched, shallow and alone, into a bare repository kept in the
    cache folder, and ``git ls-tree`` lists every file with its blob id and size. The patterns
    and limits of the connection select the files to import.
@@ -211,10 +211,22 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
             record = git.host_key_record or ctx.cursor.get("ssh_host_key")
             pin = {"ssh_host_key": record} if record else {}
             previous = ctx.cursor if ctx.cursor.get("v") == CURSOR_VERSION else {}
+            cache = _cache(remote, ctx)
             if previous.get("scope") == scope and previous.get("commit") == head:
+                baseline = {"scope": scope, "commit": head}
+                try:
+                    async with cache.locked(LOCK_TIMEOUT):
+                        if cache.baseline() != baseline:
+                            commit, _ = await _snapshot(git, cache, branch, config, FETCH_TIMEOUT)
+                            if commit == head:
+                                await git.update_ref(cache.path, SYNCED_REF, commit)
+                                cache.save_baseline(baseline)
+                except HostKeyError:
+                    raise
+                except (CacheProblem, OSError, ConnectorError):
+                    ctx.logger.info("The cache could not record the synced commit")
                 yield Checkpoint({**previous, **pin})
                 return
-            cache = _cache(remote, ctx)
             async with cache.locked(LOCK_TIMEOUT):
                 commit, entries = await _snapshot(git, cache, branch, config, FETCH_TIMEOUT)
                 selection = select_files(entries, config, remote.url)
