@@ -4,7 +4,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import Select, and_, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
@@ -80,11 +80,14 @@ def _editable(found: Found) -> None:
     permissions.ensure_role(found.source.access, Role.EDITOR)
 
 
-async def _record(session: AsyncSession, block: SyncedBlock, author_id: uuid.UUID) -> None:
+async def _record(
+    session: AsyncSession, block: SyncedBlock, source: Page, author_id: uuid.UUID
+) -> None:
     session.add(
         SyncedBlockRevision(
             block_id=block.id,
             version=block.version,
+            level_rank=source.level_rank,
             title=block.title,
             lines=list(block.lines),
             author_id=author_id,
@@ -113,7 +116,7 @@ async def create(
     )
     session.add(block)
     await session.flush()
-    await _record(session, block, principal.user_id)
+    await _record(session, block, source.page, principal.user_id)
     return Found(block, source)
 
 
@@ -147,7 +150,7 @@ async def update(
     block.updated_at = func.now()
     await session.flush()
     await session.refresh(block)
-    await _record(session, block, principal.user_id)
+    await _record(session, block, found.source.page, principal.user_id)
     return found
 
 
@@ -158,12 +161,16 @@ async def restore(
     found = await find(session, principal, block_id, lock=True)
     _editable(found)
     revision = await session.scalar(
-        select(SyncedBlockRevision).where(
-            SyncedBlockRevision.id == revision_id, SyncedBlockRevision.block_id == block_id
-        )
+        _readable_revisions(principal, found).where(SyncedBlockRevision.id == revision_id)
     )
     if revision is None:
         raise ApiError(404, "synced_block.revision_not_found", "Revision not found")
+    if revision.level_rank > found.source.page.level_rank:
+        raise ApiError(
+            409,
+            "synced_block.revision_level",
+            "Raise the confidentiality of the original page to restore this version.",
+        )
     return await update(
         session,
         principal,
@@ -174,14 +181,31 @@ async def restore(
     )
 
 
+def _readable_revisions(principal: Principal, found: Found) -> Select[tuple[SyncedBlockRevision]]:
+    """The revisions of the block the caller may read: on top of the access to the original
+    as it is now, each at the level it was written at. One written while the original was
+    more confidential stays out of reach, without a trace, for who cannot read that level."""
+    project_id = found.source.page.project_id
+    scope = permissions.access_scope_cte(principal, project_id=project_id)
+    return (
+        select(SyncedBlockRevision)
+        .join(
+            scope,
+            permissions.content_visible(
+                principal, scope, literal(project_id), SyncedBlockRevision.level_rank
+            ),
+        )
+        .where(SyncedBlockRevision.block_id == found.block.id)
+    )
+
+
 async def revisions(
     session: AsyncSession, principal: Principal, block_id: uuid.UUID
 ) -> list[SyncedBlockRevision]:
-    """The latest changes, newest first, for whoever can read the block."""
-    await find(session, principal, block_id)
+    """The latest changes the caller may read, newest first."""
+    found = await find(session, principal, block_id)
     rows = await session.scalars(
-        select(SyncedBlockRevision)
-        .where(SyncedBlockRevision.block_id == block_id)
+        _readable_revisions(principal, found)
         .order_by(SyncedBlockRevision.version.desc())
         .limit(MAX_REVISIONS)
     )

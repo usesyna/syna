@@ -18,7 +18,7 @@ from .conftest import Actor, Api, World
 from .test_exports import build, download, request
 from .test_page_memory import mirror_of, run_job
 from .test_pages import create
-from .test_sharing import allow, read, store
+from .test_sharing import allow, level, read, store
 from .test_sharing import publish as share
 from .test_sites import PUBLIC
 from .test_sites import publish as publish_site
@@ -230,3 +230,29 @@ async def test_detaching_needs_every_reader_of_the_page_to_read_the_original(
         f"/synced-blocks/{open_block['id']}/detach", params={"page_id": wider["id"]}
     )
     assert refused.status_code == 403
+
+
+async def test_revisions_keep_the_level_they_were_written_at(world: World, enabled: None) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=10)
+    block = await make(world.editor, origin["id"])
+    url = f"/synced-blocks/{block['id']}"
+    await level(world.editor, origin["id"], 0)
+    changed = await world.editor.client.put(
+        url, json={"title": "Status", "lines": ["Open to all"], "base_version": 1}
+    )
+    assert changed.status_code == 200, changed.text
+
+    # A reader below the former level reads the block and only what was written since.
+    seen = await world.viewer.client.get(f"{url}/revisions")
+    assert [revision["lines"] for revision in seen.json()] == [["Open to all"]]
+    assert SECRET not in seen.text
+
+    # The earlier content is not written back below the level it was written at.
+    revisions = (await world.editor.client.get(f"{url}/revisions")).json()
+    assert [revision["version"] for revision in revisions] == [2, 1]
+    refused = await world.editor.client.post(f"{url}/revisions/{revisions[1]['id']}/restore")
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "synced_block.revision_level"
+    assert (await world.viewer.client.get(url)).json()["lines"] == ["Open to all"]
+    hidden = await world.viewer.client.post(f"{url}/revisions/{revisions[1]['id']}/restore")
+    assert hidden.status_code in (403, 404)
