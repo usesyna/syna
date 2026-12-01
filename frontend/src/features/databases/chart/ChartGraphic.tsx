@@ -291,8 +291,9 @@ function Cartesian({
           const end = positive || negative
           // Segments that are not parts of one whole (a row in two series, averages) have no total.
           const showTotal = kind === 'stacked' && additive && bars.some((bar) => bar.value !== null)
+          // The label sits at the tallest edge but says the net of the stack.
           const edgeLabel = format(
-            Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, end * scale)),
+            Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, (positive + negative) * scale)),
           )
           return (
             <g key={x}>

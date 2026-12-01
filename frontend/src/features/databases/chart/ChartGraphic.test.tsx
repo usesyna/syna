@@ -116,6 +116,17 @@ describe('database charts', () => {
     expect(labels()).not.toContain('80')
     expect(labels()).toEqual(expect.arrayContaining(['30', '50']))
 
+    // Gains and losses add up to their net.
+    const signed = [
+      bucket('To do', 30, { series: 'web', series_label: 'Web' }),
+      bucket('To do', -20, { series: 'mobile', series_label: 'Mobile' }),
+    ]
+    rerender(<ChartGraphic title="Tasks" chart={{ ...base, buckets: signed }} />)
+    // Axis ticks aside, the only value printed is the net total.
+    const printed = () =>
+      [...container.querySelectorAll('svg text.font-semibold')].map((text) => text.textContent)
+    expect(printed()).toEqual(['10'])
+
     // Averages of two series are not parts of one whole either.
     const average = { ...config, aggregation: 'average' as const, value: 'points' }
     rerender(<ChartGraphic title="Tasks" chart={{ ...base, config: average }} />)
