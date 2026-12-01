@@ -14,10 +14,11 @@ Connecting (``syna.google.accounts``)
 1. ``POST /google/connect`` (a browser session, so a cross-site page cannot start it)
    answers with the URL at Google, with ``state``, a PKCE challenge (S256),
    ``access_type=offline`` and the scopes asked for: ``openid`` and ``email`` to name the
-   account, plus what the feature needs (``meetings.space.created`` for Google Meet
-   calls), nothing else. The attempt is kept on the server (``google_connect_attempts``:
-   the hash of ``state``, the encrypted verifier, the person and their session) for ten
-   minutes; several tabs each have their own.
+   account, plus what the features need (``meetings.space.created`` for Google Meet
+   calls, ``calendar.readonly`` for the calendar), nothing else. The attempt is kept on
+   the server (``google_connect_attempts``: the hash of ``state``, the encrypted
+   verifier, the person and their session) for ten minutes; several tabs each have their
+   own.
 2. Google sends the browser back to ``/google/callback``: the attempt ``state`` names
    must be one of this very session, and is deleted before anything else, so a code
    arriving twice is used once; the code is exchanged for tokens, the scopes
@@ -49,6 +50,10 @@ Google go through ``syna.net`` (tests replace :data:`syna.google.oauth.transport
 Using it
 --------
 * Google Meet calls (``syna.google.meet``, used by ``syna.messaging.calls``).
+* Google Calendar connections (``syna.google.connections``): a personal connection whose
+  sign-in method is ``account`` runs with the grant of its owner, which must allow reading
+  the calendar (``POST /google/connect`` with the feature ``calendar``; the scopes the
+  account already allows are asked for again, so one feature never drops another).
 * :func:`syna.google.accounts.connector_credentials` gives the stored grant in the shape
   of the ``oauth`` sign-in of ``syna_connector_google_common``, for Google connections.
 """

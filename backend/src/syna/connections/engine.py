@@ -76,6 +76,7 @@ from syna.connections.models import (
 )
 from syna.connections.routing import Destination, Hold, Routes
 from syna.db import SessionLocal
+from syna.google import connections as google_connections
 from syna.memory import service as memory
 from syna.memory.content import SourceItem
 from syna.memory.models import MemoryItem
@@ -165,17 +166,23 @@ async def connection_context(
 ) -> AsyncIterator[tuple[Connector, Context]]:
     """The connector of a connection and a context with its settings and secrets.
 
-    Requests go through :class:`_GuardedTransport` unless a test passes its own transport.
+    A connection that signs in with the Google account of its owner gets the credentials of
+    that account (``syna.google.connections``) instead of stored secrets. Requests go through
+    :class:`_GuardedTransport` unless a test passes its own transport.
     """
     connector = get_connector(connection)
     options: dict[str, Any] = {"transport": transport or _GuardedTransport(destination_allowlist())}
     if sleep is not None:
         options["sleep"] = sleep
+    config, secrets = connection.config, read_secrets(connection)
+    signed_in = await google_connections.credentials(connection)
+    if signed_in is not None:
+        config, secrets = signed_in
     async with open_context(
         connector.manifest,
         connection_id=str(connection.id),
-        config=connection.config,
-        secrets=read_secrets(connection),
+        config=config,
+        secrets=secrets,
         cursor=dict(cursor or {}),
         persist_cursor=persist_cursor,
         **options,

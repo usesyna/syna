@@ -13,6 +13,7 @@ from syna.auth.principal import OptionalPrincipalDep, SessionPrincipalDep, allow
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.google import accounts, meet
+from syna.google.connections import CALENDAR_SCOPE
 
 router = APIRouter(prefix="/google", tags=["google"])
 
@@ -25,7 +26,16 @@ class GoogleAccountOut(BaseModel):
         description="Starting a call can create a Google Meet meeting with it: the grant allows "
         "it and the instance's Google OAuth client can use it now."
     )
+    calendar: bool = Field(
+        default=False,
+        description="A Google Calendar connection can sign in with it: the grant allows reading "
+        "the calendar and the instance's Google OAuth client can use it now.",
+    )
     connected_at: datetime | None
+
+
+# What each feature asks Google for, over the scopes naming the account.
+FEATURE_SCOPES = {"meet": meet.SCOPE, "calendar": CALENDAR_SCOPE}
 
 
 class GoogleConnectIn(BaseModel):
@@ -33,6 +43,14 @@ class GoogleConnectIn(BaseModel):
         default=None,
         max_length=2000,
         description="The path of the app to land on afterwards (never another site).",
+    )
+    features: list[Literal["meet", "calendar"]] = Field(
+        default_factory=lambda: ["meet"],
+        min_length=1,
+        max_length=2,
+        description="What the connection is for: `meet` (Google Meet calls) and `calendar` "
+        "(reading the calendar, for a Google Calendar connection). What the connected account "
+        "already allows is asked for again, so connecting for one feature keeps the others.",
     )
 
 
@@ -59,6 +77,7 @@ async def get_google_account(
         email=account.email,
         scopes=account.scopes,
         meet=accounts.usable(account) and meet.SCOPE in account.scopes,
+        calendar=accounts.usable(account) and CALENDAR_SCOPE in account.scopes,
         connected_at=account.updated_at,
     )
 
@@ -89,8 +108,8 @@ async def disconnect_google_account(
 async def connect_google_account(
     payload: GoogleConnectIn, principal: SessionPrincipalDep, session: SessionDep
 ) -> GoogleConnectOut:
-    """Start connecting a Google account, for Google Meet calls: the browser then navigates
-    to `url`.
+    """Start connecting a Google account, for Google Meet calls or the calendar: the browser
+    then navigates to `url`.
 
     Google sends the browser back to `/google/callback`, which lands on `next` with
     `google=connected` or `google_error=<code>` added. Each start is its own attempt, used
@@ -103,9 +122,14 @@ async def connect_google_account(
             "auth.session_required",
             "This endpoint requires a browser session",
         )
+    wanted = {FEATURE_SCOPES[feature] for feature in payload.features}
+    current = await accounts.get_account(session, principal.user_id)
+    if current is not None and accounts.usable(current):
+        wanted |= set(FEATURE_SCOPES.values()) & set(current.scopes)
+    scopes = [scope for scope in FEATURE_SCOPES.values() if scope in wanted]
     try:
         url = await accounts.begin(
-            session, principal.user_id, principal.session_id, [meet.SCOPE], payload.next
+            session, principal.user_id, principal.session_id, scopes, payload.next
         )
     except accounts.GoogleError as failure:
         raise ApiError(status.HTTP_409_CONFLICT, failure.code, failure.detail) from None
