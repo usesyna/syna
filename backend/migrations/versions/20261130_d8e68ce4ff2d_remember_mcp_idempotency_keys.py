@@ -1,7 +1,7 @@
 """Remember the idempotency keys of MCP writes, to answer a retry with the first result.
 
 Revision ID: d8e68ce4ff2d
-Revises: e65ee18b7d27
+Revises: 541025211592
 """
 
 from collections.abc import Sequence
