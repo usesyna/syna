@@ -12,6 +12,7 @@ import { LoadError } from '@/components/LoadError'
 import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
+import { Switch } from '@/components/ui/Checkbox'
 import { iconSm } from '@/components/ui/icon'
 import { Input, Select } from '@/components/ui/Input'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
@@ -366,6 +367,9 @@ function RuleComposer({
   )
   const change = (index: number, draft: Partial<ClauseDraft>) =>
     setDrafts((list) => list.map((item, at) => (at === index ? { ...item, ...draft } : item)))
+  // What the rule files stays its owner's alone unless that is turned off here.
+  const personal = connection.scope === 'personal'
+  const [owned, setOwned] = useState(rule?.private ?? Boolean(connection.private))
   const [chosen, setWorkspaceId] = useState<string | null>(rule?.workspace_id ?? null)
   const workspaceId =
     chosen ??
@@ -386,7 +390,11 @@ function RuleComposer({
   const preview = useRoutingPreview(connection.id, conditions ?? {}, conditions !== null, rule?.id)
   const save = useMutation({
     mutationFn: () => {
-      const target = { project_id: project!.id, level_rank: level ?? null }
+      const target = {
+        project_id: project!.id,
+        level_rank: level ?? null,
+        ...(personal ? { private: owned } : {}),
+      }
       if (rule) {
         return updateRoutingRule(connection.id, rule.id, {
           conditions: (conditions ?? {}) as RouteConditions,
@@ -489,6 +497,18 @@ function RuleComposer({
           </Select>
         </FormField>
       </div>
+      {personal ? (
+        <div className="grid gap-1">
+          <Switch
+            label={<span className="text-sm font-semibold">{t('routing.private')}</span>}
+            checked={owned}
+            onCheckedChange={setOwned}
+            // A private source keeps what every rule files for its owner.
+            disabled={Boolean(connection.private)}
+          />
+          <p className="pl-9.5 text-xs leading-snug text-fg-subtle">{t('routing.privateHelp')}</p>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <p aria-live="polite" className="min-w-0 flex-1 basis-60 text-sm text-fg-muted">
           {!conditions

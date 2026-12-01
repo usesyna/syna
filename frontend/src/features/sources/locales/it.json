@@ -817,7 +817,9 @@
     "andWhat": "E se",
     "addClause": "Aggiungi una condizione",
     "removeClause": "Rimuovi la condizione",
-    "catchAll": "Nessuna condizione: prende tutto quello che le arriva."
+    "catchAll": "Nessuna condizione: prende tutto quello che le arriva.",
+    "private": "Solo il proprietario legge quello che mette",
+    "privateHelp": "Disattivala per condividere quello che mette con chi legge il progetto a questo livello."
   },
   "unrouted": {
     "title": "Da smistare",
