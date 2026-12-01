@@ -156,7 +156,8 @@ export function ChartSettings({
             <span>{t('chart.split')}</span>
             <PropertySelect
               label={t('chart.split')}
-              value={config.split}
+              // A split by the axis itself, saved before that was refused, reads as none.
+              value={config.split === config.axis ? null : config.split}
               properties={dimensions.filter((prop) => prop.id !== config.axis)}
               empty={t('chart.noSplit')}
               onChange={(split) => void save({ split })}

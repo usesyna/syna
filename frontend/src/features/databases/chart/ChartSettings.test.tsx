@@ -73,6 +73,16 @@ it('does not split a stack by its own axis and clears the split when the axis ta
   })
 })
 
+it('shows a split saved by the axis itself as no split', async () => {
+  await i18n.changeLanguage('en')
+  const config = { ...DEFAULT_CHART, type: 'stacked' as const, axis: 'tags', split: 'tags' }
+  render(<ChartSettings config={config} onClose={vi.fn()} embedded={false} />, {
+    wrapper: TooltipProvider,
+  })
+  const split = screen.getByRole('combobox', { name: 'Split by' })
+  expect(within(split).getByRole('option', { selected: true })).toHaveTextContent('No split')
+})
+
 it('offers median, unique values and a previous-month comparison in a number view', async () => {
   await i18n.changeLanguage('en')
   const user = userEvent.setup()

@@ -216,6 +216,7 @@ async def test_a_chart_saved_split_by_its_axis_reads_as_unsplit(world: World) ->
         )
     chart = (await run_query(world.owner, tasks, view_id=view["id"]))["chart"]
     assert chart["split_name"] is None, chart
+    assert chart["config"]["split"] is None
     assert chart["error"] is None, chart
     assert [(b["axis"], b["series"], b["value"]) for b in chart["buckets"]] == [(web, None, 1)]
 
