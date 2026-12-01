@@ -540,7 +540,7 @@ it('holds a question handed while another is answered, and asks it once that one
 
   // Handed for every workspace while South's answer is written: it waits, South stays.
   await act(() => router.navigate('/w/north/ask?scope=all&q=What%20changed%3F'))
-  await waitFor(() => expect(router.state.location.search).toBe('?scope=all'))
+  expect(router.state.location.search).toBe('?workspace=south')
   expect(document.getElementById('ask-scope')).toHaveTextContent('South')
   expect(screen.getByText('Who owns the cutover?')).toBeInTheDocument()
   expect(ask).toHaveBeenCalledOnce()
@@ -669,4 +669,128 @@ it('hides an answer of every workspace once a workspace its sources come from is
   expect(signals[0]!.aborted).toBe(true)
   expect(composer).toHaveValue('Who owns the cutover?')
   expect(router.state.location.search).toBe('?scope=all')
+})
+
+/** A saved turn of conversation c1, as the server gives it once answered. */
+function savedTurn(question: string, id = 't1'): api.AskTurn {
+  const createdAt = '2026-11-22T10:00:00Z'
+  return {
+    id,
+    conversation_id: 'c1',
+    question,
+    created_at: createdAt,
+    mode: 'answer',
+    outcome: 'answered',
+    stopped: false,
+    answer: 'Ada owns it.',
+    ceiling_limited: false,
+    conversation_title: 'Cutover',
+    feedback: null,
+    logged_unanswered: false,
+    model: null,
+    model_level_rank: null,
+    model_workspace_id: null,
+    notice: null,
+    proposals: [],
+    query: 'cutover',
+    retryable: false,
+    sources: [],
+    sources_unavailable: false,
+    steps: [],
+    withheld: false,
+    workspaces_left_out: false,
+  }
+}
+
+/** Every answer waits until the test gives it. */
+function answeredOnDemand() {
+  const answers: ((turn: api.AskTurn) => void)[] = []
+  const signals: AbortSignal[] = []
+  const ask = vi.spyOn(stream, 'askStream').mockImplementation(
+    (_request, _handlers, signal) =>
+      new Promise((resolve) => {
+        signals.push(signal)
+        answers.push(resolve)
+      }),
+  )
+  return { ask, answers, signals }
+}
+
+it('holds a question handed during a follow-up, in its conversation, until it is answered', async () => {
+  await i18n.changeLanguage('en')
+  vi.stubGlobal('fetch', async () => Response.json([]))
+  const { ask, answers, signals } = answeredOnDemand()
+  const { router } = renderAsk('/w/north/ask/c1', (client) =>
+    client.setQueryData(api.askKeys.conversation('c1'), {
+      id: 'c1',
+      title: 'Cutover',
+      workspace_id: 'w2',
+      project_id: null,
+      created_at: '2026-11-22T10:00:00Z',
+      updated_at: '2026-11-22T10:00:00Z',
+      turns: [],
+    }),
+  )
+
+  const composer = screen.getByRole('textbox', { name: 'Your question' })
+  fireEvent.change(composer, { target: { value: 'Who owns the cutover?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  await waitFor(() => expect(ask).toHaveBeenCalledOnce())
+  expect(ask.mock.calls[0]![0]).toMatchObject({ conversation_id: 'c1' })
+
+  // Handed from the palette: the follow-up goes on in its conversation.
+  await act(() => router.navigate('/w/north/ask?scope=all&q=What%20changed%3F'))
+  expect(router.state.location.pathname).toBe('/w/north/ask/c1')
+  expect(signals[0]!.aborted).toBe(false)
+  expect(screen.getByText('Who owns the cutover?')).toBeInTheDocument()
+
+  await act(async () => answers[0]!(savedTurn('Who owns the cutover?')))
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(2))
+  const request = ask.mock.calls[1]![0]
+  expect(request).toMatchObject({ question: 'What changed?' })
+  expect(request).not.toHaveProperty('workspace_id')
+  expect(request).not.toHaveProperty('conversation_id')
+  expect(router.state.location.pathname).toBe('/w/north/ask')
+})
+
+it('holds a question handed for a project still loading, and asks it there once free', async () => {
+  await i18n.changeLanguage('en')
+  const east = { id: 'w3', slug: 'east', name: 'East', kind: 'company', role: 'editor' }
+  let loadEast!: () => void
+  const eastLoaded = new Promise<void>((resolve) => {
+    loadEast = resolve
+  })
+  vi.stubGlobal('fetch', async (input: Request | string) => {
+    const url = typeof input === 'string' ? input : input.url
+    if (!url.includes('/workspaces/w3/projects')) return Response.json([])
+    await eastLoaded
+    return Response.json([
+      { id: 'p3', slug: 'plan', name: 'Plan', workspace_id: 'w3', is_default: false },
+    ])
+  })
+  const { ask, answers } = answeredOnDemand()
+  const { router } = renderAsk('/w/north/ask?workspace=south', (client) =>
+    client.setQueryData(queryKeys.me, {
+      user: { id: 'me', name: 'Ada' },
+      workspaces: [north, south, east],
+    }),
+  )
+
+  const composer = screen.getByRole('textbox', { name: 'Your question' })
+  fireEvent.change(composer, { target: { value: 'Who owns the cutover?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  await waitFor(() => expect(ask).toHaveBeenCalledOnce())
+
+  await act(() => router.navigate('/w/north/ask?workspace=east&project=plan&q=hello'))
+  await act(async () => answers[0]!(savedTurn('Who owns the cutover?')))
+  await waitFor(() => expect(router.state.location.search).toContain('q=hello'))
+  expect(ask).toHaveBeenCalledOnce()
+
+  await act(async () => loadEast())
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(2))
+  expect(ask.mock.calls[1]![0]).toMatchObject({
+    question: 'hello',
+    workspace_id: 'w3',
+    project_id: 'p3',
+  })
 })

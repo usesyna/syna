@@ -3,7 +3,16 @@ import { ArrowUpRight, MessageSquareOff, PanelLeft, Pencil, SquarePen } from 'lu
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocation, useMatch, useNavigate, useNavigation, useSearchParams } from 'react-router'
+import {
+  matchPath,
+  useBlocker,
+  useLocation,
+  useMatch,
+  useNavigate,
+  useNavigation,
+  useSearchParams,
+} from 'react-router'
+import type { BlockerFunction } from 'react-router'
 import { isApiError } from '@/api/client'
 import { isAdminRole, useInstance, useProjects } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
@@ -186,7 +195,7 @@ export function AskPage() {
   // Where the sheet was scrolled when an answer opened its new conversation.
   const keptScroll = useRef<number | null>(null)
   // A question handed while another is answered: it waits, with the scope it names, and the
-  // answer being written keeps its own scope.
+  // answer being written keeps its own scope and its conversation.
   const held = useRef<string | null>(null)
 
   const focusComposer = useCallback((select = false) => {
@@ -388,16 +397,6 @@ export function AskPage() {
     // After mounting has settled, so that a remount does not stop the question.
     const timer = window.setTimeout(() => {
       if (handledHanded.current === handed) return
-      if (live.busy) {
-        const address = namedScope()
-        address.set('q', handed)
-        held.current = address.toString()
-        handledHanded.current = null
-        const next = new URLSearchParams(params)
-        next.delete('q')
-        setParams(next, { replace: true })
-        return
-      }
       handledHanded.current = handed
       // A new question, never a retry of the last one: it goes where the address says.
       setPin(null)
@@ -419,11 +418,11 @@ export function AskPage() {
 
   // Handed again once Ask is free: after the answer was saved, refused, stopped or broken.
   useEffect(() => {
-    const address = held.current
-    if (address === null || live.busy) return
+    const path = held.current
+    if (path === null || live.busy) return
     held.current = null
-    void navigate(`${paths.ask(workspace.slug)}?${address}`)
-  }, [live.busy, navigate, workspace.slug])
+    void navigate(path)
+  }, [live.busy, navigate])
 
   const turns = conversationId ? (conversation.data?.turns ?? []) : []
   const views: TurnView[] = turns.map((turn) => ({
@@ -745,12 +744,38 @@ export function AskPage() {
         </DockedPanel>
 
         <PrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} />
+        {live.busy ? (
+          <HoldHanded
+            onHold={(path) => {
+              held.current = path
+            }}
+          />
+        ) : null}
         <div aria-live="polite" className="sr-only">
           {announcement}
         </div>
       </ToolPage>
     </ScopePlacesContext.Provider>
   )
+}
+
+/** A navigation that hands Ask a question (?q=…), from the command palette or another screen. */
+const handsQuestion: BlockerFunction = ({ nextLocation }) =>
+  matchPath('/w/:workspace/ask', nextLocation.pathname) !== null &&
+  new URLSearchParams(nextLocation.search).has('q')
+
+/**
+ * While an answer is written, a question handed to Ask does not leave it: the navigation is
+ * held, as it came, with the scope it names, and made once Ask is free.
+ */
+function HoldHanded({ onHold }: { onHold: (path: string) => void }) {
+  const blocker = useBlocker(handsQuestion)
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return
+    onHold(`${blocker.location.pathname}${blocker.location.search}`)
+    blocker.reset()
+  }, [blocker, onHold])
+  return null
 }
 
 /** What a screen reader hears when an answer is ready: the outcome, then the text. */
