@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   activeFilters,
+  operatorAt,
   parseOperators,
   readSearch,
   savedSearch,
@@ -99,6 +100,27 @@ describe('typed operators', () => {
     })
     // A source the filter does not offer is a word to search for, not an empty filter.
     expect(parseOperators('okta source:nope')).toEqual({ q: 'okta source:nope', filters: {} })
+  })
+
+  it('offers the values that complete the operator at the caret', () => {
+    expect(operatorAt('okta kind:', 10)).toEqual({
+      name: 'kind',
+      values: ['page', 'source', 'fact'],
+      start: 5,
+      end: 10,
+    })
+    expect(operatorAt('date:m okta', 6)).toEqual({
+      name: 'date',
+      values: ['month'],
+      start: 0,
+      end: 6,
+    })
+    expect(operatorAt('source:JI', 9)?.values).toEqual(['jira'])
+    // Nothing to offer: no colon yet, a complete value, an unknown name or another word.
+    expect(operatorAt('kind', 4)).toBeNull()
+    expect(operatorAt('kind:fact', 9)).toBeNull()
+    expect(operatorAt('tag:', 4)).toBeNull()
+    expect(operatorAt('kind: okta', 10)).toBeNull()
   })
 
   it('leaves the word still being typed alone', () => {

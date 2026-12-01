@@ -96,6 +96,24 @@ describe('search page operators', () => {
     expect(url().get('q')).toBe('okta')
   })
 
+  it('offers the values of the operator being typed and applies the one chosen', () => {
+    const input = renderPage()
+    input.focus()
+    typeAt(input, 'okta kind:', 10)
+    const offered = screen.getByRole('list', { name: 'Complete the filter' })
+    expect(within(offered).getAllByRole('button').map((chip) => chip.textContent)).toEqual([
+      'kind:page',
+      'kind:source',
+      'kind:fact',
+    ])
+    typeAt(input, 'okta kind:f', 11)
+    fireEvent.click(within(offered).getByRole('button', { name: 'kind:fact' }))
+    expect(url().get('kind')).toBe('fact')
+    expect(url().get('q')).toBe('okta')
+    expect(input.value).toBe('okta')
+    expect(screen.queryByRole('list', { name: 'Complete the filter' })).toBeNull()
+  })
+
   it('keeps the caret in place when the pause removes an operator after it', () => {
     const input = renderPage()
     input.focus()

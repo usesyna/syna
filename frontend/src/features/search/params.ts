@@ -178,6 +178,39 @@ export function parseOperators(
   return { q: final ? q : q + (/\s$/.test(text) && q ? ' ' : ''), filters }
 }
 
+export type OperatorName = 'kind' | 'source' | 'date' | 'verified'
+
+const OPERATOR_VALUES: Record<OperatorName, readonly string[]> = {
+  kind: KINDS,
+  source: SOURCES,
+  date: DATE_RANGES,
+  verified: ['yes'],
+}
+
+/**
+ * The operator being typed at the caret, once its colon is there, with the values that can
+ * still complete it and where the word sits in the text.
+ */
+export function operatorAt(
+  text: string,
+  caret: number,
+): { name: OperatorName; values: string[]; start: number; end: number } | null {
+  for (const match of text.matchAll(TOKEN)) {
+    const word = match[0]
+    const start = match.index
+    if (caret < start || caret > start + word.length || !/\S/.test(word)) continue
+    const found = /^(kind|source|date|verified):([^\s"]*)$/i.exec(word)
+    if (!found) return null
+    const name = found[1]!.toLowerCase() as OperatorName
+    const typed = found[2]!.toLowerCase()
+    const values = OPERATOR_VALUES[name].filter(
+      (value) => value.startsWith(typed) && value !== typed,
+    )
+    return values.length ? { name, values, start, end: start + word.length } : null
+  }
+  return null
+}
+
 /**
  * The query with its filters written back as operators, so a recent search replays them.
  * They go first: an unclosed quote in the query would otherwise swallow them. An operator

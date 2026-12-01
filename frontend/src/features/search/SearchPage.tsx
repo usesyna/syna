@@ -52,6 +52,7 @@ import { useTargetLinks } from './links'
 import {
   KINDS,
   activeFilters,
+  operatorAt,
   parseOperators,
   readSearch,
   searchesAll,
@@ -169,6 +170,20 @@ export function SearchPage() {
     setDraft(q)
     update(change, { push: true })
     if (q) setRecent(rememberSearch(workspace.id, withOperators({ ...state, ...change })))
+  }
+
+  // Where the caret is in the field: an operator typed there is offered its values.
+  const [caret, setCaret] = useState<number | null>(null)
+  const completing = caret === null ? null : operatorAt(draft, caret)
+  const complete = (value: string) => {
+    if (!completing) return
+    clearTimeout(typingTimer.current)
+    const typed = `${draft.slice(0, completing.start)}${completing.name}:${value}${draft.slice(completing.end)}`
+    const { q, filters } = parseOperators(typed)
+    setDraft(q)
+    setCaret(null)
+    update({ ...filters, q })
+    inputRef.current?.focus()
   }
 
   const [scopeOpen, setScopeOpen] = useState(false)
@@ -337,9 +352,11 @@ export function SearchPage() {
               spellCheck={false}
               value={draft}
               placeholder={t('field.placeholder')}
-              onChange={(event) =>
+              onChange={(event) => {
+                setCaret(event.target.selectionStart)
                 type(event.target.value, event.target.selectionStart ?? undefined)
-              }
+              }}
+              onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
               onKeyDown={onInputKeyDown}
               aria-describedby="search-help"
               className="h-11 min-w-0 flex-1 bg-transparent font-display text-2xl font-semibold tracking-heading text-fg outline-none placeholder:font-normal placeholder:text-fg-subtle [&::-webkit-search-cancel-button]:appearance-none"
@@ -362,6 +379,17 @@ export function SearchPage() {
         <p id="search-help" className="sr-only">
           {t('field.help')}
         </p>
+        {completing ? (
+          <ul aria-label={t('field.complete')} className="mt-2 flex flex-wrap gap-1.5">
+            {completing.values.map((value) => (
+              <li key={value}>
+                <Chip onClick={() => complete(value)}>
+                  <code className="font-mono text-xs">{`${completing.name}:${value}`}</code>
+                </Chip>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <ScopePicker
             value={scope}
