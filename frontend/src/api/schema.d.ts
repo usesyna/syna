@@ -13261,7 +13261,7 @@ export interface components {
        * @description Names in this column that several members share, to choose for.
        * @default []
        */
-      ambiguous_people: string[]
+      ambiguous_people: components['schemas']['DatabaseImportNamesake'][]
       blocking_reason: components['schemas']['ErrorResponse'] | null
       /**
        * Invalid
@@ -13279,6 +13279,19 @@ export interface components {
       /** Reason */
       reason: string | null
       type: components['schemas']['PropertyType'] | null
+    }
+    /** DatabaseImportNamesake */
+    DatabaseImportNamesake: {
+      /**
+       * Name
+       * @description The name as the file writes it.
+       */
+      name: string
+      /**
+       * User Ids
+       * @description The members it can mean.
+       */
+      user_ids: string[]
     }
     /** DatabaseImportOutcome */
     DatabaseImportOutcome: {

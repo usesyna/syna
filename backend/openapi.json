@@ -9917,7 +9917,7 @@
             "default": [],
             "description": "Names in this column that several members share, to choose for.",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/DatabaseImportNamesake"
             },
             "title": "Ambiguous People",
             "type": "array"
@@ -10005,6 +10005,30 @@
           "ambiguous_people"
         ],
         "title": "DatabaseImportColumn",
+        "type": "object"
+      },
+      "DatabaseImportNamesake": {
+        "properties": {
+          "name": {
+            "description": "The name as the file writes it.",
+            "title": "Name",
+            "type": "string"
+          },
+          "user_ids": {
+            "description": "The members it can mean.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "user_ids"
+        ],
+        "title": "DatabaseImportNamesake",
         "type": "object"
       },
       "DatabaseImportOutcome": {
