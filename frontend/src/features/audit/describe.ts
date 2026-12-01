@@ -147,9 +147,19 @@ export function describeEvent(
       return t('events.passkeyRemove', { actor, name: text(meta.name) })
     case 'google_account.connect':
       return t('events.googleConnect', { actor })
-    // Also when an account is deactivated, without an entry of its own.
-    case 'google_account.disconnect':
-      return t('events.googleDisconnect', { actor })
+    case 'google_account.disconnect': {
+      const deactivated = meta.reason === 'deactivated'
+      const said = deactivated
+        ? t('events.googleDisconnectDeactivated')
+        : t('events.googleDisconnect', { actor })
+      return meta.revocation === 'pending' ? `${said} ${t('events.googlePending')}` : said
+    }
+    // A revocation tried again after Google did not confirm it at first.
+    case 'google_account.revoke':
+      if (failed) return t('events.googleRevokeAbandoned')
+      return meta.revocation === 'shared'
+        ? t('events.googleRevokeShared')
+        : t('events.googleRevoked')
     // Only from the command line, for a lost or stolen device.
     case 'user.remove_passkeys':
       return t('events.removePasskeys', { email })

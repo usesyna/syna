@@ -23,6 +23,7 @@
     "meet": "Syna can create Google Meet meetings for your calls.",
     "privacy": "Syna only asks to know your address and to create meetings. The access Google gives stays encrypted on the server: Syna never reads your mail, calendar or files.",
     "disconnect": "Disconnect",
-    "disconnected": "Google account disconnected"
+    "disconnected": "Google account disconnected",
+    "revokePending": "Syna no longer uses it. Google hasn't confirmed yet, so Syna keeps asking; you can also remove Syna from your Google account's connected apps."
   }
 }

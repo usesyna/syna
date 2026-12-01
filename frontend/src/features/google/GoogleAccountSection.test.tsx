@@ -22,7 +22,7 @@ function mount(capabilities: string[], account: object) {
     const url = new URL(request.url)
     sent.push(`${request.method} ${url.pathname}`)
     if (url.pathname.endsWith('/instance')) return Response.json({ capabilities, services: {} })
-    if (request.method === 'DELETE') return new Response(null, { status: 204 })
+    if (request.method === 'DELETE') return Response.json({ revoked: false })
     if (request.method === 'POST') {
       bodies.push(await request.json())
       return Response.json(
@@ -70,6 +70,8 @@ describe('GoogleAccountSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
     expect(await screen.findByText('No Google account connected.')).toBeVisible()
     expect(sent).toContain('DELETE /api/v1/google/account')
+    // Google has not confirmed: the person is told Syna keeps asking.
+    expect(await screen.findByText(/Google hasn't confirmed yet/)).toBeVisible()
   })
 
   it('is hidden where the server has no Google sign-in, unless an account is still connected', async () => {

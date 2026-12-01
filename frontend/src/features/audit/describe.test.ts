@@ -42,6 +42,27 @@ function sentence(item: AuditEvent, language = 'en'): string {
 }
 
 describe('describeEvent', () => {
+  it('says what became of a Google account given up', () => {
+    expect(sentence(event('google_account.disconnect', { revocation: 'revoked' }))).toBe(
+      'Ada Lovelace disconnected their Google account',
+    )
+    expect(
+      sentence(
+        event('google_account.disconnect', { revocation: 'pending', reason: 'deactivated' }),
+      ),
+    ).toBe(
+      'A Google account was disconnected when its person was deactivated (Google has yet to confirm the access ended: Syna keeps asking)',
+    )
+    expect(sentence(event('google_account.revoke', { revocation: 'revoked' }))).toBe(
+      'Google confirmed the access of a disconnected Google account ended',
+    )
+    expect(
+      sentence(event('google_account.revoke', { revocation: 'abandoned' }, { outcome: 'failure' })),
+    ).toBe(
+      'Google never confirmed the access of a disconnected Google account ended: Syna stopped asking',
+    )
+  })
+
   it('names roles and levels in plain words', () => {
     expect(
       sentence(event('member.change_role', { email: 'bob@x.com', from: 'editor', to: 'admin' })),

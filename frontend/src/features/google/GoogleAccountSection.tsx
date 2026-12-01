@@ -99,7 +99,11 @@ function GoogleAccountState({
           loading={disconnect.isPending}
           onClick={() =>
             disconnect.mutate(undefined, {
-              onSuccess: () => notify({ title: t('section.disconnected') }),
+              onSuccess: ({ revoked }) =>
+                notify({
+                  title: t('section.disconnected'),
+                  description: revoked ? undefined : t('section.revokePending'),
+                }),
             })
           }
         >
