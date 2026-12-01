@@ -10,12 +10,13 @@ vi.mock('@/lib/toast', () => ({ useToast: () => vi.fn() }))
 
 afterEach(() => {
   cleanup()
-  takeEarlyTyping()
+  // Whatever is still held goes with the next hold.
+  dropEarlyTyping(holdEarlyTyping())
   document.body.replaceChildren()
   vi.unstubAllGlobals()
 })
 
-function newTitle(onEnter = vi.fn()) {
+function newTitle(typing: number | undefined, onEnter = vi.fn()) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (request: Request) => Response.json({ id: 'new', ...(await request.json()) })),
@@ -23,7 +24,14 @@ function newTitle(onEnter = vi.fn()) {
   const page = { id: 'new', title: '' } as PageOut
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <TitleField page={page} editable autoFocus onEnter={onEnter} onPendingChange={vi.fn()} />
+      <TitleField
+        page={page}
+        editable
+        autoFocus
+        typing={typing}
+        onEnter={onEnter}
+        onPendingChange={vi.fn()}
+      />
     </QueryClientProvider>,
   )
   return screen.getByRole('textbox', { name: 'Title' })
@@ -31,49 +39,81 @@ function newTitle(onEnter = vi.fn()) {
 
 it('gives the keys typed while a page is created to its title, and what follows Enter to the body', async () => {
   const user = userEvent.setup()
-  const shortcut = vi.fn((event: KeyboardEvent) => event.target)
+  const shortcut = vi.fn()
   window.addEventListener('keydown', shortcut)
-  holdEarlyTyping()
+  const typing = holdEarlyTyping()
   await user.keyboard('Fast title check{Enter}first line')
   window.removeEventListener('keydown', shortcut)
   // A single-key shortcut sees a text field, so "c" does not open anything.
-  expect(shortcut.mock.results.every(({ value }) => value instanceof HTMLTextAreaElement)).toBe(
-    true,
-  )
+  for (const [event] of shortcut.mock.calls as [KeyboardEvent][]) {
+    expect(event.target).toBeInstanceOf(HTMLTextAreaElement)
+  }
 
   const onEnter = vi.fn()
-  const title = newTitle(onEnter)
+  const title = newTitle(typing, onEnter)
   expect(title).toHaveValue('Fast title check')
   expect(onEnter).toHaveBeenCalledExactlyOnceWith(title, 'first line')
   expect([...document.querySelectorAll('textarea')]).toEqual([title])
 })
 
+it('keeps the keys when a closing menu hands focus back to its button', async () => {
+  const user = userEvent.setup()
+  const trigger = document.createElement('button')
+  document.body.append(trigger)
+  const shortcut = vi.fn()
+  window.addEventListener('keydown', shortcut)
+  const typing = holdEarlyTyping()
+  trigger.focus()
+  await user.keyboard('cab{Backspace}')
+  window.removeEventListener('keydown', shortcut)
+  expect(shortcut).not.toHaveBeenCalled()
+  expect(newTitle(typing)).toHaveValue('ca')
+})
+
+it('gives each new page only the keys typed for it', async () => {
+  const user = userEvent.setup()
+  const first = holdEarlyTyping()
+  await user.keyboard('for the first')
+  const second = holdEarlyTyping()
+  await user.keyboard('for the second')
+  // The first page arrives late: the second creation's text is not its own.
+  expect(takeEarlyTyping(first)).toEqual({ title: '', body: null })
+  expect(takeEarlyTyping(second)).toEqual({ title: 'for the second', body: null })
+})
+
+it('stops at the length a title may have', async () => {
+  const user = userEvent.setup()
+  const typing = holdEarlyTyping()
+  await user.paste('x'.repeat(300))
+  expect(newTitle(typing)).toHaveValue('x'.repeat(255))
+})
+
 it('focuses the new title with what was typed and no Enter', async () => {
   const user = userEvent.setup()
-  holdEarlyTyping()
+  const typing = holdEarlyTyping()
   await user.keyboard('Quick')
   const onEnter = vi.fn()
-  const title = newTitle(onEnter)
+  const title = newTitle(typing, onEnter)
   expect(title).toHaveValue('Quick')
   expect(title).toHaveFocus()
   expect(onEnter).not.toHaveBeenCalled()
 })
 
-it('drops what was typed when focus moves elsewhere, and gives focus back when creation fails', async () => {
+it('drops what was typed when another field takes focus, and gives focus back when creation fails', async () => {
   const user = userEvent.setup()
   const button = document.createElement('button')
   const other = document.createElement('input')
   document.body.append(button, other)
 
-  holdEarlyTyping()
+  const lost = holdEarlyTyping()
   await user.keyboard('lost')
   other.focus()
-  expect(takeEarlyTyping()).toEqual({ title: '', body: null })
+  expect(takeEarlyTyping(lost)).toEqual({ title: '', body: null })
 
   button.focus()
-  holdEarlyTyping()
+  const failed = holdEarlyTyping()
   await user.keyboard('typed')
-  dropEarlyTyping()
+  dropEarlyTyping(failed)
   expect(button).toHaveFocus()
   expect(document.querySelectorAll('textarea')).toHaveLength(0)
 })

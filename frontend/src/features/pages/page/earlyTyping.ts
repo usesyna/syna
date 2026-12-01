@@ -1,20 +1,39 @@
 /**
- * Between "New page" and the new title appearing, a hidden field takes what is typed. The keys
- * then reach the title instead of the page behind it or a single-key shortcut. One page is
- * created at a time, so one field is enough.
+ * Between "New page" and the new title appearing, what is typed is kept for that title. The
+ * keys then reach the title instead of the page behind it or a single-key shortcut. A hidden
+ * field takes them, so a phone opens its keyboard; when a menu closing takes focus back, the
+ * keys are still caught on their way. Each creation holds its own text: only the page it made
+ * takes it, and a later creation starts afresh.
  */
-let held: { input: HTMLTextAreaElement; previous: Element | null } | null = null
+interface Held {
+  token: number
+  input: HTMLTextAreaElement
+  previous: Element | null
+  stop: () => void
+}
 
-function remove() {
+let held: Held | null = null
+let tokens = 0
+
+function editable(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || target.closest('input, textarea, select') !== null)
+  )
+}
+
+function remove(token?: number): Held | null {
   const current = held
+  if (!current || (token !== undefined && current.token !== token)) return null
   held = null
-  current?.input.remove()
+  current.stop()
   return current
 }
 
-/** Starts taking the keys, until the new title takes them or focus moves elsewhere. */
-export function holdEarlyTyping() {
+/** Starts keeping the keys for the page about to be created; returns what names this creation. */
+export function holdEarlyTyping(): number {
   remove()
+  const token = ++tokens
   const input = document.createElement('textarea')
   input.rows = 1
   input.autocomplete = 'off'
@@ -24,31 +43,56 @@ export function holdEarlyTyping() {
   // 16px keeps phones from zooming in on focus.
   input.style.cssText =
     'position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none;font-size:16px'
-  const entry = { input, previous: document.activeElement }
-  input.addEventListener('blur', () => {
-    // Leaving the window keeps the field: focus comes back to it with the window.
-    if (held === entry && document.hasFocus()) remove()
-  })
-  held = entry
+  // Focus moved to something else that takes text: the person is typing there now.
+  const onFocus = (event: FocusEvent) => {
+    if (event.target !== input && editable(event.target)) remove(token)
+  }
+  // Focus went back to a button or the page (a menu closing): the keys still come here.
+  const onKey = (event: KeyboardEvent) => {
+    if (document.activeElement === input || editable(document.activeElement)) return
+    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
+    if (event.key.length === 1) input.value += event.key
+    else if (event.key === 'Enter') input.value += '\n'
+    else if (event.key === 'Backspace') input.value = input.value.slice(0, -1)
+    else return
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  document.addEventListener('focusin', onFocus, true)
+  window.addEventListener('keydown', onKey, true)
+  held = {
+    token,
+    input,
+    previous: document.activeElement,
+    stop: () => {
+      document.removeEventListener('focusin', onFocus, true)
+      window.removeEventListener('keydown', onKey, true)
+      input.remove()
+    },
+  }
   document.body.append(input)
   input.focus({ preventScroll: true })
+  return token
 }
 
 /**
- * What was typed for the new page: the title, and what followed an Enter for the body (null
- * without one). The field goes, so the title can take focus.
+ * What was typed for the page this creation made: the title, and what followed an Enter for
+ * the body (null without one). Another creation's text is left alone.
  */
-export function takeEarlyTyping(): { title: string; body: string | null } {
-  const text = remove()?.input.value ?? ''
+export function takeEarlyTyping(token: number | undefined): {
+  title: string
+  body: string | null
+} {
+  const text = token === undefined ? '' : (remove(token)?.input.value ?? '')
   const enter = text.indexOf('\n')
   return enter < 0
     ? { title: text, body: null }
     : { title: text.slice(0, enter), body: text.slice(enter + 1) }
 }
 
-/** The page was not created: the keys go back where they were. */
-export function dropEarlyTyping() {
-  const current = remove()
+/** This creation failed: its keys go back where they were. */
+export function dropEarlyTyping(token: number) {
+  const current = remove(token)
   const previous = current?.previous
   if (
     current &&

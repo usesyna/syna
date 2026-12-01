@@ -275,7 +275,8 @@ function PageView({
   )
   const shownStatus: SyncStatus =
     titlePending && status.kind === 'saved' ? { kind: 'saving' } : status
-  const created = (location.state as { created?: boolean } | null)?.created === true
+  const arrival = location.state as { created?: boolean; typing?: number } | null
+  const created = arrival?.created === true
 
   useEffect(() => onSignedOut(status.kind === 'unauthenticated'), [status.kind, onSignedOut])
   useEffect(() => rememberPage(workspace.id, page.id), [workspace.id, page.id])
@@ -612,6 +613,7 @@ function PageView({
             page={page}
             editable={canEdit && !closed}
             autoFocus={created}
+            typing={arrival?.typing}
             onEnter={requestFocus}
             onPendingChange={setTitlePending}
             className={

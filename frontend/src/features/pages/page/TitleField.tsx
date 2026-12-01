@@ -16,6 +16,8 @@ interface TitleFieldProps {
   page: PageOut
   editable: boolean
   autoFocus?: boolean
+  /** The creation whose early keys this new title takes (./earlyTyping). */
+  typing?: number
   className?: string
   /** Enter moves on to the text, with what was already typed for it. */
   onEnter: (title: HTMLTextAreaElement, typed?: string) => void
@@ -28,6 +30,7 @@ export function TitleField({
   page,
   editable,
   autoFocus,
+  typing,
   className,
   onEnter,
   onPendingChange,
@@ -98,8 +101,9 @@ export function TitleField({
   // A new page's title takes focus once, with what was typed while the page was being created.
   const focusedOnce = useRef(false)
   const focusNew = useEffectEvent((element: HTMLTextAreaElement) => {
-    const early = takeEarlyTyping()
-    const value = `${element.value}${early.title}`.replace(/\n/g, ' ')
+    const early = takeEarlyTyping(typing)
+    // The field's own limit, which a buffered title never met.
+    const value = `${element.value}${early.title}`.replace(/\n/g, ' ').slice(0, element.maxLength)
     if (early.title) {
       element.value = value
       change(value)

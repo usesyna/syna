@@ -34,18 +34,18 @@ export function usePageActions(workspace: Workspace, project: Project) {
   const restore = useRestorePage()
   const duplicate = useDuplicatePage()
 
-  const open = (pageId: string, state?: { created: boolean }) =>
+  const open = (pageId: string, state?: { created: boolean; typing?: number }) =>
     navigate(pagePaths.page(workspace.slug, project.slug, pageId), { state })
 
   function createPage(parentId: string | null, privatePage = false, kind: 'doc' | 'html' = 'doc') {
     // What is typed before the new title appears is for that title.
-    holdEarlyTyping()
+    const typing = holdEarlyTyping()
     create.mutate(
       { parent_id: parentId, title: '', kind, private: privatePage },
       {
-        onSuccess: (page) => void open(page.id, { created: true }),
+        onSuccess: (page) => void open(page.id, { created: true, typing }),
         onError: (error) => {
-          dropEarlyTyping()
+          dropEarlyTyping(typing)
           notify({ tone: 'error', title: t('create.failed'), description: errorMessage(error) })
         },
       },
