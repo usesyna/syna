@@ -4,13 +4,14 @@ import asyncio
 import uuid
 from pathlib import Path
 
+import psycopg
 import pytest
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import UserSession
 from syna.config import get_settings
-from syna.db import SessionLocal
+from syna.db import SessionLocal, engine
 from syna.mcp import content as mcp_content
 from syna.pages import document
 from syna.pages.markdown import page_content_to_markdown
@@ -669,3 +670,36 @@ async def test_a_change_waiting_for_a_sign_out_is_refused(world: World, enabled:
                 )
             await restore_session.commit()
     assert (await world.editor.client.get(url)).json()["version"] == 1
+
+
+async def test_the_content_and_the_access_to_it_are_read_together(
+    world: World, enabled: None
+) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=10)
+    block = await make(world.editor, origin["id"])
+    address = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+    changed: list[bool] = []
+
+    def meanwhile(_conn, _cursor, statement: str, *_args: object) -> None:
+        # Right after the block is first read, its text is opened up and the page lowered.
+        if changed or "synced_blocks" not in statement:
+            return
+        changed.append(True)
+        with psycopg.connect(address) as other:
+            other.execute(
+                "UPDATE synced_blocks SET lines = '[\"Open to all\"]' WHERE id = %s",
+                (block["id"],),
+            )
+            other.execute("UPDATE pages SET level_rank = 0 WHERE id = %s", (origin["id"],))
+
+    event.listen(engine.sync_engine, "after_cursor_execute", meanwhile)
+    try:
+        response = await world.viewer.client.get(f"/synced-blocks/{block['id']}")
+    finally:
+        event.remove(engine.sync_engine, "after_cursor_execute", meanwhile)
+    assert changed
+    assert SECRET not in response.text
+    assert response.status_code == 404
+    assert (await world.viewer.client.get(f"/synced-blocks/{block['id']}")).json()["lines"] == [
+        "Open to all"
+    ]

@@ -75,18 +75,29 @@ def clean_lines(lines: list[str]) -> list[str]:
 async def find(
     session: AsyncSession, principal: Principal, block_id: uuid.UUID, *, lock: bool = False
 ) -> Found:
-    """The synced block, when the caller can read its original page and it is not trashed."""
+    """The synced block, when the caller can read its original page and it is not trashed.
+
+    The block and the access to its original are read by one statement, from one snapshot:
+    never content read before a change paired with access granted after it."""
     require_enabled()
-    statement = select(SyncedBlock).where(SyncedBlock.id == block_id)
+    statement = (
+        pages.visible_pages(principal)
+        .select_from(Page)
+        .add_columns(SyncedBlock)
+        .join(SyncedBlock, SyncedBlock.source_page_id == Page.id)
+        .where(SyncedBlock.id == block_id, Page.trashed_at.is_(None))
+        .execution_options(populate_existing=True)
+    )
     if lock:
-        statement = statement.with_for_update()
-    block = await session.scalar(statement.execution_options(populate_existing=True))
-    if block is None:
+        statement = statement.with_for_update(of=SyncedBlock)
+    row = (await session.execute(statement)).one_or_none()
+    if row is None:
         raise _not_found()
-    source = await pages.find_page(session, principal, block.source_page_id)
-    if source is None or source.page.trashed_at is not None:
-        raise _not_found()
-    return Found(block, source)
+    page: Page = row.Page
+    access = permissions.ProjectAccess(
+        principal.user_id, page.workspace_id, page.project_id, row.role, row.clearance_rank
+    )
+    return Found(row.SyncedBlock, pages.PageAccess(page, access, row.has_children, principal))
 
 
 def _editable(found: Found) -> None:
