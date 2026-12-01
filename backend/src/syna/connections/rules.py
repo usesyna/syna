@@ -19,7 +19,7 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import Row, func, select
+from sqlalchemy import Row, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
@@ -498,11 +498,14 @@ async def routed_items(
     session: AsyncSession, principal: Principal, connection_id: uuid.UUID
 ) -> list[Row[Any]]:
     """Where the latest items of the connection went when they were imported, and what
-    sent them there, for who manages it: only the items the caller can read, newest first."""
+    sent them there, for who manages it: only the items the caller can read, newest first.
+    Where an item was filed is told only when the caller can read that project too."""
     connection = await service.get_connection(session, principal, connection_id, manage=True)
+    filed = permissions.access_scope_cte(principal)
     rows = await session.execute(
         memory_access.readable_items(principal)
         .join(RoutedItem, RoutedItem.item_id == MemoryItem.id)
+        .outerjoin(filed, filed.c.project_id == RoutedItem.project_id)
         .with_only_columns(
             MemoryItem.id.label("item_id"),
             MemoryItem.item_type,
@@ -514,8 +517,10 @@ async def routed_items(
             MemoryItem.created_at,
             RoutedItem.via,
             RoutedItem.rule_id,
-            RoutedItem.workspace_id.label("filed_workspace_id"),
-            RoutedItem.project_id.label("filed_project_id"),
+            case((filed.c.project_id.is_not(None), RoutedItem.workspace_id)).label(
+                "filed_workspace_id"
+            ),
+            filed.c.project_id.label("filed_project_id"),
             maintain_column_froms=True,
         )
         .where(MemoryItem.connection_id == connection.id)

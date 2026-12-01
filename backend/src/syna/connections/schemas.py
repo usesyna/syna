@@ -663,7 +663,8 @@ class RoutedItemOut(BaseModel):
     filed_workspace_id: uuid.UUID | None = Field(
         description=(
             "Where the route filed it when it arrived; null when that is not known, for an "
-            "item logged before it was kept or whose workspace or project is gone."
+            "item logged before it was kept or whose workspace or project is gone, or when "
+            "the caller cannot read that project."
         )
     )
     filed_project_id: uuid.UUID | None

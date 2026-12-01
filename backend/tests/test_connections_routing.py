@@ -7,6 +7,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from httpx import Response
 from pydantic import ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
@@ -1307,20 +1308,28 @@ async def test_the_routing_log_says_where_an_item_was_filed_and_where_it_is_now(
     )
     await db.commit()
 
-    response = await world.owner.client.get(f"/connections/{connection_id}/routed-items")
+    url = f"/connections/{connection_id}/routed-items"
 
-    assert response.status_code == 200, response.text
-    log = {
-        row["title"]: (
-            row["filed_workspace_id"],
-            row["filed_project_id"],
-            row["workspace_id"],
-            row["project_id"],
-        )
-        for row in response.json()
-    }
-    assert log == {
+    def places(response: Response) -> dict[str, tuple[str | None, ...]]:
+        assert response.status_code == 200, response.text
+        return {
+            row["title"]: (
+                row["filed_workspace_id"],
+                row["filed_project_id"],
+                row["workspace_id"],
+                row["project_id"],
+            )
+            for row in response.json()
+        }
+
+    assert places(await world.owner.client.get(url)) == {
         "Item 1": (world.other, world.other_general, world.acme, world.general),
+        "Item 2": (None, None, world.acme, world.general),
+    }
+    # The admin manages the connection and reads Acme, not Other: item 1 is listed where it
+    # is now, without saying where it came from.
+    assert places(await world.admin.client.get(url)) == {
+        "Item 1": (None, None, world.acme, world.general),
         "Item 2": (None, None, world.acme, world.general),
     }
 
