@@ -1,15 +1,4 @@
-"""The address of a repository: which forms are accepted, and which servers may be reached.
-
-Only ``https://`` addresses are accepted. Everything else git understands (``file://``,
-local paths, ``git://``, ``http://``, ``ssh://``, scp-style ``host:path``, ``ext::`` and
-other remote helpers) is refused, as are addresses carrying a user name or a token.
-
-Before git runs, the server name is resolved and every address it resolves to must be public:
-loopback, private, link-local (cloud metadata), shared and reserved ranges are refused unless
-the operator lists the server, or its range, in ``SYNA_CONNECTOR_ALLOWED_HOSTS``. The
-addresses checked are then pinned for git (``http.curloptResolve``), so a second lookup cannot
-lead it elsewhere.
-"""
+"""Validate HTTPS and SSH clone addresses and resolve their permitted network destinations."""
 
 import asyncio
 import ipaddress
@@ -17,14 +6,14 @@ import os
 import re
 import socket
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from syna_connector_sdk import ConnectorError, InvalidConfigurationError
 from syna_connector_sdk.addresses import Network, is_public, parse_allowed
 
 ALLOWED_HOSTS_VARIABLE = "SYNA_CONNECTOR_ALLOWED_HOSTS"
 
-_FORBIDDEN_CHARACTERS = re.compile(r"[\x00-\x20\x7f\\]")
+_FORBIDDEN_CHARACTERS = re.compile(r"[\x00-\x20\x7f-\x9f\\]")
 _HOST_NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*")
 
 type Address = ipaddress.IPv4Address | ipaddress.IPv6Address
@@ -32,16 +21,20 @@ type Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 
 @dataclass(frozen=True)
 class RemoteUrl:
-    """A validated https address of a repository."""
+    """A validated clone address, retaining home-relative scp paths."""
 
     url: str
     host: str
     port: int
     path: str
+    is_ssh: bool = False
 
     @property
     def web_url(self) -> str:
         """The address of the repository's page: the clone address without ``.git``."""
+        if self.is_ssh:
+            host = f"[{self.host}]" if ":" in self.host else self.host
+            return f"https://{host}/{self.path.lstrip('/').removesuffix('.git')}"
         return self.url.removesuffix(".git")
 
     @property
@@ -51,44 +44,71 @@ class RemoteUrl:
 
 def parse_url(value: str) -> RemoteUrl:
     """Validate a clone address. Raises ``ValueError`` with a message for the admin."""
-    text = value.strip()
+    text = value.strip(" ")
     if not text:
-        raise ValueError("enter the HTTPS clone address of the repository")
+        raise ValueError("enter the HTTPS or SSH clone address of the repository")
     if len(text) > 2048:
         raise ValueError("the address is too long")
     if _FORBIDDEN_CHARACTERS.search(text):
         raise ValueError("the address must not contain spaces, backslashes or control characters")
     if text.startswith("-"):
         raise ValueError("the address must not start with '-'")
-    if not text.lower().startswith("https://"):
-        raise ValueError(
-            "the address must start with https:// (ssh, git://, http:// and local paths "
-            "are not supported)"
-        )
-    parts = urlsplit(text)
-    if "@" in parts.netloc:
-        raise ValueError(
-            "the address must not contain a user name or a token: remove the part before '@' "
-            "and save the credentials in the secrets of the connection"
-        )
     if "?" in text or "#" in text:
         raise ValueError("the address must not contain '?' or '#'")
-    host = parts.hostname or ""
-    try:
-        port = parts.port or 443
-    except ValueError:
-        raise ValueError("the port in the address is not valid") from None
-    if not (_HOST_NAME.fullmatch(host) or _ip(host) is not None):
+    scp = "://" not in text
+    if scp:
+        match = re.fullmatch(r"((?:[^@/:]+@)?(?:\[[^\]]+\]|[^@/:]+)):(.+)", text)
+        if not match or match[2].startswith(":") or re.match(r"^[A-Za-z]:", text):
+            raise ValueError("enter an HTTPS or SSH clone address")
+        authority, path = match.groups()
+        scheme = "ssh"
+    else:
+        parts = urlsplit(text)
+        scheme, authority, path = parts.scheme, parts.netloc, parts.path
+        if scheme not in ("https", "ssh"):
+            raise ValueError("enter an HTTPS or SSH clone address")
+
+    ssh = scheme == "ssh"
+    user = "git"
+    if "@" in authority:
+        if not ssh:
+            raise ValueError(
+                "the address must not contain a user name or a token: remove the part before '@' "
+                "and save the credentials in the secrets of the connection"
+            )
+        user, authority = authority.split("@", 1)
+        if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", user):
+            raise ValueError("the SSH user name is not valid")
+    endpoint = re.fullmatch(r"(\[[0-9a-fA-F:.]+\]|[a-zA-Z0-9.-]+)(?::([0-9]+))?", authority)
+    if not endpoint:
+        raise ValueError("the server name or port in the address is not valid")
+    name, port_text = endpoint.groups()
+    host = name.strip("[]").lower()
+    if name.startswith("["):
+        if not isinstance(_ip(host), ipaddress.IPv6Address):
+            raise ValueError("the IPv6 address is not valid")
+    elif not _HOST_NAME.fullmatch(host):
         raise ValueError("the server name in the address is not valid")
-    path = parts.path.rstrip("/")
-    if not path:
+    default_port = 22 if ssh else 443
+    port = int(port_text) if port_text else default_port
+    if not 1 <= port <= 65535:
+        raise ValueError("the port in the address is not valid")
+    path = path.rstrip("/")
+    if not path or (scp and path.startswith("-")):
         raise ValueError("the address must include the path of the repository")
-    if any(segment in (".", "..") for segment in path.split("/")):
+    # Git decodes SSH URL paths before quoting them for the remote shell. Scp paths are literal.
+    checked_path = unquote(path) if ssh and not scp else path
+    if re.search(r"[\x00-\x1f\x7f-\x9f\\]", checked_path):
+        raise ValueError("the path must not contain backslashes or control characters")
+    if any(segment in (".", "..") for segment in checked_path.split("/")):
         raise ValueError("the path of the address must not contain '.' or '..' segments")
-    netloc = f"[{host}]" if ":" in host else host
-    if port != 443:
+    netloc = name.lower()
+    if port != default_port:
         netloc = f"{netloc}:{port}"
-    return RemoteUrl(url=f"https://{netloc}{path}", host=host, port=port, path=path)
+    if ssh:
+        netloc = f"{user}@{netloc}"
+    url = f"{netloc}:{path}" if scp else f"{scheme}://{netloc}{path}"
+    return RemoteUrl(url=url, host=host, port=port, path=path, is_ssh=ssh)
 
 
 async def _getaddrinfo(host: str, port: int) -> list[str]:

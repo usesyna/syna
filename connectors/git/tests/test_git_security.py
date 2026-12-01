@@ -33,8 +33,24 @@ REJECTED = [
     "./handbook",
     "ext::sh -c touch% /tmp/pwned",
     "fd::17",
-    "ssh://git@git.example.com/acme/handbook.git",
-    "git@git.example.com:acme/handbook.git",
+    "ext::helper",
+    "C:/repo.git",
+    "dir/repo:name",
+    "ssh://-oProxyCommand=x/repo",
+    "-user@host:repo",
+    "ssh://-user@host/repo",
+    "ssh://user:password@host/repo",
+    "ssh://foo@bar@host/repo",
+    "ssh://host:0/repo",
+    "ssh://host:99999/repo",
+    "ssh://[::1]extra/repo",
+    "git@host:",
+    "git@host:-option",
+    "git@host:a/../repo",
+    "git@host:repo\n",
+    "ssh://host%0aevil/repo",
+    "ssh://host/repo%00extra",
+    "ssh://host/team/%2e%2e/repo",
     "-uhttps://git.example.com/acme/handbook.git",
     "--upload-pack=touch /tmp/pwned",
     "https://user:password@git.example.com/acme/handbook.git",
@@ -230,6 +246,7 @@ async def test_production_git_runs_https_only_and_pinned(monkeypatch: pytest.Mon
         "protocol.https.allow=always"
     ]
     assert "http.followRedirects=false" in options
+    assert "GIT_SSH_COMMAND" not in env
     assert env["GIT_ALLOW_PROTOCOL"] == "https"
     assert argv[-4:] == ["--", url, "HEAD", "refs/heads/*"]
 

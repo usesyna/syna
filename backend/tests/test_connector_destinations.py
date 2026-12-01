@@ -24,7 +24,7 @@ ADDRESSES = [
     "2001:0:4136:e378:8000:63bf:f5eb:fffa",
 ]
 ALLOWLISTS = ["", "10.20.0.0/16", "git.internal", "Git.Internal.", "64:ff9b::/96"]
-# Plain http is a separate rule: the Git connector accepts https addresses only.
+# The HTTPS and SSH Git transports share this destination guard.
 
 
 @pytest.mark.parametrize("allowed", ALLOWLISTS)

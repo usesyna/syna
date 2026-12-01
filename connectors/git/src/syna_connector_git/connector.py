@@ -89,6 +89,7 @@ from .git import (
     RepositoryCache,
 )
 from .remote import RemoteUrl, parse_url, pin, resolve
+from .ssh import SshTransport
 from .version import __version__
 from .webhook import authentic, delivery_id, is_ping, pushed_branches
 
@@ -111,7 +112,7 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
         name="Git repository",
         description=(
             "Imports the documentation, and chosen source code, of any Git repository "
-            "reachable over HTTPS."
+            "reachable over HTTPS or SSH."
         ),
         version=__version__,
         config_model=GitConfig,
@@ -133,24 +134,37 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
 
     async def check(self, ctx: GitContext) -> CheckResult:
         with await self._git(ctx) as git:
-            refs = await git.ls_remote()
+            try:
+                refs = await git.ls_remote()
+            except ConnectorError as error:
+                if not git.host_fingerprint or git.host_fingerprint in error.message:
+                    raise
+                return CheckResult.failure(
+                    f"{error.message} SSH host key fingerprint: {git.host_fingerprint}.",
+                    fix=error.fix,
+                )
+        fingerprint = (
+            f" SSH host key fingerprint: {git.host_fingerprint}." if git.host_fingerprint else ""
+        )
         wanted = ctx.config.branch
         if not refs.heads:
             return CheckResult.failure(
-                "The repository is empty: it has no branch yet.",
+                f"The repository is empty: it has no branch yet.{fingerprint}",
                 fix="Push a first commit to the repository, then check again.",
             )
         if wanted and wanted not in refs.heads:
             default = f" ({refs.default})" if refs.default else ""
             return CheckResult.failure(
-                f"The branch {wanted} does not exist in the repository.",
+                f"The branch {wanted} does not exist in the repository.{fingerprint}",
                 fix=(
                     f"Choose an existing branch, or leave it empty to use the default one{default}."
                 ),
             )
         branch, _ = _branch_head(refs, wanted)
         which = "" if wanted else ", the default branch of the repository,"
-        return CheckResult.success(f"Connected. The branch {branch}{which} can be read.")
+        return CheckResult.success(
+            f"Connected. The branch {branch}{which} can be read.{fingerprint}"
+        )
 
     async def discover(self, ctx: GitContext) -> list[Resource]:
         with await self._git(ctx) as git:
@@ -373,7 +387,22 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
         if local is not None:
             location, pins, protocols = local, [], ("file", "http", "https")
         else:
-            address_pin = pin(remote, await resolve(remote))
+            addresses = await resolve(remote)
+            if remote.is_ssh:
+                key = ctx.secrets.ssh_private_key
+                if not key or not key.get_secret_value().strip():
+                    raise InvalidConfigurationError(
+                        "SSH requires a deploy key.",
+                        fix="Save a read-only SSH deploy key without a passphrase in the secrets.",
+                    )
+                if not ctx.connection_id:
+                    raise ConnectorError("SSH host verification requires a connection ID.")
+                return Git(
+                    remote.url,
+                    ssh=SshTransport(remote, addresses[0], key, ctx.connection_id),
+                    logger=ctx.logger,
+                )
+            address_pin = pin(remote, addresses)
             location, pins, protocols = remote.url, [address_pin] if address_pin else [], ("https",)
         return Git(
             location,

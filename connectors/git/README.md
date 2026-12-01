@@ -1,6 +1,6 @@
 # Syna Git repository connector
 
-Imports the documentation, and the source code you choose, of one branch of a Git repository, and keeps it up to date. It works with any Git host reachable over HTTPS: GitLab, Bitbucket, Gitea, Forgejo, Azure DevOps, a self-hosted server, and GitHub too. Public repositories need no credentials.
+Imports the documentation, and the source code you choose, of one branch of a Git repository, and keeps it up to date. It works with any Git host reachable over HTTPS or SSH: GitLab, Bitbucket, Gitea, Forgejo, Azure DevOps, a self-hosted server, and GitHub too. Public repositories can be read anonymously over HTTPS.
 
 It reads files only. To import issues, pull requests and their conversations from GitHub, use the GitHub connector; both can be connected to the same repository.
 
@@ -46,7 +46,7 @@ Renaming or moving a file removes the old item and creates a new one. Symbolic l
 
 | Setting               | Default            | Meaning                                                                                       |
 | --------------------- | ------------------ | --------------------------------------------------------------------------------------------- |
-| Repository address    | (required)         | The HTTPS clone address, for example `https://gitlab.com/acme/handbook.git`. No user name or token in it. |
+| Repository address    | (required)         | The HTTPS or SSH clone address, such as `https://host/owner/repo.git`, `ssh://git@host/owner/repo.git` or `git@host:owner/repo.git`. Keep HTTPS credentials in the connection secrets. |
 | Branch                | empty              | Empty follows the default branch of the repository. The setup lists the branches to choose from. |
 | Documentation         | on                 | Import the documentation files above.                                                         |
 | Source code           | off                | Also import the files matching the code paths.                                                |
@@ -76,7 +76,7 @@ Changing any setting is safe: the next sync imports again what remains in scope 
 
 ## Credentials
 
-Leave both fields empty for a public repository. For a private one, create a token that can only read the code of the repository and save it as **Token or password**. **User name** can stay empty unless the host needs a specific one (the connector then sends `git`, which hosts that ignore the user name accept).
+For HTTPS, leave both credential fields empty for a public repository. For a private one, create a token that can only read the code of the repository and save it as **Token or password**. **User name** can stay empty unless the host needs a specific one (the connector then sends `git`, which hosts that ignore the user name accept).
 
 | Host                    | Token                                                                                                   | User name                       |
 | ----------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------- |
@@ -89,6 +89,12 @@ Leave both fields empty for a public repository. For a private one, create a tok
 | Gitea, Forgejo          | Access token with the `read:repository` scope.                                                           | your user name                  |
 | Azure DevOps            | Personal access token with the Code (Read) scope, for the organization of the repository.                | empty                           |
 | Other servers           | Whatever the server accepts for Git over HTTPS with basic authentication.                                | as the server requires          |
+
+## SSH deploy keys
+
+Register a read-only deploy key on the repository and paste its complete private key into **SSH deploy key**. Use a key without a passphrase. The SSH user defaults to `git`. Use `ssh://git@host:2222/owner/repo.git` for a custom port. In scp syntax, `host:owner/repo.git` keeps the path relative to the SSH user's home directory.
+
+Syna trusts the server host key on first use and saves it for this connection, host and port. Compare the SHA256 fingerprint in the connection check with one supplied independently by the Git server administrator. Later checks and syncs reject a changed key and show the saved and received fingerprints. After verifying a legitimate rotation, recreate the connection and verify the fingerprint during setup.
 
 ## Real-time updates
 
@@ -109,7 +115,7 @@ On a push, the connector compares the new head of the branch with the commit of 
 
 ## How a sync works
 
-Each sync asks the server for the head of the branch. If it has not moved since the last sync and the settings are the same, nothing is downloaded. Otherwise only the last commit of the branch is downloaded (a shallow, single-branch fetch) into a bare repository kept in the cache folder, the list of files is compared with what the previous sync imported, and only new, changed and removed files are sent to Syna. Progress is saved every 50 files, so an interrupted sync resumes where it stopped. Force-pushed or rewritten history needs nothing special: the comparison is between file versions, not commits. A missing or damaged cache is downloaded again.
+Each sync asks the server for the head of the branch. If it has not moved since the last sync and the settings are the same, nothing is downloaded. Otherwise only the last commit of the branch is downloaded (a shallow, single-branch fetch) into a bare repository kept in the cache folder, the list of files is compared with what the previous sync imported, and only new, changed and removed files are sent to Syna. Progress is saved every 50 files, so an interrupted sync resumes where it stopped. Force-pushed or rewritten history needs nothing special: the comparison is between file versions, not commits. Syna downloads a missing or damaged bare repository again.
 
 ## Security model
 
@@ -117,22 +123,20 @@ The repository is untrusted: its content is data, and nothing in it is ever exec
 
 - **No checkout.** Files are never written to disk as files. The connector runs only `git ls-remote`, `init --bare`, a shallow `fetch --no-recurse-submodules`, `ls-tree`, `cat-file --batch`, `rev-parse` and `update-ref`, and reads contents from the object database as they are stored. Hooks, symbolic links, `.gitattributes` filters, submodules and Git LFS have nothing to act on.
 - **No foreign configuration.** System and user Git configuration are ignored, `HOME` is an empty private folder (so no `.gitconfig` or `.netrc` is read), the repository template is empty and hooks point to `/dev/null`. No remote is configured: the address is passed on each command line, so nothing about it is stored.
-- **HTTPS only.** Addresses must start with `https://`. `http://`, `git://`, `ssh://`, scp-style `host:path`, `file://`, local paths, `ext::` and other remote helpers, addresses starting with `-`, and addresses carrying a user name or a token are refused. Git itself is limited to the https transport (`protocol.allow=never`, `GIT_ALLOW_PROTOCOL=https`), redirects are not followed, certificates are verified, arguments are passed as a list with `--` before the address, and branch names are checked before being used.
+- **Transport.** Each connection enables only its configured Git transport. HTTPS verifies certificates and refuses redirects and embedded credentials. SSH connects directly to a checked IP with the host key bound to the configured host name and port. It disables password prompts, SSH agents, forwarding and user configuration. Local paths, remote helpers and other protocols are refused.
 - **Private networks.** Before git runs, the server name is resolved and every address must be public: loopback, private, link-local (including cloud metadata), shared and reserved ranges are refused. The checked addresses are pinned for git, so a second lookup cannot lead it elsewhere. Git never uses a proxy from the environment (`HTTPS_PROXY` and the like are not passed, and `http.proxy` is set empty), because a proxy would look the name up again on its own.
-- **Credentials.** They reach git through a small askpass script reading two files in a private folder that is removed when the operation ends. They never appear on a command line, in the process list, in the environment, in the cached repository, in logs or in error messages (error output is scrubbed).
+- **Credentials.** HTTPS uses askpass. SSH reads the deploy key from a mode-0600 file. Both use a private folder removed when the operation ends. They never appear on a command line, in the process list, in the environment, in the cached repository, in logs or in error messages (error output is scrubbed).
 - **Limits.** Every git command has a timeout (one minute to list branches, fifteen minutes to download, two minutes for local reads) and is killed with its helpers when it runs out; a transfer slower than 1 KB/s for a minute is stopped. The download is watched while it happens and stopped as soon as it exceeds the download limit. The number of files, their size and the size of the file listing are bounded.
-
-SSH is not supported. Safe SSH would need a known-hosts entry entered by the admin, a key written to disk for each command and the SSH client in the image; every host listed above offers read-only tokens over HTTPS instead.
 
 ## For the operator
 
-The `git` program must be installed where Syna runs; the official image includes it.
+Install `git` and `openssh-client` wherever the API and worker run. The official backend image includes both.
 
 | Variable                        | Default                                   | Meaning                                                                                       |
 | ------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `SYNA_CONNECTOR_ALLOWED_HOSTS`  | empty                                     | Comma-separated server names and address ranges that connections may reach even though they are private, for a Git server on the company network: `git.internal,10.20.0.0/16`. A name allows that server whatever it resolves to; a range allows the addresses in it. |
-| `SYNA_CONNECTOR_CACHE_DIR`      | `syna-connectors` in the temporary folder | Where the cached repositories are kept, one folder per address and branch. It must belong to the user running Syna; deleting it only costs a new download. The official image uses `/var/cache/syna/connectors`. |
-| `SYNA_CONNECTOR_GIT_PROXY`      | empty                                     | Proxy for git, for example `http://proxy.internal:3128`. Empty means git connects directly; `HTTPS_PROXY` is ignored. With a proxy, the addresses checked by Syna no longer bind the connection: the proxy resolves the server name itself and becomes responsible for refusing private and internal destinations. |
+| `SYNA_CONNECTOR_CACHE_DIR`      | `syna-connectors` in the temporary folder | Stores cached repositories and per-connection SSH host key records (`ssh-*`). Use a persistent directory owned by the Syna user and shared by the API and all workers. Preserve the host records in backups. Losing them resets trust on first use. Production Compose mounts a shared volume at `/var/cache/syna/connectors`. |
+| `SYNA_CONNECTOR_GIT_PROXY`      | empty                                     | Proxy for Git over HTTPS, for example `http://proxy.internal:3128`. Empty means git connects directly; `HTTPS_PROXY` is ignored. With a proxy, the addresses checked by Syna no longer bind the connection: the proxy resolves the server name itself and becomes responsible for refusing private and internal destinations. |
 | `SSL_CERT_FILE`, `SSL_CERT_DIR`, `GIT_SSL_CAINFO` | empty                   | Passed to git, for a server whose certificate comes from a private authority.                 |
 
 ## Tests

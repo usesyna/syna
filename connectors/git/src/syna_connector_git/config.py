@@ -94,13 +94,17 @@ _BRANCH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/+-]*")
 
 class GitConfig(BaseModel):
     url: str = Field(
-        title="Repository address",
+        title="Repository address (HTTPS or SSH)",
         description=(
-            "The HTTPS clone address of the repository, as shown by the Git host under "
-            "Clone, for example https://gitlab.com/acme/handbook.git. Do not include a user "
-            "name or a token: save them in the secrets."
+            "Use https://host/owner/repo.git, ssh://git@host/owner/repo.git or "
+            "git@host:owner/repo.git. Keep HTTPS credentials in the connection secrets. "
+            "SSH needs a deploy key secret and trusts the server host key on first use."
         ),
-        examples=["https://gitlab.com/acme/handbook.git"],
+        examples=[
+            "https://host/owner/repo.git",
+            "ssh://git@host/owner/repo.git",
+            "git@host:owner/repo.git",
+        ],
     )
     branch: str = Field(
         default="",
@@ -249,6 +253,14 @@ class GitSecrets(BaseModel):
         description=(
             "An access token with read access to the repository code. Leave empty for a "
             "public repository."
+        ),
+    )
+    ssh_private_key: SecretStr | None = Field(
+        default=None,
+        title="SSH deploy key",
+        description=(
+            "Paste the complete multiline private key, including its BEGIN and END lines. "
+            "Use a read-only deploy key without a passphrase."
         ),
     )
     webhook_secret: SecretStr | None = Field(

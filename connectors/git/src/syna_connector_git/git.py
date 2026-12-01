@@ -10,10 +10,10 @@ What runs and what does not:
   object database as they are stored.
 - No configuration but ours: system and global files are ignored, ``HOME`` is an empty
   private folder (no ``.gitconfig``, no ``.netrc``), templates come from an empty folder and
-  hooks point to ``/dev/null``. Only the https transport is allowed, redirects are not
+  hooks point to ``/dev/null``. Only the configured transport is allowed, redirects are not
   followed, submodules are never fetched, background maintenance is off.
 - Arguments are passed as a list, never through a shell, with ``--`` before the address.
-- Credentials reach git through an askpass script reading two files of a private folder
+- HTTPS credentials and the SSH deploy key are read from files in a private folder
   removed when the operation ends: never on the command line, in the environment, in the
   repository configuration or in a log. Error output is scrubbed before it is shown.
 - Every command has a timeout; the process group is killed when it runs out. A fetch is
@@ -35,7 +35,7 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from syna_connector_sdk import (
     AuthenticationError,
@@ -46,6 +46,9 @@ from syna_connector_sdk import (
 )
 
 from .files import TreeEntry
+
+if TYPE_CHECKING:
+    from .ssh import SshTransport
 
 CACHE_VARIABLE = "SYNA_CONNECTOR_CACHE_DIR"
 #: The one proxy git may use. A proxy resolves server names itself, outside the pinned
@@ -123,6 +126,7 @@ class Git:
         location: str,
         *,
         credentials: Credentials | None = None,
+        ssh: "SshTransport | None" = None,
         pins: Sequence[str] = (),
         protocols: Sequence[str] = ("https",),
         logger: logging.Logger | logging.LoggerAdapter | None = None,
@@ -130,9 +134,14 @@ class Git:
         self.location = location
         self._credentials = credentials
         self._pins = tuple(pins)
-        self._protocols = tuple(protocols)
+        self._ssh = ssh
+        self._protocols = ("ssh",) if ssh else tuple(protocols)
         self._logger = logger or logging.getLogger(__name__)
         self._scratch: Path | None = None
+
+    @property
+    def host_fingerprint(self) -> str | None:
+        return self._ssh.fingerprint if self._ssh else None
 
     def __enter__(self) -> "Git":
         scratch = Path(tempfile.mkdtemp(prefix="syna-git-"))  # mode 0700
@@ -164,7 +173,7 @@ class Git:
     async def ls_remote(self, time_limit: float | None = None) -> RemoteRefs:
         """The branches of the remote and its default branch, without downloading anything."""
         try:
-            output = await self._run(
+            output = await self._run_remote(
                 ["ls-remote", "--symref", "--", self.location, "HEAD", "refs/heads/*"],
                 time_limit=time_limit or LS_REMOTE_TIMEOUT,
             )
@@ -190,7 +199,7 @@ class Git:
             return pack_size(repo) - before > max_bytes
 
         try:
-            await self._run(
+            await self._run_remote(
                 [
                     "fetch",
                     "--depth=1",
@@ -296,6 +305,20 @@ class Git:
 
     # --- Running git ---------------------------------------------------------
 
+    async def _run_remote(
+        self,
+        args: list[str],
+        *,
+        time_limit: float,
+        repo: Path | None = None,
+        watch: Callable[[], bool] | None = None,
+    ) -> bytes:
+        verification = (
+            self._ssh.verify(self._scratch_path()) if self._ssh else contextlib.nullcontext()
+        )
+        async with verification:
+            return await self._run(args, time_limit=time_limit, repo=repo, watch=watch)
+
     async def _run(
         self,
         args: list[str],
@@ -340,7 +363,8 @@ class Git:
                 fix="Connect a smaller repository.",
             )
         if code != 0:
-            raise _Failed(errors.decode("utf-8", errors="replace"))
+            detail = errors.decode("utf-8", errors="replace")
+            raise _Failed(self._scrub(detail) if self._ssh else detail)
         return output
 
     def _options(self) -> list[str]:
@@ -388,7 +412,10 @@ class Git:
             GIT_LFS_SKIP_SMUDGE="1",
             GIT_CEILING_DIRECTORIES=str(scratch.parent),
         )
-        if proxy := os.environ.get(PROXY_VARIABLE):
+        if self._ssh:
+            env["GIT_SSH_COMMAND"] = self._ssh.command(scratch)
+            env["GIT_SSH_VARIANT"] = "ssh"
+        elif proxy := os.environ.get(PROXY_VARIABLE):
             env["HTTPS_PROXY"] = proxy
         if repo is not None:
             env["GIT_DIR"] = str(repo)
@@ -410,6 +437,10 @@ class Git:
             for secret in (self._credentials.password, self._credentials.username):
                 if secret:
                     text = text.replace(secret, "***")
+        if self._ssh:
+            for line in self._ssh.private_key.get_secret_value().splitlines():
+                if line:
+                    text = text.replace(line, "***")
         text = re.sub(r"(https?://)[^/@\s]*@", r"\1***@", text)
         text = re.sub(r"(?i)(authorization:\s*)\S.*", r"\1***", text)
         return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text)
@@ -425,6 +456,15 @@ class Git:
     def _remote_error(self, errors: str, branch: str | None = None) -> ConnectorError | None:
         """The error to show for a failed remote operation, or None when it is not recognized."""
         text = errors.lower()
+        if self._ssh:
+            if changed := self._ssh.changed_key(errors):
+                return changed
+            if "permission denied" in text or "load key " in text:
+                return AuthenticationError(
+                    "The Git server could not authenticate the SSH deploy key.",
+                    fix="Save a private key without a passphrase and grant its public key "
+                    "read access to the repository.",
+                )
         if branch is not None and "couldn't find remote ref" in text:
             return InvalidConfigurationError(
                 f"The branch {branch} does not exist in the repository.",
@@ -481,8 +521,8 @@ class Git:
                 "No repository was found at this address. A private repository can look "
                 "missing until valid credentials are given.",
                 fix=(
-                    "Copy the HTTPS clone address from the page of the repository, and check "
-                    "the credentials if it is private."
+                    f"Copy the {'SSH' if self._ssh else 'HTTPS'} clone address from the repository "
+                    "page, and check the credentials if it is private."
                 ),
             )
         if "could not resolve host" in text:
@@ -624,8 +664,8 @@ def cache_root() -> Path:
     return Path(configured) if configured else Path(tempfile.gettempdir()) / "syna-connectors"
 
 
-class RepositoryCache:
-    """A bare repository kept between runs, only to download less. Losing it costs a fetch."""
+class CacheEntry:
+    """A path in the private connector cache with a lock shared across processes."""
 
     def __init__(self, key: str) -> None:
         self.root = cache_root()
@@ -634,7 +674,7 @@ class RepositoryCache:
 
     @contextlib.asynccontextmanager
     async def locked(self, time_limit: float) -> AsyncIterator[None]:
-        """Hold the folder for this run; another run of the same repository waits."""
+        """Hold this entry for the operation while other users of the entry wait."""
         _private_folder(self.root)
         descriptor = os.open(self._lock, os.O_RDWR | os.O_CREAT, 0o600)
         try:
@@ -656,6 +696,10 @@ class RepositoryCache:
                 fcntl.flock(descriptor, fcntl.LOCK_UN)
         finally:
             os.close(descriptor)
+
+
+class RepositoryCache(CacheEntry):
+    """A bare repository kept between runs, only to download less. Losing it costs a fetch."""
 
     def wipe(self) -> None:
         shutil.rmtree(self.path, ignore_errors=True)

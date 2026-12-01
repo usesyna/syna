@@ -22,6 +22,7 @@ def test_manifest_describes_the_setup_form():
     assert set(described["secrets_schema"]["properties"]) == {
         "username",
         "password_or_token",
+        "ssh_private_key",
         "webhook_secret",
     }
     assert GitConnector.actions() == ()
