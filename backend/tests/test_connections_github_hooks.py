@@ -224,7 +224,9 @@ async def test_a_push_reaches_github_enterprise_only_where_the_operator_allows(
     assert await items_of(db, connection["id"]) == {}
 
     monkeypatch.setattr(get_settings(), "connector_allowed_hosts", ["10.20.0.0/16"])
-    allowed = await deliver(anonymous, connection, "push", push, "d-2")
+    # Another push: the same signed body again would be a replay.
+    again = {**push, "pusher": {"name": "octo"}}
+    allowed = await deliver(anonymous, connection, "push", again, "d-2")
     assert allowed.status_code == 202, allowed.text
     await apply_pending(db)
     assert set(await items_of(db, connection["id"])) == {f"{REPO_ID}:file:README.md"}
