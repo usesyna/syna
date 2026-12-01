@@ -819,7 +819,8 @@
     "removeClause": "Remove condition",
     "catchAll": "No condition: it takes everything that reaches it.",
     "private": "Only the owner reads what it files",
-    "privateHelp": "Turn it off to share what it files with everyone who can read the project at this level."
+    "privateHelp": "Turn it off to share what it files with everyone who can read the project at this level.",
+    "examples": "Among what it would take"
   },
   "unrouted": {
     "title": "To sort",

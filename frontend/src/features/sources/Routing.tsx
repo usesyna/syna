@@ -543,6 +543,18 @@ function RuleComposer({
           {rule ? t('routing.save') : t('routing.add')}
         </Button>
       </div>
+      {conditions && preview.data?.examples.length ? (
+        <div className="grid gap-1">
+          <p className="text-xs font-semibold text-fg-subtle">{t('routing.examples')}</p>
+          <ul className="grid gap-0.5 text-sm">
+            {preview.data.examples.map((title, index) => (
+              <li key={index} className="truncate">
+                {title}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {workspaceId !== connection.workspace_id ? (
         <p className="text-xs text-fg-subtle">{t('routing.otherWorkspace')}</p>
       ) : null}

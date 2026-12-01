@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { api, unwrap } from '@/api/client'
@@ -413,6 +413,8 @@ export function useRoutingPreview(
       ),
     enabled,
     staleTime: 30_000,
+    // Keeps the last answer on screen while the conditions are typed.
+    placeholderData: keepPreviousData,
   })
 }
 
