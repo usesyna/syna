@@ -193,9 +193,11 @@ async def test_a_guide_reaches_only_who_reaches_the_project(api: Api, world: Wor
     async with connect(
         await token(api, world.owner, workspace_id=world.acme, project_ids=[world.secret])
     ) as client:
-        guides = await ok(client, "get_agent_guide")
-        assert guides.data["project_guide"] is None
-        assert len(guides.raw.content) == 1
+        refused = await call(client, "get_agent_guide", project_id=world.general)
+        assert refused.is_error
+        assert refused.error["code"] == "project.not_found"
+        assert PROJECT_GUIDE not in refused.dump()
+        assert "zanzibar" not in refused.text
 
 
 async def test_a_guide_is_not_searchable(api: Api, world: World) -> None:
