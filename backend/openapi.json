@@ -15837,7 +15837,7 @@
           },
           "mentions": {
             "items": {
-              "$ref": "#/components/schemas/NotificationItem"
+              "$ref": "#/components/schemas/HomeNotification"
             },
             "title": "Mentions",
             "type": "array"
@@ -15852,7 +15852,7 @@
           "replies": {
             "description": "The newest unread direct message or reply to the caller in each conversation or page, newest first.",
             "items": {
-              "$ref": "#/components/schemas/NotificationItem"
+              "$ref": "#/components/schemas/HomeNotification"
             },
             "title": "Replies",
             "type": "array"
@@ -15883,6 +15883,133 @@
           "sources"
         ],
         "title": "HomeFeed",
+        "type": "object"
+      },
+      "HomeNotification": {
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The start of the message or comment.",
+            "title": "Excerpt"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`mention`, `direct_message`, `thread_reply`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where the web app opens it, from its root.",
+            "title": "Path",
+            "type": "string"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of the place as the caller may see it now (`#channel`, a page title); null for a direct conversation.",
+            "title": "Place"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project of the page, fact or channel it happened in, which the caller can read; null for a direct or group conversation.",
+            "title": "Project Id"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "source": {
+            "$ref": "#/components/schemas/RefOut",
+            "description": "Where it happened: a conversation, a page, ..."
+          },
+          "target": {
+            "$ref": "#/components/schemas/RefOut",
+            "description": "What it is about: a message, a comment, ..."
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "kind",
+          "actor_id",
+          "source",
+          "target",
+          "thread_id",
+          "place",
+          "excerpt",
+          "path",
+          "created_at",
+          "read_at",
+          "project_id"
+        ],
+        "title": "HomeNotification",
         "type": "object"
       },
       "HomePageItem": {
@@ -62424,19 +62551,9 @@
     },
     "/api/v1/me/home/briefing/summary": {
       "get": {
-        "description": "Today's summary of the briefing if a model wrote it, otherwise whether one can.\n\nToday and what is due are read in `time_zone`, the reader's. `snoozed`: the items the\nreader put off until a later day, which no sentence shown cites. Never calls a model.\nEach sentence is shown only while the caller can read every item it cites. `off` when\nthe caller turned the briefing off.",
+        "description": "Today's summary of the briefing if a model wrote it, otherwise whether one can.\n\nToday and what is due are read in the time zone of the caller's notification settings.\n`snoozed`: the items the reader put off until a later day, which no sentence shown\ncites. Never calls a model. Each sentence is shown only while the caller can read every\nitem it cites. `off` when the caller turned the briefing off.",
         "operationId": "get_briefing_summary",
         "parameters": [
-          {
-            "in": "query",
-            "name": "time_zone",
-            "required": false,
-            "schema": {
-              "default": "UTC",
-              "title": "Time Zone",
-              "type": "string"
-            }
-          },
           {
             "in": "query",
             "name": "language",
@@ -62518,19 +62635,9 @@
         ]
       },
       "post": {
-        "description": "Write today's summary of the briefing, once a day per language: a later call reads\nthe one already written. Today and what is due are read in `time_zone`, the reader's;\nthe items in `snoozed` are not sent to a model.\n`failed` when no model answered with a usable sentence; nothing is kept then. `off`,\nwithout calling a model, when the caller turned the briefing off.",
+        "description": "Write today's summary of the briefing, once a day per language: a later call reads\nthe one already written. Today and what is due are read in the time zone of the\ncaller's notification settings; the items in `snoozed` are not sent to a model.\n`failed` when no model answered with a usable sentence; nothing is kept then. `off`,\nwithout calling a model, when the caller turned the briefing off.",
         "operationId": "write_briefing_summary",
         "parameters": [
-          {
-            "in": "query",
-            "name": "time_zone",
-            "required": false,
-            "schema": {
-              "default": "UTC",
-              "title": "Time Zone",
-              "type": "string"
-            }
-          },
           {
             "in": "query",
             "name": "language",
@@ -68047,7 +68154,7 @@
     },
     "/api/v1/notifications/settings": {
       "get": {
-        "description": "The caller's settings. An access token sees only the projects it reaches among those\nthe briefing leaves out.",
+        "description": "The caller's settings. Among the projects the briefing leaves out, only those the\ncaller reaches now are listed.",
         "operationId": "get_notification_settings",
         "responses": {
           "200": {
@@ -68085,7 +68192,7 @@
         ]
       },
       "patch": {
-        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices,\n`paused_until` who is interrupted, and `briefing_hidden_projects` spans every workspace:\na browser session only (403 `auth.session_required` for an access token). An access\ntoken sees only the projects it reaches among those the briefing leaves out. A change of\n`paused_until` is shown to the people who see the caller (`status.changed`) and counts\ntowards the changes of status (429 `status.rate_limited`).",
+        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices,\n`paused_until` who is interrupted, and `briefing_hidden_projects` spans every workspace:\na browser session only (403 `auth.session_required` for an access token). Among the\nprojects the briefing leaves out, only those the caller reaches now are listed. A change of\n`paused_until` is shown to the people who see the caller (`status.changed`) and counts\ntowards the changes of status (429 `status.rate_limited`).",
         "operationId": "update_notification_settings",
         "requestBody": {
           "content": {

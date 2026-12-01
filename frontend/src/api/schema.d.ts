@@ -4782,18 +4782,18 @@ export interface paths {
      * Get Briefing Summary
      * @description Today's summary of the briefing if a model wrote it, otherwise whether one can.
      *
-     *     Today and what is due are read in `time_zone`, the reader's. `snoozed`: the items the
-     *     reader put off until a later day, which no sentence shown cites. Never calls a model.
-     *     Each sentence is shown only while the caller can read every item it cites. `off` when
-     *     the caller turned the briefing off.
+     *     Today and what is due are read in the time zone of the caller's notification settings.
+     *     `snoozed`: the items the reader put off until a later day, which no sentence shown
+     *     cites. Never calls a model. Each sentence is shown only while the caller can read every
+     *     item it cites. `off` when the caller turned the briefing off.
      */
     get: operations['get_briefing_summary']
     put?: never
     /**
      * Write Briefing Summary
      * @description Write today's summary of the briefing, once a day per language: a later call reads
-     *     the one already written. Today and what is due are read in `time_zone`, the reader's;
-     *     the items in `snoozed` are not sent to a model.
+     *     the one already written. Today and what is due are read in the time zone of the
+     *     caller's notification settings; the items in `snoozed` are not sent to a model.
      *     `failed` when no model answered with a usable sentence; nothing is kept then. `off`,
      *     without calling a model, when the caller turned the briefing off.
      */
@@ -5785,8 +5785,8 @@ export interface paths {
     }
     /**
      * Get Notification Settings
-     * @description The caller's settings. An access token sees only the projects it reaches among those
-     *     the briefing leaves out.
+     * @description The caller's settings. Among the projects the briefing leaves out, only those the
+     *     caller reaches now are listed.
      */
     get: operations['get_notification_settings']
     put?: never
@@ -5800,8 +5800,8 @@ export interface paths {
      *
      *     `push_enabled` and `message_text` decide what leaves the server towards devices,
      *     `paused_until` who is interrupted, and `briefing_hidden_projects` spans every workspace:
-     *     a browser session only (403 `auth.session_required` for an access token). An access
-     *     token sees only the projects it reaches among those the briefing leaves out. A change of
+     *     a browser session only (403 `auth.session_required` for an access token). Among the
+     *     projects the briefing leaves out, only those the caller reaches now are listed. A change of
      *     `paused_until` is shown to the people who see the caller (`status.changed`) and counts
      *     towards the changes of status (429 `status.rate_limited`).
      */
@@ -15701,14 +15701,14 @@ export interface components {
        */
       changes: components['schemas']['HomePageItem'][]
       /** Mentions */
-      mentions: components['schemas']['NotificationItem'][]
+      mentions: components['schemas']['HomeNotification'][]
       /** Recent */
       recent: components['schemas']['HomePageItem'][]
       /**
        * Replies
        * @description The newest unread direct message or reply to the caller in each conversation or page, newest first.
        */
-      replies: components['schemas']['NotificationItem'][]
+      replies: components['schemas']['HomeNotification'][]
       /** Reviews */
       reviews: components['schemas']['HomeReview'][]
       /**
@@ -15716,6 +15716,59 @@ export interface components {
        * @description Sources the caller sees that are stopped by an error or failing.
        */
       sources: components['schemas']['HomeSource'][]
+    }
+    /** HomeNotification */
+    HomeNotification: {
+      /** Actor Id */
+      actor_id: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Excerpt
+       * @description The start of the message or comment.
+       */
+      excerpt: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Kind
+       * @description `mention`, `direct_message`, `thread_reply`, `message`, `conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, `comment_thread_resolved`, `scheduled_message_failed`; more may come.
+       */
+      kind: string
+      /**
+       * Path
+       * @description Where the web app opens it, from its root.
+       */
+      path: string
+      /**
+       * Place
+       * @description The name of the place as the caller may see it now (`#channel`, a page title); null for a direct conversation.
+       */
+      place: string | null
+      /**
+       * Project Id
+       * @description The project of the page, fact or channel it happened in, which the caller can read; null for a direct or group conversation.
+       */
+      project_id: string | null
+      /** Read At */
+      read_at: string | null
+      /** @description Where it happened: a conversation, a page, ... */
+      source: components['schemas']['RefOut']
+      /** @description What it is about: a message, a comment, ... */
+      target: components['schemas']['RefOut']
+      /** Thread Id */
+      thread_id: string | null
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
     }
     /** HomePageItem */
     HomePageItem: {
@@ -40990,7 +41043,6 @@ export interface operations {
   get_briefing_summary: {
     parameters: {
       query?: {
-        time_zone?: string
         language?: 'en' | 'it'
         snoozed?: string[] | null
       }
@@ -41032,7 +41084,6 @@ export interface operations {
   write_briefing_summary: {
     parameters: {
       query?: {
-        time_zone?: string
         language?: 'en' | 'it'
         snoozed?: string[] | null
       }
