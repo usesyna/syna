@@ -217,13 +217,17 @@ async def test_blob_cleanup_follows_savepoints(
     assert _files(storage_dir) == [committed]
 
 
-@pytest.mark.parametrize("committed", [True, False], ids=["lost-acknowledgement", "before-commit"])
+@pytest.mark.parametrize(
+    "committed",
+    [True, False, None],
+    ids=["lost-acknowledgement", "before-commit", "commit-pending"],
+)
 async def test_blob_cleanup_after_commit_error(
     world: World,
     db: AsyncSession,
     storage_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
-    committed: bool,
+    committed: bool | None,
 ) -> None:
     async with SessionLocal() as session:
         attachment = await service.create_owned_attachment(
@@ -235,11 +239,13 @@ async def test_blob_cleanup_after_commit_error(
             content_type="text/plain",
         )
         key = attachment.storage_key
-        if committed:
+        if committed is not False:
             do_commit = engine.dialect.do_commit
 
             def lose_acknowledgement(connection):
-                do_commit(connection)
+                if committed:
+                    do_commit(connection)
+                # Otherwise the connection drops while the server may still commit.
                 raise psycopg.OperationalError("lost commit acknowledgement")
 
             monkeypatch.setattr(engine.dialect, "do_commit", lose_acknowledgement)
@@ -256,7 +262,10 @@ async def test_blob_cleanup_after_commit_error(
 
     stored = await db.scalar(select(Attachment.storage_key).where(Attachment.id == attachment.id))
     blob = storage_dir / key
-    if committed:
+    if committed is None:
+        # Whether the server commits is unknown: the blob stays until it is.
+        assert blob.read_bytes() == b"notes"
+    elif committed:
         assert stored == key
         assert blob.read_bytes() == b"notes"
     else:

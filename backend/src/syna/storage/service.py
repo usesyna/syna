@@ -4,6 +4,7 @@ import hashlib
 import re
 import unicodedata
 import uuid
+import weakref
 from collections.abc import AsyncIterator, Collection
 from datetime import datetime, timedelta
 from typing import Protocol
@@ -11,13 +12,14 @@ from typing import Protocol
 from fastapi import status
 from pydantic import BaseModel
 from sqlalchemy import and_, delete, event, func, select, tuple_, update
+from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, SessionTransaction
 from sqlalchemy.util.concurrency import await_only
 
 from syna import events, jobs, permissions
 from syna.config import get_settings
-from syna.db import SessionLocal
+from syna.db import engine
 from syna.errors import ApiError
 from syna.pages.models import Page
 from syna.permissions import Principal, ProjectAccess, Role
@@ -96,12 +98,20 @@ def too_large_error(limit_bytes: int | None = None) -> ApiError:
 
 
 _PENDING_BLOBS = "syna_pending_blobs"
-_ROOT_COMMIT_ATTEMPTED = "syna_blob_root_commit_attempted"
+_CONNECTIONS = "syna_blob_connections"
+_COMMIT_SENT: "weakref.WeakSet[Connection]" = weakref.WeakSet()
 
 
-def _mark_blob_commit_attempt(session: Session) -> None:
-    if not session.in_nested_transaction():
-        session.info[_ROOT_COMMIT_ATTEMPTED] = True
+@event.listens_for(engine.sync_engine, "commit")
+def _note_commit_sent(connection: Connection) -> None:
+    # Fires right before COMMIT is sent: from here its outcome may be unknown.
+    _COMMIT_SENT.add(connection)
+
+
+def _note_connection(
+    session: Session, transaction: SessionTransaction, connection: Connection
+) -> None:
+    session.info[_CONNECTIONS].append(connection)
 
 
 def _keep_committed_blobs(session: Session) -> None:
@@ -113,20 +123,15 @@ def _keep_committed_blobs(session: Session) -> None:
         pending.setdefault(transaction.parent, []).extend(keys)
 
 
-async def _referenced_blob_keys(keys: list[str]) -> set[str]:
-    async with SessionLocal() as session:
-        return set(
-            await session.scalars(
-                select(Attachment.storage_key).where(Attachment.storage_key.in_(keys))
-            )
-        )
-
-
 def _discard_uncommitted_blobs(session: Session, transaction: SessionTransaction) -> None:
     keys = session.info[_PENDING_BLOBS].pop(transaction, [])
-    if transaction.parent is None and session.info.pop(_ROOT_COMMIT_ATTEMPTED, False) and keys:
-        # COMMIT may have succeeded even though its acknowledgement was lost.
-        keys = set(keys) - await_only(_referenced_blob_keys(keys))
+    connections = session.info[_CONNECTIONS] if transaction.parent is None else []
+    if connections:
+        session.info[_CONNECTIONS] = []
+    if any(connection in _COMMIT_SENT for connection in connections):
+        # COMMIT may still be running or may have succeeded with its acknowledgement
+        # lost: an unreferenced blob is harmless, a missing one is not.
+        return
     for key in keys:
         await_only(get_storage().delete(key))
 
@@ -136,7 +141,8 @@ def _track_blob(session: AsyncSession, key: str) -> None:
     sync = session.sync_session
     if _PENDING_BLOBS not in sync.info:
         sync.info[_PENDING_BLOBS] = {}
-        event.listen(sync, "before_commit", _mark_blob_commit_attempt, insert=True)
+        sync.info[_CONNECTIONS] = []
+        event.listen(sync, "after_begin", _note_connection)
         # Mark the bytes committed before any post-commit notification can fail.
         event.listen(sync, "after_commit", _keep_committed_blobs, insert=True)
         event.listen(sync, "after_transaction_end", _discard_uncommitted_blobs)
