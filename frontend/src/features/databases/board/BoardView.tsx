@@ -575,48 +575,46 @@ const BoardColumn = memo(function BoardColumn({
         <GroupLabel prop={groupProp} group={group} />
         <span className="text-xs font-medium text-fg-subtle tabular-nums">{group.count}</span>
         <span className="flex-1" />
-        {canEditView ? (
-          <>
-            <BoardCalculationButton />
-            {canArrangeGroups ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <IconButton
-                    size="xs"
-                    label={t('board.columnActions')}
-                    icon={<Ellipsis aria-hidden className="size-3.5" />}
-                    className="opacity-0 group-hover/column:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
-                  />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    icon={<ChevronLeft aria-hidden />}
-                    disabled={first}
-                    onSelect={() => onMove(-1)}
-                  >
-                    {t('board.moveLeft')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    icon={<ChevronRight aria-hidden />}
-                    disabled={last}
-                    onSelect={() => onMove(1)}
-                  >
-                    {t('board.moveRight')}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem icon={<EyeOff aria-hidden />} onSelect={onHide}>
-                    {t('board.hide')}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : null}
-            <IconButton
-              size="xs"
-              label={t('board.addIn', { name })}
-              icon={<Plus aria-hidden className="size-3.5" />}
-              onClick={() => void addCard()}
-            />
-          </>
+        {canEditView ? <BoardCalculationButton /> : null}
+        {canArrangeGroups ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton
+                size="xs"
+                label={t('board.columnActions')}
+                icon={<Ellipsis aria-hidden className="size-3.5" />}
+                className="opacity-0 group-hover/column:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+              />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                icon={<ChevronLeft aria-hidden />}
+                disabled={first}
+                onSelect={() => onMove(-1)}
+              >
+                {t('board.moveLeft')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                icon={<ChevronRight aria-hidden />}
+                disabled={last}
+                onSelect={() => onMove(1)}
+              >
+                {t('board.moveRight')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem icon={<EyeOff aria-hidden />} onSelect={onHide}>
+                {t('board.hide')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+        {canEdit ? (
+          <IconButton
+            size="xs"
+            label={t('board.addIn', { name })}
+            icon={<Plus aria-hidden className="size-3.5" />}
+            onClick={() => void addCard()}
+          />
         ) : null}
       </header>
       <BoardCalculationLine groupKey={group.key} />
