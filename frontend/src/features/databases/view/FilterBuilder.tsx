@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ListPlus, Plus, Trash2, TriangleAlert } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Input'
 import { memberLabel } from '@/features/people/rules'
 import { cn } from '@/lib/cn'
-import { databaseKeys, linkablePages, queryPickerRows } from '../api'
+import { databaseKeys, linkablePages, linkablePagesById, queryPickerRows } from '../api'
 import { useDatabaseContext } from '../context'
 import {
   asRootGroup,
@@ -14,6 +15,7 @@ import {
   groupChildren,
   groupJoin,
   isGroup,
+  isRecordId,
   leafFits,
   makeGroup,
   OPERATORS,
@@ -522,27 +524,63 @@ function RelationValue({
   )
 }
 
+/** Pages of the project found by title, with the one chosen read apart by its id. */
 function PageValue({ value, onChange }: { value: unknown; onChange: (value: unknown) => void }) {
   const { t } = useTranslation('databases')
   const { database } = useDatabaseContext()
+  const chosen = typeof value === 'string' ? value : ''
+  const [search, setSearch] = useState('')
+  const [debounced, setDebounced] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(search.trim()), 150)
+    return () => clearTimeout(timer)
+  }, [search])
   const pages = useQuery({
-    queryKey: databaseKeys.pagePicker(database.id, ''),
-    queryFn: ({ signal }) => linkablePages(database.id, '', signal),
+    queryKey: databaseKeys.pagePicker(database.id, debounced),
+    queryFn: ({ signal }) => linkablePages(database.id, debounced, signal),
+    staleTime: 30_000,
+    placeholderData: (previous) => previous,
+  })
+  const current = useQuery({
+    queryKey: databaseKeys.pageChoice(database.id, chosen),
+    queryFn: ({ signal }) => linkablePagesById(database.id, [chosen], signal),
+    enabled: isRecordId(chosen),
     staleTime: 30_000,
   })
+  const found = pages.data ?? []
+  const picked = current.data?.find((page) => page.id === chosen)
+  const options =
+    picked && !found.some((page) => page.id === picked.id) ? [picked, ...found] : found
+  // A page the reader cannot read, or no longer a page of the project, keeps its place.
+  const unreadable = chosen && !options.some((page) => page.id === chosen)
   return (
-    <Select
-      aria-label={t('filter.value')}
-      value={typeof value === 'string' ? value : ''}
-      onChange={(event) => onChange(event.target.value || undefined)}
-      className={fieldClasses}
-    >
-      <option value="">{t('filter.choosePage')}</option>
-      {(pages.data ?? []).map((page) => (
-        <option key={page.id} value={page.id}>
-          {page.title || t('untitled')}
-        </option>
-      ))}
-    </Select>
+    <div className="grid gap-1.5">
+      <input
+        type="search"
+        aria-label={t('filter.searchPages')}
+        placeholder={t('filter.searchPages')}
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        className={inputClasses}
+      />
+      <Select
+        aria-label={t('filter.value')}
+        value={chosen}
+        onChange={(event) => onChange(event.target.value || undefined)}
+        className={fieldClasses}
+      >
+        <option value="">{t('filter.choosePage')}</option>
+        {unreadable ? (
+          <option value={chosen}>
+            {current.isFetching ? t('rows.loading') : t('filter.restrictedPage')}
+          </option>
+        ) : null}
+        {options.map((page) => (
+          <option key={page.id} value={page.id}>
+            {page.title || t('untitled')}
+          </option>
+        ))}
+      </Select>
+    </div>
   )
 }

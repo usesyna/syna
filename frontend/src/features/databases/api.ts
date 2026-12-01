@@ -50,6 +50,8 @@ export const databaseKeys = {
   blockView: (viewId: string) => ['databases', 'block-view', viewId] as const,
   pagePicker: (databaseId: string, search: string) =>
     ['databases', databaseId, 'page-picker', search] as const,
+  pageChoice: (databaseId: string, pageId: string) =>
+    ['databases', databaseId, 'page-choice', pageId] as const,
 }
 
 export function databaseQueryOptions(databaseId: string, { prefetch = false } = {}) {
@@ -168,6 +170,20 @@ export function linkablePages(
   return unwrap(
     api.GET('/api/v1/databases/{database_id}/linkable-pages', {
       params: { path: { database_id: databaseId }, query: { q: search, limit: 30 } },
+      signal,
+    }),
+  )
+}
+
+/** The pages among `ids` a page property can point at, whatever the first results are. */
+export function linkablePagesById(
+  databaseId: string,
+  ids: string[],
+  signal?: AbortSignal,
+): Promise<Schemas['DatabaseLinkablePage'][]> {
+  return unwrap(
+    api.GET('/api/v1/databases/{database_id}/linkable-pages', {
+      params: { path: { database_id: databaseId }, query: { ids } },
       signal,
     }),
   )

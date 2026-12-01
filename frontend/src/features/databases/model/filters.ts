@@ -399,6 +399,11 @@ export function quickFilter(prop: Property, value: unknown, exclude = false): Fi
 }
 
 const UUID = /^[0-9a-f]{8}-?([0-9a-f]{4}-?){3}[0-9a-f]{12}$/i
+
+/** Whether a filter value is the id of a row or a page. */
+export function isRecordId(value: unknown): value is string {
+  return typeof value === 'string' && UUID.test(value)
+}
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 function isDay(value: unknown): boolean {
