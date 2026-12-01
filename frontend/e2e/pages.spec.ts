@@ -234,10 +234,30 @@ test('Enter moves from the title into a cold editor after its chunk loads', asyn
 test('the title, Enter and the text typed in one go all arrive', async () => {
   const title = page.getByRole('textbox', { name: 'Title' })
   const firstParagraph = editor(page).locator('[data-content-type="paragraph"]').first()
-  // No pause at all: the keys reach the page while it is still being created.
-  await page.goto(projectPath)
-  await page.getByRole('button', { name: 'New page', exact: true }).click()
-  await page.keyboard.type('Quick notes\nWritten straight after the title.')
+  // The page is created only once the title, Enter and the start of the body are typed, so the
+  // new title takes them all while it mounts; the rest is typed as it does.
+  const creation = /\/api\/v1\/projects\/[^/]+\/pages(?:\?.*)?$/
+  const requested = deferred()
+  const release = deferred()
+  await page.route(creation, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    requested.resolve()
+    await release.promise
+    await route.continue()
+  })
+  try {
+    await page.goto(projectPath)
+    await page.getByRole('button', { name: 'New page', exact: true }).click()
+    await requested.promise
+    await page.keyboard.type('Quick notes\nWritten straight')
+    await expect(page.locator('textarea:focus')).toHaveValue('Quick notes\nWritten straight')
+    await expect(title).toHaveCount(0)
+    release.resolve()
+    await page.keyboard.type(' after the title.')
+  } finally {
+    release.resolve()
+    await page.unroute(creation)
+  }
   await expect(editor(page)).toBeFocused()
   await expect(firstParagraph).toHaveText('Written straight after the title.')
   await expect(title).toHaveValue('Quick notes')
