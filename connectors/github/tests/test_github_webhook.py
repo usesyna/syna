@@ -1,3 +1,5 @@
+import hashlib
+
 import pytest
 from github_fakes import (
     REPO_ID,
@@ -20,8 +22,9 @@ def receiver(**config) -> ConnectorTester:
 
 async def test_issue_event_becomes_an_upsert():
     run = receiver()
-    result = await run.webhook(delivery("issues", {"action": "opened", "issue": issue(1)}))
-    assert result.delivery_id == "72d3162e-cc78-11e3-81ab-4c9367dc0958"
+    request = delivery("issues", {"action": "opened", "issue": issue(1)})
+    result = await run.webhook(request)
+    assert result.delivery_id == f"sha256:{hashlib.sha256(request.body).hexdigest()}"
     (event,) = result.events
     assert isinstance(event, ItemUpsert)
     assert event.item.external_id == f"{REPO_ID}#1"
@@ -93,11 +96,24 @@ async def test_replayed_delivery_has_no_effect():
     second = await run.webhook(request)
     assert len(first.events) == 1
     assert second.events == ()
-    assert second.delivery_id == "d-42"
-    assert run.replayed == ["d-42"]
+    assert second.delivery_id == first.delivery_id
+    assert run.replayed == [first.delivery_id]
 
-    redelivered = delivery("issues", {"action": "opened", "issue": issue(1)}, delivery_id="d-43")
-    assert len((await run.webhook(redelivered)).events) == 1
+
+async def test_a_signed_body_replayed_under_another_delivery_id_has_no_effect():
+    run = receiver()
+    request = delivery("issues", {"action": "opened", "issue": issue(1)}, delivery_id="d-42")
+    first = await run.webhook(request)
+    # The delivery header is not signed: whoever saw the request can change it.
+    replayed = WebhookRequest(
+        body=request.body, headers={**request.headers, "X-GitHub-Delivery": "d-43"}
+    )
+    second = await run.webhook(replayed)
+    assert len(first.events) == 1
+    assert second.events == ()
+
+    changed = delivery("issues", {"action": "edited", "issue": issue(1)}, delivery_id="d-44")
+    assert len((await run.webhook(changed)).events) == 1
 
 
 async def test_delivery_identifier_is_required():

@@ -246,11 +246,14 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
                 "The signature of the request does not match the webhook secret.",
                 fix="Check that the webhook on GitHub uses the secret saved in the connection.",
             )
-        delivery = request.header("X-GitHub-Delivery")
-        if not delivery:
+        if not request.header("X-GitHub-Delivery"):
             raise WebhookRejectedError(
                 "The request has no X-GitHub-Delivery header.", status_code=400
             )
+        # The signature covers the body alone, so the delivery header could be changed to
+        # replay a body signed long ago: the replay key is the signed content instead. A
+        # true redelivery carries the same body, so it is recognised too.
+        delivery = f"sha256:{hashlib.sha256(request.body).hexdigest()}"
         try:
             event, payload = request.header("X-GitHub-Event"), request.json()
             if event == "push":
