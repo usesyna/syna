@@ -11,16 +11,19 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 from sqlalchemy import select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import net
 from syna.audiences import service as audiences
+from syna.auth.principal import principal_of_user
 from syna.automations import webhooks
 from syna.automations.models import (
     AutomationWebhook,
     AutomationWebhookDelivery,
     WebhookDeliveryStatus,
 )
+from syna.automations.schemas import RuleWebhookAction
 from syna.db import SessionLocal
 from syna.memory.models import MemoryItem
 
@@ -469,6 +472,52 @@ async def test_a_row_step_sends_the_chosen_properties_of_the_row(
         "properties": [{"id": stage, "name": "Stage", "type": "text", "value": "done"}],
     }
     assert "private notes" not in json.dumps(body)
+
+
+async def test_a_webhook_used_only_by_row_steps_is_counted_and_kept(world: World) -> None:
+    webhook = await create_webhook(world, project_id=world.general)
+    database = await create_database(world.editor, world.general)
+    stage = (await add_property(world.editor, database, "Stage", "text"))["id"]
+    await create_rule(
+        world.admin,
+        world.acme,
+        project_id=world.general,
+        name="Done to n8n",
+        trigger={"type": "property_changed", "property": stage, "to": "done"},
+        action={
+            "type": "database_action",
+            "database_id": database["id"],
+            "operation": "steps",
+            "steps": [{"type": "webhook", "webhook_id": webhook["id"], "properties": [stage]}],
+        },
+    )
+    [listed] = (
+        await world.admin.client.get(f"/workspaces/{world.acme}/automation-webhooks")
+    ).json()
+    assert listed["rule_count"] == 1
+    removed = await world.admin.client.delete(f"/automation-webhooks/{webhook['id']}")
+    assert removed.json()["code"] == "automation_webhook.in_use"
+
+
+async def test_saving_a_rule_holds_its_webhook_against_deletion(world: World) -> None:
+    webhook = await create_webhook(world)
+    webhook_id = uuid.UUID(webhook["id"])
+    async with SessionLocal() as saving, SessionLocal() as deleting:
+        admin = await principal_of_user(saving, world.admin.id)
+        await webhooks.check_rule(
+            saving,
+            admin,
+            uuid.UUID(world.acme),
+            set(),
+            RuleWebhookAction(webhook_id=webhook_id),
+        )
+        # A deletion locks the webhook to check that no rule sends to it: it waits.
+        with pytest.raises(DBAPIError, match="could not obtain lock"):
+            await deleting.execute(
+                select(AutomationWebhook.id)
+                .where(AutomationWebhook.id == webhook_id)
+                .with_for_update(nowait=True)
+            )
 
 
 async def test_a_dry_run_shows_the_payload_without_sending(

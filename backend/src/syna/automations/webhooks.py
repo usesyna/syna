@@ -234,7 +234,7 @@ async def _rules_using(session: AsyncSession, webhook_id: uuid.UUID) -> list[uui
             or_(
                 AutomationRule.action["webhook_id"].astext == value,
                 AutomationRule.action["steps"].op("@>")(
-                    cast(json.dumps([{"type": "webhook", "webhook_id": value}]), JSONB)
+                    cast([{"type": "webhook", "webhook_id": value}], JSONB)
                 ),
             )
         )
@@ -509,9 +509,17 @@ async def check_rule(
     min_level_rank: int | None = None,
 ) -> AutomationWebhook:
     """A rule sending to a webhook is an admin's, and stays within what the webhook may send:
-    ``project_ids`` are where the rule's content comes from (none: anywhere)."""
+    ``project_ids`` are where the rule's content comes from (none: anywhere).
+
+    The webhook is key-share locked until the transaction ends: a deletion, which checks
+    that no rule sends to it, waits for the rule to be saved."""
     await permissions.require_workspace_access(session, principal, workspace_id, Role.ADMIN)
-    webhook = await session.get(AutomationWebhook, action.webhook_id)
+    webhook = await session.get(
+        AutomationWebhook,
+        action.webhook_id,
+        with_for_update={"read": True, "key_share": True},
+        populate_existing=True,
+    )
     if webhook is None or webhook.workspace_id != workspace_id:
         raise ApiError(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
