@@ -324,6 +324,17 @@ class Cells:
         if kind == T.ROLLUP:
             return [await self.rollup(row, prop, columns)]
         value = fitting_value(row, prop)
+        if kind == T.PAGE:
+            targets = [_uuid(item) for item in value or []]
+            shown = [
+                target
+                for target in targets
+                if (node := self.scope.nodes.get(target)) and node.kind == "doc"
+            ]
+            cells = [
+                SiteCell(text=self.scope.nodes[target].title, target=target) for target in shown
+            ]
+            return [*cells, SiteCell(placeholder=True)] if len(shown) != len(targets) else cells
         if kind in OPTION_TYPES:
             keys = (value or []) if kind == T.MULTI_SELECT else [value]
             return [

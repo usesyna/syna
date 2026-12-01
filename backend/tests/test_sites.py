@@ -345,6 +345,32 @@ async def test_rollup_does_not_reveal_a_hidden_assignment(world: World, api: Api
     assert orders["id"] not in {result["id"] for result in found.json()}
 
 
+async def test_page_cells_link_published_pages_only(world: World, api: Api):
+    await allow(world)
+    editor = world.editor
+    database = await create_database(editor, world.general, "Projects", level_rank=0)
+    docs = await add_property(editor, database, "Docs", "page")
+    shown = await page(editor, world.general, "Published brief", level_rank=0)
+    hidden = await page(editor, world.general, "Internal plan", level_rank=10)
+    await create_row(editor, database, "Launch", values={docs["id"]: [shown["id"], hidden["id"]]})
+    views = (await editor.client.get(f"/databases/{database['id']}/views")).json()
+    configured = await editor.client.patch(
+        f"/database-views/{views[0]['id']}",
+        json={"config": {"visible_properties": ["title", docs["id"]]}},
+    )
+    assert configured.status_code == 200, configured.text
+    await publish(world)
+
+    item = await api.client().get(f"{PUBLIC}/items/{database['id']}")
+    assert item.status_code == 200, item.text
+    cells = item.json()["views"][0]["groups"][0]["rows"][0]["cells"][docs["id"]]
+    assert [(cell["text"], cell["target"]) for cell in cells[:1]] == [
+        ("Published brief", shown["id"])
+    ]
+    assert cells[1]["placeholder"]
+    assert "Internal plan" not in item.text
+
+
 async def test_search_stops_reading_snapshots_at_the_result_limit(
     world: World, api: Api, monkeypatch
 ):
