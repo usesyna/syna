@@ -2,9 +2,10 @@
 
 import uuid
 from datetime import date, datetime, timedelta
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
@@ -80,16 +81,18 @@ async def get_briefing_summary(
     session: SessionDep,
     time_zone: str = "UTC",
     language: briefing.Language = "en",
+    snoozed: Annotated[list[uuid.UUID] | None, Query()] = None,
 ) -> briefing.BriefingSummaryOut:
     """Today's summary of the briefing if a model wrote it, otherwise whether one can.
 
-    Today and what is due are read in `time_zone`, the reader's. Never calls a model. Each
-    sentence is shown only while the caller can read every item it cites. `off` when the
-    caller turned the briefing off."""
+    Today and what is due are read in `time_zone`, the reader's. `snoozed`: the items the
+    reader put off until a later day, which no sentence shown cites. Never calls a model.
+    Each sentence is shown only while the caller can read every item it cites. `off` when
+    the caller turned the briefing off."""
     day, zone = briefing.today_in(time_zone)
     if not await _briefing_on(session, principal):
         return briefing.BriefingSummaryOut(state="off")
-    items = await _briefing_items(session, principal, day, zone)
+    items = await _briefing_items(session, principal, day, zone, snoozed)
     return await briefing.read(session, principal, items, day, language)
 
 
@@ -99,16 +102,22 @@ async def write_briefing_summary(
     session: SessionDep,
     time_zone: str = "UTC",
     language: briefing.Language = "en",
+    snoozed: Annotated[list[uuid.UUID] | None, Query()] = None,
 ) -> briefing.BriefingSummaryOut:
     """Write today's summary of the briefing, once a day per language: a later call reads
-    the one already written. Today and what is due are read in `time_zone`, the reader's.
+    the one already written. Today and what is due are read in `time_zone`, the reader's;
+    the items in `snoozed` are not sent to a model.
     `failed` when no model answered with a usable sentence; nothing is kept then. `off`,
     without calling a model, when the caller turned the briefing off."""
     day, zone = briefing.today_in(time_zone)
     if not await _briefing_on(session, principal):
         return briefing.BriefingSummaryOut(state="off")
     return await briefing.write(
-        session, principal, lambda: _briefing_items(session, principal, day, zone), day, language
+        session,
+        principal,
+        lambda: _briefing_items(session, principal, day, zone, snoozed),
+        day,
+        language,
     )
 
 
@@ -116,12 +125,19 @@ async def _briefing_on(session: AsyncSession, principal: Principal) -> bool:
     return (await preferences.get_preferences(session, principal.user_id)).briefing_enabled
 
 
-async def _briefing_items(session: AsyncSession, principal: Principal, day: date, zone: ZoneInfo):
+async def _briefing_items(
+    session: AsyncSession,
+    principal: Principal,
+    day: date,
+    zone: ZoneInfo,
+    snoozed: list[uuid.UUID] | None,
+):
     chosen = await preferences.get_preferences(session, principal.user_id)
     if not chosen.briefing_enabled:
         return []
     feed = await home_feed(session, principal)
-    return briefing.candidates(feed, day, zone, chosen.briefing_hidden_projects)
+    hidden = chosen.briefing_hidden_projects
+    return briefing.candidates(feed, day, zone, hidden, set(snoozed or ()))
 
 
 @router.get("/me/home")

@@ -153,8 +153,15 @@ def _due_day(due: str, zone: ZoneInfo) -> date | None:
     return moment.astimezone(zone).date()
 
 
-def candidates(feed: "HomeFeed", day: date, zone: ZoneInfo, hidden: list[uuid.UUID]) -> list[_Item]:
-    """What the summary may speak of, in the order of the briefing."""
+def candidates(
+    feed: "HomeFeed",
+    day: date,
+    zone: ZoneInfo,
+    hidden: list[uuid.UUID],
+    snoozed: set[uuid.UUID],
+) -> list[_Item]:
+    """What the summary may speak of, in the order of the briefing: nothing of the projects
+    left out of it, nor what the reader snoozed."""
     skip = set(hidden)
     items: list[_Item] = []
     for row in feed.assigned:
@@ -169,7 +176,7 @@ def candidates(feed: "HomeFeed", day: date, zone: ZoneInfo, hidden: list[uuid.UU
     for review in feed.reviews:
         if review.project_id not in skip:
             items.append(_Item("review", review.id, review.workspace_id, "fact to review"))
-    return items
+    return [item for item in items if item.id not in snoozed]
 
 
 def _keys(cites: list[dict[str, Any]]) -> set[tuple[str, uuid.UUID]]:

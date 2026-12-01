@@ -178,6 +178,19 @@ async def test_overlapping_writes_call_once_and_show_only_what_is_still_readable
     assert len(model.requests) == 1
 
 
+async def test_snoozed_items_reach_no_model_and_no_sentence(world: World, model: FakeChat) -> None:
+    launch = await page(world.admin, world.general, "Launch plan", level_rank=0)
+    memo = await page(world.admin, world.general, "Snoozed memo", level_rank=0)
+    written = await summary(world.owner, "POST", snoozed=[memo["id"]])
+    assert not model.sent("Snoozed memo")
+    assert written["sentences"][0]["cites"] == [{"kind": "page", "id": launch["id"]}]
+    # Snoozed after the summary was written: the sentence citing it is no longer shown.
+    assert await summary(world.owner, snoozed=[launch["id"]]) == {
+        "state": "ready",
+        "sentences": [],
+    }
+
+
 async def test_due_rows_are_cited_as_tasks(world: World, model: FakeChat) -> None:
     table = await create_database(world.owner, world.general)
     person = await add_property(world.owner, table, "Owner", "person")
