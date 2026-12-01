@@ -129,6 +129,17 @@ class _Plan:
     limited: bool = False
 
 
+@dataclass
+class Listing:
+    """What the briefing lists now, and what the reader keeps out of it."""
+
+    items: list[_Item] = field(default_factory=list)
+    #: Projects the reader left out of the briefing.
+    hidden: frozenset[uuid.UUID] = frozenset()
+    #: Items the reader put off until a later day.
+    snoozed: frozenset[uuid.UUID] = frozenset()
+
+
 def today_in(time_zone: str) -> tuple[date, ZoneInfo]:
     """The reader's today, from their time zone: never a day the caller picks."""
     try:
@@ -159,10 +170,10 @@ def candidates(
     zone: ZoneInfo,
     hidden: list[uuid.UUID],
     snoozed: set[uuid.UUID],
-) -> list[_Item]:
+) -> Listing:
     """What the summary may speak of, in the order of the briefing: nothing of the projects
     left out of it, nor what the reader snoozed."""
-    skip = set(hidden)
+    skip = frozenset(hidden)
     items: list[_Item] = []
     for row in feed.assigned:
         due = _due_day(row.due, zone) if row.due else None
@@ -176,7 +187,8 @@ def candidates(
     for review in feed.reviews:
         if review.project_id not in skip:
             items.append(_Item("review", review.id, review.workspace_id, "fact to review"))
-    return [item for item in items if item.id not in snoozed]
+    kept = [item for item in items if item.id not in snoozed]
+    return Listing(kept, skip, frozenset(snoozed))
 
 
 def _keys(cites: list[dict[str, Any]]) -> set[tuple[str, uuid.UUID]]:
@@ -217,22 +229,46 @@ async def _readable(
     return {key for key in keys if key[1] in found}
 
 
+async def _excluded(
+    session: AsyncSession, listing: Listing, keys: set[tuple[str, uuid.UUID]]
+) -> set[tuple[str, uuid.UUID]]:
+    """Which of these items the reader keeps out of the briefing now: snoozed, or in a
+    project they left out."""
+    out = {key for key in keys if key[1] in listing.snoozed}
+    if listing.hidden:
+        for table, kinds in ((Page, ("task", "page")), (MemoryItem, ("review",))):
+            ids = [key for kind, key in keys if kind in kinds]
+            if ids:
+                hidden = set(
+                    await session.scalars(
+                        select(table.id).where(
+                            table.id.in_(ids), table.project_id.in_(listing.hidden)
+                        )
+                    )
+                )
+                out.update(key for key in keys if key[0] in kinds and key[1] in hidden)
+    return out
+
+
 async def _shown(
     session: AsyncSession,
     principal: Principal,
     sentences: list[dict[str, Any]],
-    items: list[_Item],
+    listing: Listing,
 ) -> list[BriefingSentence]:
-    listed = {(item.kind, item.id) for item in items}
+    listed = {(item.kind, item.id) for item in listing.items}
     seen = [_keys(raw.get("seen") or []) for raw in sentences]
-    readable = await _readable(session, principal, set().union(*seen))
+    inputs: set[tuple[str, uuid.UUID]] = set().union(*seen)
+    readable = await _readable(session, principal, inputs)
+    excluded = await _excluded(session, listing, inputs)
     shown = []
     for raw, saw in zip(sentences, seen, strict=True):
         sentence = BriefingSentence.model_validate(raw)
         cited = {(c.kind, c.id) for c in sentence.cites}
         # The model chose what to cite, not what the text names: every input of its call
-        # must still be readable, and what it cites still listed.
-        if saw and cited and cited <= listed and saw <= readable:
+        # must still be readable and not kept out by the reader, and what it cites still
+        # listed.
+        if saw and cited and cited <= listed and saw <= readable and not saw & excluded:
             shown.append(sentence)
     return shown
 
@@ -303,16 +339,16 @@ async def _cached(
 async def read(
     session: AsyncSession,
     principal: Principal,
-    items: list[_Item],
+    listing: Listing,
     day: date,
     language: Language,
 ) -> BriefingSummaryOut:
     """Today's summary if it was written, otherwise whether it can be. Never calls a model."""
     row = await _cached(session, principal.user_id, day, language)
     if row is not None:
-        shown = await _shown(session, principal, row.sentences, items)
+        shown = await _shown(session, principal, row.sentences, listing)
         return BriefingSummaryOut(state="ready", sentences=shown)
-    return BriefingSummaryOut(state=_state(await _plans(session, principal, items)))
+    return BriefingSummaryOut(state=_state(await _plans(session, principal, listing.items)))
 
 
 async def _write(plan: _Plan, principal: Principal, language: Language) -> list[dict]:
@@ -367,7 +403,7 @@ async def _write(plan: _Plan, principal: Principal, language: Language) -> list[
 async def write(
     session: AsyncSession,
     principal: Principal,
-    load: Callable[[], Awaitable[list[_Item]]],
+    load: Callable[[], Awaitable[Listing]],
     day: date,
     language: Language,
 ) -> BriefingSummaryOut:
@@ -379,17 +415,17 @@ async def write(
     key = f"briefing:{principal.user_id}:{day.isoformat()}:{language}"
     # One writer per person and day: a second request waits and reads what it wrote.
     await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
-    items = await load()
-    found = await read(session, principal, items, day, language)
+    listing = await load()
+    found = await read(session, principal, listing, day, language)
     if found.state != "available":
         return found
     sentences: list[dict] = []
-    for workspace_id in dict.fromkeys(item.workspace_id for item in items):
+    for workspace_id in dict.fromkeys(item.workspace_id for item in listing.items):
         if len(sentences) >= MAX_SENTENCES:
             break  # The rest would be cut: no more calls.
         # An earlier call takes a while: access, the person's choices and titles may have
         # changed meanwhile, so what this call sends is read again right before it.
-        own = [item for item in await load() if item.workspace_id == workspace_id]
+        own = [item for item in (await load()).items if item.workspace_id == workspace_id]
         plan = next(iter(await _plans(session, principal, own)), None)
         if plan is None or not plan.items or plan.slot is None:
             continue

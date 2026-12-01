@@ -92,8 +92,8 @@ async def get_briefing_summary(
     day, zone = briefing.today_in(time_zone)
     if not await _briefing_on(session, principal):
         return briefing.BriefingSummaryOut(state="off")
-    items = await _briefing_items(session, principal, day, zone, snoozed)
-    return await briefing.read(session, principal, items, day, language)
+    listing = await _briefing_items(session, principal, day, zone, snoozed)
+    return await briefing.read(session, principal, listing, day, language)
 
 
 @router.post("/me/home/briefing/summary", responses=responses(422))
@@ -131,10 +131,10 @@ async def _briefing_items(
     day: date,
     zone: ZoneInfo,
     snoozed: list[uuid.UUID] | None,
-):
+) -> briefing.Listing:
     chosen = await preferences.get_preferences(session, principal.user_id)
     if not chosen.briefing_enabled:
-        return []
+        return briefing.Listing()
     feed = await home_feed(session, principal)
     hidden = chosen.briefing_hidden_projects
     return briefing.candidates(feed, day, zone, hidden, set(snoozed or ()))

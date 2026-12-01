@@ -219,6 +219,28 @@ async def test_snoozed_items_reach_no_model_and_no_sentence(world: World, model:
     }
 
 
+async def test_a_sentence_goes_once_anything_its_call_saw_is_kept_out(
+    world: World, model: FakeChat
+) -> None:
+    memo = await page(world.admin, world.secret, "Layoff memo", level_rank=0)
+    await page(world.outsider, world.other_general, "Other plan", level_rank=0)
+    await page(world.admin, world.general, "Launch plan", level_rank=0)
+    # Each call's sentence cites its first item: in Acme the launch plan, which the
+    # sentence names together with the memo.
+    answer(model, ("The layoff memo and the launch plan changed.", [1]))
+    written = await summary(world.owner, "POST")
+    assert len(written["sentences"]) == 2
+    other = written["sentences"][1]
+    # Snoozing the memo, which no sentence cites, drops the one whose call saw it.
+    assert await summary(world.owner, snoozed=[memo["id"]]) == {
+        "state": "ready",
+        "sentences": [other],
+    }
+    # So does leaving the memo's project out of the briefing.
+    await settle(world.owner, briefing_hidden_projects=[world.secret])
+    assert await summary(world.owner) == {"state": "ready", "sentences": [other]}
+
+
 async def test_due_rows_are_cited_as_tasks(world: World, model: FakeChat) -> None:
     table = await create_database(world.owner, world.general)
     person = await add_property(world.owner, table, "Owner", "person")
