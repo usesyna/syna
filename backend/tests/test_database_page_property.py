@@ -2,6 +2,12 @@
 
 import csv
 import io
+import uuid
+
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.databases.models import DatabaseRow
 
 from .conftest import Actor, World
 from .database_support import (
@@ -261,3 +267,33 @@ async def test_a_page_or_a_database_moved_to_another_project_unlinks_for_every_r
     assert after["found"] == []
     empty = await run_query(owner, database, filter={"property": key, "operator": "is_empty"})
     assert [item["title"] for item in empty["rows"]] == ["Launch", "Launch"]
+
+
+async def test_an_export_reads_cells_naming_more_pages_than_a_statement_takes(
+    world: World, db: AsyncSession
+) -> None:
+    owner = world.owner
+    database = await create_database(owner, world.general, "Tasks", level_rank=0)
+    prop = await add_property(owner, database, "Docs", "page")
+    handbook = await page(owner, world.general, "Handbook", level_rank=0)
+    rows = [await create_row(owner, database, f"Row {index}") for index in range(2)]
+    # Written past the API, which takes 100 at a time: 70,000 distinct ids in all.
+    for index, row in enumerate(rows):
+        named = [str(uuid.uuid4()) for _ in range(35_000)]
+        if index == 0:
+            named.append(handbook["id"])
+        await db.execute(
+            update(DatabaseRow)
+            .where(DatabaseRow.id == row["id"])
+            .values(values={prop["id"]: named})
+        )
+    await db.commit()
+
+    exported = await owner.client.get(f"/databases/{database['id']}/export")
+    assert exported.status_code == 200, exported.text
+    records = list(csv.reader(io.StringIO(exported.text)))
+    docs = records[0].index("Docs")
+    assert {record[0]: record[docs] for record in records[1:]} == {
+        "Row 0": "Handbook",
+        "Row 1": "",
+    }

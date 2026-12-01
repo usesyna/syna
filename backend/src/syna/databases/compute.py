@@ -28,6 +28,7 @@ sorts or serialises a value before it was charged. Past any limit a cell is the
 error ``too_large``, and so is every cell reading it.
 """
 
+import itertools
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -65,6 +66,8 @@ EVALUATION_BUDGET = 1_000_000
 # What the rollups and formulas of one Computer produce, measured by :func:`output_size`.
 MAX_OUTPUT = 10_000_000
 TOO_LARGE = "too_large"
+# Pages read at once by id.
+PAGE_BATCH = 10_000
 # A row that exists but that the reader cannot read.
 HIDDEN = object()
 
@@ -449,18 +452,20 @@ class Computer:
         missing = list({page_id for page_id in ids if page_id not in self.pages})
         if not missing:
             return
-        found = await self.session.execute(
-            select(Page.id, Page.title, Page.icon, Page.project_id, Page.level_rank).where(
-                Page.id.in_(missing),
-                Page.kind == PageKind.DOC,
-                Page.trashed_at.is_(None),
-                self.reader.page_visible(
-                    Page.id, Page.project_id, Page.level_rank, Page.audience_id
-                ),
+        # In batches: a statement takes at most 65,535 parameters.
+        for batch in itertools.batched(missing, PAGE_BATCH):
+            found = await self.session.execute(
+                select(Page.id, Page.title, Page.icon, Page.project_id, Page.level_rank).where(
+                    Page.id.in_(batch),
+                    Page.kind == PageKind.DOC,
+                    Page.trashed_at.is_(None),
+                    self.reader.page_visible(
+                        Page.id, Page.project_id, Page.level_rank, Page.audience_id
+                    ),
+                )
             )
-        )
-        for page in found:
-            self.pages[page.id] = page
+            for page in found:
+                self.pages[page.id] = page
         for page_id in missing:
             self.pages.setdefault(page_id, None)
 
