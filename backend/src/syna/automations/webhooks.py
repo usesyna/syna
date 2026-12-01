@@ -736,7 +736,17 @@ def _body(delivery: AutomationWebhookDelivery, payload: dict[str, Any]) -> bytes
 async def _send(
     webhook: AutomationWebhook, delivery: AutomationWebhookDelivery, payload: dict[str, Any]
 ) -> tuple[int | None, str | None]:
-    """One attempt: ``(status of the answer, error in plain language or None)``."""
+    """One attempt: ``(status of the answer, error in plain language or None)``.
+
+    The scheme and host are checked against the destination rules as they are now (an
+    operator may have stopped allowing plain http to the host), the addresses again when
+    the connection is made."""
+    try:
+        net.check_url(webhook.url, allow=allowlist())
+    except net.BlockedDestination as exc:
+        return None, str(exc)
+    except ValueError:
+        return None, "The address is not a valid URL"
     body = _body(delivery, payload)
     timestamp = str(int(time.time()))
     headers = {

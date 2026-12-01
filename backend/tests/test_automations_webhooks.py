@@ -541,6 +541,32 @@ async def test_the_address_of_a_webhook_stays_out_of_the_logs(
     assert "t0ken" not in caplog.text
 
 
+async def test_plain_http_stops_when_the_operator_no_longer_allows_the_host(
+    world: World, receiver: Receiver, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def later(*args, **kwargs) -> None:
+        """The attempt is made by hand below."""
+
+    monkeypatch.setattr(webhooks, "_enqueue", later)
+    operator = webhooks.allowlist
+    monkeypatch.setattr(webhooks, "allowlist", lambda: net.Allowlist.parse(["hooks.internal"]))
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world, url="http://hooks.internal/syna")
+    await create_rule(world.admin, world.acme, **webhook_rule(world, webhook, project_id=None))
+    await note(db, world.editor, world.general, "Release", "We deploy on Friday.")
+    await run_due()
+    monkeypatch.setattr(webhooks, "allowlist", operator)
+    await attempt_all(webhook)
+    ping = await world.admin.client.post(f"/automation-webhooks/{webhook['id']}/test")
+    assert ping.json()["status"] == "failed"
+    assert ping.json()["error"] == "The address must use https"
+    assert receiver.requests == []
+    sent = [delivery for delivery in await deliveries(webhook) if delivery.event_type != "ping"]
+    assert [(delivery.attempts, delivery.error) for delivery in sent] == [
+        (1, "The address must use https")
+    ]
+
+
 async def test_a_test_request_is_signed_and_logged(world: World, receiver: Receiver) -> None:
     webhook = await create_webhook(world)
     response = await world.admin.client.post(f"/automation-webhooks/{webhook['id']}/test")
