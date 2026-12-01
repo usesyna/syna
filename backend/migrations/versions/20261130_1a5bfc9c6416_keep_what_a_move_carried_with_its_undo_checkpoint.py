@@ -5,7 +5,7 @@ are kept with the checkpoint of the move, not in its undo token: the token
 stays short however many there are.
 
 Revision ID: 1a5bfc9c6416
-Revises: e65ee18b7d27
+Revises: 3a5f8c91bd42
 Create Date: 2026-11-30 12:00:00.000000
 
 """
@@ -17,7 +17,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "1a5bfc9c6416"
-down_revision: str | Sequence[str] | None = "e65ee18b7d27"
+down_revision: str | Sequence[str] | None = "3a5f8c91bd42"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
