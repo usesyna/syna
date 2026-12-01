@@ -205,6 +205,8 @@
     "hidden": "Nascosto per oggi",
     "restore": "Ripristina",
     "empty": "Nessuna novità per te oggi.",
+    "noProjects": "Scegli quali progetti seguire.",
+    "chooseProjects": "Scegli i progetti",
     "more": "Mostra altre attività",
     "notSyncing": "{{name}} non si sincronizza",
     "since": "Da {{when}}",

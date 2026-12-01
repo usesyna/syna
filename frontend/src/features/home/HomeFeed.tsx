@@ -15,7 +15,7 @@ import { WorkspaceScope } from '@/features/shell/WorkspaceScope'
 import { MixedFavourite } from '@/features/sidebar/FavouritesSection'
 import { ConversationsLoadError } from '@/features/sidebar/ConversationsLoadError'
 import { favouriteKey } from '@/features/sidebar/favourites'
-import { useSidebarData } from '@/features/sidebar/navigation'
+import { sidebarSectionQuery, useSidebarData } from '@/features/sidebar/navigation'
 import { homeFeedQuery } from './api'
 import { Briefing } from './Briefing'
 import { briefing, covered, eventKey, homeItems, localDay } from './feed'
@@ -69,6 +69,12 @@ export function HomeFeed({
   const selected = spaces.filter((w) => !workspaceId || w.id === workspaceId)
   const personal = selected.some((w) => w.kind === 'personal')
   const { navigation: favourites, live } = useSidebarData(userId, workspaceId)
+  const hiddenProjects = settings.data?.briefing_hidden_projects ?? []
+  // Every project of the person, to tell a briefing they left with no project from a quiet day.
+  const everyProject = useQuery({
+    ...sidebarSectionQuery('navigation', userId),
+    enabled: hiddenProjects.length > 0,
+  })
   const stars = (favourites.data?.favourites ?? []).flatMap((item) => {
     const workspace = selected.find((w) => w.id === item.workspace_id)
     if (!workspace) return []
@@ -121,16 +127,18 @@ export function HomeFeed({
   const brief =
     everywhere.data && shown
       ? briefing(
-          covered(
-            homeItems(everywhere.data, spaces, []),
-            settings.data?.briefing_hidden_projects ?? [],
-          ),
+          covered(homeItems(everywhere.data, spaces, []), hiddenProjects),
           today,
           snoozed,
           briefExpanded,
         )
       : undefined
   const groups = brief?.groups ?? []
+  const projects = everyProject.data?.projects ?? []
+  const noProjects =
+    hiddenProjects.length > 0 &&
+    projects.length > 0 &&
+    projects.every((project) => hiddenProjects.includes(project.id))
   const hidden = BRIEFING in snoozed
   const tomorrow = new Date()
   tomorrow.setDate(tomorrow.getDate() + 1)
@@ -144,6 +152,7 @@ export function HomeFeed({
           listed={brief?.listed ?? new Map()}
           snoozed={brief?.snoozed ?? []}
           total={brief?.total ?? 0}
+          noProjects={noProjects}
           today={today}
           workspaces={new Set(groups.flatMap(([, items]) => items.map((i) => i.workspace.id))).size}
           updatedAt={everywhere.dataUpdatedAt}

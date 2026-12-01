@@ -894,3 +894,37 @@ it('lists nothing in the briefing until the briefing preferences can be read', a
   expect(await brief.findByText('Nothing new for you today.')).toBeVisible()
   expect(brief.queryByText('Hidden memo')).toBeNull()
 })
+
+it('offers to choose projects when the person left every one out of the briefing', async () => {
+  await i18n.changeLanguage('en')
+  const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const memo = {
+    id: 'memo',
+    title: 'Hidden memo',
+    workspace_id: workspace.id,
+    project_id: 'general-id',
+    project_slug: 'general',
+    project_name: 'General',
+    updated_at: '2026-11-23T08:00:00Z',
+  }
+  renderHome(
+    [workspace],
+    () => Response.json({ ...empty, changes: [memo] }),
+    undefined,
+    (url) => {
+      if (url.pathname.endsWith('/notifications/settings'))
+        return Response.json({ briefing_enabled: true, briefing_hidden_projects: ['general-id'] })
+      if (url.searchParams.get('section') === 'navigation')
+        return Response.json({ projects: [{ id: 'general-id', name: 'General' }], favourites: [] })
+      return undefined
+    },
+  )
+  const brief = within(await screen.findByRole('region', { name: 'Morning briefing' }))
+  expect(await brief.findByText('Choose which projects to follow.')).toBeVisible()
+  expect(brief.getByRole('link', { name: 'Choose projects' })).toHaveAttribute(
+    'href',
+    '/settings/you/notifications',
+  )
+  expect(brief.queryByText('Nothing new for you today.')).toBeNull()
+  expect(brief.queryByRole('button', { name: 'Refresh' })).toBeNull()
+})

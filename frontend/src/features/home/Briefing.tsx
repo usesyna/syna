@@ -4,6 +4,7 @@ import {
   Check,
   EyeOff,
   FileText,
+  FolderOpen,
   MessageCircle,
   RefreshCw,
   Settings,
@@ -160,6 +161,7 @@ export function Briefing({
   listed,
   snoozed,
   total,
+  noProjects,
   today,
   workspaces,
   updatedAt,
@@ -178,6 +180,8 @@ export function Briefing({
   listed: ReadonlyMap<string, HomeItem>
   snoozed: readonly string[]
   total: number
+  /** The person left every project out of the briefing. */
+  noProjects: boolean
   today: string
   workspaces: number
   updatedAt: number
@@ -213,7 +217,7 @@ export function Briefing({
     </h2>
   )
   if (hidden || (status === 'ready' && total === 0)) {
-    const Icon = hidden ? EyeOff : Check
+    const Icon = hidden ? EyeOff : noProjects ? FolderOpen : Check
     return (
       <section
         aria-labelledby="home-brief"
@@ -223,7 +227,7 @@ export function Briefing({
         <div className="min-w-0 flex-1">
           {title}
           <p className="text-xs text-fg-subtle">
-            {t(hidden ? 'briefing.hidden' : 'briefing.empty')}
+            {t(hidden ? 'briefing.hidden' : noProjects ? 'briefing.noProjects' : 'briefing.empty')}
           </p>
         </div>
         {hidden ? (
@@ -238,6 +242,13 @@ export function Briefing({
           >
             {t('briefing.restore')}
           </Button>
+        ) : noProjects ? (
+          <Link
+            to={paths.notificationSettings}
+            className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+          >
+            {t('briefing.chooseProjects')}
+          </Link>
         ) : (
           <Button size="sm" variant="ghost" disabled={busy} onClick={refresh}>
             <RefreshCw aria-hidden />
