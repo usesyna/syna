@@ -121,12 +121,14 @@ async def prepare(
     input_ids: list[uuid.UUID],
     provenance: list[dict[str, Any]],
     title: str,
+    since: datetime,
     page_id: uuid.UUID | None = None,
     conversation_id: uuid.UUID | None = None,
 ) -> None:
     """Keep what a run would have published as a draft for the rule's approver.
 
-    ``title`` names the draft: the heading of a message, the title of a page.
+    ``title`` names the draft: the heading of a message, the title of a page; ``since``
+    is where what it tells starts (:func:`window_start`).
 
     ``ctx`` is the run (``actions.RunContext``), holding :func:`serialize`; the draft of
     the rule still waiting is replaced by this one.
@@ -163,6 +165,7 @@ async def prepare(
         statements=[[text, [str(item) for item in cited]] for text, cited in statements],
         input_ids=list(input_ids),
         provenance=provenance,
+        window_start=since,
         expires_at=now + timedelta(hours=approval.valid_hours),
     )
     session.add(draft)
@@ -183,6 +186,17 @@ async def serialize(session: AsyncSession, rule_id: uuid.UUID) -> None:
     """One run of the rule at a time prepares its draft, until its transaction ends."""
     await session.execute(
         select(func.pg_advisory_xact_lock(func.hashtextextended(f"{LOCK_PREFIX}{rule_id}", 0)))
+    )
+
+
+async def window_start(session: AsyncSession, rule_id: uuid.UUID) -> datetime | None:
+    """Where the draft still waiting starts: what replaces it tells everything since, so
+    that nothing it holds is lost when the run that prepared it counts as done."""
+    return await session.scalar(
+        select(AutomationPublication.window_start).where(
+            AutomationPublication.rule_id == rule_id,
+            AutomationPublication.state == PublicationState.PENDING,
+        )
     )
 
 

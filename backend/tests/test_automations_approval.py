@@ -143,6 +143,11 @@ async def test_a_rejected_draft_is_never_posted_and_a_new_run_replaces_a_waiting
     assert second.state is PublicationState.PENDING
     [card] = (await inbox(world.editor))["publications"]
     assert card["id"] == str(second.id)
+    # What the replaced draft told is not lost: the new one starts where it started.
+    assert second.window_start == first.window_start
+    told = " ".join(statement["text"] for statement in card["statements"])
+    assert "Roadmap" in told
+    assert "Launch" in told
     rejected = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/reject")
     assert rejected.status_code == 204, rejected.text
     assert await rule_messages(db, channel) == []

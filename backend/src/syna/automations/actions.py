@@ -1627,6 +1627,12 @@ async def _digest_page(
 
 
 async def _since(ctx: RunContext) -> datetime:
+    if ctx.action.approval is not None:
+        from syna.automations import publications
+
+        waiting = await publications.window_start(ctx.session, ctx.rule.id)
+        if waiting is not None:
+            return waiting
     last = await ctx.session.scalar(
         select(AutomationRun.created_at)
         .where(AutomationRun.rule_id == ctx.rule.id, AutomationRun.status == RunStatus.SUCCEEDED)
@@ -1693,6 +1699,7 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
             ctx,
             target="channel",
             title=action.title,
+            since=since,
             conversation_id=channel.id,
             statements=statements,
             input_ids=inputs,
@@ -1894,7 +1901,7 @@ async def digest(ctx: RunContext) -> None:
         inputs = [item.id for item in changed]
         if action.approval is not None:
             assert page is not None
-            await _prepare_page_draft(ctx, page, scope, statements, changed, private)
+            await _prepare_page_draft(ctx, page, scope, statements, changed, private, since)
             continue
         if binding is None:
             ctx.written += 1
@@ -1910,6 +1917,7 @@ async def _prepare_page_draft(
     statements: list[tuple[str, list[uuid.UUID]]],
     changed: list[MemoryItem],
     private,
+    since: datetime,
 ) -> None:
     """A digest for a page, kept for its approver while every reader of the page reads it
     and what it was derived from (as a channel's digest is)."""
@@ -1929,6 +1937,7 @@ async def _prepare_page_draft(
         ctx,
         target="page",
         title=page.title or "",
+        since=since,
         page_id=page.id,
         statements=statements,
         input_ids=inputs,

@@ -377,6 +377,8 @@ class AutomationPublication(Base):
     state: Mapped[PublicationState] = mapped_column(
         string_enum(PublicationState, "state"), server_default=text("'pending'")
     )
+    # Since when the draft tells what changed: one replacing it starts there too.
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decided_by: Mapped[uuid.UUID | None] = mapped_column(
