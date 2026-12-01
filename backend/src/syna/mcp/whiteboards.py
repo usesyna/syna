@@ -22,6 +22,7 @@ What an agent writes is the small element model of :mod:`syna.mcp.drawing`,
 never Excalidraw JSON: no images, links or embedded content.
 """
 
+import json
 import uuid
 from collections.abc import Callable
 from typing import Annotated, Any, Literal, Self
@@ -569,16 +570,17 @@ async def _draw[T](
     call: Call,
     whiteboard_id: uuid.UUID,
     change: Callable[[Board], T],
-    report: Callable[[Json, T], Outcome] | None = None,
+    ids: Callable[[T], Json] | None = None,
 ) -> Json:
     """Change the elements of a board through its room, as one edit; returns what to report.
 
     ``change`` runs on the document as it is at that moment, under the room's lock: what it
     checks still holds when the change is written. A refusal leaves the board as it was.
-    ``report`` answers from the board's id and version and what ``change`` returned, once the
-    room committed it: kept for a retry with the call's key in the room's transaction. With a
-    key, the room shows the change only once it is committed with it: a call lost before
-    leaves nothing in the room for a later save to write besides its retry.
+    ``ids`` picks the ids of what ``change`` made from what it returned: once the room
+    committed it, the call answers with the board's id and version and those ids only,
+    whatever fails after, and keeps them for a retry with the call's key in the room's
+    transaction. With a key, the room shows the change only once it is committed with it: a
+    call lost before leaves nothing in the room for a later save to write besides its retry.
     """
     found: WhiteboardAccess = await service.get_whiteboard(
         call.session, call.principal, whiteboard_id, Role.EDITOR, in_trash=False
@@ -611,11 +613,9 @@ async def _draw[T](
                 "derived_elements": result["written"],
             },
             committed_result=None
-            if report is None
+            if ids is None
             # From the argument: the call's rows may be expired or detached by then.
-            else lambda version: report(
-                {"id": str(whiteboard_id), "version": version}, result["value"]
-            ),
+            else lambda version: _drawn(whiteboard_id, version, ids(result["value"])),
         )
     except DocumentTooLarge as too_large:
         raise ToolError(
@@ -635,6 +635,16 @@ async def _draw[T](
     names = await _names(call, found.whiteboard)
     summary = {**_summary(found.whiteboard, names), "version": version}
     return {"whiteboard": summary, "value": result["value"]}
+
+
+def _drawn(whiteboard_id: uuid.UUID, version: int, ids: Json) -> Outcome:
+    """What a drawing the room committed answers with when what follows fails: the board's
+    id and version and the ids it made, nothing the caller named them with."""
+    return Outcome(
+        {"whiteboard": {"id": str(whiteboard_id), "version": version}, **ids},
+        f"Drew on the whiteboard {content.whiteboard_uri(whiteboard_id)} (now version "
+        f"{version}). Its ids: {json.dumps(ids)}",
+    )
 
 
 ELEMENT_KIND_HELP = (
@@ -789,7 +799,10 @@ async def add_whiteboard_elements(call: Call, args: AddElements) -> Outcome:
             ),
         )
 
-    drawn = await _draw(call, args.whiteboard_id, change, report)
+    def ids(created: list[Json]) -> Json:
+        return {"created": [{"id": item["id"]} for item in created]}
+
+    drawn = await _draw(call, args.whiteboard_id, change, ids)
     return report(drawn["whiteboard"], drawn["value"])
 
 
@@ -1071,5 +1084,11 @@ async def add_whiteboard_diagram(call: Call, args: AddDiagram) -> Outcome:
             ),
         )
 
-    drawn = await _draw(call, args.whiteboard_id, change, report)
+    def ids(value: Json) -> Json:
+        return {
+            "nodes": list(value["nodes"].values()),
+            "edges": [{"id": edge["id"]} for edge in value["edges"]],
+        }
+
+    drawn = await _draw(call, args.whiteboard_id, change, ids)
     return report(drawn["whiteboard"], drawn["value"])

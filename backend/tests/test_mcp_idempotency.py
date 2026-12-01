@@ -739,3 +739,59 @@ async def test_a_drawing_lost_before_its_room_commit_is_drawn_once_while_the_boa
 
     assert "replayed" not in again.data
     assert read.data["element_count"] == 1
+
+
+@pytest.mark.parametrize(
+    ("tool", "drawing"),
+    [
+        (
+            "add_whiteboard_elements",
+            {
+                "elements": [
+                    {"kind": "rectangle", "ref": "my-ref-box", "x": 0, "y": 0, "text": "Box"},
+                    {"kind": "arrow", "from": "my-ref-box", "to": {"x": 300, "y": 0}},
+                ]
+            },
+        ),
+        (
+            "add_whiteboard_diagram",
+            {
+                "nodes": [{"id": "my-node-a", "label": "A"}, {"id": "my-node-b", "label": "B"}],
+                "edges": [{"from": "my-node-a", "to": "my-node-b"}],
+            },
+        ),
+    ],
+)
+async def test_a_drawing_that_fails_after_its_room_commit_answers_with_ids_only(
+    api: Api, world: World, tool: str, drawing: dict
+) -> None:
+    _, token = await api.token(world.editor)
+    async with connect(token["token"]) as client:
+        board = (await ok(client, "create_whiteboard", project_id=world.general, title="W")).data[
+            "whiteboard"
+        ]
+    principal = await _principal(token)
+
+    async def fail_after(call: tools.Call, outcome: tools.Outcome) -> None:
+        raise RuntimeError("the answer could not be built")
+
+    done = await invoke(
+        principal, tools.MCP, tool, {"whiteboard_id": board["id"], **drawing}, after=fail_after
+    )
+    async with connect(token["token"]) as client:
+        read = await ok(client, "get_whiteboard", whiteboard_id=board["id"])
+
+    assert done.error is None
+    assert done.outcome is not None
+    data, text = done.outcome.data, done.outcome.text
+    assert data["whiteboard"] == {"id": board["id"], "version": read.data["whiteboard"]["version"]}
+    drawn = {element["id"] for element in read.data["elements"]}
+    if tool == "add_whiteboard_elements":
+        assert {item["id"] for item in data["created"]} == drawn
+        assert all(item.keys() == {"id"} for item in data["created"])
+    else:
+        assert {*data["nodes"], *(edge["id"] for edge in data["edges"])} == drawn
+        assert all(edge.keys() == {"id"} for edge in data["edges"])
+    for shown in (str(data), text):
+        assert "my-ref-box" not in shown
+        assert "my-node-" not in shown
