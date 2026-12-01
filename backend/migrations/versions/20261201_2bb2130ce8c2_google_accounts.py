@@ -42,4 +42,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # The version before knows no Google Meet calls and would refuse these settings: the
+    # workspaces that use them turn calls off.
+    op.execute(
+        """
+        UPDATE workspaces SET settings = jsonb_set(settings, '{calls}', '"off"')
+        WHERE settings->>'calls' = 'google_meet'
+        """
+    )
     op.drop_table("google_accounts")

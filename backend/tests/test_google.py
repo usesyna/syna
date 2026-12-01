@@ -13,7 +13,7 @@ import jwt
 import pytest
 from httpx import AsyncClient, Response
 from pydantic import SecretStr
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_google_common import GoogleAuthConfig, GoogleAuthSecrets
 
@@ -26,6 +26,7 @@ from syna.ratelimit import RateLimiter
 
 from .conftest import Actor, Api, World
 from .messaging import create_channel, open_direct
+from .migration_support import run_migration
 from .test_guests import invite_guest
 
 CLIENT_ID = "syna-test.apps.googleusercontent.com"
@@ -643,3 +644,29 @@ async def test_only_a_google_meet_link_is_posted(world: World, google: FakeGoogl
     response = await start(world.editor, channel)
     assert response.status_code == 502
     assert response.json()["code"] == "call.google_failed"
+
+
+# --- Rolling back -------------------------------------------------------------------------
+
+MIGRATION = "2bb2130ce8c2"
+
+
+async def test_rolling_back_turns_google_meet_calls_off(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    await meet_calls(world)
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.other}/settings", json={"calls": "personal"}
+    )
+    assert response.status_code == 200, response.text
+    calls_of = text("SELECT id::text, settings->>'calls' FROM workspaces WHERE kind = 'company'")
+    try:
+        await run_migration(MIGRATION, downgrade=True)
+        modes = dict((await db.execute(calls_of)).tuples().all())
+        # The version before knows these settings again; other workspaces keep theirs.
+        assert modes[world.acme] == "off"
+        assert modes[world.other] == "personal"
+        assert await db.scalar(text("SELECT to_regclass('google_accounts')")) is None
+    finally:
+        await db.rollback()
+        await run_migration(MIGRATION)
