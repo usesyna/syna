@@ -238,28 +238,31 @@ export function AskPage() {
     focusComposer()
   }
 
+  /** Gives a new question's scope back to the address: asking again goes there. */
+  const restoreAddress = (request: ReturnType<typeof scopeRequest>) => {
+    const asked = request.workspace_id
+      ? scopeOf(places, request.workspace_id, request.project_id)
+      : { kind: 'all' as const }
+    setParams(
+      (current) => {
+        if (asked) return scopeParams(current, asked)
+        // No longer readable: named by ID, so that the composer says it is unavailable.
+        const next = new URLSearchParams(current)
+        for (const name of SCOPE_PARAMS) next.delete(name)
+        next.set('workspace_id', request.workspace_id!)
+        if (request.project_id) next.set('project_id', request.project_id)
+        return next
+      },
+      { replace: true },
+    )
+  }
+
   const live = useLiveAnswer({
     onResult,
     onRestore: (question, request) => {
       setDraft(question)
       // Given back where it was asked: the address says so again, and asking again goes there.
-      if (!request.conversation_id) {
-        const asked = request.workspace_id
-          ? scopeOf(places, request.workspace_id, request.project_id)
-          : { kind: 'all' as const }
-        setParams(
-          (current) => {
-            if (asked) return scopeParams(current, asked)
-            // No longer readable: named by ID, so that the composer says it is unavailable.
-            const next = new URLSearchParams(current)
-            for (const name of SCOPE_PARAMS) next.delete(name)
-            next.set('workspace_id', request.workspace_id!)
-            if (request.project_id) next.set('project_id', request.project_id)
-            return next
-          },
-          { replace: true },
-        )
-      }
+      if (!request.conversation_id) restoreAddress(request)
       setPin(null)
       focusComposer()
     },
@@ -272,6 +275,21 @@ export function AskPage() {
     reset()
     setPin(null)
   }, [pathname, destination, reset])
+
+  // Access to where the question is answered was lost: what arrived is no longer the person's
+  // to read. It is hidden and no longer followed; the question goes back to the composer, and
+  // the saved turn is shown only as the server gives it again, checked against their access.
+  const lost = pinLost ? live.live : null
+  const lostTurn = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (!lost || !pin || lostTurn.current === lost.key) return
+    lostTurn.current = lost.key
+    reset()
+    restoreAddress(pin)
+    setPin(null)
+    setDraft((current) => current || lost.question)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lost])
 
   // Follows the answer while it is written, unless the person scrolled up to read.
   const savedTurns = conversationId ? (conversation.data?.turns.length ?? 0) : 0
@@ -299,9 +317,7 @@ export function AskPage() {
     const question = text.trim()
     if (!question || live.busy) return
     const fresh = options.fresh || !conversationId
-    if (fresh && !options.scope && !pin && unresolved) return
-    // Asked again where the person no longer reads: there, for the server to refuse.
-    const lost = fresh && !options.scope && pinLost
+    if (fresh && !options.scope && ((!pin && unresolved) || pinLost)) return
     // A fresh question asks where the address says, even from a saved conversation's page;
     // asked again before its conversation has an address, where it was first asked.
     const target = options.scope ?? (fresh ? (pinned ?? addressScope ?? fallback) : scope)
@@ -311,19 +327,15 @@ export function AskPage() {
         flushSync: true,
       })
     }
-    if (fresh && !lost) setPin(scopeRequest(target))
+    if (fresh) setPin(scopeRequest(target))
     followingRef.current = true
     setDraft('')
     setAnnouncement(t('live.asking'))
     void live.ask({
       question,
-      mode: requestMode(
-        sourcesOnly,
-        agentOn,
-        agentBlocked(lost || (!fresh && savedUnknown) ? null : target),
-      ),
+      mode: requestMode(sourcesOnly, agentOn, agentBlocked(!fresh && savedUnknown ? null : target)),
       // A conversation keeps its own scope: only new ones say where to search.
-      ...(fresh ? (lost ? pin : scopeRequest(target)) : { conversation_id: conversationId }),
+      ...(fresh ? scopeRequest(target) : { conversation_id: conversationId }),
     })
   }
 
@@ -389,7 +401,7 @@ export function AskPage() {
     steps: turn.steps,
     proposals: turn.proposals,
   }))
-  if (live.live) views.push({ ...live.live, turn: null })
+  if (live.live && !pinLost) views.push({ ...live.live, turn: null })
 
   const openSource = (source: AskSource) => {
     const found = targets.target(source)

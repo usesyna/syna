@@ -456,7 +456,7 @@ it('reads the role in a pinned scope from the current membership', async () => {
     user: { id: 'me', name: 'Ada' },
     workspaces: role ? [north, { ...south, role }] : [north],
   })
-  const { client } = renderAsk('/w/north/ask?workspace=south', (client) => {
+  const { client, router } = renderAsk('/w/north/ask?workspace=south', (client) => {
     client.setQueryData(queryKeys.me, member('admin'))
     client.setQueryData(settingsKeys.models('w2'), [
       { slot: 'chat', model: 'plain', tools: false, configured: true },
@@ -476,13 +476,47 @@ it('reads the role in a pinned scope from the current membership', async () => {
   expect(ask.mock.calls[1]![0]).toMatchObject({ workspace_id: 'w2' })
   expect(ask.mock.calls[1]![0].mode).toBeUndefined()
 
-  // No longer a member: still asked again where it was, and the scope is unavailable.
+  // No longer a member: the turn is hidden and its question given back, never asked there
+  // again; the address names the scope by ID, so another one can be chosen.
   act(() => client.setQueryData(queryKeys.me, member(null)))
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'The requested workspace or project is unavailable.',
   )
-  fireEvent.click(await screen.findByRole('button', { name: 'Ask again' }))
-  await waitFor(() => expect(ask).toHaveBeenCalledTimes(3))
-  expect(ask.mock.calls[2]![0]).toMatchObject({ workspace_id: 'w2' })
-  expect(ask.mock.calls[2]![0].mode).toBeUndefined()
+  expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull()
+  expect(composer).toHaveValue('Who owns the cutover?')
+  expect(router.state.location.search).toBe('?workspace_id=w2')
+  expect(document.getElementById('ask-scope')!.tagName).toBe('BUTTON')
+  fireEvent.keyDown(composer, { key: 'Enter' })
+  expect(ask).toHaveBeenCalledTimes(2)
+})
+
+it('hides a live answer and stops following it when access to its scope is lost', async () => {
+  await i18n.changeLanguage('en')
+  vi.stubGlobal('fetch', async () => Response.json([]))
+  let streamSignal!: AbortSignal
+  vi.spyOn(stream, 'askStream').mockImplementation((_request, handlers, signal) => {
+    streamSignal = signal
+    handlers.onStart({ query: 'cutover', sources: [], conversation_id: 'c1', turn_id: 't1' })
+    handlers.onToken('South keeps the cutover plan.')
+    return new Promise((_resolve, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+    )
+  })
+  vi.spyOn(api, 'getConversation').mockReturnValue(new Promise(() => {}))
+  const { client } = renderAsk('/w/north/ask?workspace=south')
+
+  const composer = screen.getByRole('textbox', { name: 'Your question' })
+  fireEvent.change(composer, { target: { value: 'Who owns the cutover?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  expect(await screen.findByText('South keeps the cutover plan.')).toBeInTheDocument()
+
+  act(() =>
+    client.setQueryData(queryKeys.me, { user: { id: 'me', name: 'Ada' }, workspaces: [north] }),
+  )
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The requested workspace or project is unavailable.',
+  )
+  expect(screen.queryByText('South keeps the cutover plan.')).toBeNull()
+  expect(streamSignal.aborted).toBe(true)
+  expect(composer).toHaveValue('Who owns the cutover?')
 })
