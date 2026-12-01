@@ -532,6 +532,39 @@ it('discards the first Home response when a message is deleted while it is loadi
   client.clear()
 })
 
+it('shows an edit made while the first Home request was still loading', async () => {
+  await i18n.changeLanguage('en')
+  const studio = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const reply = (excerpt: string) => ({
+    id: 'n1',
+    workspace_id: studio.id,
+    kind: 'direct_message',
+    source: { type: 'conversation', id: 'grace' },
+    target: { type: 'message', id: 'quote' },
+    thread_id: null,
+    place: null,
+    excerpt,
+    path: '/w/studio/messages/grace',
+    created_at: '2026-11-23T08:00:00Z',
+  })
+  let resolveFirst!: (response: Response) => void
+  const first = new Promise<Response>((resolve) => {
+    resolveFirst = resolve
+  })
+  const fetchHome = vi
+    .fn<() => Response | Promise<Response>>(() =>
+      Response.json({ ...empty, replies: [reply('The quote is 40k')] }),
+    )
+    .mockReturnValueOnce(first)
+  const client = renderHome([studio], fetchHome)
+  await waitFor(() => expect(fetchHome).toHaveBeenCalledTimes(1))
+  receive('message.updated', { conversation_id: 'grace', message_id: 'quote' })
+  resolveFirst(Response.json({ ...empty, replies: [reply('The quote is 30k')] }))
+  expect(await screen.findByText('The quote is 40k')).toBeVisible()
+  expect(screen.queryByText('The quote is 30k')).not.toBeInTheDocument()
+  client.clear()
+})
+
 it('keeps scoped Home visible while the briefing loads, fails and retries', async () => {
   await i18n.changeLanguage('en')
   const studio = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace

@@ -9,7 +9,11 @@ import type { Feed } from './feed'
 export function useHomeSync(userId: string) {
   const client = useQueryClient()
   const key = ['home', userId]
-  const refresh = () => client.invalidateQueries({ queryKey: key })
+  // A request still on its way began before the event: its answer must not settle the feed.
+  async function refresh() {
+    await client.cancelQueries({ queryKey: key })
+    await client.invalidateQueries({ queryKey: key })
+  }
   // A deleted message or comment leaves the cached feeds at once, before they reload.
   async function forget(gone: (n: Feed['mentions'][number]) => boolean) {
     await client.cancelQueries({ queryKey: key })
@@ -22,7 +26,7 @@ export function useHomeSync(userId: string) {
           }
         : feed,
     )
-    await refresh()
+    await client.invalidateQueries({ queryKey: key })
   }
   useRealtime('notification.created', () => void refresh())
   useRealtime('notification.read', () => void refresh())
