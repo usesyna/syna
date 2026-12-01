@@ -204,3 +204,14 @@ async def test_long_thread_stops_at_the_message_cap(mailbox, monkeypatch):
     thread = result.upserts[0]
     assert thread.metadata["messages"] == 3
     assert thread.metadata["content"] == "truncated"
+
+
+async def test_capped_thread_tail_is_not_replayed_as_another_item(mailbox, monkeypatch):
+    monkeypatch.setattr(connector, "MAX_THREAD_MESSAGES", 3)
+    mailbox.append(mail("m0"))
+    for number in range(1, 8):
+        mailbox.append(mail(f"m{number}", f"m{number - 1}"))
+    result = await mailbox.tester().pull()
+    (thread,) = result.upserts
+    assert thread.external_id == "<m0@example.org>"
+    assert thread.metadata["messages"] == 3

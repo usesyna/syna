@@ -251,11 +251,6 @@ class _Walk:
             location, match = todo.pop()
             if location in visited:
                 continue
-            if len(visited) >= MAX_THREAD_MESSAGES:
-                # Leave the rest of a huge conversation unread, and do not replay it as a seed.
-                partial = True
-                self.done.update([location, *(hit for hit, _ in todo)])
-                break
             result = self.headers(location)
             if result is None:
                 continue
@@ -266,9 +261,14 @@ class _Walk:
             if match and match not in links:
                 continue
             visited.add(location)
-            message = self.read(location, head, received)
-            if message:
-                messages.append(message)
+            if len(messages) < MAX_THREAD_MESSAGES:
+                message = self.read(location, head, received)
+                if message:
+                    messages.append(message)
+            else:
+                # Keep walking the headers so the rest of a huge conversation is not replayed
+                # as a seed with another root, but leave its bodies unread.
+                partial = True
             for identifier in sorted(links - searched):
                 searched.add(identifier)
                 todo.extend(
