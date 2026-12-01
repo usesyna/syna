@@ -47,15 +47,17 @@ _CLASSIFY = text("""
 
 
 async def _purge_due() -> None:
+    cursor = None
     while True:
         async with SessionLocal() as session:
             try:
-                purged = await service.purge_trashed(session, limit=PURGE_BATCH)
+                batch = await service.purge_trashed(session, limit=PURGE_BATCH, after=cursor)
             finally:
                 # Keep what was deleted, also when a blob could not be.
                 await session.commit()
-        if purged < PURGE_BATCH:
+        if batch.scanned < PURGE_BATCH:
             return
+        cursor = batch.cursor
 
 
 @jobs.periodic("storage.purge_trash", cron="41 3 * * *")

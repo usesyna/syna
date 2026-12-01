@@ -5,12 +5,12 @@ import re
 import unicodedata
 import uuid
 from collections.abc import AsyncIterator, Collection
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Protocol
 
 from fastapi import status
 from pydantic import BaseModel
-from sqlalchemy import and_, delete, func, select, update
+from sqlalchemy import and_, delete, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
@@ -445,34 +445,58 @@ async def set_attachment_level(
     )
 
 
-async def purge_trashed(session: AsyncSession, *, limit: int = 500) -> int:
+class PurgeBatch(BaseModel):
+    """One batch of :func:`purge_trashed`: how many rows it scanned and deleted, and where it stopped."""
+
+    scanned: int
+    deleted: int
+    cursor: tuple[datetime, uuid.UUID] | None
+
+
+async def purge_trashed(
+    session: AsyncSession,
+    *,
+    limit: int = 500,
+    after: tuple[datetime, uuid.UUID] | None = None,
+) -> PurgeBatch:
     """Delete for good the attachments trashed for longer than the retention, blob first.
 
-    A row is deleted only once its blob is gone: when the store fails, the row
-    stays in the trash, hidden as before, for the next run (deleting a blob is
-    idempotent). The other attachments of the batch are deleted all the same,
-    then the error is raised. Commit in any case, also after an error. Returns
-    the number of attachments deleted.
+    Scans the expired attachments in ``(trashed_at, id)`` order, ``limit`` of them
+    after the ``after`` cursor, so a row another worker holds is skipped without
+    hiding the ones behind it: the caller goes on from ``cursor`` until a batch
+    scans fewer than ``limit``. A row is deleted only once its blob is gone: when
+    the store fails, the row stays in the trash, hidden as before, for the next
+    run (deleting a blob is idempotent). The other attachments of the batch are
+    deleted all the same, then the error is raised. Commit in any case, also
+    after an error.
     """
-    batch = (
-        select(Attachment.id)
-        .where(Attachment.trashed_at < func.now() - TRASH_RETENTION)
-        .order_by(Attachment.trashed_at)
-        .limit(limit)
+    expired_before = func.now() - TRASH_RETENTION
+    candidates = select(Attachment.id, Attachment.trashed_at).where(
+        Attachment.trashed_at < expired_before
     )
+    if after is not None:
+        candidates = candidates.where(tuple_(Attachment.trashed_at, Attachment.id) > tuple_(*after))
+    scanned = (
+        await session.execute(
+            candidates.order_by(Attachment.trashed_at, Attachment.id).limit(limit)
+        )
+    ).all()
+    if not scanned:
+        return PurgeBatch(scanned=0, deleted=0, cursor=after)
+    ids = [row.id for row in scanned]
+    cursor = (scanned[-1].trashed_at, scanned[-1].id)
     # Deleting a cover image clears it on its page: lock those pages before the attachments,
     # the order in which a page's cover is changed, so the two never wait for each other.
     await session.execute(
-        select(Page.id)
-        .where(Page.cover_attachment_id.in_(batch))
-        .order_by(Page.id)
-        .with_for_update()
+        select(Page.id).where(Page.cover_attachment_id.in_(ids)).order_by(Page.id).with_for_update()
     )
+    # The expiry is checked again on the rows this statement locks: a restore that committed
+    # meanwhile makes the row drop out.
     expired = (
         await session.execute(
             select(Attachment.id, Attachment.storage_key)
-            .where(Attachment.id.in_(batch))
-            .order_by(Attachment.trashed_at)
+            .where(Attachment.id.in_(ids), Attachment.trashed_at < expired_before)
+            .order_by(Attachment.trashed_at, Attachment.id)
             .with_for_update(skip_locked=True)
         )
     ).all()
@@ -490,7 +514,7 @@ async def purge_trashed(session: AsyncSession, *, limit: int = 500) -> int:
         await session.execute(delete(Attachment).where(Attachment.id.in_(deleted)))
     if failure is not None:
         raise failure
-    return len(deleted)
+    return PurgeBatch(scanned=len(scanned), deleted=len(deleted), cursor=cursor)
 
 
 async def purge_attachments(session: AsyncSession, attachment_ids: Collection[uuid.UUID]) -> int:
