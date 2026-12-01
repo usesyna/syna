@@ -16,10 +16,10 @@ import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
 import { EmbeddedView } from './DatabaseViewBlock'
 
-const post = vi.hoisted(() => vi.fn())
+const { post, patch } = vi.hoisted(() => ({ post: vi.fn(), patch: vi.fn() }))
 vi.mock('@/api/client', async (original) => {
   const actual = await original<typeof import('@/api/client')>()
-  return { ...actual, api: { ...actual.api, POST: post } }
+  return { ...actual, api: { ...actual.api, POST: post, PATCH: patch } }
 })
 vi.mock('@/features/databases/live', () => ({
   useIndexing: () => false,
@@ -54,17 +54,36 @@ function setup(
   layout: 'table' | 'list',
   all: boolean,
   grouped = false,
-  failPage = false,
-  configure?: (client: QueryClient, database: Database, workspace: Workspace) => void,
+  {
+    failPage = false,
+    role = 'guest',
+    configure,
+  }: {
+    failPage?: boolean
+    role?: Database['role']
+    configure?: (client: QueryClient, database: Database, workspace: Workspace) => void
+  } = {},
 ) {
   const workspace = { id: 'workspace', slug: 'workspace', kind: 'personal' } as Workspace
-  const database = {
+  const database: Database = {
     id: 'db',
     project_id: project.id,
+    workspace_id: workspace.id,
+    parent_id: null,
     title: 'Database',
-    role: 'guest',
+    description: '',
+    icon: null,
+    breadcrumbs: [],
+    full_width: false,
+    level_rank: 10,
+    role,
     schema_version: 1,
+    created_at: date,
+    updated_at: date,
     trashed_at: null,
+    templates: [],
+    deleted_properties: [],
+    task_settings: { assigned_property: null, done_property: null, done_option: null },
     properties: [
       { id: 'title', name: 'Name', type: 'title', config: {}, deleted_at: null },
       {
@@ -94,7 +113,7 @@ function setup(
         updated_at: date,
       },
     ],
-  } as Database
+  }
   const groups = grouped
     ? [
         { key: null, count: 0, hidden: false, relation: null },
@@ -166,6 +185,7 @@ function setup(
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   post.mockReset()
+  patch.mockReset()
   const clientHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')!.get!
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
     if (
@@ -224,13 +244,8 @@ const surfaces = [
 it.each(['Andrea Rossi', 'Rossi, Andrea'])(
   'skips the ambiguous pasted name %s in an embedded table',
   async (name) => {
-    const { container } = setup(
-      true,
-      'table',
-      false,
-      false,
-      false,
-      (client, database, workspace) => {
+    const { container } = setup(true, 'table', false, false, {
+      configure: (client, database, workspace) => {
         workspace.kind = 'company'
         database.role = 'editor'
         database.templates = []
@@ -248,7 +263,7 @@ it.each(['Andrea Rossi', 'Rossi, Andrea'])(
           { user_id: 'fourth', name: 'Andrea' },
         ])
       },
-    )
+    })
     await screen.findByText('Row 1')
     fireEvent.mouseDown(container.querySelector('[data-cell][data-row="0"][data-col="2"]')!)
     fireEvent.paste(screen.getByRole('grid'), {
@@ -258,6 +273,27 @@ it.each(['Andrea Rossi', 'Rossi, Andrea'])(
     expect(post.mock.calls.every(([path]) => path.endsWith('/query'))).toBe(true)
   },
 )
+
+it('labels the embed with the view name and the full-page link with the database title', () => {
+  setup(true, 'list', false)
+  expect(screen.getByRole('region', { name: 'Items' })).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Items' })).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Open Database as a full page' })).toBeVisible()
+})
+
+it('renames the active view from the embed heading', async () => {
+  setup(true, 'list', false, false, { role: 'editor' })
+  patch.mockResolvedValue({ data: { id: 'view', name: 'Backlog' }, response: { ok: true } })
+  const heading = screen.getByRole('textbox', { name: 'View name' })
+  expect(heading).toHaveValue('Items')
+  const user = userEvent.setup()
+  await user.clear(heading)
+  await user.type(heading, 'Backlog{Enter}')
+  expect(patch).toHaveBeenCalledExactlyOnceWith('/api/v1/database-views/{view_id}', {
+    params: { path: { view_id: 'view' } },
+    body: { name: 'Backlog' },
+  })
+})
 
 it.each(surfaces)('shows 25 rows at a time in the %s', async (_name, embedded, layout) => {
   const { container } = setup(embedded, layout, false)
@@ -368,7 +404,7 @@ it.each(['table', 'list'] as const)(
 it.each(['table', 'list'] as const)(
   'retries a failed Show more in an embedded %s without leaving the button busy',
   async (layout) => {
-    setup(true, layout, false, false, true)
+    setup(true, layout, false, false, { failPage: true })
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Show more (28 remaining)' }))
     const retry = await screen.findByRole('button', { name: 'Retry loading rows' })

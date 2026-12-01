@@ -552,7 +552,7 @@ export function EmbeddedView({
       <ViewControlsContext.Provider value={controls}>
         <Announcer>
           <section
-            aria-label={title}
+            aria-label={view.name}
             data-undo-scope={databaseUndoScope(database.id)}
             className="group/embed grid min-w-0"
           >
@@ -560,15 +560,16 @@ export function EmbeddedView({
               <PageIcon kind="database" icon={database.icon} className="text-fg-subtle" />
               {canEdit ? (
                 <EmbedTitle
-                  database={database}
-                  onSave={(next) => void actions.update({ title: next })}
+                  key={view.id}
+                  name={view.name}
+                  onSave={(name) => void actions.updateView(view.id, { name })}
                 />
               ) : (
                 <Link
                   to={href}
                   className="min-w-0 truncate rounded-xs text-lg font-semibold text-fg decoration-border-strong underline-offset-4 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
                 >
-                  {database.title || <span className="text-fg-subtle">{title}</span>}
+                  {view.name}
                 </Link>
               )}
               <span className="flex-1" />
@@ -649,31 +650,23 @@ export function EmbeddedView({
   )
 }
 
-/** The database's title, renamed in place by those who may change it. */
-function EmbedTitle({ database, onSave }: { database: Database; onSave: (title: string) => void }) {
+function EmbedTitle({ name, onSave }: { name: string; onSave: (name: string) => void }) {
   const { t } = useTranslation('databases')
-  const [value, setValue] = useState(database.title)
-  const [seen, setSeen] = useState(database.title)
-  if (seen !== database.title) {
-    setSeen(database.title)
-    setValue(database.title)
-  }
-  const save = () => {
-    const next = value.trim()
-    if (next !== database.title) onSave(next)
-  }
   return (
     <input
-      value={value}
-      maxLength={255}
-      aria-label={t('database.title')}
-      placeholder={t('untitled')}
-      onChange={(event) => setValue(event.target.value)}
-      onBlur={save}
+      key={name}
+      defaultValue={name}
+      maxLength={120}
+      aria-label={t('view.name')}
+      onBlur={(event) => {
+        const next = event.currentTarget.value.trim() || name
+        event.currentTarget.value = next
+        if (next !== name) onSave(next)
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur()
         else if (event.key === 'Escape') {
-          setValue(database.title)
+          event.currentTarget.value = name
           event.currentTarget.blur()
         }
       }}
