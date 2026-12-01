@@ -93,6 +93,16 @@ class TaskFacet(BaseModel):
     count: int
 
 
+_ISO_DAY = r"\d{4}-\d{2}-\d{2}"
+_DATE = rf"^{_ISO_DAY}$"
+_MINUTES_SECONDS = r"(:[0-5]\d(:[0-5]\d)?|[0-5]\d([0-5]\d)?)"
+# PostgreSQL also accepts 24:00 and leap seconds, which datetime cannot represent.
+_TIMESTAMP = (
+    rf"^{_ISO_DAY}T([01]\d|2[0-3]){_MINUTES_SECONDS}?([.]\d+)?"
+    rf"(Z|[+-]\d{{2}}{_MINUTES_SECONDS}?([.]\d+)?)?$"
+)
+
+
 def assignment_date():
     props = (
         func.jsonb_array_elements(Database.properties)
@@ -101,13 +111,24 @@ def assignment_date():
     )
     prop = props.c.value.cast(JSONB)
     value = DatabaseRow.values[prop["id"].astext]
+    start = value["start"].astext
+    instant = case(
+        (
+            and_(start.regexp_match(_TIMESTAMP), func.pg_input_is_valid(start, "timestamptz")),
+            start.cast(DateTime(timezone=True)),
+        ),
+    )
     return (
         select(value)
         .select_from(props)
         .where(
             prop["type"].astext == PropertyType.DATE,
             prop["deleted_at"].astext.is_(None),
-            value["start"].astext.is_not(None),
+            or_(
+                and_(start.regexp_match(_DATE), func.pg_input_is_valid(start, "date")),
+                # An offset can move a valid local date outside the representable UTC range.
+                instant.between(datetime.min.replace(tzinfo=UTC), datetime.max.replace(tzinfo=UTC)),
+            ),
         )
         .order_by(props.c.position)
         .limit(1)
@@ -116,17 +137,13 @@ def assignment_date():
     )
 
 
-_DATE = r"^\d{4}-\d{2}-\d{2}$"
-_TIMESTAMP = r"^\d{4}-\d{2}-\d{2}T"
-
-
 def parse_assignment_date(value: object) -> date | datetime | None:
     if not isinstance(value, str):
         return None
     try:
         if re.fullmatch(_DATE, value):
             return date.fromisoformat(value)
-        if re.match(_TIMESTAMP, value):
+        if re.match(rf"^{_ISO_DAY}T", value):
             return datetime.fromisoformat(value).astimezone(UTC)
     except (ValueError, TypeError, OverflowError):
         return None
@@ -136,11 +153,8 @@ def parse_assignment_date(value: object) -> date | datetime | None:
 def _due_day(zone: str):
     due = assignment_date()["start"].astext
     return case(
-        (and_(due.regexp_match(_DATE), func.pg_input_is_valid(due, "date")), due.cast(Date)),
-        (
-            and_(due.regexp_match(_TIMESTAMP), func.pg_input_is_valid(due, "timestamptz")),
-            func.timezone(zone, due.cast(DateTime(timezone=True))).cast(Date),
-        ),
+        (due.regexp_match(_DATE), due.cast(Date)),
+        else_=func.timezone(zone, due.cast(DateTime(timezone=True))).cast(Date),
     )
 
 

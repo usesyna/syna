@@ -189,7 +189,7 @@ async def read_calendar_feed(secret: str, session: SessionDep) -> Response:
     stmt = (
         assigned_query(principal, access_scope_cte(principal))
         .join(Workspace, Workspace.id == Page.workspace_id)
-        .where(due["start"].astext.regexp_match(r"^\d{4}-\d{2}-\d{2}(T|$)"))
+        .where(due.is_not(None))
         .with_only_columns(
             Page.id,
             Page.title,
