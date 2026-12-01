@@ -1,4 +1,5 @@
-"""Connections, their sync runs, webhook deliveries and the items their source restricts."""
+"""Connections, their sync runs, webhook deliveries, the items their source restricts, and
+the rules that route what they import."""
 
 import enum
 import uuid
@@ -29,6 +30,9 @@ class ConnectionScope(enum.StrEnum):
     SHARED = "shared"
     # Owned by one user and visible only to them.
     PERSONAL = "personal"
+    # Created by an instance admin: its routing rules choose where items go, and what no
+    # rule takes waits in its workspace, the fallback, until someone files it.
+    INSTANCE = "instance"
 
 
 class ConnectionState(enum.StrEnum):
@@ -84,8 +88,11 @@ class RestrictionState(enum.StrEnum):
 class Connection(UpdatedAtMixin, Base):
     """A configured instance of a connector.
 
-    ``project_id``, ``level_rank`` and ``audience_id`` are where new items go;
-    an imported item keeps them for good, like the memory service guarantees.
+    ``project_id``, ``level_rank`` and ``audience_id`` are where new items go
+    when no routing rule takes them (see :class:`RoutingRule`); an imported item
+    keeps them for good, like the memory service guarantees. An instance
+    connection may have no project: what no rule takes then waits, unrouted,
+    in its workspace.
     ``secrets`` holds the encrypted JSON of the secret fields; ``secret_fields``
     lists which are set, so they can be shown without decrypting.
     """
@@ -110,14 +117,20 @@ class Connection(UpdatedAtMixin, Base):
         ),
         CheckConstraint("(scope = 'personal') = (owner_id IS NOT NULL)", name="personal_owner"),
         CheckConstraint("sync_interval_minutes > 0", name="interval_positive"),
+        CheckConstraint(
+            "(project_id IS NULL) = (level_rank IS NULL) "
+            "AND (project_id IS NOT NULL OR scope = 'instance')",
+            name="default_target",
+        ),
         Index(None, "workspace_id"),
         Index(None, "owner_id"),
         Index("ix_connections_due", "next_sync_at", postgresql_where=text("state = 'active'")),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column()
-    project_id: Mapped[uuid.UUID] = mapped_column()
-    level_rank: Mapped[int] = mapped_column(Integer)
+    # Unset only on an instance connection without a default project.
+    project_id: Mapped[uuid.UUID | None] = mapped_column()
+    level_rank: Mapped[int | None] = mapped_column(Integer)
     # Personal connections that keep what they import for their owner alone.
     audience_id: Mapped[uuid.UUID | None] = mapped_column()
     scope: Mapped[ConnectionScope] = mapped_column(string_enum(ConnectionScope, "scope"))
@@ -249,3 +262,128 @@ class RestrictedItem(Base):
     state: Mapped[RestrictionState] = mapped_column(string_enum(RestrictionState, "state"))
     # When the source stopped restricting it.
     lifted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RouteState(enum.StrEnum):
+    ACTIVE = "active"
+    # Waits for an owner or admin of the target workspace to accept it.
+    PENDING = "pending"
+    # Its author can no longer file into the target, or the target project is gone.
+    PAUSED = "paused"
+
+
+class RouteVia(enum.StrEnum):
+    RULE = "rule"
+    # The connection's own project: no rule took the item.
+    DEFAULT = "default"
+    # Where its parent went: a parent and its children share a project.
+    PARENT = "parent"
+
+
+class RoutingRule(UpdatedAtMixin, Base):
+    """Where the new items of a connection that match ``conditions`` go.
+
+    Rules are tried by ``position``, the first that matches wins; an item no rule
+    takes goes to the connection's own target. A rule files with the access of its
+    author (``created_by_id``), checked when it is saved and on every run: an author
+    who can no longer administer the project, or read its level, pauses it. While it
+    is pending or paused, what it takes waits as an unrouted item instead of falling
+    through to the next rule.
+    """
+
+    __tablename__ = "connection_routing_rules"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "project_id"],
+            ["projects.workspace_id", "projects.id"],
+            name="fk_connection_routing_rules_project",
+            ondelete="SET NULL (project_id)",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "level_rank"],
+            ["confidentiality_levels.workspace_id", "confidentiality_levels.rank"],
+            name="fk_connection_routing_rules_level",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "audience_id"],
+            ["audiences.workspace_id", "audiences.id"],
+            name="fk_connection_routing_rules_audience",
+        ),
+        CheckConstraint("position >= 0", name="position_positive"),
+        Index(None, "connection_id", "position"),
+        Index(None, "workspace_id"),
+    )
+
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("connections.id", ondelete="CASCADE")
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    # ``syna.connections.routing.RouteConditions``.
+    conditions: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    # Unset once the project is deleted: the rule then holds what it takes.
+    project_id: Mapped[uuid.UUID | None] = mapped_column()
+    level_rank: Mapped[int] = mapped_column(Integer)
+    # For a private personal connection: its owner alone reads what the rule files.
+    audience_id: Mapped[uuid.UUID | None] = mapped_column()
+    state: Mapped[RouteState] = mapped_column(string_enum(RouteState, "state"))
+    # Why it is paused, in plain language, and the code of that sentence.
+    state_message: Mapped[str | None] = mapped_column(Text)
+    state_message_code: Mapped[str | None] = mapped_column(String(64))
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    accepted_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UnroutedItem(UpdatedAtMixin, Base):
+    """An item of a connection that waits for a destination, kept out of the memory.
+
+    It waits in ``workspace_id``: the workspace of the rule that took it (pending or
+    paused), or the connection's workspace when nothing took it. ``item`` is the
+    content as the memory would store it, so it can be filed without asking the
+    source again.
+    """
+
+    __tablename__ = "connection_unrouted_items"
+    __table_args__ = (
+        UniqueConstraint("connection_id", "external_id"),
+        Index(None, "workspace_id", "created_at"),
+        Index(None, "connection_id", "parent_external_id"),
+    )
+
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("connections.id", ondelete="CASCADE")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    rule_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("connection_routing_rules.id", ondelete="SET NULL"), index=True
+    )
+    external_id: Mapped[str] = mapped_column(String(512))
+    parent_external_id: Mapped[str | None] = mapped_column(String(512))
+    item: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # The source restricts it: filed at the top level of its workspace.
+    restricted: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RoutedItem(Base):
+    """The routing log: where an imported item went when it was created, and why."""
+
+    __tablename__ = "connection_routed_items"
+
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("memory_items.id", ondelete="CASCADE"), unique=True
+    )
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("connections.id", ondelete="CASCADE"), index=True
+    )
+    rule_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("connection_routing_rules.id", ondelete="SET NULL"), index=True
+    )
+    via: Mapped[RouteVia] = mapped_column(string_enum(RouteVia, "via"))
+    # The level the route gave it, before any restriction of the source raised it.
+    level_rank: Mapped[int] = mapped_column(Integer)
