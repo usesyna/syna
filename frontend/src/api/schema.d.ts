@@ -22729,7 +22729,8 @@ export interface components {
     RouteVia: 'rule' | 'default' | 'parent' | 'manual'
     /**
      * RoutedItemOut
-     * @description Where an imported item went, and what sent it there.
+     * @description Where an imported item was filed when it arrived, what sent it there, and where it
+     *     is now.
      */
     RoutedItemOut: {
       /**
@@ -22737,6 +22738,13 @@ export interface components {
        * Format: date-time
        */
       created_at: string
+      /** Filed Project Id */
+      filed_project_id: string | null
+      /**
+       * Filed Workspace Id
+       * @description Where the route filed it when it arrived; null when that is not known, for an item logged before it was kept or whose workspace or project is gone.
+       */
+      filed_workspace_id: string | null
       /**
        * Item Id
        * Format: uuid
@@ -34356,6 +34364,24 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

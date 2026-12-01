@@ -31236,12 +31236,37 @@
         "type": "string"
       },
       "RoutedItemOut": {
-        "description": "Where an imported item went, and what sent it there.",
+        "description": "Where an imported item was filed when it arrived, what sent it there, and where it\nis now.",
         "properties": {
           "created_at": {
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "filed_project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filed Project Id"
+          },
+          "filed_workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the route filed it when it arrived; null when that is not known, for an item logged before it was kept or whose workspace or project is gone.",
+            "title": "Filed Workspace Id"
           },
           "item_id": {
             "format": "uuid",
@@ -31313,6 +31338,8 @@
           "type",
           "title",
           "url",
+          "filed_workspace_id",
+          "filed_project_id",
           "workspace_id",
           "project_id",
           "level_rank",
@@ -51935,6 +51962,26 @@
               }
             },
             "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
           },
           "422": {
             "content": {
