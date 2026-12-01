@@ -18,13 +18,30 @@ from syna_connector_sdk import InvalidConfigurationError
 from syna_connector_sdk.testing import ConnectorTester
 
 SSHD = Path("/usr/sbin/sshd")
+
+
+def unavailable(reason: str, *, module_level: bool = False) -> None:
+    if os.environ.get("SYNA_REQUIRE_SSHD") == "1":
+        pytest.fail(reason, pytrace=not module_level)
+    pytest.skip(reason, allow_module_level=module_level)
+
+
 if not SSHD.is_file() or not all(shutil.which(name) for name in ("ssh-keygen", "git-upload-pack")):
-    pytest.skip("Requires /usr/sbin/sshd, ssh-keygen and git-upload-pack", allow_module_level=True)
+    unavailable("Requires /usr/sbin/sshd, ssh-keygen and git-upload-pack", module_level=True)
 
 
 def keypair(path: Path) -> str:
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", path], check=True)
     return subprocess.check_output(["ssh-keygen", "-E", "sha256", "-lf", path]).decode().split()[1]
+
+
+@pytest.mark.parametrize("required", [False, True])
+def test_unavailable_sshd(monkeypatch: pytest.MonkeyPatch, required: bool):
+    monkeypatch.setenv("SYNA_REQUIRE_SSHD", "1" if required else "0")
+    with pytest.raises(
+        pytest.fail.Exception if required else pytest.skip.Exception, match="missing"
+    ):
+        unavailable("missing sshd")
 
 
 def free_port() -> int:
@@ -75,7 +92,7 @@ def ssh_server(tmp_path: Path, repo: SourceRepo, monkeypatch: pytest.MonkeyPatch
                         break
                     time.sleep(0.02)
                 else:
-                    pytest.skip(f"sshd could not listen as {user}: {log.read_text().strip()}")
+                    unavailable(f"sshd could not listen as {user}: {log.read_text().strip()}")
                 # Verify this account can start a session, independently of the connector.
                 hosts = tmp_path / "fixture_known_hosts"
                 hosts.write_text(f"[127.0.0.1]:{port} " + host.with_suffix(".pub").read_text())
@@ -105,7 +122,7 @@ def ssh_server(tmp_path: Path, repo: SourceRepo, monkeypatch: pytest.MonkeyPatch
                     timeout=10,
                 )
                 if check.returncode:
-                    pytest.skip(f"sshd cannot open a session as {user}: {log.read_text().strip()}")
+                    unavailable(f"sshd cannot open a session as {user}: {log.read_text().strip()}")
                 yield fingerprint
             finally:
                 process.terminate()
