@@ -984,7 +984,8 @@
       "duplicate_row": "duplica la riga",
       "notify": "avvisa persone o pubblica in un canale",
       "fill_property": "compila una proprietà con un modello",
-      "connection_action": "esegui un’azione della connessione"
+      "connection_action": "esegui un’azione della connessione",
+      "webhook": "Invia a un webhook"
     },
     "source": {
       "value": "un valore fisso",
@@ -1005,7 +1006,24 @@
       "dismiss": "Scarta",
       "undo": "Annulla modifica"
     },
-    "lastRun": "Ultima esecuzione {{when}}"
+    "lastRun": "Ultima esecuzione {{when}}",
+    "webhook": "Webhook",
+    "webhookNone": "Ancora nessun webhook. Gli admin li aggiungono nella pagina Automazioni.",
+    "webhookFields": "Campi dell'elemento",
+    "webhookProperties": "Proprietà della riga",
+    "webhookHelp": "Gli id della riga, del suo database e della regola partono sempre. Aggiungi solo ciò che serve a chi riceve.",
+    "webhookAdminOnly": "Solo gli admin scelgono cosa le regole inviano fuori da Syna.",
+    "webhookFieldNames": {
+      "title": "Titolo",
+      "url": "Link",
+      "source_type": "Fonte",
+      "item_type": "Tipo",
+      "author_name": "Autore",
+      "occurred_at": "Data",
+      "labels": "Etichette",
+      "summary": "Riassunto",
+      "body": "Testo"
+    }
   },
   "projectList": {
     "title": "Database"

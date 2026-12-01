@@ -217,6 +217,20 @@ describe('the sentence of a rule', () => {
     )
   })
 
+  it('names the webhook a rule sends to, when the reader may see it', () => {
+    const action = { type: 'webhook' as const, webhook_id: 'w1', fields: [] }
+    const named = {
+      ...context('en'),
+      webhookName: (id: string) => (id === 'w1' ? 'n8n' : undefined),
+    }
+    expect(sentenceText(describeRule(rule(memory, action), named))).toBe(
+      'When anything is added or changes, send it to n8n.',
+    )
+    expect(say(rule(memory, action))).toBe(
+      'When anything is added or changes, send it to a webhook.',
+    )
+  })
+
   it('translates the names of untouched default rules only', () => {
     const t = i18n.getFixedT('it', 'automations')
     expect(ruleName({ name: 'Classify by type', default_key: 'classify_by_type' }, t)).toBe(

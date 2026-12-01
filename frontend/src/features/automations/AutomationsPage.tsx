@@ -45,6 +45,7 @@ import { automationPaths } from './paths'
 import { describeRule, ruleName } from './sentence'
 import type { SentenceContext } from './sentence'
 import { useSentenceContext } from './useSentence'
+import { WebhooksSection } from './WebhooksSection'
 
 /** /w/:workspace/automations: every rule the reader can see, grouped, with its state. */
 export function AutomationsPage() {
@@ -136,6 +137,7 @@ export function AutomationsPage() {
                 ctx={ctx}
               />
             ) : null}
+            {admin && !scope ? <WebhooksSection workspace={workspace} /> : null}
           </div>
         )}
       </div>

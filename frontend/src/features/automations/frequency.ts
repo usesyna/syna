@@ -123,6 +123,9 @@ function deliveryOf(action: OutboundAction): Delivery | undefined {
         case 'send_webhook':
           return { type: 'webhook' }
       }
+      return undefined
+    case 'webhook':
+      return { type: 'webhook' }
   }
 }
 

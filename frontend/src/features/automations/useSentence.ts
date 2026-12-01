@@ -1,7 +1,7 @@
 import { useQueries } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
-import { useLevels, useMe, useProjects } from '@/api/hooks'
+import { isAdminRole, useLevels, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { levelName } from '@/components/LevelTag'
 import { conversationKeys, fetchConversation } from '@/features/conversations/api'
@@ -12,6 +12,7 @@ import { useConnections } from '@/features/sources/api'
 import type { FrequencyDraft } from './frequency'
 import { messageTriggerChannelId } from './frequency'
 import type { SentenceContext } from './sentence'
+import { useWebhooks } from './webhooks'
 
 /** The pages a rule names by id. */
 function pageIds(rules: FrequencyDraft[], frequency: boolean): string[] {
@@ -43,6 +44,14 @@ function channelIds(rules: FrequencyDraft[], frequency: boolean): string[] {
   return [...ids]
 }
 
+function usesWebhook(action: FrequencyDraft['action']): boolean {
+  return (
+    action.type === 'webhook' ||
+    (action.type === 'database_action' &&
+      (action.steps ?? []).some((step) => step.type === 'webhook'))
+  )
+}
+
 /** Everything the sentences of these rules name, resolved for the reader. */
 export function useSentenceContext(
   workspace: Workspace,
@@ -57,6 +66,12 @@ export function useSentenceContext(
   const levels = useLevels(workspace.id).data ?? []
   const members = useMembers(workspace.id, workspace.kind !== 'personal').data ?? []
   const connections = useConnections(workspace.id).data ?? []
+  // Only admins list webhooks: others read "a webhook".
+  const webhooks =
+    useWebhooks(
+      workspace.id,
+      isAdminRole(workspace.role) && rules.some((rule) => usesWebhook(rule.action)),
+    ).data ?? []
   const sourceName = useSourceName()
   const pages = useQueries({
     queries: pageIds(rules, frequency).map((id) => ({
@@ -80,6 +95,7 @@ export function useSentenceContext(
     language: i18n.resolvedLanguage ?? 'en',
     projectName: (id) => projects.find((project) => project.id === id)?.name,
     connectionName: (id) => connections.find((connection) => connection.id === id)?.name,
+    webhookName: (id) => webhooks.find((webhook) => webhook.id === id)?.name,
     levelName: (rank) => {
       const level = levels.find((item) => item.rank === rank)
       return level ? levelName(level, tCommon) : String(rank)

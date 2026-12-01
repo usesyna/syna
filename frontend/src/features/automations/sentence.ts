@@ -32,6 +32,8 @@ export interface SentenceContext {
   language: string
   projectName: (id: string) => string | undefined
   connectionName: (id: string) => string | undefined
+  /** The name of a webhook, which only admins can read. */
+  webhookName?: (id: string) => string | undefined
   levelName: (rank: number) => string
   personName: (id: string) => string | undefined
   pageTitle: (id: string) => string | undefined
@@ -287,6 +289,12 @@ export function actionText(rule: RuleShape, ctx: SentenceContext): string {
         ? t('action.notifyAndPost', { people, where })
         : t('action.post', { where })
     }
+    case 'webhook':
+      if (!action.webhook_id) return t('placeholder.webhook')
+      return t('action.webhook', {
+        webhook: ctx.webhookName?.(action.webhook_id) ?? t('unknown.webhook'),
+        context,
+      })
     case 'connection_action':
       if (!action.connection_id || !action.action) return t('placeholder.connection')
       return t('action.connection', {

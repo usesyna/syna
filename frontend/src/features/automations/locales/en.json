@@ -174,7 +174,9 @@
     "living": {
       "page": "keep a block of “{{page}}” answering “{{instruction}}”",
       "thisPage": "keep a block of a page answering “{{instruction}}”"
-    }
+    },
+    "webhook": "send it to {{webhook}}",
+    "webhook_female": "send it to {{webhook}}"
   },
   "more": {
     "labels": {
@@ -190,7 +192,8 @@
     "project": "a project you can't open",
     "connection": "a connection you can't open",
     "person": "a former member",
-    "channel": "in a channel you can't open"
+    "channel": "in a channel you can't open",
+    "webhook": "a webhook"
   },
   "defaults": {
     "summarise_long_items": "Summarise long items",
@@ -397,7 +400,9 @@
     "chain_limit_one": "{{count}} row hit the three-rule chain limit.",
     "chain_limit_other": "{{count}} rows hit the three-rule chain limit.",
     "awaiting_approval_one": "Prepared a draft that waits for approval",
-    "awaiting_approval_other": "Prepared {{count}} drafts that wait for approval"
+    "awaiting_approval_other": "Prepared {{count}} drafts that wait for approval",
+    "webhook_paused_one": "The webhook is paused",
+    "webhook_paused_other": "The webhook is paused ({{count}})"
   },
   "editor": {
     "newTitle": "New rule",
@@ -434,7 +439,7 @@
     "saved": "Changes saved",
     "problems": {
       "server": "The server refused this part.",
-      "eventOnly": "Notifications and connection actions react to a change: pick “When something changes in memory” or “When a page changes”.",
+      "eventOnly": "Notifications, connection actions and webhooks react to a change: pick “When something changes in memory” or “When a page changes”.",
       "interval": "Choose an interval of at least 15 minutes.",
       "levelOrder": "The lowest level is above the highest one.",
       "labelsRequired": "Add at least one label to choose from.",
@@ -450,7 +455,10 @@
       "channelMissing": "This channel is gone or out of your reach. Choose another one.",
       "approvalDestination": "A digest that waits for approval goes to a page that exists or to a channel.",
       "approverMember": "The approver must be a member of this workspace.",
-      "approverAccess": "The approver must be an editor of the page, or of the channel’s project and read the channel. Choose someone else."
+      "approverAccess": "The approver must be an editor of the page, or of the channel’s project and read the channel. Choose someone else.",
+      "webhookRequired": "Choose a webhook.",
+      "webhookProject": "This webhook sends only content of its project: put the rule in that project.",
+      "webhookLevel": "The webhook's level is below every item the rule reads. Choose another webhook or lower the rule's lowest level."
     },
     "trigger": {
       "label": "What starts the rule",
@@ -539,7 +547,8 @@
         "digest": "Write a digest",
         "notify": "Notify people",
         "connection_action": "Act in a connected tool",
-        "living_block": "Keep a living block"
+        "living_block": "Keep a living block",
+        "webhook": "Send to a webhook"
       },
       "typesHelp": {
         "summarise": "A short summary next to the item.",
@@ -548,7 +557,8 @@
         "digest": "What changed, with sources, in a page or a channel.",
         "notify": "A notification to the people you choose, or a post in a channel.",
         "connection_action": "Create an issue, add a comment…",
-        "living_block": "A block that keeps answering a question."
+        "living_block": "A block that keeps answering a question.",
+        "webhook": "A signed request to n8n, Zapier or Make, with only the fields you choose."
       },
       "needsEvent": "Reacts to a change: not with a schedule.",
       "minChars": "Only if longer than (characters)",
@@ -610,7 +620,27 @@
         "labels": "labels"
       }
     },
-    "narrow": "Only if: narrow down the items it acts on"
+    "narrow": "Only if: narrow down the items it acts on",
+    "webhook": {
+      "none": "No webhook yet. Admins add them on the Automations page.",
+      "webhook": "Webhook",
+      "choose": "Choose…",
+      "fields": "What it sends",
+      "fieldsHelp": "The ids of the item, its project and the rule always go. Add only what the receiver needs.",
+      "contentWarning": "Summary and text carry what the item says: they leave Syna.",
+      "adminOnly": "Only admins choose what rules send out of Syna.",
+      "fieldNames": {
+        "title": "Title",
+        "url": "Link",
+        "source_type": "Source",
+        "item_type": "Type",
+        "author_name": "Author",
+        "occurred_at": "Date",
+        "labels": "Labels",
+        "summary": "Summary",
+        "body": "Text"
+      }
+    }
   },
   "names": {
     "summarise": "Summarise items",
@@ -620,7 +650,8 @@
     "notify": "Notify people",
     "connection_action": "Act in a connected tool",
     "living_block": "Living block",
-    "database_action": "Database action"
+    "database_action": "Database action",
+    "webhook": "Send to a webhook"
   },
   "living": {
     "instruction": "What it answers",
@@ -701,7 +732,8 @@
       "digest": "It would write",
       "notify": "It would send a notification",
       "connection_action": "It would send this to the connected tool",
-      "living_block": "It would write"
+      "living_block": "It would write",
+      "webhook": "It would send this to the webhook"
     },
     "unchanged": "It would write what is already there, so nothing would change."
   },
@@ -755,7 +787,8 @@
   "placeholder": {
     "labels": "the labels you choose",
     "people": "the people you choose",
-    "connection": "run an action in a connected tool"
+    "connection": "run an action in a connected tool",
+    "webhook": "send it to a webhook"
   },
   "matches": {
     "none": "None of the latest items match yet. Loosen a condition, or check the others.",
@@ -777,5 +810,68 @@
     "dateReached": "a date is reached",
     "buttonClicked": "a row button is clicked",
     "steps": "run actions on the row"
+  },
+  "webhooks": {
+    "title": "Webhooks",
+    "help": "Addresses outside Syna that rules send signed requests to.",
+    "create": "New webhook",
+    "none": "No webhook yet. Add one to send what rules match to n8n, Zapier or Make.",
+    "secretLabel": "Signing secret",
+    "secretNote": "Requests carry X-Syna-Signature: the HMAC-SHA256 of the timestamp, a dot and the raw body, keyed with this secret. Copy it now: it is not shown again.",
+    "reachWorkspace": "Sends content up to {{level}} from every project. Never content of a private audience.",
+    "reachProject": "Sends content up to {{level}} from {{project}} only. Never content of a private audience.",
+    "rules_one": "Used by one rule",
+    "rules_other": "Used by {{count}} rules",
+    "paused": "Paused",
+    "failing_one": "{{count}} failed attempt since {{when}}",
+    "failing_other": "{{count}} failed attempts in a row since {{when}}",
+    "resume": "Resume",
+    "menu": "Actions for {{name}}",
+    "test": "Send a test",
+    "testDelivered": "The test request was delivered",
+    "testFailed": "The test request failed",
+    "log": "Delivery log",
+    "edit": "Edit",
+    "rotate": "New secret",
+    "rotateTitle": "Make a new signing secret?",
+    "rotateBody": "Requests are signed with the new secret from now on: update the receiver right after.",
+    "delete": "Delete",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteBody": "Its delivery log goes with it. A webhook that rules still send to can't be deleted.",
+    "failed": "That didn't work",
+    "createTitle": "New webhook",
+    "editTitle": "Edit webhook",
+    "lead": "Rules send this address the ids of what they match and only the fields each rule chooses, signed with a secret. A new address or a lower level drops what is still waiting.",
+    "name": "Name",
+    "nameRequired": "Give it a name.",
+    "url": "Address",
+    "urlHelp": "https on a public host. Private hosts only when the operator allows them.",
+    "urlRequired": "Enter the address.",
+    "project": "Content from",
+    "projectHelp": "Every project, or one project only.",
+    "projectFixed": "Where its content comes from stays as it was created.",
+    "everyProject": "Every project",
+    "level": "Up to level",
+    "levelHelp": "Nothing above this level is sent. At most your own clearance.",
+    "cancel": "Cancel",
+    "save": "Save",
+    "createSubmit": "Create webhook",
+    "logTitle": "Deliveries to {{name}}",
+    "logHelp": "Requests of the last week: status, attempts, answer and error. Never their content.",
+    "logEmpty": "Nothing sent yet.",
+    "attempts_one": "one attempt",
+    "attempts_other": "{{count}} attempts",
+    "status": {
+      "pending": "Waiting",
+      "delivered": "Delivered",
+      "failed": "Failed",
+      "dropped": "Not sent"
+    },
+    "errors": {
+      "urlBlocked": "This address can't be used: it must be https on a public host.",
+      "nameTaken": "Another webhook has this name.",
+      "levelAboveClearance": "A webhook can't send above your own clearance.",
+      "inUse": "Rules still send to this webhook: change or delete them first."
+    }
   }
 }

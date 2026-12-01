@@ -279,6 +279,12 @@ function DryRunResult({ result, workspace }: { result: DryRun; workspace: Worksp
         </dl>
       ) : null}
 
+      {result.webhook_payload ? (
+        <pre className="max-h-72 overflow-auto rounded-md bg-subtle p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
+          {JSON.stringify(result.webhook_payload, null, 2)}
+        </pre>
+      ) : null}
+
       {result.statements.length ? (
         <ul className="grid list-disc gap-1.5 pl-5 text-md">
           {result.statements.map((statement, index) => (

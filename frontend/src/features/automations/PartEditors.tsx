@@ -16,6 +16,7 @@ import {
   Plus,
   Tags,
   TextQuote,
+  Webhook,
   X,
   Zap,
 } from 'lucide-react'
@@ -23,7 +24,7 @@ import { useId, useMemo, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
-import { useLevels, useMe, useProjects } from '@/api/hooks'
+import { isAdminRole, useLevels, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { LevelTag, levelName } from '@/components/LevelTag'
 import { Button } from '@/components/ui/Button'
@@ -44,12 +45,13 @@ import { useMembers } from '@/features/people/api'
 import { hasCapability, sourceKeys, useConnections } from '@/features/sources/api'
 import { cn } from '@/lib/cn'
 import type { Action, ActionType, Conditions, Trigger, TriggerType } from './api'
-import { EVENT_ONLY_ACTIONS, isItemAction } from './api'
+import { ADMIN_ACTIONS, EVENT_ONLY_ACTIONS, isItemAction } from './api'
 import type { Draft } from './draft'
 import { EDITABLE_ACTIONS, defaultAction, defaultTrigger } from './draft'
 import { ChannelPicker, PagePicker, usePostableChannels } from './pickers'
 import { formatRun, nextRuns } from './schedule'
 import { scheduleText } from './sentence'
+import { CONTENT_FIELDS, WEBHOOK_FIELDS, useWebhookReach, useWebhooks } from './webhooks'
 
 export interface PartEditorProps {
   draft: Draft
@@ -794,6 +796,7 @@ const ACTION_ICONS: Record<Exclude<ActionType, 'database_action'>, ReactNode> = 
   notify: <Bell aria-hidden />,
   connection_action: <Plug aria-hidden />,
   living_block: <ListChecks aria-hidden />,
+  webhook: <Webhook aria-hidden />,
 }
 
 export const STARTER_LABELS = [
@@ -813,8 +816,13 @@ export function ActionEditor({ draft, onChange, workspace }: PartEditorProps) {
   const scheduled = draft.trigger.type === 'schedule' || draft.trigger.type === 'manual'
   const set = (next: Action) => onChange({ ...draft, action: next })
   if (action.type === 'database_action') return <p>{t(`database.${action.operation}`)}</p>
+  const admin = isAdminRole(workspace.role)
   const types: Exclude<ActionType, 'database_action'>[] =
-    action.type === 'living_block' ? ['living_block'] : [...EDITABLE_ACTIONS]
+    action.type === 'living_block'
+      ? ['living_block']
+      : EDITABLE_ACTIONS.filter(
+          (type) => admin || type === action.type || !ADMIN_ACTIONS.includes(type),
+        )
   return (
     <div className="grid gap-4">
       {types.length > 1 ? (
@@ -943,6 +951,8 @@ function ActionSettings({ draft, onChange, workspace }: PartEditorProps) {
       return <NotifySettings draft={draft} onChange={onChange} workspace={workspace} />
     case 'connection_action':
       return <ConnectionSettings draft={draft} onChange={onChange} workspace={workspace} />
+    case 'webhook':
+      return <WebhookSettings draft={draft} onChange={onChange} workspace={workspace} />
     case 'living_block':
       return (
         <div className="grid gap-3">
@@ -1260,6 +1270,62 @@ function NotifySettings({ draft, onChange, workspace }: PartEditorProps) {
         help={t('editor.notify.channelHelp')}
       />
     </Block>
+  )
+}
+
+/** The webhook a rule sends to and the fields it sends, besides the ids. */
+function WebhookSettings({ draft, onChange, workspace }: PartEditorProps) {
+  const { t } = useTranslation('automations')
+  const action = draft.action as Extract<Action, { type: 'webhook' }>
+  const set = (next: typeof action) => onChange({ ...draft, action: next })
+  const admin = isAdminRole(workspace.role)
+  const webhooks = useWebhooks(workspace.id, admin)
+  const reach = useWebhookReach(workspace)
+  if (!admin) return <p className="text-sm text-fg-subtle">{t('editor.webhook.adminOnly')}</p>
+  const list = webhooks.data ?? []
+  if (webhooks.isSuccess && !list.length) {
+    return <p className="text-sm text-fg-subtle">{t('editor.webhook.none')}</p>
+  }
+  const chosen = list.find((webhook) => webhook.id === action.webhook_id)
+  const fields = action.fields ?? []
+  return (
+    <div className="grid gap-4">
+      <FormField label={t('editor.webhook.webhook')} help={chosen ? reach(chosen) : undefined}>
+        <Select
+          value={action.webhook_id}
+          onChange={(event) => set({ ...action, webhook_id: event.target.value })}
+        >
+          <option value="">{t('editor.webhook.choose')}</option>
+          {list.map((webhook) => (
+            <option key={webhook.id} value={webhook.id}>
+              {webhook.name}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      <Block title={t('editor.webhook.fields')} help={t('editor.webhook.fieldsHelp')}>
+        <CheckList
+          items={WEBHOOK_FIELDS.map((field) => ({
+            value: field,
+            label: t(`editor.webhook.fieldNames.${field}`),
+          }))}
+          values={fields}
+          onToggle={(field, on) =>
+            set({
+              ...action,
+              fields: WEBHOOK_FIELDS.filter((item) =>
+                item === field ? on : fields.includes(item),
+              ),
+            })
+          }
+        />
+        {fields.some((field) => CONTENT_FIELDS.includes(field)) ? (
+          <p className="text-xs leading-snug text-warning-text">
+            {t('editor.webhook.contentWarning')}
+          </p>
+        ) : null}
+      </Block>
+    </div>
   )
 }
 

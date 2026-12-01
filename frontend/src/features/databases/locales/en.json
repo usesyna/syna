@@ -984,7 +984,8 @@
       "duplicate_row": "duplicate the row",
       "notify": "notify people or post in a channel",
       "fill_property": "fill a property with a model",
-      "connection_action": "run a connection action"
+      "connection_action": "run a connection action",
+      "webhook": "Send to a webhook"
     },
     "source": {
       "value": "a fixed value",
@@ -1005,7 +1006,24 @@
       "dismiss": "Dismiss",
       "undo": "Undo change"
     },
-    "lastRun": "Last run {{when}}"
+    "lastRun": "Last run {{when}}",
+    "webhook": "Webhook",
+    "webhookNone": "No webhook yet. Admins add them on the Automations page.",
+    "webhookFields": "Item fields",
+    "webhookProperties": "Properties of the row",
+    "webhookHelp": "The ids of the row, its database and the rule always go. Add only what the receiver needs.",
+    "webhookAdminOnly": "Only admins choose what rules send out of Syna.",
+    "webhookFieldNames": {
+      "title": "Title",
+      "url": "Link",
+      "source_type": "Source",
+      "item_type": "Type",
+      "author_name": "Author",
+      "occurred_at": "Date",
+      "labels": "Labels",
+      "summary": "Summary",
+      "body": "Text"
+    }
   },
   "projectList": {
     "title": "Databases"

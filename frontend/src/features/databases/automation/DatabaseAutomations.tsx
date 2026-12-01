@@ -494,6 +494,8 @@ function RuleEditor({
           return Boolean(step.property && step.instruction.trim())
         case 'connection_action':
           return Boolean(step.connection_id && step.action)
+        case 'webhook':
+          return Boolean(step.webhook_id)
         default:
           return true
       }

@@ -23,12 +23,18 @@ export const stepTypes = [
   'notify',
   'fill_property',
   'connection_action',
+  'webhook',
 ] as const
 
 export function writableProperties(properties: Property[]) {
   return properties.filter(
     (prop) => isEditable(prop) && !['files', 'relation', 'page'].includes(prop.type),
   )
+}
+
+/** What a webhook step may send of a row: plain values, never people or references. */
+export function webhookProperties(properties: Property[]) {
+  return writableProperties(properties).filter((prop) => prop.type !== 'person')
 }
 
 export function triggerProperties(type: Trigger['type'], props: Property[]) {
@@ -61,6 +67,8 @@ export function newStep(type: RowStep['type'], properties: Property[]): RowStep 
       }
     case 'connection_action':
       return { type, connection_id: '', action: '', inputs: {}, property_inputs: {} }
+    case 'webhook':
+      return { type, webhook_id: '', fields: ['title'], properties: [] }
   }
 }
 

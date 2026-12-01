@@ -41,6 +41,7 @@ export const ITEM_ACTIONS: readonly ActionType[] = [
   'classify',
   'notify',
   'connection_action',
+  'webhook',
 ]
 /** Actions that need a model to run. */
 export const MODEL_ACTIONS: readonly ActionType[] = [
@@ -50,7 +51,9 @@ export const MODEL_ACTIONS: readonly ActionType[] = [
   'living_block',
 ]
 /** Actions that only make sense in reaction to an event. */
-export const EVENT_ONLY_ACTIONS: readonly ActionType[] = ['notify', 'connection_action']
+export const EVENT_ONLY_ACTIONS: readonly ActionType[] = ['notify', 'connection_action', 'webhook']
+/** Actions that send what a rule matches out of Syna: admins write them. */
+export const ADMIN_ACTIONS: readonly ActionType[] = ['webhook']
 
 export function isItemAction(type: ActionType): boolean {
   return ITEM_ACTIONS.includes(type)

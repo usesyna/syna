@@ -3,11 +3,14 @@ import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
+import { isAdminRole } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
+import { Checkbox } from '@/components/ui/Checkbox'
 import { Button, IconButton } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
 import { ChannelPicker } from '@/features/automations/pickers'
+import { WEBHOOK_FIELDS, useWebhookReach, useWebhooks } from '@/features/automations/webhooks'
 import { useMembers } from '@/features/people/api'
 import { memberLabel } from '@/features/people/rules'
 import { hasCapability, sourceKeys, useConnections } from '@/features/sources/api'
@@ -20,6 +23,7 @@ import {
   stepTypes,
   triggerProperties,
   triggers,
+  webhookProperties,
   writableProperties,
 } from './rules'
 import type { RowStep, RowValue, Trigger } from './rules'
@@ -626,6 +630,88 @@ function ConnectionFields({
   )
 }
 
+function WebhookFields({
+  workspace,
+  database,
+  step,
+  onChange,
+}: {
+  workspace: Workspace
+  database: Database
+  step: Extract<RowStep, { type: 'webhook' }>
+  onChange: (step: RowStep) => void
+}) {
+  const { t } = useTranslation('databases')
+  const admin = isAdminRole(workspace.role)
+  const webhooks = useWebhooks(workspace.id, admin)
+  const reach = useWebhookReach(workspace)
+  if (!admin) return <p className="text-sm text-fg-subtle">{t('automation.webhookAdminOnly')}</p>
+  const list = webhooks.data ?? []
+  if (webhooks.isSuccess && !list.length) {
+    return <p className="text-sm text-fg-subtle">{t('automation.webhookNone')}</p>
+  }
+  const chosen = list.find((webhook) => webhook.id === step.webhook_id)
+  const fields = step.fields ?? []
+  const properties = step.properties ?? []
+  const toggle = <T extends string>(all: readonly T[], current: T[], value: T, on: boolean) =>
+    all.filter((item) => (item === value ? on : current.includes(item)))
+  return (
+    <div className="grid gap-3">
+      <FormField label={t('automation.webhook')} help={chosen ? reach(chosen) : undefined}>
+        <Select
+          value={step.webhook_id}
+          onChange={(event) => onChange({ ...step, webhook_id: event.target.value })}
+        >
+          <option value="">{t('automation.choose')}</option>
+          {list.map((webhook) => (
+            <option key={webhook.id} value={webhook.id}>
+              {webhook.name}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      <p className="text-xs leading-snug text-fg-subtle">{t('automation.webhookHelp')}</p>
+      <fieldset className="grid gap-1.5">
+        <legend className="mb-1 text-sm font-semibold">{t('automation.webhookProperties')}</legend>
+        {webhookProperties(database.properties).map((prop) => (
+          <Checkbox
+            key={prop.id}
+            label={<span className="text-sm">{prop.name}</span>}
+            checked={properties.includes(prop.id)}
+            onCheckedChange={(checked) =>
+              onChange({
+                ...step,
+                properties: toggle(
+                  webhookProperties(database.properties).map(({ id }) => id),
+                  properties,
+                  prop.id,
+                  checked === true,
+                ),
+              })
+            }
+          />
+        ))}
+      </fieldset>
+      <fieldset className="grid gap-1.5">
+        <legend className="mb-1 text-sm font-semibold">{t('automation.webhookFields')}</legend>
+        {WEBHOOK_FIELDS.map((field) => (
+          <Checkbox
+            key={field}
+            label={<span className="text-sm">{t(`automation.webhookFieldNames.${field}`)}</span>}
+            checked={fields.includes(field)}
+            onCheckedChange={(checked) =>
+              onChange({
+                ...step,
+                fields: toggle(WEBHOOK_FIELDS, fields, field, checked === true),
+              })
+            }
+          />
+        ))}
+      </fieldset>
+    </div>
+  )
+}
+
 export function StepFields({
   workspace,
   database,
@@ -647,11 +733,16 @@ export function StepFields({
             onChange(newStep(event.target.value as RowStep['type'], database.properties))
           }
         >
-          {stepTypes.map((type) => (
-            <option key={type} value={type}>
-              {t(`automation.step.${type}`)}
-            </option>
-          ))}
+          {stepTypes
+            .filter(
+              (type) =>
+                type !== 'webhook' || step.type === 'webhook' || isAdminRole(workspace.role),
+            )
+            .map((type) => (
+              <option key={type} value={type}>
+                {t(`automation.step.${type}`)}
+              </option>
+            ))}
         </Select>
       </FormField>
       {step.type === 'set_properties' && (
@@ -676,6 +767,9 @@ export function StepFields({
           step={step}
           onChange={onChange}
         />
+      )}
+      {step.type === 'webhook' && (
+        <WebhookFields workspace={workspace} database={database} step={step} onChange={onChange} />
       )}
       {step.type === 'fill_property' && (
         <>

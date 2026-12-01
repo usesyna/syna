@@ -43,3 +43,26 @@ describe('a rule that posts in a channel', () => {
     expect(checkDraft({ ...notify, action: toChannel })).toEqual([])
   })
 })
+
+describe('a rule that sends to a webhook', () => {
+  it('needs a webhook and reacts to a change only', () => {
+    const draft = { ...newDraft(null), action: defaultAction('webhook') }
+    expect(checkDraft(draft)).toEqual([{ part: 'action', key: 'webhookRequired' }])
+    const chosen = { type: 'webhook' as const, webhook_id: 'w1', fields: ['title' as const] }
+    expect(checkDraft({ ...draft, action: chosen })).toEqual([])
+    expect(checkDraft({ ...draft, trigger: { type: 'manual' as const }, action: chosen })).toEqual([
+      { part: 'trigger', key: 'eventOnly' },
+    ])
+  })
+
+  it('places the refusals of its scope on the action, with their reason', () => {
+    expect(problemOf(refusal('automation_rule.webhook_scope', { reason: 'project' }))).toEqual({
+      part: 'action',
+      key: 'webhookProject',
+    })
+    expect(problemOf(refusal('automation_rule.webhook_scope', { reason: 'level' }))).toEqual({
+      part: 'action',
+      key: 'webhookLevel',
+    })
+  })
+})

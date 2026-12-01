@@ -368,8 +368,11 @@ export function RunHistory({ rule }: { rule: Rule }) {
               now={now}
               delivers={
                 rule.action.type === 'connection_action' ||
+                rule.action.type === 'webhook' ||
                 (rule.action.type === 'database_action' &&
-                  rule.action.steps.some((step) => step.type === 'connection_action'))
+                  rule.action.steps.some(
+                    (step) => step.type === 'connection_action' || step.type === 'webhook',
+                  ))
               }
             />
           ))}

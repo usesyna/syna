@@ -54,6 +54,7 @@ export const EDITABLE_ACTIONS = [
   'digest',
   'notify',
   'connection_action',
+  'webhook',
 ] as const satisfies readonly ActionType[]
 
 export function defaultAction(
@@ -85,6 +86,8 @@ export function defaultAction(
       return { type, connection_id: '', action: '', inputs: {}, model_text_inputs: [] }
     case 'living_block':
       return { type, page_id: pageId ?? '', instruction: '', project_ids: [], max_statements: 8 }
+    case 'webhook':
+      return { type, webhook_id: '', fields: ['title'] }
   }
 }
 
@@ -195,6 +198,9 @@ export function checkDraft(draft: Draft): Problem[] {
   if (action.type === 'connection_action' && (!action.connection_id || !action.action)) {
     problems.push({ part: 'action', key: 'connectionRequired' })
   }
+  if (action.type === 'webhook' && !action.webhook_id) {
+    problems.push({ part: 'action', key: 'webhookRequired' })
+  }
   return problems
 }
 
@@ -204,6 +210,7 @@ const CODE_PARTS: Record<string, Problem['part']> = {
   'automation_rule.unknown_recipient': 'action',
   'automation_rule.unknown_connection': 'action',
   'automation_rule.unknown_action': 'action',
+  'automation_rule.unknown_webhook': 'action',
   'project.not_found': 'general',
 }
 
@@ -224,6 +231,8 @@ const CHANNEL_PROBLEMS: Record<string, string> = {
   'conversation.not_found': 'channelMissing',
   'automation_rule.unknown_approver': 'approverMember',
   'automation_rule.approver_access': 'approverAccess',
+  'automation_rule.webhook_scope:project': 'webhookProject',
+  'automation_rule.webhook_scope:level': 'webhookLevel',
 }
 
 /** Which part a refusal of the server is about, with its words. */

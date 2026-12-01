@@ -174,7 +174,9 @@
     "living": {
       "page": "tieni aggiornato un blocco di «{{page}}» che risponde a «{{instruction}}»",
       "thisPage": "tieni aggiornato un blocco di una pagina che risponde a «{{instruction}}»"
-    }
+    },
+    "webhook": "invialo a {{webhook}}",
+    "webhook_female": "inviala a {{webhook}}"
   },
   "more": {
     "labels": {
@@ -190,7 +192,8 @@
     "project": "un progetto che non puoi aprire",
     "connection": "una connessione che non puoi aprire",
     "person": "una persona non più membro",
-    "channel": "in un canale che non puoi aprire"
+    "channel": "in un canale che non puoi aprire",
+    "webhook": "un webhook"
   },
   "defaults": {
     "summarise_long_items": "Riassumi gli elementi lunghi",
@@ -397,7 +400,9 @@
     "chain_limit_one": "{{count}} riga ha raggiunto il limite di tre regole in catena.",
     "chain_limit_other": "{{count}} righe hanno raggiunto il limite di tre regole in catena.",
     "awaiting_approval_one": "Ha preparato una bozza che attende l'approvazione",
-    "awaiting_approval_other": "Ha preparato {{count}} bozze che attendono l'approvazione"
+    "awaiting_approval_other": "Ha preparato {{count}} bozze che attendono l'approvazione",
+    "webhook_paused_one": "Il webhook è in pausa",
+    "webhook_paused_other": "Il webhook è in pausa ({{count}})"
   },
   "editor": {
     "newTitle": "Nuova regola",
@@ -434,7 +439,7 @@
     "saved": "Modifiche salvate",
     "problems": {
       "server": "Il server ha rifiutato questa parte.",
-      "eventOnly": "Avvisi e azioni nelle connessioni reagiscono a un cambiamento: scegli «Quando qualcosa cambia in memoria» o «Quando una pagina cambia».",
+      "eventOnly": "Avvisi, azioni nelle connessioni e webhook reagiscono a un cambiamento: scegli «Quando qualcosa cambia in memoria» o «Quando una pagina cambia».",
       "interval": "Scegli un intervallo di almeno 15 minuti.",
       "levelOrder": "Il livello più basso è sopra quello più alto.",
       "labelsRequired": "Aggiungi almeno un'etichetta tra cui scegliere.",
@@ -450,7 +455,10 @@
       "channelMissing": "Questo canale non c'è più o non è alla tua portata. Scegline un altro.",
       "approvalDestination": "Un riepilogo che attende l'approvazione va in una pagina che esiste o in un canale.",
       "approverMember": "Chi approva deve essere membro di questo spazio.",
-      "approverAccess": "Chi approva deve poter modificare la pagina, oppure il progetto del canale e leggere il canale. Scegli un'altra persona."
+      "approverAccess": "Chi approva deve poter modificare la pagina, oppure il progetto del canale e leggere il canale. Scegli un'altra persona.",
+      "webhookRequired": "Scegli un webhook.",
+      "webhookProject": "Questo webhook invia solo contenuti del suo progetto: metti la regola in quel progetto.",
+      "webhookLevel": "Il livello del webhook è sotto ogni elemento che la regola legge. Scegli un altro webhook o abbassa il livello minimo della regola."
     },
     "trigger": {
       "label": "Cosa fa partire la regola",
@@ -539,7 +547,8 @@
         "digest": "Scrivi un riepilogo",
         "notify": "Avvisa persone",
         "connection_action": "Agisci in uno strumento collegato",
-        "living_block": "Tieni aggiornato un blocco vivo"
+        "living_block": "Tieni aggiornato un blocco vivo",
+        "webhook": "Invia a un webhook"
       },
       "typesHelp": {
         "summarise": "Un breve riassunto accanto all'elemento.",
@@ -548,7 +557,8 @@
         "digest": "Cosa è cambiato, con le fonti, in una pagina o in un canale.",
         "notify": "Un avviso alle persone che scegli, oppure un messaggio in un canale.",
         "connection_action": "Crea una issue, aggiungi un commento…",
-        "living_block": "Un blocco che continua a rispondere a una domanda."
+        "living_block": "Un blocco che continua a rispondere a una domanda.",
+        "webhook": "Una richiesta firmata verso n8n, Zapier o Make, con i soli campi che scegli."
       },
       "needsEvent": "Reagisce a un cambiamento: non con un programma.",
       "minChars": "Solo se più lungo di (caratteri)",
@@ -610,7 +620,27 @@
         "labels": "etichette"
       }
     },
-    "narrow": "Solo se: restringi gli elementi su cui agisce"
+    "narrow": "Solo se: restringi gli elementi su cui agisce",
+    "webhook": {
+      "none": "Ancora nessun webhook. Gli admin li aggiungono nella pagina Automazioni.",
+      "webhook": "Webhook",
+      "choose": "Scegli…",
+      "fields": "Cosa invia",
+      "fieldsHelp": "Gli id dell'elemento, del suo progetto e della regola partono sempre. Aggiungi solo ciò che serve a chi riceve.",
+      "contentWarning": "Riassunto e testo portano ciò che l'elemento dice: escono da Syna.",
+      "adminOnly": "Solo gli admin scelgono cosa le regole inviano fuori da Syna.",
+      "fieldNames": {
+        "title": "Titolo",
+        "url": "Link",
+        "source_type": "Fonte",
+        "item_type": "Tipo",
+        "author_name": "Autore",
+        "occurred_at": "Data",
+        "labels": "Etichette",
+        "summary": "Riassunto",
+        "body": "Testo"
+      }
+    }
   },
   "names": {
     "summarise": "Riassumi elementi",
@@ -620,7 +650,8 @@
     "notify": "Avvisa persone",
     "connection_action": "Agisci in uno strumento collegato",
     "living_block": "Blocco vivo",
-    "database_action": "Azione del database"
+    "database_action": "Azione del database",
+    "webhook": "Invia a un webhook"
   },
   "living": {
     "instruction": "A cosa risponde",
@@ -701,7 +732,8 @@
       "digest": "Scriverebbe",
       "notify": "Invierebbe un avviso",
       "connection_action": "Invierebbe questo allo strumento collegato",
-      "living_block": "Scriverebbe"
+      "living_block": "Scriverebbe",
+      "webhook": "Invierebbe questo al webhook"
     },
     "unchanged": "Scriverebbe ciò che c'è già, quindi non cambierebbe nulla."
   },
@@ -755,7 +787,8 @@
   "placeholder": {
     "labels": "le etichette che scegli",
     "people": "le persone che scegli",
-    "connection": "esegui un'azione in uno strumento collegato"
+    "connection": "esegui un'azione in uno strumento collegato",
+    "webhook": "invialo a un webhook"
   },
   "matches": {
     "none": "Nessuno degli ultimi elementi corrisponde ancora. Allarga una condizione, o controlla le altre.",
@@ -777,5 +810,68 @@
     "dateReached": "arriva una data",
     "buttonClicked": "si preme un pulsante sulla riga",
     "steps": "esegui le azioni sulla riga"
+  },
+  "webhooks": {
+    "title": "Webhook",
+    "help": "Indirizzi fuori da Syna a cui le regole inviano richieste firmate.",
+    "create": "Nuovo webhook",
+    "none": "Ancora nessun webhook. Aggiungine uno per inviare ciò che le regole trovano a n8n, Zapier o Make.",
+    "secretLabel": "Segreto di firma",
+    "secretNote": "Le richieste portano X-Syna-Signature: l'HMAC-SHA256 del timestamp, un punto e il corpo grezzo, con questo segreto come chiave. Copialo ora: non viene più mostrato.",
+    "reachWorkspace": "Invia contenuti fino a {{level}} da ogni progetto. Mai contenuti di un pubblico privato.",
+    "reachProject": "Invia contenuti fino a {{level}} solo da {{project}}. Mai contenuti di un pubblico privato.",
+    "rules_one": "Usato da una regola",
+    "rules_other": "Usato da {{count}} regole",
+    "paused": "In pausa",
+    "failing_one": "{{count}} tentativo fallito da {{when}}",
+    "failing_other": "{{count}} tentativi falliti di fila da {{when}}",
+    "resume": "Riprendi",
+    "menu": "Azioni per {{name}}",
+    "test": "Invia una prova",
+    "testDelivered": "La richiesta di prova è stata consegnata",
+    "testFailed": "La richiesta di prova non è andata a buon fine",
+    "log": "Registro degli invii",
+    "edit": "Modifica",
+    "rotate": "Nuovo segreto",
+    "rotateTitle": "Creare un nuovo segreto di firma?",
+    "rotateBody": "Da ora le richieste sono firmate con il nuovo segreto: aggiorna subito chi le riceve.",
+    "delete": "Elimina",
+    "deleteTitle": "Eliminare {{name}}?",
+    "deleteBody": "Il suo registro degli invii viene eliminato con lui. Un webhook a cui le regole inviano ancora non si può eliminare.",
+    "failed": "Non è andata",
+    "createTitle": "Nuovo webhook",
+    "editTitle": "Modifica webhook",
+    "lead": "Le regole inviano a questo indirizzo gli id di ciò che trovano e solo i campi scelti da ogni regola, firmati con un segreto. Un nuovo indirizzo o un livello più basso scartano ciò che è ancora in attesa.",
+    "name": "Nome",
+    "nameRequired": "Dagli un nome.",
+    "url": "Indirizzo",
+    "urlHelp": "https su un host pubblico. Host privati solo se l'operatore li consente.",
+    "urlRequired": "Inserisci l'indirizzo.",
+    "project": "Contenuti da",
+    "projectHelp": "Ogni progetto, oppure un solo progetto.",
+    "projectFixed": "Da dove arrivano i contenuti resta com'è stato creato.",
+    "everyProject": "Ogni progetto",
+    "level": "Fino al livello",
+    "levelHelp": "Nulla sopra questo livello viene inviato. Al massimo la tua autorizzazione.",
+    "cancel": "Annulla",
+    "save": "Salva",
+    "createSubmit": "Crea webhook",
+    "logTitle": "Invii a {{name}}",
+    "logHelp": "Le richieste dell'ultima settimana: stato, tentativi, risposta ed errore. Mai il loro contenuto.",
+    "logEmpty": "Ancora nessun invio.",
+    "attempts_one": "un tentativo",
+    "attempts_other": "{{count}} tentativi",
+    "status": {
+      "pending": "In attesa",
+      "delivered": "Consegnata",
+      "failed": "Fallita",
+      "dropped": "Non inviata"
+    },
+    "errors": {
+      "urlBlocked": "Questo indirizzo non si può usare: deve essere https su un host pubblico.",
+      "nameTaken": "Un altro webhook ha questo nome.",
+      "levelAboveClearance": "Un webhook non può inviare sopra la tua autorizzazione.",
+      "inUse": "Delle regole inviano ancora a questo webhook: modificale o eliminale prima."
+    }
   }
 }
