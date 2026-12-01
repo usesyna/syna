@@ -110,6 +110,8 @@
       "duplicate": "I due fatti dicono esattamente la stessa cosa."
     },
     "recorded": "Decisione registrata. Qui sotto trovi i fatti e le fonti come sono stati confrontati.",
+    "recordedEarlier": "Decisione presa su una formulazione precedente: un fatto è stato modificato dopo. I testi qui sotto sono quelli attuali, non quelli su cui si è deciso.",
+    "editedSince": "modificato dopo",
     "decided": "Deciso",
     "fact": "Fatto {{number}}",
     "state": {

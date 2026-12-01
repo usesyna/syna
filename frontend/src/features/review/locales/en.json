@@ -110,6 +110,8 @@
       "duplicate": "Both facts say exactly the same thing."
     },
     "recorded": "Decision recorded. The facts and their sources are below as they were compared.",
+    "recordedEarlier": "Decision taken on earlier wording: a fact was edited since. The texts below read as they do now, not as they were decided on.",
+    "editedSince": "edited since",
     "decided": "Decided",
     "fact": "Fact {{number}}",
     "state": {

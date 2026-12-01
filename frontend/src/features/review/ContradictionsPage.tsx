@@ -273,6 +273,7 @@ function PairRow({ pair, onPick }: { pair: Contradiction; onPick: () => void }) 
       <span className="shrink-0 text-xs text-fg-subtle">
         {[project?.name, formatDate(day, i18n.language)].filter(Boolean).join(' · ')}
         {pair.resolution ? ` · ${t(`contradictions.resolution.${pair.resolution}`)}` : ''}
+        {pair.resolution && !pair.current ? ` · ${t('contradictions.editedSince')}` : ''}
       </span>
     </button>
   )
@@ -319,7 +320,9 @@ function CaseView({
         <p className="mt-1 max-w-(--measure) text-sm text-fg-muted">
           {open
             ? pair.reason || t(`contradictions.reason.${pair.relation}`)
-            : t('contradictions.recorded')}
+            : pair.current
+              ? t('contradictions.recorded')
+              : t('contradictions.recordedEarlier')}
         </p>
       </header>
 

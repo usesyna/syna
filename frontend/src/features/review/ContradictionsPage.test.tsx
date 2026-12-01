@@ -374,3 +374,32 @@ it('never shows nor decides under this heading a pair a link names in another wo
     '/w/acme/review/contradictions?case=elsewhere',
   )
 })
+
+it('says when a decision was taken on wording edited since', async () => {
+  await i18n.changeLanguage('en')
+  const decided = {
+    ...pair,
+    status: 'resolved',
+    resolution: 'keep',
+    winner_id: 'sixty',
+    decided_at: '2026-11-21T10:00:00Z',
+  }
+  stubApi((_request, pathname) => {
+    if (pathname === '/api/v1/memory/contradictions') {
+      return Response.json({
+        items: [
+          { ...decided, id: 'later', current: true },
+          { ...decided, current: false },
+        ],
+        next_cursor: null,
+      })
+    }
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  renderPage('/?view=decisions')
+
+  expect(await screen.findByText(/as they were compared/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: /kept one · edited since/ }))
+  expect(await screen.findByText(/Decision taken on earlier wording/)).toBeVisible()
+  expect(screen.queryByText(/as they were compared/)).not.toBeInTheDocument()
+})
