@@ -30,7 +30,7 @@ For real-time updates, save a long random value as Webhook secret (`webhook_secr
 
 Register a read-only deploy key on the repository and paste its complete private key into **SSH deploy key**. Use a key without a passphrase. The SSH user defaults to `git`. Use `ssh://git@host:2222/owner/repo.git` for a custom port. In scp syntax, `host:owner/repo.git` keeps the path relative to the SSH user's home directory.
 
-Syna trusts the server host key on first use and saves it for this connection, host and port. Compare the SHA256 fingerprint in the connection check with one supplied independently by the Git server administrator. Later checks and syncs reject a changed key and show the saved and received fingerprints. After verifying a legitimate rotation, recreate the connection and verify the fingerprint during setup.
+Before using the deploy key for the first time, Syna pins the SSH host key for this connection, host and port. Compare the SHA256 fingerprint in the connection check with one supplied independently by the Git server administrator. The connection’s saved sync state includes the pin, so restoring a database backup preserves trust. Checks, syncs and pushes reject a changed key and report both fingerprints. If the pin is lost or the key was legitimately rotated, recreate the connection and verify the fingerprint during setup.
 
 ## Settings
 
@@ -145,7 +145,7 @@ The repository is untrusted. Its content is data, and nothing in it is ever exec
 
 - **No checkout.** Files are never written to disk as files. The connector reads their contents from the object database as they are stored, so hooks, symbolic links, attribute filters, submodules and Git LFS have nothing to act on.
 - **No foreign configuration.** System and user Git configuration are ignored, no remote is configured, and the address is passed on each command, so nothing about it is stored.
-- **Transport.** Each connection enables only its configured Git transport. HTTPS verifies certificates and refuses redirects and embedded credentials. SSH connects directly to a checked IP with the host key bound to the configured host name and port. It disables password prompts, SSH agents, forwarding and user configuration. Local paths, remote helpers and other protocols are refused.
+- **Transport.** Each connection enables only its configured Git transport. HTTPS verifies certificates and refuses redirects and embedded credentials. SSH tries validated IPs in order on connection failures, using the same host key for the configured name and port. A key mismatch or authentication failure stops the attempt. It disables password prompts, SSH agents, forwarding and user configuration. Local paths, remote helpers and other protocols are refused.
 - **Private networks.** Before git runs, the server name is resolved and every address must be public. Loopback, private, link-local (including cloud metadata), shared and reserved ranges are refused, and the checked addresses are pinned so a second lookup cannot lead git elsewhere. Git never uses a proxy from the environment.
 - **Credentials.** They reach git through a short lived private folder removed when the operation ends. They never appear on a command line, in the process list, in the environment, in the cached repository, in logs or in error messages.
 - **Limits.** Every git command has a timeout (one minute to list branches, fifteen minutes to download, two minutes for local reads). A transfer slower than 1 KB/s for a minute is stopped, and the download is stopped as soon as it exceeds the download limit.
@@ -157,7 +157,7 @@ Install `git` and `openssh-client` wherever the API and worker run. The official
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SYNA_CONNECTOR_ALLOWED_HOSTS` | empty | Comma separated server names and address ranges that connections may reach even though they are private, for a Git server on the company network: `git.internal,10.20.0.0/16`. A name allows that server whatever it resolves to. A range allows the addresses in it. |
-| `SYNA_CONNECTOR_CACHE_DIR` | `syna-connectors` in the temporary folder | Stores cached repositories and per-connection SSH host key records (`ssh-*`). Use a persistent directory owned by the Syna user and shared by the API and all workers. Preserve the host records in backups. Losing them resets trust on first use. Production Compose mounts a shared volume at `/var/cache/syna/connectors`. |
+| `SYNA_CONNECTOR_CACHE_DIR` | `syna-connectors` in the temporary folder | Stores cached repositories and a copy of each connection’s SSH host key (`ssh-*`). Use a persistent directory owned by the Syna user and shared by the API and all workers. Production Compose mounts a shared volume at `/var/cache/syna/connectors`. |
 | `SYNA_CONNECTOR_GIT_PROXY` | empty | Proxy for Git over HTTPS, for example `http://proxy.internal:3128`. Empty means git connects directly, and the proxy settings of the environment are ignored. With a proxy, the addresses checked by Syna no longer bind the connection: the proxy resolves the server name itself and becomes responsible for refusing private and internal destinations. |
 
 A server whose certificate comes from a private certificate authority needs the standard git certificate settings in the environment where Syna runs. Syna passes them on to git.
