@@ -5540,7 +5540,9 @@ export interface paths {
      *
      *     Each row cites the meeting. It takes the level of the database, or the level of the
      *     meeting when that is higher, so the text of a meeting never becomes more widely
-     *     readable than the meeting itself. An action item that already became a row answers 409.
+     *     readable than the meeting itself. The approver is named as the reporter of the row when
+     *     the database has such a property. An action item that already became a row, or a database
+     *     that is not a tracker (a person and a status property), answers 409.
      */
     post: operations['approve_meeting_action_items']
     delete?: never

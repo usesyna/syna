@@ -69438,7 +69438,7 @@
         ]
       },
       "post": {
-        "description": "Create a row of a database for each approved action item (editors of the database).\n\nEach row cites the meeting. It takes the level of the database, or the level of the\nmeeting when that is higher, so the text of a meeting never becomes more widely\nreadable than the meeting itself. An action item that already became a row answers 409.",
+        "description": "Create a row of a database for each approved action item (editors of the database).\n\nEach row cites the meeting. It takes the level of the database, or the level of the\nmeeting when that is higher, so the text of a meeting never becomes more widely\nreadable than the meeting itself. The approver is named as the reporter of the row when\nthe database has such a property. An action item that already became a row, or a database\nthat is not a tracker (a person and a status property), answers 409.",
         "operationId": "approve_meeting_action_items",
         "parameters": [
           {
