@@ -8571,6 +8571,18 @@
             "title": "Items",
             "type": "integer"
           },
+          "site_offline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The address of the published site of the project left behind when its start page moves: the site goes offline until it gets another start page.",
+            "title": "Site Offline"
+          },
           "to_project_id": {
             "format": "uuid",
             "title": "To Project Id",
@@ -8589,7 +8601,8 @@
           "gained_total",
           "gained_access",
           "widening",
-          "files_staying"
+          "files_staying",
+          "site_offline"
         ],
         "title": "ContentMoveChange",
         "type": "object"

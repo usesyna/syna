@@ -12748,6 +12748,11 @@ export interface components {
        */
       items: number
       /**
+       * Site Offline
+       * @description The address of the published site of the project left behind when its start page moves: the site goes offline until it gets another start page.
+       */
+      site_offline: string | null
+      /**
        * To Project Id
        * Format: uuid
        */
