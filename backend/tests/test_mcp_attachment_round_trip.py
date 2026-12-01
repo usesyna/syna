@@ -213,7 +213,7 @@ async def test_attachment_lookup_batches_only_markdown_targets(
     c = f"/api/v1/attachments/{third['id']}/content"
     code = f"```\n[x]({c})\n```\n\n`![x]({c})`"
     markdown = f"{code}\n\n[a]({a}) [again]({a}) ![b]({b}) [extra]({c})"
-    monkeypatch.setattr(content, "_MAX_ATTACHMENT_TARGETS", 2)
+    monkeypatch.setattr(content, "_ATTACHMENT_BATCH", 2)
     auth = Authorization()
     auth.track_reads(db)
     statements = []
@@ -222,6 +222,24 @@ async def test_attachment_lookup_batches_only_markdown_targets(
     assert await content.readable_attachments(db, world.editor.principal, workspace, code) == set()
     assert not statements
     found = await content.readable_attachments(db, world.editor.principal, workspace, markdown)
-    assert len(statements) == 1
-    assert found == {uuid.UUID(first["id"]), uuid.UUID(second["id"])}
+    assert len(statements) == 2
+    assert found == {uuid.UUID(attachment["id"]) for attachment in (first, second, third)}
     assert all((Attachment, (target,)) in auth.loaded for target in found)
+
+
+async def test_round_trip_across_attachment_batches(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(content, "_ATTACHMENT_BATCH", 1)
+    page = await create(world.editor, world.general, "Pumps")
+    async with connect(await token(api, world.editor)) as client:
+        first = await _upload(client, page["id"], "one.png", _PNG)
+        second = await _upload(client, page["id"], "two.png", _PNG)
+        file = await _upload(client, page["id"], "notes.txt", _TEXT)
+        await _round_trip(client, page["id"])
+    blocks = await _blocks(world.editor, page["id"])
+    assert [(b["type"], b["attrs"]["url"]) for b in blocks] == [
+        ("image", first),
+        ("image", second),
+        ("file", file),
+    ]
