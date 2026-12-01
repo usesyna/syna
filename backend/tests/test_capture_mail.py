@@ -17,6 +17,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.capture import inbound, mail, service
@@ -271,6 +272,37 @@ async def test_envelope_recipients_find_a_blind_copied_address(
     await post_mail(anonymous, raw, to=[address])
 
     assert len(await inbox(world.editor)) == 1
+
+
+async def test_a_mail_whose_capture_rolls_back_leaves_no_files_behind(
+    world: World, db: AsyncSession, anonymous: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    editor = world.editor
+    address = await address_of(editor)
+    written: list[str] = []
+    write_blob = service.write_blob
+
+    async def failing_write(session: AsyncSession, key: str, data: bytes) -> None:
+        await write_blob(session, key, data)
+        written.append(key)
+        if len(written) == 2:
+            # As a Message-ID taken in the meantime would end the savepoint.
+            raise IntegrityError("INSERT", {}, Exception("duplicate"))
+
+    monkeypatch.setattr(service, "write_blob", failing_write)
+    raw = message(
+        editor.email,
+        address,
+        files=[("a.txt", "text/plain", b"first"), ("b.txt", "text/plain", b"second")],
+    )
+
+    assert (await post_mail(anonymous, raw)).status_code == 202
+
+    assert await inbox(editor) == []
+    assert len(written) == 2
+    for key in written:
+        with pytest.raises(Exception, match=key):
+            await get_storage().open(key)
 
 
 async def test_filing_a_mailed_capture_adds_its_files_to_the_project(
