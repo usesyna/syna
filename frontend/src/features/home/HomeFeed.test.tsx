@@ -622,6 +622,43 @@ it('keeps scoped Home visible while the briefing loads, fails and retries', asyn
   client.clear()
 })
 
+it('offers a retry when a refresh of the briefing fails on filtered Home', async () => {
+  await i18n.changeLanguage('en')
+  const studio = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const club = { id: 'club', slug: 'club', name: 'Club', kind: 'company' } as Workspace
+  const page = {
+    id: 'plan',
+    workspace_id: club.id,
+    project_slug: 'general',
+    project_name: 'General',
+    title: 'Launch plan',
+    updated_at: '2026-11-23T08:00:00Z',
+  }
+  let fail = false
+  const client = renderHome(
+    [studio, club],
+    (url) =>
+      url.searchParams.get('workspace_id')
+        ? Response.json(empty)
+        : fail
+          ? Response.json({}, { status: 500 })
+          : Response.json({ ...empty, changes: [page] }),
+    studio.id,
+  )
+  const brief = within(await screen.findByRole('region', { name: 'Morning briefing' }))
+  expect(await brief.findByText('Launch plan')).toBeVisible()
+  fail = true
+  const refresh = brief.getByRole('button', { name: 'Refresh the briefing' })
+  await waitFor(() => expect(refresh).toBeEnabled())
+  fireEvent.click(refresh)
+  expect(await brief.findByText('Couldn’t load the briefing.')).toBeVisible()
+  expect(brief.queryByText('Launch plan')).not.toBeInTheDocument()
+  fail = false
+  fireEvent.click(brief.getByRole('button', { name: 'Try again' }))
+  expect(await brief.findByText('Launch plan')).toBeVisible()
+  client.clear()
+})
+
 it('refreshes the shared Home feed once from the unfiltered briefing', async () => {
   await i18n.changeLanguage('en')
   const studio = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace

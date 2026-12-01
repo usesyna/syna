@@ -89,11 +89,14 @@ export function HomeFeed({
   if (failed) return <LoadError error={failed.error} onRetry={refresh} />
   if (!query.data || queries.some((q) => q.isPending)) return <ListLoading rows={4} />
   const { recent, queue } = homeItems(query.data, selected, personal ? (inbox.data ?? []) : [])
+  // A failed refresh keeps the last feed, which is no longer current: the error wins.
   // A retry of a failed briefing shows it loading again, not still failed.
-  const status = everywhere.data
-    ? 'ready'
-    : everywhere.isError && !everywhere.isFetching
-      ? 'error'
+  const status = everywhere.isError
+    ? everywhere.isFetching
+      ? 'loading'
+      : 'error'
+    : everywhere.data
+      ? 'ready'
       : 'loading'
   const brief = everywhere.data
     ? briefing(homeItems(everywhere.data, spaces, []), today, snoozed, briefExpanded)
