@@ -758,6 +758,30 @@ async def test_history_details_need_a_reader_of_every_place_the_rules_file_into(
     assert await totals(top) == (None, None, None)
 
 
+async def test_an_item_routed_elsewhere_and_no_longer_restricted_is_offered_for_review(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    await sync(connection_id)
+    scenario.pages.append([item(1, labels=("ops",), restricted=True)])
+    await sync(connection_id)
+    scenario.pages.append([item(1, labels=("ops",))])
+    await sync(connection_id)
+    stored = (await items_of(db, connection_id))["1"]
+    assert (str(stored.workspace_id), stored.level_rank) == (world.other, 30)
+    url = f"/connections/{connection_id}/unrestricted"
+
+    listed = await world.owner.client.get(url)
+    assert [found["item_id"] for found in listed.json()] == [str(stored.id)]
+    response = await world.owner.client.post(f"{url}/{stored.id}/accept")
+    assert response.status_code == 204, response.text
+    assert (await items_of(db, connection_id))["1"].level_rank == 10
+
+
 # --- Who decides ------------------------------------------------------------
 
 

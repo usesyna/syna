@@ -1283,7 +1283,8 @@ async def list_unrestricted(
 ) -> list[tuple[RestrictedItem, MemoryItem]]:
     """Items kept at the top level whose source no longer restricts them.
 
-    Only those the caller can read are listed: their titles are content.
+    Only those the caller can read are listed, wherever its rules filed them: their
+    titles are content.
     """
     connection = await get_connection(session, principal, connection_id, manage=True)
     lifted = {
@@ -1296,8 +1297,8 @@ async def list_unrestricted(
         )
     }
     items = await session.scalars(
-        memory_access.readable_items(principal, workspace_id=connection.workspace_id).where(
-            MemoryItem.id.in_(lifted)
+        memory_access.readable_items(principal).where(
+            MemoryItem.connection_id == connection.id, MemoryItem.id.in_(lifted)
         )
     )
     rows = [(lifted[item.id], item) for item in items]
