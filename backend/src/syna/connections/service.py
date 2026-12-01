@@ -486,8 +486,8 @@ async def update_connection(
     if "config" in changes:
         config = _validate_config(connector, changes["config"])
         if config != connection.config:
-            connection.config = config
             _reset_sync_cursor(connection)
+            connection.config = config
             engine.release_lease(connection)
             changed.append("config")
             if connection.state is ConnectionState.ACTIVE:
@@ -870,8 +870,13 @@ async def _schedule_now(session: AsyncSession, connection: Connection, trigger: 
 
 def _reset_sync_cursor(connection: Connection) -> None:
     # Keep an established Git connection recognizable even if its pin is only in the cache.
-    if connection.connector_key == "git" and connection.cursor:
-        connection.cursor = {"ssh_host_key": connection.cursor.get("ssh_host_key")}
+    pin = connection.cursor.get("ssh_host_key")
+    if (
+        connection.connector_key == "git"
+        and connection.cursor
+        and (pin or not connection.config["url"].lower().startswith(("http://", "https://")))
+    ):
+        connection.cursor = {"ssh_host_key": pin}
     else:
         connection.cursor = {}
     connection.full_sync_started_at = None

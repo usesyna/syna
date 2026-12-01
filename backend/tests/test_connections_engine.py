@@ -1088,6 +1088,76 @@ async def test_git_webhook_claim_skips_duplicates_and_can_be_retried(
     assert stored.processed_at is None
 
 
+@pytest.mark.parametrize("step", ["check", "discover", "estimate"])
+async def test_git_setup_persists_enrollment_on_failure_and_through_activation(
+    db: AsyncSession, world: World, monkeypatch, step: str
+) -> None:
+    connector = registry.get_connector("git")
+    connection = await service.create_connection(
+        db,
+        world.admin.principal,
+        uuid.UUID(world.acme),
+        connector_key="git",
+        name="Docs",
+        scope=ConnectionScope.SHARED,
+        config={"url": "ssh://git@git.example/repo"},
+        secrets={"ssh_private_key": "deploy"},
+    )
+    await db.commit()
+    pin = {"ssh_host_key": "saved"}
+
+    async def enroll(ctx):
+        ctx.cursor.update(pin)
+        if step == "check":
+            return CheckResult.failure("Deploy key refused")
+        raise AuthenticationError("Deploy key refused")
+
+    monkeypatch.setattr(connector, step, enroll)
+    outcome = await getattr(service, step)(connection)
+    assert not outcome.ok
+    assert "Deploy key refused" in outcome.message
+    async with engine.SessionLocal() as reader:
+        assert (await load(reader, connection.id)).cursor == pin
+
+    ready = AsyncMock(return_value=CheckResult.success("Ready"))
+    monkeypatch.setattr(connector, "check", ready)
+    async with engine.SessionLocal() as session:
+        active = await service.activate(session, world.admin.principal, connection.id)
+        await session.commit()
+        assert active.cursor == pin
+    assert ready.await_args.args[0].cursor == pin
+
+    # A setup call holding the earlier draft cannot overwrite an active connection's cursor.
+    async def active_check(ctx):
+        ctx.cursor["ssh_host_key"] = "other"
+        return CheckResult.success("Ready")
+
+    monkeypatch.setattr(connector, "check", active_check)
+    assert (await service.check(connection)).ok
+    assert (await load(db, connection.id)).cursor == pin
+
+
+async def test_https_connection_can_enroll_after_switching_to_ssh(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    connector = registry.get_connector("git")
+    monkeypatch.setattr(connector, "check", AsyncMock(return_value=CheckResult.success("Ready")))
+    connection_id = await connect(
+        db,
+        world,
+        connector="git",
+        config={"url": "https://git.example/repo"},
+        secrets={"ssh_private_key": "deploy"},
+    )
+    connection = await load(db, connection_id)
+    connection.cursor = {"commit": "old"}
+    await db.commit()
+    await service.update_connection(
+        db, world.admin.principal, connection_id, {"config": {"url": "git@git.example:repo"}}
+    )
+    assert connection.cursor == {}
+
+
 async def test_git_full_sync_and_settings_changes_preserve_host_trust(
     db: AsyncSession, world: World, tmp_path, monkeypatch
 ) -> None:
@@ -1105,6 +1175,10 @@ async def test_git_full_sync_and_settings_changes_preserve_host_trust(
     await db.commit()
     await service.request_sync(db, world.admin.principal, connection_id, full=True)
     assert connection.cursor == {"ssh_host_key": "saved"}
+    await service.update_connection(
+        db, world.admin.principal, connection_id, {"config": {**config, "branch": "docs"}}
+    )
+    assert connection.cursor == {"ssh_host_key": "saved"}
 
     # An established legacy connection still requires its cache copy after changing settings.
     connection.cursor = {"commit": "old"}
@@ -1113,6 +1187,7 @@ async def test_git_full_sync_and_settings_changes_preserve_host_trust(
         db, world.admin.principal, connection_id, {"config": {**config, "branch": "main"}}
     )
     await db.commit()
+    assert connection.cursor == {"ssh_host_key": None}
     for step in (service.check, service.discover, service.estimate):
         outcome = await step(connection)
         assert not outcome.ok
