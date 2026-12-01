@@ -15,16 +15,20 @@ function changed() {
 }
 
 export function isDismissed(userId: string, workspaceId: string): boolean {
+  // What storage refused to keep wins, even when it can still be read (a full storage).
+  const kept = unsaved.get(key(userId, workspaceId))
+  if (kept !== undefined) return kept
   try {
     return localStorage.getItem(key(userId, workspaceId)) === 'hidden'
   } catch {
-    return unsaved.get(key(userId, workspaceId)) ?? false
+    return false
   }
 }
 
 export function dismiss(userId: string, workspaceId: string): void {
   try {
     localStorage.setItem(key(userId, workspaceId), 'hidden')
+    unsaved.delete(key(userId, workspaceId))
   } catch {
     unsaved.set(key(userId, workspaceId), true)
   }
@@ -34,6 +38,7 @@ export function dismiss(userId: string, workspaceId: string): void {
 export function restore(userId: string, workspaceId: string): void {
   try {
     localStorage.removeItem(key(userId, workspaceId))
+    unsaved.delete(key(userId, workspaceId))
   } catch {
     unsaved.set(key(userId, workspaceId), false)
   }

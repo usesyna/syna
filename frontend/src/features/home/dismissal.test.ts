@@ -58,4 +58,15 @@ describe('dismissal of the setup checklist', () => {
     dismiss('u3', 'w3')
     expect(isDismissed('u3', 'w3')).toBe(true)
   })
+
+  it('keeps it hidden when a full storage refuses the write but still reads', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota')
+    })
+    dismiss('u4', 'w4')
+    expect(isDismissed('u4', 'w4')).toBe(true)
+    vi.restoreAllMocks()
+    restore('u4', 'w4')
+    expect(isDismissed('u4', 'w4')).toBe(false)
+  })
 })
