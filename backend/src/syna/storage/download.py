@@ -1,5 +1,6 @@
 """Serving the content of an attachment, once the caller is allowed to read it."""
 
+from typing import Protocol
 from urllib.parse import quote
 
 from fastapi import status
@@ -7,11 +8,19 @@ from fastapi.responses import StreamingResponse
 
 from syna.errors import ApiError
 from syna.storage.backend import BlobNotFound, get_storage
-from syna.storage.models import Attachment
 from syna.storage.service import DEFAULT_CONTENT_TYPE
 
 # Shown in the browser rather than downloaded; anything else is an attachment.
 INLINE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+
+
+class Stored(Protocol):
+    """A file in the blob store: an attachment, or a file of another domain's own table."""
+
+    storage_key: str
+    file_name: str
+    content_type: str
+    size_bytes: int
 
 
 def _content_disposition(file_name: str, inline: bool) -> str:
@@ -20,7 +29,7 @@ def _content_disposition(file_name: str, inline: bool) -> str:
     return f"{kind}; filename=\"{fallback}\"; filename*=UTF-8''{quote(file_name, safe='')}"
 
 
-async def content_response(attachment: Attachment) -> StreamingResponse:
+async def content_response(attachment: Stored) -> StreamingResponse:
     """Stream the blob with headers that keep an uploaded file from running as a page."""
     try:
         chunks = await get_storage().open(attachment.storage_key)

@@ -152,6 +152,19 @@ def _track_blob(session: AsyncSession, key: str, connection: Connection) -> None
     sync.info[_PENDING_BLOBS].setdefault(transaction, []).append(key)
 
 
+async def write_blob(session: AsyncSession, key: str, data: bytes) -> None:
+    """Store a blob that a row of another domain will name, in the session's transaction:
+    it is removed again if the transaction rolls back or closes without a commit."""
+
+    async def chunks() -> AsyncIterator[bytes]:
+        for start in range(0, len(data), CHUNK_SIZE):
+            yield data[start : start + CHUNK_SIZE]
+
+    connection = await session.connection()
+    await get_storage().write(key, chunks())
+    _track_blob(session, key, connection.sync_connection)
+
+
 async def _store(
     session: AsyncSession,
     upload: Readable,
