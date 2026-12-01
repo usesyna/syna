@@ -94,6 +94,8 @@ CONNECTOR = "email"
 RESEND_API = "https://api.resend.com"
 # How far a Svix timestamp may be from now.
 SIGNATURE_TOLERANCE = timedelta(minutes=5)
+# A Resend event names the message, it does not carry it: a few KB.
+RESEND_MAX_EVENT_BYTES = 64 * 2**10
 FETCH_TIMEOUT = 20.0
 MAX_REDIRECTS = 3
 # Messages one poll of the mailbox reads; the rest waits for the next minute.
@@ -347,18 +349,30 @@ def resend_configured() -> bool:
     )
 
 
+def svix_fresh(headers: dict[str, str], *, now: float | None = None) -> bool:
+    """Whether a request has the Svix headers and a timestamp within the tolerance: checked
+    before its body is read."""
+    timestamp = headers.get("svix-timestamp", "")
+    if not (
+        headers.get("svix-id")
+        and headers.get("svix-signature")
+        and timestamp.isascii()
+        and timestamp.isdigit()
+    ):
+        return False
+    current = time.time() if now is None else now
+    return abs(current - int(timestamp)) <= SIGNATURE_TOLERANCE.total_seconds()
+
+
 def svix_signed(
     secret: str, headers: dict[str, str], body: bytes, *, now: float | None = None
 ) -> bool:
     """Whether a request carries a valid Svix signature of ``body`` (how Resend signs)."""
-    message_id = headers.get("svix-id", "")
-    timestamp = headers.get("svix-timestamp", "")
-    signatures = headers.get("svix-signature", "")
-    if not (message_id and timestamp.isascii() and timestamp.isdigit() and signatures):
+    if not svix_fresh(headers, now=now):
         return False
-    current = time.time() if now is None else now
-    if abs(current - int(timestamp)) > SIGNATURE_TOLERANCE.total_seconds():
-        return False
+    message_id = headers["svix-id"]
+    timestamp = headers["svix-timestamp"]
+    signatures = headers["svix-signature"]
     try:
         key = base64.b64decode(secret.removeprefix("whsec_"), validate=True)
     except binascii.Error:

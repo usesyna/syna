@@ -641,6 +641,28 @@ async def test_a_resend_event_queues_reading_the_message(
     )
     assert accepted.status_code == 202
 
+    # Unsigned, stale or large requests are refused before their body counts.
+    unsigned = await anonymous.post("/capture/mail/resend", content=body)
+    assert unsigned.status_code == 401
+    stale = svix_headers(body, timestamp=int(time.time()) - 600)
+    assert (
+        await anonymous.post("/capture/mail/resend", content=body, headers=stale)
+    ).status_code == 401
+    large = b" " * (inbound.RESEND_MAX_EVENT_BYTES + 1)
+    too_large = await anonymous.post(
+        "/capture/mail/resend", content=large, headers=svix_headers(large)
+    )
+    assert too_large.status_code == 413
+
+    async def streamed():
+        for _ in range(3):
+            yield b" " * inbound.RESEND_MAX_EVENT_BYTES
+
+    chunked = await anonymous.post(
+        "/capture/mail/resend", content=streamed(), headers=svix_headers(b"")
+    )
+    assert chunked.status_code == 413
+
     [job] = (
         await db.execute(
             text("SELECT args FROM procrastinate_jobs WHERE task_name = 'capture.receive_resend'")

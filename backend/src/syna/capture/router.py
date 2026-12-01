@@ -361,14 +361,19 @@ async def renew_connection_capture_address(
     return CaptureAddressOut.of(address)
 
 
-async def _raw_body(request: Request) -> bytes:
+async def _raw_body(request: Request, limit: int = mail.MAX_MAIL_BYTES) -> bytes:
+    """The body, refused as soon as it is known to exceed ``limit``."""
+    too_large = ApiError(
+        status.HTTP_413_CONTENT_TOO_LARGE, "capture.mail_too_large", "The mail is too large"
+    )
+    length = request.headers.get("content-length", "")
+    if length.isascii() and length.isdigit() and int(length) > limit:
+        raise too_large
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
-        if len(body) > mail.MAX_MAIL_BYTES:
-            raise ApiError(
-                status.HTTP_413_CONTENT_TOO_LARGE, "capture.mail_too_large", "The mail is too large"
-            )
+        if len(body) > limit:
+            raise too_large
     return bytes(body)
 
 
@@ -419,14 +424,17 @@ async def receive_resend_mail(request: Request, session: SessionDep) -> InboundA
     settings = get_settings()
     if not inbound.resend_configured() or service.mail_domain() is None:
         raise _not_set_up()
-    body = await _raw_body(request)
+    invalid = ApiError(status.HTTP_401_UNAUTHORIZED, "auth.invalid_signature", "Invalid signature")
+    headers = {name.lower(): value for name, value in request.headers.items()}
+    # Unsigned or stale requests are refused before anything is read; events are small.
+    if not inbound.svix_fresh(headers):
+        raise invalid
+    body = await _raw_body(request, inbound.RESEND_MAX_EVENT_BYTES)
     assert settings.capture_mail_resend_signing_secret is not None
     if not inbound.svix_signed(
-        settings.capture_mail_resend_signing_secret.get_secret_value(),
-        {name.lower(): value for name, value in request.headers.items()},
-        body,
+        settings.capture_mail_resend_signing_secret.get_secret_value(), headers, body
     ):
-        raise ApiError(status.HTTP_401_UNAUTHORIZED, "auth.invalid_signature", "Invalid signature")
+        raise invalid
     email_id = inbound.resend_email_id(body)
     if email_id is not None:
         await jobs.enqueue(
