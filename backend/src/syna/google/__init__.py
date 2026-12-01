@@ -30,7 +30,9 @@ Connecting (``syna.google.accounts``)
    of the same Google account (``subject``) and project, and a person reconnecting with
    fewer permissions keeps the grant they had. A grant refused while connecting is given
    back the same way; one whose id token names no Google account is kept until the
-   periodic task has asked Google whose it is. A revocation Google does not confirm (a timeout,
+   periodic task has asked Google whose it is (with the client that issued it: a fresh id
+   token, or else ``userinfo``), or revoked once nobody in Syna keeps a grant in the
+   project, connections to it held off meanwhile. A revocation Google does not confirm (a timeout,
    an outage, any answer but success or ``invalid_token``) is kept encrypted in
    ``google_revocations`` and tried again (``google.retry_revocations``) after 15
    minutes, then twice as long after each failure, up to once a day, until Google confirms

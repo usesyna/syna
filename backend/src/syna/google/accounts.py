@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -221,19 +221,22 @@ async def complete(
     held = [(project, grant.subject)]
     if previous is not None:
         held.append((previous.project, previous.subject))
+    # Grants of accounts still unknown are revoked only while none is kept in the project.
+    await _lock_project(session, project, shared=True)
     await _lock_subjects(session, held)
     ended = await session.scalar(
         select(GoogleRevocation.id)
         .where(
             GoogleRevocation.project == project,
-            GoogleRevocation.subject == grant.subject,
+            or_(GoogleRevocation.subject == grant.subject, GoogleRevocation.subject.is_(None)),
             GoogleRevocation.revoked_at >= started,
         )
         .limit(1)
     )
     if ended is not None:
-        # Revoked at Google while this connection was under way: the new token ended with it,
-        # unless Google issued it after. Given back all the same, as any grant refused.
+        # Revoked at Google while this connection was under way, or a grant of an account
+        # never known was: the new token may have ended with it, unless Google issued it
+        # after. Given back all the same, as any grant refused.
         await release(session, user_id, client, grant.subject, grant.refresh_token)
         raise GoogleError("google.refused", "Google ended this connection meanwhile: try again")
     if await principal_of_session(session, session_id, lock=True) is None:
@@ -379,19 +382,26 @@ async def _lock_subject(session: AsyncSession, project: str, subject: str) -> No
     )
 
 
+async def _lock_project(session: AsyncSession, project: str, *, shared: bool = False) -> None:
+    """Storing a grant of the project (shared) and revoking one of a Google account never
+    known (exclusive), one way at a time; taken before any Google account of the project."""
+    lock = func.pg_advisory_xact_lock_shared if shared else func.pg_advisory_xact_lock
+    await session.execute(select(lock(func.hashtextextended(f"google:{project}", 0))))
+
+
 async def _lock_subjects(session: AsyncSession, subjects: list[tuple[str, str]]) -> None:
     """Lock several Google accounts in one order, whoever takes them."""
     for key in sorted(set(subjects)):
         await _lock_subject(session, *key)
 
 
-async def _shared(session: AsyncSession, project: str, subject: str) -> bool:
-    found = await session.scalar(
-        select(GoogleAccount.id)
-        .where(GoogleAccount.project == project, GoogleAccount.subject == subject)
-        .limit(1)
-    )
-    return found is not None
+async def _shared(session: AsyncSession, project: str, subject: str | None) -> bool:
+    """Whether someone in Syna keeps a grant of the Google account in the project; of any
+    account in it when ``subject`` is unknown."""
+    kept = select(GoogleAccount.id).where(GoogleAccount.project == project)
+    if subject is not None:
+        kept = kept.where(GoogleAccount.subject == subject)
+    return await session.scalar(kept.limit(1)) is not None
 
 
 async def release(
@@ -532,9 +542,12 @@ async def _retry(session: AsyncSession, revocation_id: uuid.UUID) -> None:
             over = subject is None
         except GoogleError:
             pass
-    # The Google account first, then the row, as a connection cancelling it does.
+    # The Google account first, then the row, as a connection cancelling it does. Still
+    # unknown, the whole project: no grant is stored in it meanwhile.
     if subject is not None:
         await _lock_subject(session, owner.project, subject)
+    elif not over:
+        await _lock_project(session, owner.project)
     row = await session.scalar(
         select(GoogleRevocation)
         .where(*pending)
@@ -546,7 +559,8 @@ async def _retry(session: AsyncSession, revocation_id: uuid.UUID) -> None:
         return
     row.subject = subject
     audit = {"target_type": "user", "target_id": row.user_id}
-    if subject is not None and await _shared(session, row.project, subject):
+    shared = await _shared(session, row.project, subject)
+    if subject is not None and shared:
         # The same Google account was connected again meanwhile: revoking would end it.
         await session.delete(row)
         await events.emit(
@@ -566,8 +580,9 @@ async def _retry(session: AsyncSession, revocation_id: uuid.UUID) -> None:
         return
     row.attempts += 1
     # A grant Google no longer accepts is over already; one of an account still unknown
-    # is not revoked, since it may be someone's in Syna.
-    if over or (subject is not None and await oauth.revoke(token)):
+    # is revoked only while nobody in Syna keeps a grant in the project, since it may be
+    # theirs.
+    if over or (not shared and await oauth.revoke(token)):
         row.refresh_token = None
         row.revoked_at = func.clock_timestamp()
         await events.emit(

@@ -21,6 +21,7 @@ from syna.config import get_settings
 AUTHORIZATION_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 ISSUERS = ("https://accounts.google.com", "accounts.google.com")
 # What names the account in Syna: its id and its address. Features add their own scopes.
 IDENTITY_SCOPES = ("openid", "email")
@@ -235,16 +236,32 @@ async def access_token(refresh_token: str) -> str:
 
 
 async def subject_of_grant(refresh_token: str) -> str | None:
-    """The Google account a grant belongs to, named by the id token Google sends with a
-    fresh access token; None when Google no longer accepts the grant. Raises
-    :class:`GoogleError` when that cannot be told now."""
+    """The Google account a grant belongs to, named by the id token Google may send with a
+    fresh access token, or else by the account's ``userinfo``; None when Google no longer
+    accepts the grant. Only for the client that issued it. Raises :class:`GoogleError` when
+    that cannot be told now."""
     status, body = await _post_token(
         {"grant_type": "refresh_token", "refresh_token": refresh_token}
     )
     if status == 400 and body.get("error") == "invalid_grant":
         return None
-    subject = _subject_of(body.get("id_token")) if status == 200 else None
-    if subject is None:
+    if status != 200 or not isinstance(body.get("access_token"), str):
+        raise _unreachable()
+    subject = _subject_of(body.get("id_token"))
+    return subject if subject is not None else await _userinfo_subject(body["access_token"])
+
+
+async def _userinfo_subject(access_token: str) -> str:
+    try:
+        async with client() as http:
+            response = await http.get(
+                USERINFO_URL, headers={"Authorization": f"Bearer {access_token}"}
+            )
+            body = response.json() if response.status_code == 200 else None
+    except (httpx.HTTPError, ValueError, net.BlockedDestination):
+        raise _unreachable() from None
+    subject = body.get("sub") if isinstance(body, dict) else None
+    if not isinstance(subject, str) or not subject:
         raise _unreachable()
     return subject
 

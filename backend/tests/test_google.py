@@ -75,6 +75,12 @@ class FakeGoogle:
         # Refresh token -> the Google Cloud project that issued it, and the client.
         self.projects: dict[str, str] = {}
         self.issuers: dict[str, str] = {}
+        # Whether a refreshed access token comes with an id token, and how ``userinfo``
+        # answers otherwise.
+        self.refresh_id_token = True
+        self.userinfo_status = 200
+        # Access token -> the Google account it acts for.
+        self.access_subjects: dict[str, str] = {}
 
     def consent(
         self,
@@ -125,8 +131,9 @@ class FakeGoogle:
                 return Response(400, json={"error": "invalid_grant"})
             access = "ya29." + secrets.token_urlsafe(8)
             self.access_tokens.add(access)
+            self.access_subjects[access] = self.subjects[form["refresh_token"]]
             answer = {"access_token": access, "expires_in": 3599}
-            if "openid" in self.refresh_tokens[form["refresh_token"]]:
+            if self.refresh_id_token and "openid" in self.refresh_tokens[form["refresh_token"]]:
                 # With every access token, an id token naming the account.
                 answer["id_token"] = self._id_token(
                     client_id, self.subjects[form["refresh_token"]], "nora@gmail.com", {}
@@ -236,6 +243,11 @@ class FakeGoogle:
             return response
         if url == oauth.REVOKE_URL:
             return self._revoke(request)
+        if url == oauth.USERINFO_URL and request.method == "GET":
+            token = request.headers.get("authorization", "").removeprefix("Bearer ")
+            if self.userinfo_status != 200 or token not in self.access_subjects:
+                return Response(self.userinfo_status if self.userinfo_status != 200 else 401)
+            return Response(200, json={"sub": self.access_subjects[token]})
         if url == meet.SPACES_URL and request.method == "POST":
             await self._wait("spaces")
             return self._spaces(request)
@@ -542,6 +554,76 @@ async def test_an_id_token_naming_no_account_is_given_back_once_its_account_is_k
         done = await db.scalar(select(GoogleRevocation))
         assert done is not None
         assert (done.subject, done.revoked_at is not None) == ("google-subject-1", True)
+
+
+@pytest.mark.parametrize("shared", [False, True], ids=["alone", "shared"])
+async def test_an_account_unknown_is_found_out_without_an_id_token(
+    db: AsyncSession, world: World, google: FakeGoogle, shared: bool
+) -> None:
+    if shared:
+        await connect(world.admin, google)
+    google.id_token_claims = {"sub": DROPPED}
+    assert (await connect(world.editor, google))["google_error"] == "google.unreachable"
+    # Google may refresh a grant without an id token: the account is asked who it is.
+    google.refresh_id_token = False
+    assert await retry_due(db) == 1
+    if shared:
+        assert google.revoked == []
+        assert await db.scalar(select(GoogleRevocation)) is None
+        assert (await account_of(world.admin))["connected"] is True
+    else:
+        assert google.refresh_tokens == {}
+        done = await db.scalar(select(GoogleRevocation))
+        assert done is not None
+        assert (done.subject, done.revoked_at is not None) == ("google-subject-1", True)
+
+
+@pytest.mark.parametrize("kept", [False, True], ids=["nobody", "someone"])
+async def test_an_account_never_known_is_revoked_while_nobody_keeps_a_grant_of_the_project(
+    db: AsyncSession, world: World, google: FakeGoogle, kept: bool
+) -> None:
+    if kept:
+        await connect(world.admin, google, subject="google-subject-2")
+    google.id_token_claims = {"sub": DROPPED}
+    assert (await connect(world.editor, google))["google_error"] == "google.unreachable"
+    [issued] = [
+        token for token, subject in google.subjects.items() if subject != "google-subject-2"
+    ]
+    google.refresh_id_token, google.userinfo_status = False, 403
+    assert await retry_due(db) == 1
+    pending = await db.scalar(select(GoogleRevocation))
+    assert pending is not None
+    assert pending.subject is None
+    if kept:
+        # It may be the account of a grant someone keeps: revoking could end theirs.
+        assert google.revoked == []
+        assert pending.revoked_at is None
+        assert (await account_of(world.admin))["connected"] is True
+    else:
+        assert google.revoked == [issued]
+        assert pending.revoked_at is not None
+
+
+async def test_a_connection_under_way_when_an_account_never_known_is_revoked_keeps_nothing(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    google.id_token_claims = {"sub": DROPPED}
+    assert (await connect(world.editor, google))["google_error"] == "google.unreachable"
+    google.id_token_claims = {}
+    google.refresh_id_token, google.userinfo_status = False, 403
+    code, state = google.consent(await begin(world.admin.client), subject="google-subject-2")
+    arrived, release = google.hold("code")
+    finishing = asyncio.create_task(callback(world.admin.client, code, state))
+    try:
+        await asyncio.wait_for(arrived.wait(), 5)
+        # Nobody keeps a grant of the project yet: the grant of the unknown account is
+        # revoked, which may have ended the one being issued.
+        assert await retry_due(db) == 1
+    finally:
+        release.set()
+    assert (await finishing)[1] == {"google_error": "google.refused"}
+    assert (await account_of(world.admin))["connected"] is False
+    assert google.refresh_tokens == {}
 
 
 async def test_a_grant_beyond_what_was_asked_for_is_not_kept(
