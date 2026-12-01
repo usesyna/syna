@@ -11725,6 +11725,11 @@ export interface components {
       precision: number | null
       /** Split Name */
       split_name: string | null
+      /**
+       * Split Overlaps
+       * @default false
+       */
+      split_overlaps: boolean
       /** Value Name */
       value_name: string | null
     }

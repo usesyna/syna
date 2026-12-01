@@ -6259,6 +6259,11 @@
             ],
             "title": "Split Name"
           },
+          "split_overlaps": {
+            "default": false,
+            "title": "Split Overlaps",
+            "type": "boolean"
+          },
           "value_name": {
             "anyOf": [
               {
@@ -6276,6 +6281,7 @@
           "buckets",
           "axis_name",
           "split_name",
+          "split_overlaps",
           "value_name",
           "number_format",
           "precision",
