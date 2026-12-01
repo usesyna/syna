@@ -12,6 +12,15 @@ import { useToast } from '@/lib/toast'
 import { useConnectGoogle, useDisconnectGoogle, useGoogleAccount } from './api'
 import type { GoogleAccount } from './api'
 
+// What the person is told when the access did not simply end at Google.
+const AFTERWARDS = {
+  pending: 'section.revokePending',
+  shared: 'section.revokeShared',
+  abandoned: 'section.revokeAbandoned',
+  revoked: null,
+  none: null,
+} as const
+
 /** The person's Google account, in their profile: shown where the server offers Google. */
 export function GoogleAccountSection() {
   const { t } = useTranslation('google')
@@ -101,10 +110,10 @@ function GoogleAccountState({
           loading={disconnect.isPending}
           onClick={() =>
             disconnect.mutate(undefined, {
-              onSuccess: ({ revoked }) =>
+              onSuccess: ({ revocation }) =>
                 notify({
                   title: t('section.disconnected'),
-                  description: revoked ? undefined : t('section.revokePending'),
+                  description: AFTERWARDS[revocation] ? t(AFTERWARDS[revocation]) : undefined,
                 }),
             })
           }

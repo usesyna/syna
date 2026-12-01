@@ -22,7 +22,7 @@ export function useGoogleAccount(enabled = true) {
   })
 }
 
-/** Stops using the account and revokes the access at Google: `revoked` once Google confirmed. */
+/** Stops using the account and revokes the access at Google: `revocation` says how that went. */
 export function useDisconnectGoogle() {
   const queryClient = useQueryClient()
   return useMutation({

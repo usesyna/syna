@@ -15,14 +15,14 @@ const CONNECTED = {
 }
 const NONE = { connected: false, email: null, scopes: [], meet: false, connected_at: null }
 
-function mount(capabilities: string[], account: object) {
+function mount(capabilities: string[], account: object, revocation = 'pending') {
   const sent: string[] = []
   const bodies: unknown[] = []
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
     sent.push(`${request.method} ${url.pathname}`)
     if (url.pathname.endsWith('/instance')) return Response.json({ capabilities, services: {} })
-    if (request.method === 'DELETE') return Response.json({ revoked: false })
+    if (request.method === 'DELETE') return Response.json({ revocation })
     if (request.method === 'POST') {
       bodies.push(await request.json())
       return Response.json(
@@ -72,6 +72,19 @@ describe('GoogleAccountSection', () => {
     expect(sent).toContain('DELETE /api/v1/google/account')
     // Google has not confirmed: the person is told Syna keeps asking.
     expect(await screen.findByText(/Google hasn't confirmed yet/)).toBeVisible()
+  })
+
+  it.each([
+    ['revoked', null],
+    ['shared', /Someone else here connected the same Google account/],
+    ['abandoned', /couldn't ask Google to end the access/],
+  ])('says what became of the access when it was %s', async (revocation, said) => {
+    mount(['google_sign_in'], CONNECTED, revocation)
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
+    expect(await screen.findByText('Google account disconnected')).toBeVisible()
+    // Retries are promised only while Syna keeps asking Google.
+    expect(screen.queryByText(/Syna keeps asking/)).toBeNull()
+    if (said) expect(screen.getByText(said)).toBeVisible()
   })
 
   it('is hidden where the server has no Google sign-in, unless an account is still connected', async () => {

@@ -24,6 +24,8 @@
     "privacy": "Syna only asks to know your address and to create meetings. The access Google gives stays encrypted on the server: Syna never reads your mail, calendar or files.",
     "disconnect": "Disconnect",
     "disconnected": "Google account disconnected",
-    "revokePending": "Syna no longer uses it. Google hasn't confirmed yet, so Syna keeps asking; you can also remove Syna from your Google account's connected apps."
+    "revokePending": "Syna no longer uses it. Google hasn't confirmed yet, so Syna keeps asking; you can also remove Syna from your Google account's connected apps.",
+    "revokeShared": "Syna no longer uses it for you. Someone else here connected the same Google account, so Google keeps the access until they disconnect it too.",
+    "revokeAbandoned": "Syna no longer uses it, but couldn't ask Google to end the access. Remove Syna from your Google account's connected apps."
   }
 }

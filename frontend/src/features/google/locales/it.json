@@ -24,6 +24,8 @@
     "privacy": "Syna chiede solo di conoscere il tuo indirizzo e di creare riunioni. L'accesso concesso da Google resta cifrato sul server: Syna non legge mai la tua posta, il calendario o i tuoi file.",
     "disconnect": "Scollega",
     "disconnected": "Account Google scollegato",
-    "revokePending": "Syna non lo usa più. Google non l'ha ancora confermato, quindi Syna continua a chiederlo; puoi anche rimuovere Syna dalle app collegate del tuo account Google."
+    "revokePending": "Syna non lo usa più. Google non l'ha ancora confermato, quindi Syna continua a chiederlo; puoi anche rimuovere Syna dalle app collegate del tuo account Google.",
+    "revokeShared": "Syna non lo usa più per te. Un'altra persona qui ha collegato lo stesso account Google, quindi Google mantiene l'accesso finché non lo scollega anche lei.",
+    "revokeAbandoned": "Syna non lo usa più, ma non è riuscita a chiedere a Google di chiudere l'accesso. Rimuovi Syna dalle app collegate del tuo account Google."
   }
 }
