@@ -26,6 +26,8 @@ import { useToast } from '@/lib/toast'
 
 const SKIP = '__skip'
 const MAX_BYTES = 5_000_000
+// Unique across mounts: a preview still running for a closed dialog must not be reused.
+let selections = 0
 
 /**
  * Rows from a CSV file: pick the file, see how each column maps to a
@@ -37,7 +39,6 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient()
   const notify = useToast()
   const input = useRef<HTMLInputElement>(null)
-  const selections = useRef(0)
   const [file, setFile] = useState<{ id: number; name: string; text: string } | null>(null)
   const [mapping, setMapping] = useState<Record<string, string | null>>({})
   const [createMissing, setCreateMissing] = useState(true)
@@ -75,7 +76,7 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
     }
     setMapping({})
     setError(null)
-    setFile({ id: ++selections.current, name: chosen.name, text: await chosen.text() })
+    setFile({ id: ++selections, name: chosen.name, text: await chosen.text() })
   }
 
   async function submit() {

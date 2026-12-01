@@ -104,3 +104,35 @@ it.each(['skip', 'correct'])(
     })
   },
 )
+
+it('previews the second file when the dialog is reopened while the first preview runs', async () => {
+  await i18n.changeLanguage('en')
+  const user = userEvent.setup()
+  post.mockReset()
+  post.mockImplementationOnce(() => new Promise(() => undefined))
+  post.mockResolvedValue({
+    data: { rows: 2, created: 0, columns: [] },
+    response: { ok: true },
+  })
+  const client = new QueryClient()
+  const open = () =>
+    render(
+      <QueryClientProvider client={client}>
+        <ImportDialog onClose={() => undefined} />
+      </QueryClientProvider>,
+    )
+  const first = open()
+  await user.upload(
+    screen.getByLabelText('Choose a CSV file'),
+    new File(['Owner\nfirst'], 'first.csv', { type: 'text/csv' }),
+  )
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+  first.unmount()
+  open()
+  await user.upload(
+    screen.getByLabelText('Choose a CSV file'),
+    new File(['Owner\nsecond'], 'second.csv', { type: 'text/csv' }),
+  )
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+  expect(post.mock.lastCall?.[1].body.csv).toContain('second')
+})
