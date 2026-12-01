@@ -1415,8 +1415,8 @@ class GetPage(ReadTarget):
         "Read a page as Markdown, or up to 10 with ids. Citations read "
         "[title](syna://memory/<id>), page links [title](syna://page/<id>), embedded "
         "whiteboards [title](syna://whiteboard/<id>) and databases [title](syna://database/<id>)"
-        ". Block directives (:::toggle, :::callout, "
-        "::::columns, :::paragraph, :::child-pages) are part of the page: keep them when you "
+        ". Block directives (:::toggle, :::callout, ::::columns, :::paragraph, "
+        ":::child-pages, :::file, :::image) are part of the page: keep them when you "
         "write it back. 'version' is the base_version of update_page. A database row starts "
         "with its values, then its body ('body': what update_page writes; values change with "
         "update_row); a database shows its description and properties."
@@ -2282,7 +2282,8 @@ class CreatePage(Arguments):
             "with [title](syna://page/<id>). Toggle lists, callouts and columns are :::toggle, "
             f":::callout ({CALLOUT_OPTIONS}) and ::::columns with :::column blocks, as get_page "
             "returns them; "
-            "an empty :::child-pages block lists the sub-pages."
+            "an empty :::child-pages block lists the sub-pages. Uploaded files and images are "
+            ":::file and :::image blocks or ![name](url) lines, as get_page returns them."
         ),
     )
     parent_id: Id | None = Field(default=None, description="Create it as a sub-page of this page.")
@@ -2448,8 +2449,9 @@ class UpdatePage(Arguments):
         max_length=1_000_000,
         description=(
             "Markdown, as get_page returns it. Keep the syna:// links to keep citations and "
-            "links to pages, and the :::toggle, :::callout, ::::columns and :::child-pages "
-            "blocks to keep toggle lists, callouts, columns and the list of sub-pages. A callout "
+            "links to pages, and the :::toggle, :::callout, ::::columns, :::child-pages, "
+            ":::file and :::image blocks and ![name](url) images to keep toggle lists, "
+            "callouts, columns, the list of sub-pages, files and images. A callout "
             f"takes {CALLOUT_OPTIONS}."
         ),
     )

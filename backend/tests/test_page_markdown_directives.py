@@ -428,3 +428,30 @@ def test_the_writer_leaves_the_list_out_without_directives() -> None:
     nested = page(child_pages([block("paragraph", "Kept")]))
     assert page_content_to_markdown(nested) == "Kept\n"
     assert page_content_to_markdown(nested, directives=True) == ":::child-pages\n:::\n\nKept\n"
+
+
+def test_file_and_image_directives_take_only_what_the_resolver_accepts() -> None:
+    url = "https://example.org/report.pdf"
+    assert kinds(f":::file preview=false\n[Report]({url})\n\nQ1\n:::") == ["file"]
+    file = markdown_to_page_content(f":::file\n[{url}]({url})\n:::")["content"][0]["content"][0]
+    assert file["content"][0]["attrs"] == {
+        "url": url,
+        "name": "",
+        "caption": "",
+        "showPreview": False,
+    }
+    # Not a target to embed, more than an image or a link, or a third block: plain blocks.
+    assert kinds(":::file\n[Report](/files/report.pdf)\n:::") == ["paragraph"]
+    assert kinds(f":::file\n**[Report]({url})** and more\n:::") == ["paragraph"]
+    assert kinds(f":::image\n![a]({url})\n\nOne\n\nTwo\n:::") == ["image", "paragraph", "paragraph"]
+    image = markdown_to_page_content(f":::image width=abc\n![a]({url})\n:::")
+    assert "previewWidth" not in image["content"][0]["content"][0]["content"][0]["attrs"]
+
+
+def test_the_export_keeps_files_and_images_as_lines() -> None:
+    image = {"url": "/a.png", "name": "a.png", "caption": "Cap", "showPreview": False}
+    content = page(
+        container({"type": "image", "attrs": image}),
+        container({"type": "file", "attrs": {"url": "/b.pdf", "name": "b.pdf"}}),
+    )
+    assert page_content_to_markdown(content) == "![Cap](/a.png)\n\n[b.pdf](/b.pdf)\n"

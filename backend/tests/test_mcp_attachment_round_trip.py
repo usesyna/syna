@@ -16,6 +16,7 @@ from .mcp_support import BASE_URL, connect, ok
 from .test_mcp_pages import token
 from .test_pages import create
 from .test_project_files import paste
+from .test_whiteboards_embedding import store
 
 _PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 64).decode()
 _TEXT = base64.b64encode(b"Pump maintenance.").decode()
@@ -35,9 +36,21 @@ async def _blocks(actor: Actor, page_id: str) -> list[dict]:
     return [container["content"][0] for container in group["content"]]
 
 
-async def _round_trip(client, page_id: str) -> str:
+def _path(attachment: dict) -> str:
+    return f"/api/v1/attachments/{attachment['id']}/content"
+
+
+def _file(url: str, label: str) -> str:
+    return f":::file\n[{label}]({url})\n:::"
+
+
+def _container(block: dict) -> dict:
+    return {"type": "blockContainer", "attrs": {"id": str(uuid.uuid4())}, "content": [block]}
+
+
+async def _round_trip(client, page_id: str, field: str = "markdown") -> str:
     read = await ok(client, "get_page", id=page_id)
-    markdown = read.data["markdown"]
+    markdown = read.data[field]
     await ok(
         client,
         "update_page",
@@ -47,7 +60,7 @@ async def _round_trip(client, page_id: str) -> str:
         base_version=read.data["page"]["version"],
     )
     again = await ok(client, "get_page", id=page_id)
-    assert again.data["markdown"] == markdown
+    assert again.data[field] == markdown
     return markdown
 
 
@@ -57,7 +70,7 @@ async def test_update_page_keeps_image_and_file_blocks(api: Api, world: World) -
         image = await _upload(client, page["id"], "pump.png", _PNG)
         file = await _upload(client, page["id"], "notes.txt", _TEXT)
         markdown = await _round_trip(client, page["id"])
-    assert markdown == f"![pump.png]({image})\n\n[notes.txt]({file})"
+    assert markdown == f"![pump.png]({image})\n\n{_file(file, 'notes.txt')}"
     blocks = await _blocks(world.editor, page["id"])
     assert [(b["type"], b["attrs"]["url"]) for b in blocks] == [("image", image), ("file", file)]
 
@@ -91,14 +104,46 @@ async def test_unreadable_attachments_stay_links(api: Api, world: World, foreign
     assert replaced[1:] == appended[1:]
 
 
-async def test_only_plain_filename_or_url_links_become_files(api: Api, world: World) -> None:
+async def test_round_trip_keeps_names_captions_and_previews(api: Api, world: World) -> None:
+    picture = _path(await paste(world.editor, world.general, "pump.png", b"png", "image/png"))
+    manual = _path(
+        await paste(world.editor, world.general, "manual.pdf", b"%PDF", "application/pdf")
+    )
+    image = {
+        "url": picture,
+        "name": "Main pump",
+        "caption": "Seen from *above*\n:::",
+        "showPreview": False,
+        "previewWidth": 320,
+    }
+    file = {"url": manual, "name": "Pump manual", "caption": "Read first", "showFilePreview": False}
+    page = await create(world.editor, world.general, "Pumps")
+    await store(
+        page["id"],
+        _container({"type": "image", "attrs": image}),
+        _container({"type": "file", "attrs": file}),
+    )
+    async with connect(await token(api, world.editor)) as client:
+        markdown = await _round_trip(client, page["id"])
+    assert markdown == (
+        f":::image width=320 preview=false\n![Main pump]({picture})\n\n"
+        "Seen from \\*above\\*\\\n\\:::\n:::\n\n"
+        f":::file preview=false\n[Pump manual]({manual})\n\nRead first\n:::"
+    )
+    restored = await _blocks(world.editor, page["id"])
+    assert [b["type"] for b in restored] == ["image", "file"]
+    assert {key: restored[0]["attrs"][key] for key in image} == image
+    assert {key: restored[1]["attrs"][key] for key in file} == file
+
+
+async def test_links_never_become_files(api: Api, world: World) -> None:
     attachment = await paste(world.editor, world.general, "notes.txt", b"notes")
-    path = f"/api/v1/attachments/{attachment['id']}/content"
+    path = _path(attachment)
     absolute = f"{BASE_URL}{path}?download=1"
     external = f"https://example.org{path}"
     malformed = f"/api/v1/attachments/{'-' * 36}/content"
     links = (
-        f"**[notes.txt]({path})**\n\n[Read this]({absolute})\n\n"
+        f"**[notes.txt]({path})**\n\n[Read this]({absolute})\n\n[notes.txt]({path})\n\n"
         f"[notes.txt]({external})\n\n![preview]({external})\n\n[invalid]({malformed})"
     )
     async with connect(await token(api, world.editor)) as client:
@@ -107,22 +152,35 @@ async def test_only_plain_filename_or_url_links_become_files(api: Api, world: Wo
             "create_page",
             project_id=world.general,
             title="Links",
-            markdown=f"{links}\n\n[{absolute}]({absolute})\n\n![preview]({absolute})",
+            markdown=f"{links}\n\n{_file(absolute, absolute)}\n\n![preview]({absolute})",
         )
         page_id = page.data["page"]["id"]
         markdown = await _round_trip(client, page_id)
-    assert markdown == f"{links}\n\n[{path}]({path})\n\n![preview]({path})"
+    assert markdown == f"{links}\n\n{_file(path, path)}\n\n![preview]({path})"
     blocks = await _blocks(world.editor, page_id)
     assert [b["type"] for b in blocks] == [
-        "paragraph",
-        "paragraph",
-        "paragraph",
+        *["paragraph"] * 4,
         "image",
         "paragraph",
         "file",
         "image",
     ]
-    assert blocks[5]["attrs"]["name"] == ""
+    assert blocks[6]["attrs"]["name"] == ""
+
+
+async def test_an_unreadable_file_block_stays_a_link(api: Api, world: World) -> None:
+    secret = await paste(world.admin, world.general, "notes.txt", b"private", level_rank="20")
+    page = await create(world.editor, world.general, "Pumps")
+    async with connect(await token(api, world.editor)) as client:
+        await ok(
+            client,
+            "update_page",
+            id=page["id"],
+            markdown=_file(_path(secret), "notes.txt"),
+            mode="append",
+        )
+    blocks = await _blocks(world.editor, page["id"])
+    assert [b["type"] for b in blocks] == ["paragraph"]
 
 
 async def test_attachment_lookup_batches_only_markdown_targets(
@@ -142,9 +200,9 @@ async def test_attachment_lookup_batches_only_markdown_targets(
     statements = []
     event.listen(db.sync_session, "do_orm_execute", statements.append)
     workspace = uuid.UUID(world.acme)
-    assert await content.readable_attachments(db, world.editor.principal, workspace, code) == {}
+    assert await content.readable_attachments(db, world.editor.principal, workspace, code) == set()
     assert not statements
     found = await content.readable_attachments(db, world.editor.principal, workspace, markdown)
     assert len(statements) == 1
-    assert found == {uuid.UUID(first["id"]): "a.txt", uuid.UUID(second["id"]): "b.txt"}
+    assert found == {uuid.UUID(first["id"]), uuid.UUID(second["id"])}
     assert all((Attachment, (target,)) in auth.loaded for target in found)

@@ -33,6 +33,16 @@ so they travel as fenced directives, one per block, closed by a line of at least
     :::child-pages
     :::
 
+    :::image width=320 preview=false
+    ![name](/api/v1/attachments/<id>/content)
+
+    Caption of the image
+    :::
+
+    :::file
+    [report.pdf](/api/v1/attachments/<id>/content)
+    :::
+
 The first paragraph of a toggle or a callout is its own text and the blocks after it are
 nested in it; ``empty`` in the opening line (``:::toggle empty``) says it has no text of its own.
 A directive that holds others opens with more colons than they do. ``width`` is the share of
@@ -43,7 +53,11 @@ a toggle or a callout is written as its plain text and the list of child pages, 
 no text of its own, is left out. ``:::child-pages`` stands for the block that lists the
 sub-pages of the page (``childPages``, see ``syna.pages.document``): it holds nothing, so it
 is written as the opening line and the closing line, and read as well from its opening line
-alone when the next line is not a closing line of the same length. A directive that does
+alone when the next line is not a closing line of the same length. ``:::image`` and ``:::file``
+hold an image or a link to the file, then optionally its caption: ``width`` is the width of the
+image preview and ``preview=false`` hides the preview. A file block is always written as a
+directive, an image only when it has a caption or such a setting; the target goes through the
+image resolver. A directive that does
 not parse (an unknown name, no closing line, fewer than two columns) leaves its blocks in
 the page as plain blocks.
 
@@ -112,7 +126,7 @@ _BLOCK_ATTRIBUTES = {"backgroundColor": "default", "textColor": "default", "text
 _SAFE_SCHEMES = ("http:", "https:", "mailto:")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 _DIRECTIVE_OPEN = re.compile(
-    r"^(:{3,})[ \t]*(paragraph|toggle|callout|columns|column|child-pages)"
+    r"^(:{3,})[ \t]*(paragraph|toggle|callout|columns|column|child-pages|image|file)"
     r"((?:[ \t]+[a-z]+(?:=[\w.+-]+)?)*)[ \t]*$"
 )
 _DIRECTIVE_CLOSE = re.compile(r"^(:{3,})[ \t]*$")
@@ -141,7 +155,8 @@ class Image:
 
 # ``link(target, wiki)`` returns the href to keep, or None to keep only the text.
 LinkResolver = Callable[[str, bool], str | None]
-# ``image(target, wiki)`` returns the image to show, or None when it is not one.
+# ``image(target, wiki)`` returns the image to show, or None when it is not one; it also
+# decides the targets of file blocks.
 ImageResolver = Callable[[str, bool], Image | None]
 
 
@@ -413,6 +428,9 @@ class _Converter:
         children = list(node.children)
         if name == "child-pages":
             return [_container({"type": CHILD_PAGES})]
+        if name in ("image", "file"):
+            media = self._media(name, attributes, children)
+            return [_container(media)] if media is not None else self.blocks(children)
         if name in ("paragraph", "toggle", "callout"):
             inline: list[Json] = []
             if "empty" not in attributes and children and children[0].type == "paragraph":
@@ -434,6 +452,50 @@ class _Converter:
             return [self._columns(children)]
         # A column outside columns, or columns that cannot be: their blocks stay.
         return self.blocks(children)
+
+    def _media(
+        self, kind: str, attributes: dict[str, str], children: list[SyntaxTreeNode]
+    ) -> Json | None:
+        """The block of ``:::image`` or ``:::file``: its first paragraph is nothing but the image
+        or the link to the file, and a second one, if any, is the caption."""
+        if not 1 <= len(children) <= 2 or any(child.type != "paragraph" for child in children):
+            return None
+        first, *rest = (self.inline(c.children[0]) if c.children else [] for c in children)
+        found = _strip_breaks(_merge(first))
+        if len(found) != 1:
+            return None
+        caption = "".join(
+            "\n" if node["type"] == "hardBreak" else node.get("text", "")
+            for node in (self._flatten(rest[0]) if rest else [])
+        )
+        preview = attributes.get("preview") != "false"
+        node = found[0]
+        if kind == "image":
+            if node["type"] != "image":
+                return None
+            block = _image_block(node["url"], node["name"])
+            block["attrs"].update(caption=caption, showPreview=preview)
+            width = _preview_width(attributes.get("width"))
+            if width is not None:
+                block["attrs"]["previewWidth"] = width
+            return block
+        marks = node.get("marks") or []
+        if node["type"] != "text" or len(marks) != 1 or marks[0]["type"] != "link":
+            return None
+        href = marks[0]["attrs"]["href"]
+        target = self.resolve_image(href, False)
+        if target is None:
+            return None
+        label = node["text"]
+        attrs: Json = {
+            "url": target.url,
+            "name": "" if label in (href, target.url) else label,
+            "caption": caption,
+            "showPreview": False,
+        }
+        if not preview:
+            attrs["showFilePreview"] = False
+        return {"type": "file", "attrs": attrs}
 
     def _columns(self, columns: list[SyntaxTreeNode]) -> Json:
         self.in_column = True
@@ -533,6 +595,19 @@ def _column_width(value: str | None) -> float:
     except ValueError:
         return 1.0
     return width if 0 < width < float("inf") else 1.0
+
+
+def _preview_width(value: Any) -> int | float | None:
+    """The width of an image preview, in pixels, or None when there is none to keep."""
+    if isinstance(value, bool):
+        return None
+    try:
+        width = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not 0 < width < 100_000:
+        return None
+    return int(width) if width.is_integer() else width
 
 
 def _add(marks: list[Json], mark: Json) -> list[Json]:
@@ -744,11 +819,13 @@ def _table_markdown(table: Json) -> str:
     return "\n".join(lines)
 
 
-def _block_markdown(block: Json, number: int) -> tuple[str, int]:
+def _block_markdown(block: Json, number: int, directives: bool = False) -> tuple[str, int]:
     """One block without its children; returns the text and the indent of its children."""
     kind = block.get("type")
     attrs = block.get("attrs") or {}
     inline = block.get("content", [])
+    if directives and kind in ("image", "file"):
+        return _media_markdown(block), 0
     if kind == "paragraph":
         return _escape_line_starts(_inline_markdown(inline)), 0
     if kind == "heading":
@@ -791,6 +868,38 @@ def _block_markdown(block: Json, number: int) -> tuple[str, int]:
             return "", 0
         return f"[{label}]({prefix}{target})", 0
     return _escape_line_starts(_escape(_plain(block))), 0
+
+
+def _media_markdown(block: Json) -> str:
+    """An image or a file block that reads back as it is (see the module docstring)."""
+    kind = block["type"]
+    attrs = block.get("attrs") or {}
+    url = str(attrs.get("url") or "")
+    name = str(attrs.get("name") or "")
+    header = [kind]
+    if kind == "image":
+        line = f"![{_escape(name)}]({_destination(url)})"
+        width = _preview_width(attrs.get("previewWidth"))
+        if width is not None:
+            header.append(f"width={width}")
+        preview = attrs.get("showPreview")
+    else:
+        line = f"[{_escape(name or url)}]({_destination(url)})"
+        preview = attrs.get("showFilePreview")
+    if preview is False:
+        header.append("preview=false")
+    caption = attrs.get("caption")
+    lines = caption.split("\n") if isinstance(caption, str) and caption.strip() else []
+    inline: list[Json] = []
+    for text in lines:
+        if inline:
+            inline.append({"type": "hardBreak"})
+        inline.append({"type": "text", "text": text})
+    caption_markdown = _escape_line_starts(_inline_markdown(inline))
+    if kind == "image" and len(header) == 1 and not caption_markdown:
+        return line
+    body = "\n\n".join(part for part in (line, caption_markdown) if part)
+    return _directive_markdown(" ".join(header), body)
 
 
 _LIST_ITEMS = ("bulletListItem", "numberedListItem", "checkListItem")
@@ -871,7 +980,7 @@ def _group_markdown(group: Json, directives: bool = False) -> str:
         elif directives and (kind in (TOGGLE, CALLOUT) or (kind == "paragraph" and nested)):
             text = _text_directive(block, nested)
         else:
-            text, indent = _block_markdown(block, number)
+            text, indent = _block_markdown(block, number, directives)
             if nested is not None:
                 inner = _group_markdown(nested, directives)
                 if inner:

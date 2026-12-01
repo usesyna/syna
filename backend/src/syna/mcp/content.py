@@ -8,12 +8,15 @@ database shown in it ``[title](syna://database/<id>)`` or, with a saved view,
 ``[title](syna://html-page/<id>)``, optionally with ``/height/<pixels>``. Markdown written
 by an agent turns those links back into citations, mentions and embedded blocks (a
 paragraph holding nothing but the link), so reading a page and writing it back
-keeps them. Toggle lists, callouts and columns are written as ``:::`` directives (see
-``syna.pages.markdown``), so a page read and written back keeps them.
+keeps them. Toggle lists, callouts, columns, files and images with a caption or a preview
+setting are written as ``:::`` directives (see ``syna.pages.markdown``), so a page read and
+written back keeps them. An image or a file of the instance stays one only when it is an
+attachment of the page's workspace that the caller can read; otherwise it is a link.
 """
 
 import re
 import uuid
+from collections.abc import Collection
 from typing import Any
 
 from mcp.types import CallToolResult, TextContent
@@ -224,24 +227,24 @@ def to_markdown(
     return page_content_to_markdown(_map_inline(content, link), directives=True)
 
 
-def from_markdown(markdown: str, attachments: dict[uuid.UUID, str] | None = None) -> Json:
-    """Convert Markdown using the names of attachments the caller can read."""
+def from_markdown(markdown: str, attachments: Collection[uuid.UUID] = ()) -> Json:
+    """Convert Markdown, keeping images and files of the attachments the caller can read."""
 
-    def image(target: str, wiki: bool = False) -> Image | None:
-        found = site_attachment_id(target) if not wiki else None
-        if found is None:
-            return safe_image(target, wiki)
-        return Image(_attachment_path(found)) if attachments and found in attachments else None
+    def embed(target: str, wiki: bool = False) -> Image | None:
+        if wiki:
+            return None
+        found = site_attachment_id(target)
+        if found is not None:
+            return Image(_attachment_path(found)) if found in attachments else None
+        return safe_image(target)
 
-    page = markdown_to_page_content(markdown, link=_keep_addresses, image=image)
-    if attachments:
-        page = _with_file_blocks(page, attachments)
+    page = markdown_to_page_content(markdown, link=_keep_addresses, image=embed)
     return _with_references(page)
 
 
 async def readable_attachments(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, markdown: str
-) -> dict[uuid.UUID, str]:
+) -> set[uuid.UUID]:
     """The page workspace's readable attachments among the first distinct targets."""
     targets: set[uuid.UUID] = set()
 
@@ -254,7 +257,7 @@ async def readable_attachments(
     # An unresolved image passes its destination to the link resolver too.
     markdown_to_page_content(markdown, link=record, image=lambda target, wiki: None)
     if not targets:
-        return {}
+        return set()
     scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
     # Load the rows so the final authorization check sees changes to their access.
     rows = await session.scalars(
@@ -272,7 +275,7 @@ async def readable_attachments(
         )
         .execution_options(populate_existing=True)
     )
-    return {row.id: row.file_name for row in rows}
+    return {row.id for row in rows}
 
 
 async def from_markdown_for(
@@ -285,33 +288,6 @@ async def from_markdown_for(
 
 def _attachment_path(attachment_id: uuid.UUID) -> str:
     return f"/api/v1/attachments/{attachment_id}/content"
-
-
-def _with_file_blocks(node: Json, attachments: dict[uuid.UUID, str]) -> Json:
-    children = node.get("content")
-    if not isinstance(children, list):
-        return node
-    if node.get("type") == "paragraph" and len(children) == 1:
-        child = children[0]
-        href = _link_href(child)
-        if href and len(child["marks"]) == 1:
-            found = site_attachment_id(href)
-            text = child["text"]
-            # A standalone plain link labeled with the filename or URL is identical
-            # in Markdown to a file block.
-            if found is not None and found in attachments and text in (attachments[found], href):
-                return {
-                    "type": "file",
-                    "attrs": {
-                        "url": _attachment_path(found),
-                        "name": "" if text == href else text,
-                        "showPreview": False,
-                    },
-                }
-    return {
-        **node,
-        "content": [_with_file_blocks(child, attachments) for child in children],
-    }
 
 
 def _keep_addresses(target: str, wiki: bool = False) -> str | None:
