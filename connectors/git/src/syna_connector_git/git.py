@@ -34,7 +34,6 @@ import tempfile
 import time
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Any
@@ -181,7 +180,7 @@ class Git:
         try:
             output = await self._run_remote(
                 ["ls-remote", "--symref", "--", self.location, "HEAD", "refs/heads/*"],
-                time_limit=time_limit or LS_REMOTE_TIMEOUT,
+                time_limit=LS_REMOTE_TIMEOUT if time_limit is None else time_limit,
             )
         except _Failed as failed:
             raise self._remote_error(failed.errors) or self._unexplained(failed.errors) from None
@@ -243,6 +242,8 @@ class Git:
             )
         except _Failed:
             return False
+        except TimeoutError:
+            raise _timed_out(LOCAL_TIMEOUT) from None
         return output.strip() == b"true"
 
     async def init(self, repo: Path) -> None:
@@ -308,6 +309,8 @@ class Git:
             )
         except _Failed as failed:
             raise CacheProblem(self._scrub(failed.errors)) from None
+        except TimeoutError:
+            raise _timed_out(LOCAL_TIMEOUT) from None
 
     # --- Running git ---------------------------------------------------------
 
@@ -319,19 +322,34 @@ class Git:
         repo: Path | None = None,
         watch: Callable[[], bool] | None = None,
     ) -> bytes:
-        while True:
-            try:
-                if self._ssh:
-                    probe = partial(self._execute, time_limit=time_limit)
-                    await self._ssh.verify(self._scratch_path(), probe)
-                return await self._run(args, time_limit=time_limit, repo=repo, watch=watch)
-            except _Failed as failed:
-                if self._ssh is None:
-                    raise
-                if changed := self._ssh.changed_key(failed.errors):
-                    raise changed from None
-                if not self._ssh.advance(failed.errors):
-                    raise
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + time_limit
+
+        def remaining() -> float:
+            left = deadline - loop.time()
+            if left <= 0:
+                raise TimeoutError
+            return left
+
+        async def probe(argv: list[str]) -> bytes:
+            return await self._execute(argv, time_limit=remaining())
+
+        try:
+            async with asyncio.timeout_at(deadline):
+                while True:
+                    try:
+                        if self._ssh:
+                            await self._ssh.verify(self._scratch_path(), probe, remaining())
+                        return await self._run(args, time_limit=remaining(), repo=repo, watch=watch)
+                    except _Failed as failed:
+                        if self._ssh is None:
+                            raise
+                        if changed := self._ssh.changed_key(failed.errors):
+                            raise changed from None
+                        if not self._ssh.advance(failed.errors):
+                            raise
+        except TimeoutError:
+            raise _timed_out(time_limit) from None
 
     async def _run(
         self,
@@ -382,11 +400,6 @@ class Git:
             async with asyncio.timeout(time_limit):
                 output, errors, overflow = await _communicate(process, input, watch, max_output)
                 code = await process.wait()
-        except TimeoutError:
-            raise TransientError(
-                f"Git did not finish within {time_limit:g} seconds and was stopped.",
-                fix="Check that the Git server is answering; the import is retried on its own.",
-            ) from None
         finally:
             _kill(process)
         if overflow:
@@ -590,6 +603,13 @@ class Git:
                 fix="Check that the server is up; the import is retried on its own.",
             )
         return None
+
+
+def _timed_out(time_limit: float) -> TransientError:
+    return TransientError(
+        f"Git did not finish within {time_limit:g} seconds and was stopped.",
+        fix="Check that the Git server is answering; the import is retried on its own.",
+    )
 
 
 class _WatchTriggered(Exception):

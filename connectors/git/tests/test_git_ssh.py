@@ -277,6 +277,37 @@ async def test_ssh_mismatch_does_not_try_next_address(
     assert "10.0.0.8" not in (tmp_path / "calls").read_text()
 
 
+@pytest.mark.parametrize("enroll", [True, False])
+@pytest.mark.parametrize("limit", [0, 2])
+async def test_address_retries_share_one_deadline(
+    monkeypatch: pytest.MonkeyPatch, enroll: bool, limit: int
+):
+    addresses = [f"10.0.0.{i}" for i in range(1, 6)]
+    record = None if enroll else "[git.internal]:2222 ssh-ed25519 a2V5\n"
+    transport = SshTransport(
+        parse_url(URL), addresses, SecretStr(KEY), "deadline", record=record, allow_enrollment=True
+    )
+    loop = asyncio.get_running_loop()
+    start = now = loop.time()
+    monkeypatch.setattr(loop, "time", lambda: now)
+    attempts = []
+
+    async def timeout(*argv, **kwargs):
+        nonlocal now
+        now += 1
+        attempts.append(transport.address)
+        raise git_module._Failed("Connection timed out")
+
+    monkeypatch.setattr(git_module, "_spawn", timeout)
+    with (
+        git_module.Git(URL, ssh=transport) as git,
+        pytest.raises(TransientError, match=rf"within {limit} seconds and was stopped\."),
+    ):
+        await git.ls_remote(time_limit=limit)
+    assert now - start == limit
+    assert attempts == addresses[:limit]
+
+
 def two_addresses(monkeypatch: pytest.MonkeyPatch):
     async def lookup(host: str, port: int) -> list[str]:
         return [ADDRESS, "10.0.0.8"]

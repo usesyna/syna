@@ -81,12 +81,14 @@ class SshTransport:
             command.extend(["-p", str(self.remote.port), f"{user}@{self.remote.host}", "true"])
         return command
 
-    async def verify(self, scratch: Path, probe: Callable[[list[str]], Awaitable[bytes]]) -> None:
+    async def verify(
+        self, scratch: Path, probe: Callable[[list[str]], Awaitable[bytes]], remaining: float
+    ) -> None:
         """Restore or enroll the pin under the lock before making the deploy key available."""
         if self.fingerprint is not None:
             return
         hosts = scratch / "known_hosts"
-        async with self.trust.locked(60):
+        async with self.trust.locked(min(60, remaining)):
             try:
                 cached = self.trust.path.read_bytes()
             except FileNotFoundError:
