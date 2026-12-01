@@ -60,6 +60,8 @@ describe('ownViewState', () => {
     expect(ownViewState({ pending: false, found: false, failure: 'hidden' })).toBe('fallback')
     // Read, but of another page or database.
     expect(ownViewState({ pending: false, found: false, failure: null })).toBe('fallback')
+    // Withdrawn by the server since it was read: the view read before goes too.
+    expect(ownViewState({ pending: false, found: true, failure: 'hidden' })).toBe('fallback')
   })
 
   it('offers to retry when reading it failed otherwise', () => {

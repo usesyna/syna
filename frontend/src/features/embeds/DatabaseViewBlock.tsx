@@ -214,7 +214,7 @@ function DatabaseEmbed(props: EmbedProps) {
       <EmbeddedView
         {...props}
         pageId={pageId}
-        ownView={ownView}
+        ownView={own === 'ready' ? ownView : undefined}
         workspace={host.workspace!}
         project={project!}
         database={database.data!}
