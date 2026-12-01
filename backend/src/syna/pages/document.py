@@ -154,6 +154,23 @@ the page: the editor reads them through the database query endpoints, which
 filter them for the reader, and they add nothing to the plain text. An inline
 database is a database page created under the page that shows it.
 
+Synced blocks
+-------------
+A block kept once and shown on several pages (``syna.synced_blocks``) is a block of
+type ``syncedBlock`` (content ``none``) whose one attribute ``syncedBlockId`` holds
+the id of the synced block as a string::
+
+    blockContainer {id}
+      syncedBlock {syncedBlockId: "<synced block id>"}
+
+In ProseMirror JSON: ``{"type": "syncedBlock", "attrs": {"syncedBlockId": ...}}``.
+Like an embedded whiteboard it carries only the id: the content of the synced block
+is never copied into the page, adds nothing to the plain text, the memory mirror,
+the search index or the exports, and what a reader sees of it is decided when it is
+read, from the page it was made on (its original). A public link leaves it out; a
+public site shows a placeholder. The server keeps it in ``page_references`` as a
+target of kind ``synced_block``: what tells on which pages a synced block is shown.
+
 Child pages
 -----------
 A block that lists the sub-pages and sub-whiteboards of the page in its body is a block of
@@ -222,6 +239,9 @@ HTML_HEIGHT_ATTRIBUTE = "height"
 DATABASE_VIEW_BLOCK = "databaseView"
 DATABASE_ATTRIBUTE = "databaseId"
 VIEW_ATTRIBUTE = "viewId"
+# The block that shows a synced block (see "Synced blocks").
+SYNCED_BLOCK = "syncedBlock"
+SYNCED_BLOCK_ATTRIBUTE = "syncedBlockId"
 # The block that lists the sub-pages of the page (see "Child pages").
 CHILD_PAGES_BLOCK = "childPages"
 # The layout blocks of columns (see "Columns").
@@ -549,6 +569,11 @@ def block_targets(snapshot: Json | None, block_type: str, attribute: str) -> lis
 def embedded_whiteboards(snapshot: Json | None) -> list[uuid.UUID]:
     """The whiteboards a page shows, in document order (see "Embedded whiteboards")."""
     return block_targets(snapshot, WHITEBOARD_BLOCK, WHITEBOARD_ATTRIBUTE)
+
+
+def embedded_synced_blocks(snapshot: Json | None) -> list[uuid.UUID]:
+    """The synced blocks a page shows, in document order (see "Synced blocks")."""
+    return block_targets(snapshot, SYNCED_BLOCK, SYNCED_BLOCK_ATTRIBUTE)
 
 
 def attachment_ids(snapshot: Any) -> set[uuid.UUID]:

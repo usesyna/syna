@@ -1,0 +1,200 @@
+import uuid
+from datetime import datetime
+from typing import Literal
+
+from fastapi import APIRouter, Query, Response, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.auth.models import User
+from syna.auth.principal import PrincipalDep
+from syna.db import SessionDep
+from syna.errors import responses
+from syna.permissions import Principal
+from syna.synced_blocks import service
+from syna.synced_blocks.models import MAX_LINE, MAX_LINES, MAX_TITLE
+
+router = APIRouter(tags=["synced-blocks"])
+
+
+class SyncedBlockSource(BaseModel):
+    page_id: uuid.UUID
+    title: str
+    level_rank: int
+
+
+class SyncedBlockPlacement(BaseModel):
+    page_id: uuid.UUID
+    title: str
+
+
+class SyncedBlockOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    lines: list[str]
+    version: int
+    updated_at: datetime
+    source: SyncedBlockSource = Field(description="The original page, which decides who reads it.")
+    can_edit: bool = Field(description="Whether the caller can edit the original page.")
+    shown_in: list[SyncedBlockPlacement] = Field(
+        description="The pages showing the block that the caller can open, the original included."
+    )
+
+
+class SyncedBlockContent(BaseModel):
+    title: str = Field(default="", max_length=MAX_TITLE)
+    lines: list[str] = Field(
+        default_factory=list,
+        max_length=MAX_LINES,
+        description=f"One entry per line, at most {MAX_LINE} characters each.",
+    )
+
+
+class SyncedBlockUpdate(SyncedBlockContent):
+    base_version: int = Field(ge=1)
+
+
+class SyncedBlockChoice(BaseModel):
+    id: uuid.UUID
+    title: str
+    source: SyncedBlockSource
+
+
+class SyncedBlockRevisionOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    lines: list[str]
+    author_name: str | None
+    created_at: datetime
+
+
+class SyncedBlockDetach(BaseModel):
+    allowed: bool
+    reason: Literal["audience", "public"] | None = Field(
+        description="`audience`: some readers of the page cannot read the original; "
+        "`public`: the page is published with a link or a site."
+    )
+
+
+async def _out(session: AsyncSession, principal: Principal, found: service.Found) -> SyncedBlockOut:
+    block, page = found.block, found.source.page
+    return SyncedBlockOut(
+        id=block.id,
+        title=block.title,
+        lines=list(block.lines),
+        version=block.version,
+        updated_at=block.updated_at,
+        source=SyncedBlockSource(page_id=page.id, title=page.title, level_rank=page.level_rank),
+        can_edit=found.can_edit,
+        shown_in=[
+            SyncedBlockPlacement(page_id=page_id, title=title)
+            for page_id, title in await service.shown_in(session, principal, block.id)
+        ],
+    )
+
+
+@router.post(
+    "/pages/{page_id}/synced-blocks",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(403, 404, 409, 422),
+)
+async def create_synced_block(
+    page_id: uuid.UUID, payload: SyncedBlockContent, principal: PrincipalDep, session: SessionDep
+) -> SyncedBlockOut:
+    """Make a synced block whose original is this page. The caller must edit the page."""
+    found = await service.create(session, principal, page_id, payload.title, payload.lines)
+    await session.commit()
+    return await _out(session, principal, found)
+
+
+@router.get("/workspaces/{workspace_id}/synced-blocks", responses=responses(404))
+async def list_synced_blocks(
+    workspace_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+    q: str = Query(default="", max_length=200),
+) -> list[SyncedBlockChoice]:
+    """The synced blocks the caller can read, to show one on a page."""
+    return [
+        SyncedBlockChoice(
+            id=choice.block.id,
+            title=choice.block.title,
+            source=SyncedBlockSource(
+                page_id=choice.page_id, title=choice.page_title, level_rank=choice.level_rank
+            ),
+        )
+        for choice in await service.choices(session, principal, workspace_id, q)
+    ]
+
+
+@router.get("/synced-blocks/{block_id}", responses=responses(404))
+async def get_synced_block(
+    block_id: uuid.UUID, principal: PrincipalDep, session: SessionDep, response: Response
+) -> SyncedBlockOut:
+    """The content, for a caller who can read the original page; 404 for anyone else."""
+    response.headers["Cache-Control"] = "private, no-store"
+    found = await service.find(session, principal, block_id)
+    return await _out(session, principal, found)
+
+
+@router.put("/synced-blocks/{block_id}", responses=responses(403, 404, 409, 422))
+async def update_synced_block(
+    block_id: uuid.UUID, payload: SyncedBlockUpdate, principal: PrincipalDep, session: SessionDep
+) -> SyncedBlockOut:
+    """Change the content on every page that shows it. The caller must edit the original."""
+    found = await service.update(
+        session,
+        principal,
+        block_id,
+        title=payload.title,
+        lines=payload.lines,
+        base_version=payload.base_version,
+    )
+    await session.commit()
+    return await _out(session, principal, found)
+
+
+@router.get("/synced-blocks/{block_id}/revisions", responses=responses(404))
+async def list_synced_block_revisions(
+    block_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> list[SyncedBlockRevisionOut]:
+    """The latest changes of the content, newest first."""
+    rows = await service.revisions(session, principal, block_id)
+    authors = {row.author_id for row in rows if row.author_id}
+    names: dict[uuid.UUID, str] = {}
+    if authors:
+        found = await session.execute(select(User.id, User.name).where(User.id.in_(authors)))
+        names = {row.id: row.name for row in found}
+    return [
+        SyncedBlockRevisionOut(
+            id=row.id,
+            title=row.title,
+            lines=list(row.lines),
+            author_name=names.get(row.author_id) if row.author_id else None,
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+
+
+@router.post(
+    "/synced-blocks/{block_id}/revisions/{revision_id}/restore",
+    responses=responses(403, 404, 409),
+)
+async def restore_synced_block_revision(
+    block_id: uuid.UUID, revision_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> SyncedBlockOut:
+    """Write the content of a revision again, as a new change seen on every page."""
+    found = await service.restore(session, principal, block_id, revision_id)
+    await session.commit()
+    return await _out(session, principal, found)
+
+
+@router.get("/synced-blocks/{block_id}/detach", responses=responses(403, 404, 409))
+async def check_synced_block_detach(
+    block_id: uuid.UUID, principal: PrincipalDep, session: SessionDep, page_id: uuid.UUID
+) -> SyncedBlockDetach:
+    """Whether the content may become ordinary text of a page that shows it."""
+    reason = await service.detach_refusal(session, principal, block_id, page_id)
+    return SyncedBlockDetach(allowed=reason is None, reason=reason)

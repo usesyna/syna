@@ -1,0 +1,305 @@
+"""Reading and changing synced blocks, always through the access of their original page."""
+
+import uuid
+from dataclasses import dataclass
+from typing import Literal
+
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import permissions
+from syna.audiences.models import AudienceMember
+from syna.config import get_settings
+from syna.errors import ApiError
+from syna.pages import service as pages
+from syna.pages.models import Page, PageKind, PageReference, ReferenceTarget
+from syna.permissions import Principal
+from syna.sharing.service import has_public_link
+from syna.sites.models import PublicSite
+from syna.synced_blocks.models import MAX_LINE, MAX_LINES, SyncedBlock, SyncedBlockRevision
+from syna.workspaces.models import Role, WorkspaceMember
+
+# The most synced blocks a search returns, and the most revisions a block lists.
+MAX_CHOICES = 50
+MAX_REVISIONS = 50
+
+
+def _not_found() -> ApiError:
+    # The same answer for a block that does not exist, one whose original the caller
+    # cannot read, one whose original is in the trash and a disabled feature.
+    return ApiError(404, "synced_block.not_found", "Synced block not found")
+
+
+def require_enabled() -> None:
+    if not get_settings().synced_blocks_enabled:
+        raise _not_found()
+
+
+@dataclass(frozen=True, slots=True)
+class Found:
+    block: SyncedBlock
+    source: pages.PageAccess
+
+    @property
+    def can_edit(self) -> bool:
+        return self.source.access.role.at_least(Role.EDITOR)
+
+
+def clean_lines(lines: list[str]) -> list[str]:
+    """One line per entry, without blank lines; refused when too many or too long."""
+    kept = [part.strip() for line in lines for part in line.replace("\r", "\n").split("\n")]
+    kept = [line for line in kept if line]
+    if len(kept) > MAX_LINES or any(len(line) > MAX_LINE for line in kept):
+        raise ApiError(
+            422,
+            "synced_block.too_long",
+            "A synced block holds at most {max_lines} lines of {max_line} characters.",
+            params={"max_lines": MAX_LINES, "max_line": MAX_LINE},
+        )
+    return kept
+
+
+async def find(
+    session: AsyncSession, principal: Principal, block_id: uuid.UUID, *, lock: bool = False
+) -> Found:
+    """The synced block, when the caller can read its original page and it is not trashed."""
+    require_enabled()
+    statement = select(SyncedBlock).where(SyncedBlock.id == block_id)
+    if lock:
+        statement = statement.with_for_update()
+    block = await session.scalar(statement.execution_options(populate_existing=True))
+    if block is None:
+        raise _not_found()
+    source = await pages.find_page(session, principal, block.source_page_id)
+    if source is None or source.page.trashed_at is not None:
+        raise _not_found()
+    return Found(block, source)
+
+
+def _editable(found: Found) -> None:
+    permissions.ensure_role(found.source.access, Role.EDITOR)
+
+
+async def _record(session: AsyncSession, block: SyncedBlock, author_id: uuid.UUID) -> None:
+    session.add(
+        SyncedBlockRevision(
+            block_id=block.id, title=block.title, lines=list(block.lines), author_id=author_id
+        )
+    )
+
+
+async def create(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID, title: str, lines: list[str]
+) -> Found:
+    """A synced block whose original is the page, which the caller must be able to edit."""
+    require_enabled()
+    source = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
+    if source.page.kind is not PageKind.DOC:
+        raise ApiError(
+            409, "synced_block.not_a_document", "Synced blocks are made on document pages"
+        )
+    block = SyncedBlock(
+        workspace_id=source.page.workspace_id,
+        source_page_id=source.page.id,
+        title=title.strip(),
+        lines=clean_lines(lines),
+        created_by_id=principal.user_id,
+        updated_by_id=principal.user_id,
+    )
+    session.add(block)
+    await session.flush()
+    await _record(session, block, principal.user_id)
+    return Found(block, source)
+
+
+async def update(
+    session: AsyncSession,
+    principal: Principal,
+    block_id: uuid.UUID,
+    *,
+    title: str,
+    lines: list[str],
+    base_version: int,
+) -> Found:
+    """Change the content everywhere it is shown; the caller must be able to edit the original."""
+    found = await find(session, principal, block_id, lock=True)
+    _editable(found)
+    block = found.block
+    if base_version != block.version:
+        raise ApiError(
+            409,
+            "synced_block.version_conflict",
+            "The synced block changed. Read it again before writing.",
+            params={"current_version": block.version},
+        )
+    title, lines = title.strip(), clean_lines(lines)
+    if title == block.title and lines == block.lines:
+        return found
+    block.title = title
+    block.lines = lines
+    block.version += 1
+    block.updated_by_id = principal.user_id
+    block.updated_at = func.now()
+    await session.flush()
+    await session.refresh(block)
+    await _record(session, block, principal.user_id)
+    return found
+
+
+async def restore(
+    session: AsyncSession, principal: Principal, block_id: uuid.UUID, revision_id: uuid.UUID
+) -> Found:
+    """Write the content of an earlier revision as a new change."""
+    found = await find(session, principal, block_id, lock=True)
+    _editable(found)
+    revision = await session.scalar(
+        select(SyncedBlockRevision).where(
+            SyncedBlockRevision.id == revision_id, SyncedBlockRevision.block_id == block_id
+        )
+    )
+    if revision is None:
+        raise ApiError(404, "synced_block.revision_not_found", "Revision not found")
+    return await update(
+        session,
+        principal,
+        block_id,
+        title=revision.title,
+        lines=list(revision.lines),
+        base_version=found.block.version,
+    )
+
+
+async def revisions(
+    session: AsyncSession, principal: Principal, block_id: uuid.UUID
+) -> list[SyncedBlockRevision]:
+    """The latest changes, newest first, for whoever can read the block."""
+    await find(session, principal, block_id)
+    rows = await session.scalars(
+        select(SyncedBlockRevision)
+        .where(SyncedBlockRevision.block_id == block_id)
+        .order_by(SyncedBlockRevision.created_at.desc(), SyncedBlockRevision.id.desc())
+        .limit(MAX_REVISIONS)
+    )
+    return list(rows)
+
+
+async def shown_in(
+    session: AsyncSession, principal: Principal, block_id: uuid.UUID
+) -> list[tuple[uuid.UUID, str]]:
+    """The pages that show the block and that the caller can open, not in the trash.
+
+    From the references of the pages, as of their last debounced pass.
+    """
+    hosts = select(PageReference.page_id).where(
+        PageReference.target_type == ReferenceTarget.SYNCED_BLOCK,
+        PageReference.target_id == block_id,
+    )
+    rows = await session.execute(
+        pages.visible_pages(principal)
+        .with_only_columns(Page.id, Page.title)
+        .where(Page.id.in_(hosts), Page.trashed_at.is_(None))
+        .order_by(Page.title, Page.id)
+        .limit(MAX_CHOICES)
+    )
+    return [(row.id, row.title) for row in rows]
+
+
+@dataclass(frozen=True, slots=True)
+class Choice:
+    block: SyncedBlock
+    page_id: uuid.UUID
+    page_title: str
+    level_rank: int
+
+
+async def choices(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, query: str
+) -> list[Choice]:
+    """The synced blocks of a workspace the caller can read, matching the title of the block
+    or of its original page, most recently changed first."""
+    require_enabled()
+    readable = (
+        pages.visible_pages(principal)
+        .with_only_columns(Page.id, Page.title, Page.level_rank)
+        .where(Page.workspace_id == workspace_id, Page.trashed_at.is_(None))
+        .subquery()
+    )
+    statement = (
+        select(SyncedBlock, readable.c.id, readable.c.title, readable.c.level_rank)
+        .join(readable, readable.c.id == SyncedBlock.source_page_id)
+        .where(SyncedBlock.workspace_id == workspace_id)
+        .order_by(SyncedBlock.updated_at.desc(), SyncedBlock.id)
+        .limit(MAX_CHOICES)
+    )
+    words = query.strip()
+    if words:
+        pattern = f"%{_escape_like(words)}%"
+        statement = statement.where(
+            or_(
+                SyncedBlock.title.ilike(pattern, escape="\\"),
+                readable.c.title.ilike(pattern, escape="\\"),
+            )
+        )
+    rows = await session.execute(statement)
+    return [Choice(row.SyncedBlock, row.id, row.title, row.level_rank) for row in rows]
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+type DetachRefusal = Literal["audience", "public"]
+
+
+async def _readers(session: AsyncSession, page: Page, members: set[uuid.UUID]) -> set[uuid.UUID]:
+    readers = await permissions.readers_of(
+        session, page.workspace_id, page.project_id, page.level_rank, members
+    )
+    if page.audience_id is not None:
+        readers &= set(
+            await session.scalars(
+                select(AudienceMember.user_id).where(AudienceMember.audience_id == page.audience_id)
+            )
+        )
+    return readers
+
+
+async def detach_refusal(
+    session: AsyncSession, principal: Principal, block_id: uuid.UUID, page_id: uuid.UUID
+) -> DetachRefusal | None:
+    """Why the content of the block may not become ordinary text of the page, or None.
+
+    Ordinary text is read by every reader of the page: it may be written there only when
+    each of them can already read the original, and nobody outside the workspace reads the
+    page (a public link of its own or of an ancestor, or a published site of its project).
+    The caller must read the block and be able to edit the page.
+    """
+    found = await find(session, principal, block_id)
+    host = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
+    source = found.source.page
+    if host.page.id == source.id:
+        return None
+    if host.page.workspace_id != source.workspace_id:
+        return "audience"
+    if await has_public_link(session, host.page.id):
+        return "public"
+    published = await session.scalar(
+        select(PublicSite.id).where(
+            and_(
+                PublicSite.project_id == host.page.project_id,
+                PublicSite.published_at.is_not(None),
+            )
+        )
+    )
+    if published is not None:
+        return "public"
+    members = set(
+        await session.scalars(
+            select(WorkspaceMember.user_id).where(
+                WorkspaceMember.workspace_id == host.page.workspace_id
+            )
+        )
+    )
+    if await _readers(session, host.page, members) - await _readers(session, source, members):
+        return "audience"
+    return None

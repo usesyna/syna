@@ -74,6 +74,10 @@ async def replace(
         for board_id in sorted(document.embedded_whiteboards(snapshot))
     ]
     wanted += [
+        (ReferenceTarget.SYNCED_BLOCK, block_id)
+        for block_id in sorted(document.embedded_synced_blocks(snapshot))
+    ]
+    wanted += [
         (ReferenceTarget.ATTACHMENT, attachment_id)
         for attachment_id in sorted(document.attachment_ids(snapshot))
     ]

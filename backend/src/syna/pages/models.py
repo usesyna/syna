@@ -285,6 +285,8 @@ class ReferenceTarget(enum.StrEnum):
     WHITEBOARD = "whiteboard"
     # An attachment the page shows in a media block (see "Attachments" there).
     ATTACHMENT = "attachment"
+    # A synced block shown in the page (see "Synced blocks" in ``syna.pages.document``).
+    SYNCED_BLOCK = "synced_block"
 
 
 class PageReference(Base):
