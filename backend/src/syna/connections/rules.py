@@ -19,7 +19,7 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import exists, func, select
+from sqlalchemy import Row, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
@@ -496,28 +496,31 @@ ROUTED_ITEMS = 100
 
 async def routed_items(
     session: AsyncSession, principal: Principal, connection_id: uuid.UUID
-) -> list[tuple[MemoryItem, RoutedItem]]:
+) -> list[Row[Any]]:
     """Where the latest items of the connection went when they were imported, and what
     sent them there, for who manages it: only the items the caller can read, newest first."""
     connection = await service.get_connection(session, principal, connection_id, manage=True)
-    items = list(
-        await session.scalars(
-            memory_access.readable_items(principal)
-            .where(
-                MemoryItem.connection_id == connection.id,
-                exists().where(RoutedItem.item_id == MemoryItem.id),
-            )
-            .order_by(MemoryItem.created_at.desc(), MemoryItem.id.desc())
-            .limit(ROUTED_ITEMS)
+    rows = await session.execute(
+        memory_access.readable_items(principal)
+        .join(RoutedItem, RoutedItem.item_id == MemoryItem.id)
+        .with_only_columns(
+            MemoryItem.id.label("item_id"),
+            MemoryItem.item_type,
+            MemoryItem.title,
+            MemoryItem.url,
+            MemoryItem.workspace_id,
+            MemoryItem.project_id,
+            MemoryItem.level_rank,
+            MemoryItem.created_at,
+            RoutedItem.via,
+            RoutedItem.rule_id,
+            maintain_column_froms=True,
         )
+        .where(MemoryItem.connection_id == connection.id)
+        .order_by(MemoryItem.created_at.desc(), MemoryItem.id.desc())
+        .limit(ROUTED_ITEMS)
     )
-    log = {
-        routed.item_id: routed
-        for routed in await session.scalars(
-            select(RoutedItem).where(RoutedItem.item_id.in_([item.id for item in items]))
-        )
-    }
-    return [(item, log[item.id]) for item in items]
+    return list(rows)
 
 
 # --- Items waiting for a destination ----------------------------------------

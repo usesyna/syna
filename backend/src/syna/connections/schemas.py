@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import Row
 
 from syna.connections import engine, registry, rules, service
 from syna.connections.errors import ProblemCode
@@ -13,7 +14,6 @@ from syna.connections.models import (
     ConnectionState,
     DeliveryStatus,
     RestrictedItem,
-    RoutedItem,
     RouteState,
     RouteVia,
     RoutingRule,
@@ -674,18 +674,19 @@ class RoutedItemOut(BaseModel):
     created_at: datetime
 
     @classmethod
-    def of(cls, item: MemoryItem, routed: RoutedItem) -> Self:
+    def of(cls, row: Row[Any]) -> Self:
+        """From a row of ``rules.routed_items``."""
         return cls(
-            item_id=item.id,
-            type=item.item_type,
-            title=item.title,
-            url=item.url,
-            workspace_id=item.workspace_id,
-            project_id=item.project_id,
-            level_rank=item.level_rank,
-            via=routed.via,
-            rule_id=routed.rule_id,
-            created_at=item.created_at,
+            item_id=row.item_id,
+            type=row.item_type,
+            title=row.title,
+            url=row.url,
+            workspace_id=row.workspace_id,
+            project_id=row.project_id,
+            level_rank=row.level_rank,
+            via=row.via,
+            rule_id=row.rule_id,
+            created_at=row.created_at,
         )
 
 

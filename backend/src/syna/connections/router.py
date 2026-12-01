@@ -660,8 +660,7 @@ async def list_routed_items(
     """Where the latest items of the connection went when they were imported, and which
     rule sent them there, newest first. Results depend on your access."""
     return [
-        RoutedItemOut.of(item, routed)
-        for item, routed in await rules.routed_items(session, principal, connection_id)
+        RoutedItemOut.of(row) for row in await rules.routed_items(session, principal, connection_id)
     ]
 
 

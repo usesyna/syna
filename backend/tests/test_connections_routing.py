@@ -30,6 +30,7 @@ from syna.connections.models import (
 )
 from syna.connections.routing import Glob, Matcher, RouteConditions
 from syna.memory.content import Author, SourceItem
+from syna.memory.models import MemoryItem
 from syna.workspaces import trash
 from syna.workspaces.models import Role, Workspace, WorkspaceMember
 
@@ -1281,6 +1282,46 @@ async def test_the_routing_log_says_where_each_item_went_to_who_can_read_it(
     assert removed.status_code == 204
     after = {row["title"]: row for row in (await world.owner.client.get(url)).json()}
     assert (after["Item 2"]["via"], after["Item 2"]["rule_id"]) == ("rule", None)
+
+
+async def test_the_routing_log_lists_the_latest_readable_items_newest_first(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    readable = range(1, 103)
+    hidden = range(103, 106)
+    install(
+        monkeypatch,
+        Scenario(pages=[[item(n) for n in readable] + [item(n, labels=("ops",)) for n in hidden]]),
+    )
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    await sync(connection_id)
+    stored = await items_of(db, connection_id)
+    base = datetime(2026, 3, 1, tzinfo=UTC)
+    # Item n arrives at second n, items 101 and 102 together; what the admin cannot read,
+    # in Other, arrives last.
+    arrived = {str(n): base + timedelta(seconds=min(n, 101)) for n in readable}
+    arrived |= {str(n): base + timedelta(seconds=1000 + n) for n in hidden}
+    for external_id, created_at in arrived.items():
+        await db.execute(
+            update(MemoryItem)
+            .where(MemoryItem.id == stored[external_id].id)
+            .values(created_at=created_at)
+        )
+    await db.commit()
+
+    response = await world.admin.client.get(f"/connections/{connection_id}/routed-items")
+
+    assert response.status_code == 200, response.text
+    newest = sorted(
+        (stored[str(n)] for n in readable),
+        key=lambda row: (arrived[row.external_id], row.id),
+        reverse=True,
+    )
+    assert [row["item_id"] for row in response.json()] == [str(row.id) for row in newest[:100]]
+    assert {row.external_id for row in newest[:2]} == {"101", "102"}
 
 
 async def test_an_instance_connection_without_a_default_has_no_default_audience(
