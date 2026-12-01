@@ -24,7 +24,12 @@ const key = ['notifications', 'calendar'] as const
 export type CalendarAction = 'create' | 'regenerate' | 'revoke'
 
 export function useCalendarFeed() {
-  return useQuery({ queryKey: key, queryFn: () => unwrap(client.GET(path)), staleTime: 0 })
+  return useQuery({
+    queryKey: key,
+    queryFn: () => unwrap(client.GET(path)),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  })
 }
 
 export function useChangeCalendar() {

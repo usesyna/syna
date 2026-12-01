@@ -1,7 +1,8 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createQueryClient } from '@/app/providers'
 import i18n from '@/i18n'
 import { CalendarSection } from './CalendarSection'
 
@@ -11,7 +12,7 @@ afterEach(async () => {
   await i18n.changeLanguage('en')
 })
 
-function visit(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function visit(client = createQueryClient()) {
   return render(
     <QueryClientProvider client={client}>
       <CalendarSection />
@@ -34,7 +35,7 @@ it('copies a newly issued URL and confirms regeneration and revocation', async (
     }
     return Response.json({ active, url, generation: active ? String(issued) : null })
   })
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = createQueryClient()
   const page = visit(client)
   await user.click(await screen.findByRole('button', { name: 'Create calendar link' }))
   const field = await screen.findByRole('textbox', { name: 'Private calendar URL' })
@@ -56,8 +57,9 @@ it('copies a newly issued URL and confirms regeneration and revocation', async (
   expect(await screen.findByRole('textbox')).toHaveValue('https://syna.example/calendar/2')
 
   // Another tab regenerates the link while this section stays mounted.
+  await waitFor(() => expect(client.isFetching()).toBe(0))
   issued++
-  await act(() => client.invalidateQueries({ queryKey: ['notifications', 'calendar'] }))
+  fireEvent(document, new Event('visibilitychange', { bubbles: true }))
   expect(await screen.findByText(/Your calendar link is active/)).toBeVisible()
   expect(screen.queryByRole('textbox')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull()
