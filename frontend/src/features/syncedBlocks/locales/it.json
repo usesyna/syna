@@ -81,7 +81,10 @@
     "refusedHint": "Mantieni il collegamento oppure toglilo dalla pagina.",
     "keep": "Mantieni collegato",
     "checking": "Verifica di chi può leggere questa pagina",
-    "failed": "Impossibile verificare chi può leggere questa pagina. Riprova."
+    "failed": "Impossibile verificare chi può leggere questa pagina. Riprova.",
+    "done": "Il contenuto ora è testo di questa pagina",
+    "changed": "Il blocco è cambiato nel frattempo: controlla il contenuto nella pagina, poi scollega di nuovo.",
+    "moved": "Questo blocco della pagina è cambiato nel frattempo. Chiudi e riprova."
   },
   "remove": {
     "title": "Togliere il riferimento?",

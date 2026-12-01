@@ -159,3 +159,22 @@ export function useRestoreSyncedBlock(id: string) {
     },
   })
 }
+
+/**
+ * Makes the content ordinary text of the page in place of the block that shows it there,
+ * as one change the server makes and checks right before (the version the person saw, who
+ * reads the page, whether it is published): the browser writes nothing of the content.
+ */
+export function useDetachSyncedBlock(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Schemas['SyncedBlockDetachRequest']) =>
+      unwrap(
+        api.POST('/api/v1/synced-blocks/{block_id}/detach', {
+          params: { path: { block_id: id } },
+          body,
+        }),
+      ),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: syncedBlockKeys.block(id) }),
+  })
+}

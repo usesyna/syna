@@ -2,6 +2,7 @@ import { ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isApiError } from '@/api/client'
+import type { ApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { Button } from '@/components/ui/Button'
 import {
@@ -17,9 +18,14 @@ import type { PageEditor } from '@/features/pages/editor/schema'
 import { cn } from '@/lib/cn'
 import { formatDateTime } from '@/lib/format'
 import { useToast } from '@/lib/toast'
-import { useDetachCheck, useRestoreSyncedBlock, useSyncedBlockRevisions } from './api'
+import {
+  useDetachCheck,
+  useDetachSyncedBlock,
+  useRestoreSyncedBlock,
+  useSyncedBlockRevisions,
+} from './api'
 import type { SyncedBlock } from './api'
-import { changedLines, localBlocks } from './content'
+import { changedLines } from './content'
 import type { LineChange } from './content'
 import { useSyncedUi } from './state'
 import type { SyncedPlace } from './state'
@@ -42,11 +48,8 @@ export function SyncedDialogs({
       <DetachDialog
         block={block}
         pageId={pageId}
+        containerId={blockId}
         onClose={close}
-        onDetach={() => {
-          close()
-          editor.replaceBlocks([blockId], localBlocks(block))
-        }}
         onRemove={() => setUi({ dialog: 'remove' })}
       />
     )
@@ -104,18 +107,41 @@ function Notice({ title, body }: { title: string; body: string }) {
 function DetachDialog({
   block,
   pageId,
+  containerId,
   onClose,
-  onDetach,
   onRemove,
 }: {
   block: SyncedBlock
   pageId: string
+  containerId: string
   onClose: () => void
-  onDetach: () => void
   onRemove: () => void
 }) {
   const { t } = useTranslation('syncedBlocks')
+  const notify = useToast()
   const check = useDetachCheck(block.id, pageId)
+  const detach = useDetachSyncedBlock(block.id)
+  const refused = (error: unknown) =>
+    isApiError(error, 409) && error.code === 'synced_block.detach_refused'
+  const failure = detach.error
+    ? isApiError(detach.error, 409) && detach.error.code === 'synced_block.version_conflict'
+      ? t('detach.changed')
+      : isApiError(detach.error, 409) && detach.error.code === 'synced_block.placement_missing'
+        ? t('detach.moved')
+        : errorMessage(detach.error)
+    : null
+  const onDetach = () =>
+    detach.mutate(
+      { page_id: pageId, container_id: containerId, base_version: block.version },
+      {
+        onSuccess: () => {
+          onClose()
+          notify({ tone: 'success', title: t('detach.done') })
+        },
+        // What the server found right before the change: ask again, to show why.
+        onError: (error) => (refused(error) ? void check.refetch() : undefined),
+      },
+    )
   if (check.isPending) {
     return (
       <Shell title={t('detach.title')} onClose={onClose}>
@@ -144,7 +170,7 @@ function DetachDialog({
       </Shell>
     )
   }
-  if (check.data.allowed) {
+  if (check.data.allowed && !refused(detach.error)) {
     return (
       <Shell
         title={t('detach.title')}
@@ -154,12 +180,17 @@ function DetachDialog({
             <Button variant="ghost" onClick={onClose}>
               {t('form.cancel')}
             </Button>
-            <Button variant="primary" onClick={onDetach}>
-              {t('detach.confirm')}
+            <Button variant="primary" onClick={onDetach} loading={detach.isPending}>
+              {failure ? t('form.retry') : t('detach.confirm')}
             </Button>
           </>
         }
       >
+        {failure ? (
+          <p role="alert" className="m-0 text-danger-text">
+            {failure}
+          </p>
+        ) : null}
         <DialogDescription className="m-0 text-fg">{t('detach.body')}</DialogDescription>
         <div className="flex items-start gap-2">
           <ShieldCheck aria-hidden className="mt-3 size-4 shrink-0 text-secondary-text" />
@@ -170,7 +201,8 @@ function DetachDialog({
       </Shell>
     )
   }
-  const reason = check.data.reason === 'public' ? 'public' : 'audience'
+  const told = refused(detach.error) ? (detach.error as ApiError).params.reason : check.data.reason
+  const reason = told === 'public' ? 'public' : 'audience'
   return (
     <Shell
       title={t('detach.refusedTitle')}

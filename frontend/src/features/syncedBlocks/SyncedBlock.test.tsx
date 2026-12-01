@@ -7,7 +7,7 @@ import { queryKeys } from '@/api/hooks'
 import i18n from '@/i18n'
 import type { SyncedBlock } from './api'
 import { syncedBlockKeys } from './api'
-import { changedLines, localBlocks, splitLine } from './content'
+import { changedLines, splitLine } from './content'
 import { syncedBlockSpec, SyncedBlockView } from './SyncedBlock'
 import { forSession, setSyncedUi } from './state'
 
@@ -127,17 +127,44 @@ it('keeps the draft when the save is refused', async () => {
   setSyncedUi(PLACE, { draft: null })
 })
 
-it('unsyncs only after the server says every reader of the page reads the original', async () => {
+it('unsyncs through the server, which writes the text it checked into the page', async () => {
   const editor = show(
-    (path) =>
+    (path, method) =>
       path.endsWith('/detach')
-        ? Response.json({ allowed: true, reason: null })
+        ? Response.json(method === 'POST' ? { page_version: 7 } : { allowed: true, reason: null })
         : Response.json(block),
     { ...block, shown_in: [] },
   )
   setSyncedUi(PLACE, { dialog: 'detach' })
   fireEvent.click(await screen.findByRole('button', { name: 'Unsync here' }))
-  expect(editor.replaceBlocks).toHaveBeenCalledWith(['container'], localBlocks(block))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(requests.find((request) => request.method === 'POST')).toEqual({
+    method: 'POST',
+    path: '/api/v1/synced-blocks/block/detach',
+    body: { page_id: '', container_id: 'container', base_version: 2 },
+  })
+  // The browser never writes the content into the page itself.
+  expect(editor.replaceBlocks).not.toHaveBeenCalled()
+})
+
+it('tells why when the page was published between the check and the unsync', async () => {
+  show(
+    (path, method) =>
+      path.endsWith('/detach')
+        ? method === 'POST'
+          ? Response.json(
+              { detail: 'x', code: 'synced_block.detach_refused', params: { reason: 'public' } },
+              { status: 409 },
+            )
+          : Response.json({ allowed: true, reason: null })
+        : Response.json(block),
+    block,
+  )
+  setSyncedUi(PLACE, { dialog: 'detach' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Unsync here' }))
+  expect(await screen.findByText('This page is public')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Unsync here' })).toBeNull()
+  setSyncedUi(PLACE, { dialog: null })
 })
 
 it('refuses to unsync on a page with a wider audience', async () => {
@@ -155,14 +182,9 @@ it('refuses to unsync on a page with a wider audience', async () => {
   expect(editor.replaceBlocks).not.toHaveBeenCalled()
 })
 
-it('turns the content into ordinary blocks and compares revisions line by line', () => {
+it('splits a label off a line and compares revisions line by line', () => {
   expect(splitLine('Risk: SSO')).toEqual(['Risk:', ' SSO'])
   expect(splitLine(':no label')).toEqual(['', ':no label'])
-  expect(localBlocks({ title: '', lines: [] })).toEqual([{ type: 'paragraph' }])
-  expect(localBlocks({ title: 'T', lines: ['Plain'] })).toEqual([
-    { type: 'paragraph', content: [{ type: 'text', text: 'T', styles: { bold: true } }] },
-    { type: 'bulletListItem', content: 'Plain' },
-  ])
   expect(
     changedLines({ title: 'T', lines: ['a', 'c'] }, { title: 'T', lines: ['a', 'b'] }),
   ).toEqual({

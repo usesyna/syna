@@ -81,7 +81,10 @@
     "refusedHint": "Keep it synced, or remove it from the page.",
     "keep": "Keep synced",
     "checking": "Checking who can read this page",
-    "failed": "Couldn't check who can read this page. Try again."
+    "failed": "Couldn't check who can read this page. Try again.",
+    "done": "The content is now ordinary text of this page",
+    "changed": "The block changed meanwhile: check its content on the page, then unsync again.",
+    "moved": "This block of the page changed meanwhile. Close and try again."
   },
   "remove": {
     "title": "Remove the reference?",
