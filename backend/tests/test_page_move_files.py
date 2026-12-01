@@ -686,6 +686,38 @@ async def test_a_saved_page_moving_with_its_source_stays_and_one_left_behind_is_
     assert (await world.editor.client.get(f"/pages/{behind['id']}")).status_code in (403, 404)
 
 
+async def test_a_child_saved_from_its_page_stays_open_when_the_move_raises_both(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    vault = await create(world.owner, lab, "Vault", level_rank=20)
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    child = await create(world.owner, world.general, "Child", parent_id=plan["id"], level_rank=0)
+    behind = await create(world.owner, world.general, "Behind", level_rank=0)
+    for saved in (child, behind):
+        await dependencies.record(
+            db, uuid.UUID(world.acme), "page", uuid.UUID(saved["id"]), [uuid.UUID(plan["id"])]
+        )
+    await db.commit()
+
+    response = await world.owner.client.post(
+        f"/pages/{plan['id']}/move", json={"project_id": lab, "parent_id": vault["id"]}
+    )
+    assert response.status_code == 200, response.text
+
+    # The child went along with its input, both raised to 20: the raise does not close it.
+    moved_child = await world.admin.client.get(f"/pages/{child['id']}")
+    assert moved_child.status_code == 200, moved_child.text
+    assert moved_child.json()["parent_id"] == plan["id"]
+    assert moved_child.json()["level_rank"] == 20
+    closed = await db.scalar(
+        select(Page.audience_id)
+        .where(Page.id == uuid.UUID(behind["id"]))
+        .execution_options(populate_existing=True)
+    )
+    assert closed is not None
+
+
 async def test_two_remembered_moves_of_a_page_with_a_file_undo_one_after_the_other(
     api: Api, world: World, db: AsyncSession
 ) -> None:

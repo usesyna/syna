@@ -1582,6 +1582,9 @@ async def move_page(
         )
     await _follow_covers(session, affected or raised)
     sources = await _carry_files(session, carried, affected, origin["project_id"], target_project)
+    # What went to another project with its inputs, checked readable where it went at its
+    # level there: neither the move nor the raise under the parent withdraws it.
+    retained = [*sources, *affected, *boards_moved] if affected else []
     if changing_location:
         await events.emit(
             session,
@@ -1606,7 +1609,7 @@ async def move_page(
             payload=_with_boards(
                 {
                     **({"source_ids": sources} if sources else {}),
-                    **({"retained_ids": [*sources, *affected, *boards_moved]} if affected else {}),
+                    **({"retained_ids": retained} if retained else {}),
                 },
                 boards_moved,
             ),
@@ -1627,7 +1630,10 @@ async def move_page(
             target_type="page",
             target_id=page.id,
             metadata={"from": old_level, "to": page.level_rank, "reason": "move"},
-            payload=_with_boards({"page_ids": raised}, boards_raised),
+            payload=_with_boards(
+                {"page_ids": raised, **({"retained_ids": retained} if retained else {})},
+                boards_raised,
+            ),
         )
     if history is not None:
         await history.finish(session, page)
