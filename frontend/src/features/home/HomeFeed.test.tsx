@@ -1,27 +1,50 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Workspace } from '@/api/hooks'
 import type { RealtimeFrame } from '@/api/realtime'
-import { useRealtime } from '@/api/RealtimeProvider'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
 import { localDay } from './feed'
 import { HomeFeed } from './HomeFeed'
+import { useHomeSync } from './sync'
 
-vi.mock('@/api/RealtimeProvider', async (original) => ({
-  ...(await original<typeof import('@/api/RealtimeProvider')>()),
-  useRealtime: vi.fn(),
-}))
+type Handler = (data: unknown, frame: RealtimeFrame) => void
+// The handlers of the components mounted now: an unmounted one no longer hears events.
+const listeners = vi.hoisted(() => new Map<string, Set<{ current: Handler }>>())
+
+vi.mock('@/api/RealtimeProvider', async (original) => {
+  const react = await import('react')
+  return {
+    ...(await original<typeof import('@/api/RealtimeProvider')>()),
+    useRealtime: (type: string, handler: Handler) => {
+      const latest = react.useRef(handler)
+      react.useLayoutEffect(() => {
+        latest.current = handler
+      })
+      react.useEffect(() => {
+        const set = listeners.get(type) ?? new Set()
+        listeners.set(type, set)
+        set.add(latest)
+        return () => void set.delete(latest)
+      }, [type])
+    },
+  }
+})
 
 function receive(type: string, data: unknown) {
   const frame = { type, seq: 'cursor', at: null, workspace_id: null, data } as RealtimeFrame
-  // Home and the sidebar it embeds both listen: every registered handler hears the event.
   act(() => {
-    for (const [name, handler] of vi.mocked(useRealtime).mock.calls)
-      if (name === type) handler(data, frame)
+    for (const handler of listeners.get(type) ?? []) handler.current(data, frame)
   })
+}
+
+/** The signed-in shell around Home, which keeps the Home caches in step with the stream. */
+function Shell({ children }: { children?: ReactNode }) {
+  useHomeSync('ada')
+  return children
 }
 
 const empty = {
@@ -58,7 +81,9 @@ function renderHome(
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <MemoryRouter>
-          <HomeFeed spaces={spaces} workspaceId={workspaceId} userId="ada" />
+          <Shell>
+            <HomeFeed spaces={spaces} workspaceId={workspaceId} userId="ada" />
+          </Shell>
         </MemoryRouter>
       </TooltipProvider>
     </QueryClientProvider>,
@@ -256,7 +281,9 @@ it('drops a deleted direct message from the open briefing before Home reloads', 
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <MemoryRouter>
-          <HomeFeed spaces={[workspace]} userId="ada" />
+          <Shell>
+            <HomeFeed spaces={[workspace]} userId="ada" />
+          </Shell>
         </MemoryRouter>
       </TooltipProvider>
     </QueryClientProvider>,
@@ -276,6 +303,61 @@ it('drops a deleted direct message from the open briefing before Home reloads', 
   })
   // The reload never answers: only the cached feed can drop the message.
   await waitFor(() => expect(screen.queryByText('The salary offer')).toBeNull())
+  client.clear()
+})
+
+it('drops a message deleted while Home was closed before Home shows again', async () => {
+  await i18n.changeLanguage('en')
+  const workspace = { id: 'studio', slug: 'studio', name: 'Studio', kind: 'company' } as Workspace
+  const reply = {
+    id: 'n1',
+    workspace_id: workspace.id,
+    kind: 'direct_message',
+    source: { type: 'conversation', id: 'grace' },
+    target: { type: 'message', id: 'secret' },
+    thread_id: null,
+    place: null,
+    excerpt: 'The salary offer',
+    path: '/w/studio/messages/grace',
+    created_at: '2026-11-23T08:00:00Z',
+  }
+  let reload = false
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [workspace] })
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    if (url.pathname.endsWith('/me/home'))
+      return reload ? new Promise(() => {}) : Response.json({ ...empty, replies: [reply] })
+    if (url.pathname.endsWith('/capture/inbox')) return Response.json([])
+    if (url.searchParams.get('section') === 'navigation')
+      return Response.json({ projects: [], favourites: [] })
+    return Response.json({ conversations: [] })
+  })
+  const app = (home: boolean) => (
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <MemoryRouter>
+          <Shell>{home ? <HomeFeed spaces={[workspace]} userId="ada" /> : <p>Elsewhere</p>}</Shell>
+        </MemoryRouter>
+      </TooltipProvider>
+    </QueryClientProvider>
+  )
+  const { rerender } = render(app(true))
+  expect(await screen.findByText('The salary offer')).toBeVisible()
+  rerender(app(false))
+  reload = true
+  receive('message.deleted', {
+    conversation_id: 'grace',
+    message_id: 'secret',
+    thread_root_id: null,
+  })
+  await waitFor(() =>
+    expect(JSON.stringify(client.getQueryData(['home', 'ada', 'all']))).not.toContain('secret'),
+  )
+  // Back within the freshness window, and the reload never answers: only the cache counts.
+  rerender(app(true))
+  expect(await screen.findByRole('region', { name: 'Morning briefing' })).toBeVisible()
+  expect(screen.queryByText('The salary offer')).not.toBeInTheDocument()
   client.clear()
 })
 

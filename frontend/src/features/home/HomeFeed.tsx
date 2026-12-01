@@ -1,9 +1,8 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import type { Workspace } from '@/api/hooks'
-import { useRealtime } from '@/api/RealtimeProvider'
 import { LoadError } from '@/components/LoadError'
 import { ListLoading } from '@/components/ListLoading'
 import { WorkspaceMark } from './WorkspaceMark'
@@ -19,7 +18,7 @@ import { useSidebarData } from '@/features/sidebar/navigation'
 import { homeFeedQuery } from './api'
 import { Briefing } from './Briefing'
 import { briefing, eventKey, homeItems, localDay } from './feed'
-import type { Feed, HomeItem } from './feed'
+import type { HomeItem } from './feed'
 import { HomeQueue, useHomeActions } from './HomeQueue'
 
 function ItemLink({ item }: { item: HomeItem }) {
@@ -60,43 +59,9 @@ export function HomeFeed({
   userId: string
 }) {
   const { t } = useTranslation('home')
-  const client = useQueryClient()
   const query = useQuery(homeFeedQuery(userId, workspaceId))
   // The briefing is personal: the workspace filter narrows only the queue, pages and favourites.
   const everywhere = useQuery(homeFeedQuery(userId))
-  const refreshHome = () => void client.invalidateQueries({ queryKey: ['home', userId] })
-  useRealtime('notification.created', refreshHome)
-  useRealtime('notification.read', refreshHome)
-  useRealtime('message.updated', refreshHome)
-  useRealtime('comment.updated', refreshHome)
-  // A deleted message or comment leaves the cached feeds at once, before they reload.
-  async function forget(gone: (n: Feed['mentions'][number]) => boolean) {
-    await client.cancelQueries({ queryKey: ['home', userId] })
-    client.setQueriesData<Feed>({ queryKey: ['home', userId] }, (feed) =>
-      feed
-        ? {
-            ...feed,
-            mentions: feed.mentions.filter((n) => !gone(n)),
-            replies: feed.replies.filter((n) => !gone(n)),
-          }
-        : feed,
-    )
-    refreshHome()
-  }
-  useRealtime<{ message_id: string }>(
-    'message.deleted',
-    ({ message_id }) =>
-      void forget((n) => n.target.type === 'message' && n.target.id === message_id),
-  )
-  useRealtime<{ comment_id: string | null }>(
-    'comment.deleted',
-    ({ comment_id }) =>
-      void forget((n) => n.target.type === 'comment' && n.target.id === comment_id),
-  )
-  useRealtime<{ thread_id: string }>(
-    'comment_thread.deleted',
-    ({ thread_id }) => void forget((n) => n.target.type === 'comment' && n.thread_id === thread_id),
-  )
   const inbox = useCaptureInbox()
   const selected = spaces.filter((w) => !workspaceId || w.id === workspaceId)
   const personal = selected.some((w) => w.kind === 'personal')

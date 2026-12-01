@@ -88,6 +88,7 @@ import { Sidebar } from './Sidebar'
 import type { SidebarNavItem, SidebarProject } from './Sidebar'
 import { GuestGate } from '@/features/guests/GuestGate'
 import { isGuest } from '@/features/guests/access'
+import { useHomeSync } from '@/features/home/sync'
 import { useNotificationCounts } from '@/features/notifications/api'
 import { NotificationBell } from '@/features/notifications/NotificationBell'
 import { workspaceTabs } from '@/features/projects/tabs'
@@ -149,6 +150,8 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
   const signOut = useSignOut()
   useSyncLanguage()
   useSyncTextSize()
+  // Home caches stay current while the person is elsewhere, so going back never shows stale rows.
+  useHomeSync(me.user.id)
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [creatingProject, setCreatingProject] = useState(false)
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
