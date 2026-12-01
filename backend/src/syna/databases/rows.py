@@ -720,7 +720,7 @@ async def announce_automation_change(session: AsyncSession, row_id: uuid.UUID) -
 
 
 async def _announce_page_rename(session: AsyncSession, event: events.Event) -> None:
-    # A rename through the page endpoint leaves the row version unchanged.
+    # A rename through the page endpoint moves the row version on.
     if event.target_id is not None:
         await _announce(session, "page.renamed", [uuid.UUID(event.target_id)])
 
@@ -1015,7 +1015,8 @@ async def update_row(
     await session.flush()
     await _sync_two_way(session, schema, row.id, before, after)
     if page_changes:
-        await pages.update_page(session, found.page_access, page_changes)
+        # The version moved on above, once for the values and the title together.
+        await pages.update_page(session, found.page_access, page_changes, advance_row_version=False)
     await _touch(session, [row.id], found.access.user_id)
     version = await session.scalar(select(DatabaseRow.version).where(DatabaseRow.id == row.id))
     await events.emit(

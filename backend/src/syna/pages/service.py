@@ -39,6 +39,7 @@ from sqlalchemy import (
     literal_column,
     or_,
     select,
+    text,
     tuple_,
     union_all,
     update,
@@ -1232,16 +1233,38 @@ async def _record_cover(session: AsyncSession, page: Page, metadata: dict[str, A
     )
 
 
-async def update_page(session: AsyncSession, found: PageAccess, changes: dict[str, Any]) -> None:
+async def _advance_row_version(session: AsyncSession, row_id: uuid.UUID) -> None:
+    """Take the row's values lock and move its version on: a write made against the version
+    read before a rename is refused. The row is locked before its page, as writing its
+    values does."""
+    # Plain SQL: the row's model lives in a package that imports this one.
+    await session.execute(
+        text("INSERT INTO database_rows (id) VALUES (:id) ON CONFLICT DO NOTHING"), {"id": row_id}
+    )
+    await session.execute(
+        text("UPDATE database_rows SET version = version + 1 WHERE id = :id"), {"id": row_id}
+    )
+
+
+async def update_page(
+    session: AsyncSession,
+    found: PageAccess,
+    changes: dict[str, Any],
+    *,
+    advance_row_version: bool = True,
+) -> None:
     """Rename, change the icon, the width, the sections under the text or the cover.
 
     ``changes`` holds only the fields to change; a ``cover`` that is None removes it (see
-    :func:`_change_cover`)."""
+    :func:`_change_cover`). Renaming a row moves its version on, unless the caller does
+    (``advance_row_version``): a write made from before the rename is then refused."""
     found = await lock_for_content(session, found)
     page = found.page
     title = changes.get("title")
     renamed = title is not None and title != page.title
     if renamed:
+        if advance_row_version and page.kind is PageKind.ROW:
+            await _advance_row_version(session, page.id)
         page.title = title
     if "icon" in changes:
         page.icon = changes["icon"]

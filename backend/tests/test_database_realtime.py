@@ -130,7 +130,8 @@ async def test_renaming_a_row_through_pages_notifies_its_readers(
         assert response.status_code == 200, response.text
 
     got = await received(db, people)
-    assert got["editor"] == [event("page.renamed", database, row, 0)]
+    # The first rename moved the version on; the second changed nothing.
+    assert got["editor"] == [event("page.renamed", database, row, 1)]
     assert got["viewer"] == []
 
 

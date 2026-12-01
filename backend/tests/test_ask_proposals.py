@@ -1275,6 +1275,24 @@ async def test_a_stopped_turn_discards_what_it_proposed(
     assert (await _stored(db, kept.proposal.id)).status == "pending"
 
 
+async def test_a_row_renamed_through_its_page_since_the_preview_makes_a_rename_stale(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    database = await create_database(world.editor, world.general, "Tasks")
+    row = await create_row(world.editor, database, "Ship")
+    proposed = await _propose(
+        world.editor, conversation, "update_row", {"row_id": row["id"], "title": "Ship it"}
+    )
+    renamed = await world.editor.client.patch(f"/pages/{row['id']}", json={"title": "Launch"})
+    assert renamed.status_code == 200, renamed.text
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 409
+    assert (await _stored(db, proposed.proposal.id)).status == "stale"
+    assert (await world.editor.client.get(f"/pages/{row['id']}")).json()["title"] == "Launch"
+
+
 async def test_an_explicit_base_version_is_kept_when_the_row_changed_before_the_proposal(
     db: AsyncSession, world: World, conversation: AskConversation
 ) -> None:

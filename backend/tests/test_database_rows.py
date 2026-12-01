@@ -84,6 +84,28 @@ async def test_updates_check_the_version_the_caller_read(world: World) -> None:
     assert same.json()["version"] == 3
 
 
+async def test_renaming_a_row_through_its_page_moves_its_version_on(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    notes = await add_property(world.editor, database, "Notes", "text")
+    row = await create_row(world.editor, database, "Row")
+    url = f"/database-rows/{row['id']}"
+
+    renamed = await world.admin.client.patch(f"/pages/{row['id']}", json={"title": "Renamed"})
+    assert renamed.status_code == 200, renamed.text
+    same = await world.admin.client.patch(f"/pages/{row['id']}", json={"title": "Renamed"})
+    assert same.status_code == 200, same.text
+    icon = await world.admin.client.patch(f"/pages/{row['id']}", json={"icon": "🔥"})
+    assert icon.status_code == 200, icon.text
+
+    # A new title moved the version on, once; an icon or the same title did not.
+    assert (await get_row(world.editor, row))["version"] == 1
+    stale = await world.editor.client.patch(
+        url, json={"base_version": 0, "values": {notes["id"]: "mine"}}
+    )
+    assert stale.status_code == 409
+    assert "now at version 1" in stale.json()["detail"]
+
+
 async def test_row_updates_emit_events_with_their_values(world: World) -> None:
     database = await create_database(world.editor, world.general)
     notes = await add_property(world.editor, database, "Notes", "text")
