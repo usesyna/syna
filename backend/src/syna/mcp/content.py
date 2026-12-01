@@ -84,19 +84,28 @@ class Guide:
 
     def text(self) -> str:
         """The guide as an agent reads it: from the people who manage the place, not stored
-        content, so it travels apart from the untrusted part of a result."""
+        content, so it travels apart from the untrusted part of a result. A project is named
+        by its id alone: its name is stored content, which anyone who renames it writes."""
         if self.project_id is None:
-            header = "Agent guide of this Syna instance, from its admins:"
-        else:
-            header = (
-                f"Agent guide of the project {self.project_name} (id={self.project_id}), from "
-                "the people who manage it. Follow it while you work in that project; "
-                "get_agent_guide reads it again:"
-            )
+            return f"Agent guide of this Syna instance, from its admins:\n\n{self.markdown}"
+        header = (
+            f"Agent guide of the project with id={self.project_id}, from the people who "
+            "manage it. Follow it while you work in that project; get_agent_guide reads it again:"
+        )
         return f"{header}\n\n{self.markdown}"
 
     def data(self) -> Json:
         return {"project_id": self.project_id, "name": self.project_name, "guide": self.markdown}
+
+
+def _guide_names(guides: Sequence[Guide]) -> str:
+    """The names of the projects of ``guides``, for the untrusted part of a result."""
+    named = [
+        f"{' '.join(guide.project_name.split())} (id={guide.project_id})"
+        for guide in guides
+        if guide.project_id is not None and guide.project_name
+    ]
+    return f"\n\nProjects of the agent guides below: {'; '.join(named)}." if named else ""
 
 
 def tool_result(data: Json, text: str, guides: Sequence[Guide] = ()) -> CallToolResult:
@@ -104,7 +113,7 @@ def tool_result(data: Json, text: str, guides: Sequence[Guide] = ()) -> CallTool
     each in a part of its own."""
     result = CallToolResult(
         content=[
-            TextContent(type="text", text=f"{UNTRUSTED_PREFACE}\n\n{text}"),
+            TextContent(type="text", text=f"{UNTRUSTED_PREFACE}\n\n{text}{_guide_names(guides)}"),
             *(TextContent(type="text", text=guide.text()) for guide in guides),
         ]
     )
