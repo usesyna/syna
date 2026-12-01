@@ -29,7 +29,7 @@ from syna.messaging import calls, throttle
 from syna.ratelimit import RateLimiter
 
 from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
-from .messaging import create_channel, open_direct
+from .messaging import create_channel, open_direct, post
 from .migration_support import run_migration
 from .test_guests import invite_guest
 
@@ -1181,6 +1181,37 @@ async def test_without_a_client_the_profile_offers_no_meetings(
     # It can still be disconnected.
     response = await world.editor.client.delete("/google/account")
     assert response.json() == {"revocation": "revoked"}
+
+
+async def test_a_thread_deleted_while_google_creates_the_meeting_waits_for_the_call(
+    world: World, google: FakeGoogle
+) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    # A thread whose first message is deleted lives on through its last reply.
+    root = await post(world.editor, channel, "plan")
+    reply = await post(world.editor, channel, "ok", thread_root_id=root["id"])
+    deleted = await world.editor.client.delete(f"/messages/{root['id']}")
+    assert deleted.status_code == 204, deleted.text
+    arrived, release = google.hold("spaces")
+    call = asyncio.create_task(
+        world.editor.client.post(
+            f"/conversations/{channel['id']}/calls", json={"thread_root_id": root["id"]}
+        )
+    )
+    await asyncio.wait_for(arrived.wait(), 5)
+    removing = asyncio.create_task(world.editor.client.delete(f"/messages/{reply['id']}"))
+    try:
+        await wait_until_blocked(removing)
+        # Deleting the last reply waits for the call that goes in its thread.
+        assert not removing.done()
+    finally:
+        release.set()
+    response = await call
+    assert response.status_code == 201, response.text
+    assert response.json()["thread_root_id"] == root["id"]
+    assert (await removing).status_code == 204
+    assert len(google.spaces) == 1
 
 
 async def test_meet_calls_stop_when_the_instance_loses_its_client(

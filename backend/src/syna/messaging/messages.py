@@ -1157,17 +1157,17 @@ async def admit_post(
     """What refuses a post, checked before anything that cannot be undone is done for it (a
     call creating a meeting at Google): the conversation is writable, the caller under their
     rate of messages (counted here), the participants of a direct conversation still there
-    and the thread one of the conversation. :func:`post_message` with ``admitted`` checks
-    them again under its locks, without counting the message twice."""
+    and the thread one of the conversation. Checked under the locks of posting (the
+    conversation, then the thread), held until the transaction ends, so that archiving or
+    deleting the thread waits for the post; :func:`post_message` with ``admitted`` checks
+    them again under the same locks, without counting the message twice."""
+    await session.refresh(access.conversation, with_for_update=ROW_LOCK)
     _require_writable(access.conversation)
     throttle.admit(throttle.posts, access.user_id)
     if not access.is_bot:
         await require_live_direct_participants(session, access.conversation)
-    if (
-        thread_root_id is not None
-        and await find_thread_root(session, access.conversation, thread_root_id) is None
-    ):
-        raise ApiError(status.HTTP_404_NOT_FOUND, "message.thread_not_found", "Thread not found")
+    if thread_root_id is not None:
+        await _thread_root(session, access.conversation, thread_root_id)
 
 
 async def post_message(
