@@ -31,9 +31,27 @@ const workspace = {
   name: 'Studio',
   kind: 'company',
   role: 'owner',
+  clearance_rank: 1,
 } as Workspace
 
-const project = { id: 'general', slug: 'general', name: 'General', is_default: true, role: 'owner' }
+const project = {
+  id: 'general',
+  slug: 'general',
+  name: 'General',
+  is_default: true,
+  role: 'owner',
+  workspace_id: 'studio',
+  default_level_rank: 0,
+}
+const notes = {
+  id: 'notes',
+  slug: 'notes',
+  name: 'Notes',
+  is_default: false,
+  role: 'owner',
+  workspace_id: 'studio',
+  default_level_rank: 0,
+}
 
 function Where() {
   return <output data-testid="where">{useLocation().pathname}</output>
@@ -140,7 +158,7 @@ it('asks across the workspace and takes an editor model from the workspace rules
     if (path.endsWith('/projects')) {
       return Response.json([
         { ...project, role: 'editor' },
-        { id: 'notes', slug: 'notes', name: 'Notes', is_default: false, role: 'editor' },
+        { ...notes, role: 'editor' },
       ])
     }
     if (path.endsWith('/rules')) {
@@ -411,23 +429,50 @@ it('counts a page a teammate wrote for an owner but not for an editor', async ()
 
 const withNotes = (url: URL) =>
   url.pathname.endsWith('/projects')
-    ? Response.json([
-        project,
-        { id: 'notes', slug: 'notes', name: 'Notes', is_default: false, role: 'owner' },
-      ])
+    ? Response.json([project, notes])
     : url.pathname.endsWith('/pages')
       ? Response.json([])
       : quiet(url)
 
-it('starts a page in the project and opens it, not the project overview', async () => {
+it('asks where the page goes when there are several destinations', async () => {
   await i18n.changeLanguage('en')
-  const unmount = mount(withNotes)
+  const unmount = mount((url) =>
+    url.pathname.endsWith('/levels')
+      ? Response.json([{ rank: 0, name: 'Public', slug: 'public' }])
+      : withNotes(url),
+  )
   try {
     fireEvent.click(await screen.findByRole('button', { name: /Write a page/ }))
+    expect(await screen.findByRole('dialog')).toBeVisible()
+    expect(posted).toEqual([])
+    fireEvent.click(screen.getByRole('radio', { name: /Notes/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Create page' }))
     await waitFor(() =>
       expect(screen.getByTestId('where').textContent).toBe('/w/studio/p/notes/pages/p1'),
     )
     expect(posted).toEqual(['/api/v1/projects/notes/pages'])
+  } finally {
+    unmount()
+  }
+})
+
+it('starts the page at once in the only project whose level the person may hold', async () => {
+  await i18n.changeLanguage('en')
+  // The newer project starts pages above the clearance of the workspace: the server would refuse.
+  const unmount = mount((url) =>
+    url.pathname.endsWith('/projects')
+      ? Response.json([{ ...notes, default_level_rank: 3 }, project])
+      : url.pathname.endsWith('/pages')
+        ? Response.json([])
+        : quiet(url),
+  )
+  try {
+    fireEvent.click(await screen.findByRole('button', { name: /Write a page/ }))
+    await waitFor(() =>
+      expect(screen.getByTestId('where').textContent).toBe('/w/studio/p/general/pages/p1'),
+    )
+    expect(posted).toEqual(['/api/v1/projects/general/pages'])
+    expect(screen.queryByRole('dialog')).toBeNull()
   } finally {
     unmount()
   }

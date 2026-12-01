@@ -26,6 +26,7 @@ import { useCreatePage } from '@/features/pages/api'
 import { pagePaths } from '@/features/pages/paths'
 import { usePagesProbe } from '@/features/pages/ProjectPages'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
+import { CreateDestination } from '@/features/sidebar/CreateDestination'
 import { canEditIn } from '@/features/pages/roles'
 import { useInvites, useMembers } from '@/features/people/api'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
@@ -71,6 +72,7 @@ export function SetupChecklist({
   const navigate = useNavigate()
   const workspaceLabel = useWorkspaceLabel()
   const [creatingProject, setCreatingProject] = useState(false)
+  const [choosing, setChoosing] = useState(false)
   const me = useMe().data
   const userId = me?.user.id ?? ''
   const [hidden, hide, show] = useChecklistDismissed(userId, workspace.id)
@@ -107,9 +109,15 @@ export function SetupChecklist({
       ? indexingSources(connections.data, ceiling)
       : undefined
   const writable = (projects.data ?? []).filter(canEditIn)
-  // Where the first content goes: the project the person made, else the one they can write to.
+  // Where imports and sources go: the project the person made, else the one they can write to.
   const working = writable.find((project) => !project.is_default) ?? writable[0]
-  const createPage = useCreatePage(working?.id ?? '')
+  // A page may only go where the person writes and its default level is within their clearance.
+  const eligible = writable.filter(
+    (project) => project.default_level_rank <= workspace.clearance_rank,
+  )
+  // With a single destination there is nothing to choose; with several, the picker asks.
+  const only = eligible.length === 1 ? eligible[0] : undefined
+  const createPage = useCreatePage(only?.id ?? '')
   const all = buildChecklist({
     kind: workspace.kind,
     audience,
@@ -129,7 +137,7 @@ export function SetupChecklist({
     browsed,
     indexingSources: indexing,
     extraProjects: projects.data?.filter((project) => !project.is_default).length,
-    writableProject: projects.data ? writable.length > 0 : undefined,
+    writableProject: projects.data ? eligible.length > 0 : undefined,
     hasPages,
     answered,
     memberCount: isCompany && admin ? members.data?.length : undefined,
@@ -190,12 +198,15 @@ export function SetupChecklist({
 
   // The named task itself, not a page that lists where to do it.
   const writePage = () => {
-    if (!working) return
+    if (!only) {
+      setChoosing(true)
+      return
+    }
     createPage.mutate(
       { parent_id: null, title: '', kind: 'doc', private: false },
       {
         onSuccess: (page) =>
-          void navigate(pagePaths.page(workspace.slug, working.slug, page.id), {
+          void navigate(pagePaths.page(workspace.slug, only.slug, page.id), {
             state: { created: true },
           }),
         onError: (error) =>
@@ -227,7 +238,7 @@ export function SetupChecklist({
     const variant = isNext && !quiet ? 'primary' : 'secondary'
     const label = t(`checklist.steps.${step.id}.action`)
     const arrow = isNext ? <ArrowRight aria-hidden /> : null
-    if (step.id === 'project' || (step.id === 'content' && working)) {
+    if (step.id === 'project' || (step.id === 'content' && eligible.length > 0)) {
       return (
         <Button
           variant={variant}
@@ -358,6 +369,16 @@ export function SetupChecklist({
       <p className="border-t border-border px-5 py-2.5 text-sm text-fg-muted">
         {t('checklist.foot')}
       </p>
+      {choosing ? (
+        <CreateDestination
+          initial="page"
+          workspaces={[workspace]}
+          projects={projects.data ?? []}
+          userId={userId}
+          current={workspace}
+          onClose={() => setChoosing(false)}
+        />
+      ) : null}
       {creatingProject ? (
         <CreateProjectDialog
           workspace={workspace}
