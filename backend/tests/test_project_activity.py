@@ -10,17 +10,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import realtime
 from syna.db import engine
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, ReviewStatus, TrashReason
-from syna.pages.models import Page, PageKind
+from syna.pages.models import Page, PageKind, PageRevisionAgent
+from syna.pages.service import AgentRevision
 from syna.workspaces.models import Project, Workspace
 
 from .conftest import Actor, Api, Streams, World
 from .database_support import create_database, create_row
 from .mcp_support import connect, ok
 from .messaging import create_channel
+from .migration_support import run_migration
 from .test_guests import invite_guest
 from .test_memory_api import fact, imported
 from .test_page_memory import mirror_of
-from .test_pages import create, write
+from .test_pages import create, revision_block, store_revision_blocks, write
 
 
 async def verify(actor: Actor, body: str, **fields) -> dict:
@@ -186,6 +188,44 @@ async def test_page_writer_is_the_agent_of_the_last_change_at_its_level(world: W
     renamed = await owner.client.patch(f"/pages/{notes['id']}", json={"title": "New notes"})
     assert renamed.status_code == 200
     assert (await writers(owner))[notes["id"]] is None
+
+
+async def test_template_pages_and_the_upgrade_keep_their_agent(
+    world: World, api: Api, db: AsyncSession
+):
+    owner = world.owner
+    _, created = await api.token(owner)
+    async with connect(created["token"]) as client:
+        made = await ok(
+            client,
+            "create_page_from_template",
+            project_id=world.general,
+            template_id="meeting-notes",
+        )
+    items = (await activity(owner, world.general, "pages"))["items"]
+    [writer] = [item["writer"] for item in items if item["id"] == made.data["page"]["id"]]
+    assert writer["token_id"] == created["id"]
+
+    handbook = await create(owner, world.general, "Handbook", level_rank=0)
+    label = "Written by an agent through MCP (Import agent)"
+    await store_revision_blocks(
+        db,
+        owner,
+        handbook,
+        revision_block("policy", "Expenses"),
+        agent_revision=AgentRevision(PageRevisionAgent.MCP, label),
+    )
+    # Pages an agent changed before the upgrade are known from their latest revision.
+    await run_migration("4d5be817cf5f", downgrade=True)
+    await run_migration("4d5be817cf5f")
+    items = (await activity(owner, world.general, "pages"))["items"]
+    writers = {item["id"]: item["writer"] for item in items}
+    assert writers[handbook["id"]] == {
+        "agent": "mcp",
+        "token_id": None,
+        "client_name": "Import agent",
+        "user_id": str(owner.id),
+    }
 
 
 async def test_activity_pages_exclude_database_rows(world: World):

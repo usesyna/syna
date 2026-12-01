@@ -23,6 +23,42 @@ def upgrade() -> None:
         "pages",
         sa.Column("updated_by_agent", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
     )
+    # The pages of the last week an agent changed last, as their latest agent revision tells:
+    # its kind, client (from its label) and user, at the level it was kept at. No token then.
+    op.execute(
+        sa.text(
+            r"""
+            UPDATE pages SET updated_by_agent = writer.value
+            FROM (
+                SELECT DISTINCT ON (r.page_id)
+                    r.page_id,
+                    jsonb_build_object(
+                        'agent', r.agent,
+                        'token_id', NULL,
+                        'client_name', CASE
+                            WHEN r.label = 'Claude Code session note' THEN 'Claude Code'
+                            WHEN r.agent = 'mcp' THEN NULLIF(
+                                substring(
+                                    r.label FROM '^Written by an agent through MCP \((.+)\)$'
+                                ),
+                                'unknown client'
+                            )
+                        END,
+                        'user_id', r.created_by_id,
+                        'level_rank', r.level_rank
+                    ) AS value
+                FROM page_revisions r
+                JOIN pages p ON p.id = r.page_id
+                WHERE r.agent IS NOT NULL
+                    AND r.page_version = p.version
+                    AND r.created_at >= p.updated_at
+                    AND p.updated_at > now() - interval '7 days'
+                ORDER BY r.page_id, r.created_at DESC
+            ) AS writer
+            WHERE pages.id = writer.page_id
+            """
+        )
+    )
 
 
 def downgrade() -> None:
