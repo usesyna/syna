@@ -393,6 +393,15 @@ async def test_writing_attribution_requires_the_exact_proposal(
     [revision] = [entry for entry in revisions if entry["agent"] == "assistant"]
     assert revision["created_by_id"] == str(world.owner.id)
     assert (await world.owner.client.get(f"{url}/content")).json()["text"] == "Proposed"
+    # The project activity says the assistant made the change, for the person.
+    activity = await world.owner.client.get(f"/projects/{world.general}/activity/pages")
+    [item] = [entry for entry in activity.json()["items"] if entry["id"] == page["id"]]
+    assert item["writer"] == {
+        "agent": "assistant",
+        "token_id": None,
+        "client_name": None,
+        "user_id": str(world.owner.id),
+    }
 
 
 async def test_rewrite_accepts_defaults_materialized_on_untouched_template_blocks(

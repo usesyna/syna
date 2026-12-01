@@ -2397,7 +2397,7 @@ async def save_version(
     found: PageAccess,
     label: str | None,
     *,
-    agent: PageRevisionAgent | None = None,
+    agent: AgentRevision | None = None,
 ) -> PageRevision:
     """Keep the stored content of a page as a revision, on request."""
     found = await lock_for_content(session, found)
@@ -2419,7 +2419,31 @@ async def save_version(
         user_id=found.access.user_id,
         content_author_id=content_author_id,
         label=label,
-        agent=agent,
+        agent=agent.agent if agent else None,
+        agent_token_id=agent.token_id if agent else None,
+        agent_client=agent.client_name if agent else None,
+    )
+
+
+async def mark_agent_change(
+    session: AsyncSession,
+    page_id: uuid.UUID,
+    version: int,
+    agent: AgentRevision,
+    user_id: uuid.UUID | None,
+) -> None:
+    """Record that the agent made the stored ``version`` of the page, written in this
+    transaction without saying who wrote it (from a template, or a confirmed edit)."""
+    level_rank = await session.scalar(
+        select(Page.level_rank).where(Page.id == page_id, Page.version == version)
+    )
+    if level_rank is None:
+        return
+    await session.execute(
+        update(Page)
+        .where(Page.id == page_id)
+        .values(updated_by_agent=agent.writer(user_id, level_rank))
+        .execution_options(synchronize_session=False)
     )
 
 
@@ -2463,6 +2487,8 @@ async def keep_writing_version(
         content_author_id=user_id,
         agent=agent,
     )
+    if agent is not None:
+        await mark_agent_change(session, page_id, version, AgentRevision(agent, None), user_id)
 
 
 def _revisions(principal: Principal, page_id: uuid.UUID) -> Select:
