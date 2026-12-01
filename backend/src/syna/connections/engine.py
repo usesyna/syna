@@ -154,6 +154,7 @@ async def connection_context(
     connection: Connection,
     *,
     cursor: Mapping[str, Any] | None = None,
+    persist_cursor: Callable[[], Awaitable[None]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     sleep: Sleep | None = None,
 ) -> AsyncIterator[tuple[Connector, Context]]:
@@ -171,6 +172,7 @@ async def connection_context(
         config=connection.config,
         secrets=read_secrets(connection),
         cursor=dict(cursor or {}),
+        persist_cursor=persist_cursor,
         **options,
     ) as ctx:
         yield connector, ctx

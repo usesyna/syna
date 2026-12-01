@@ -415,6 +415,12 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
                     )
                 if not ctx.connection_id:
                     raise ConnectorError("SSH host verification requires a connection ID.")
+
+                async def remember(record: str) -> None:
+                    ctx.cursor["ssh_host_key"] = record
+                    if ctx.persist_cursor is not None:
+                        await ctx.persist_cursor()
+
                 return Git(
                     remote.url,
                     ssh=SshTransport(
@@ -425,7 +431,7 @@ class GitConnector(Connector[GitConfig, GitSecrets]):
                         record=ctx.cursor.get("ssh_host_key"),
                         allow_enrollment=allow_enrollment,
                         established=bool(ctx.cursor),
-                        remember=lambda record: ctx.cursor.__setitem__("ssh_host_key", record),
+                        remember=remember,
                     ),
                     logger=ctx.logger,
                 )

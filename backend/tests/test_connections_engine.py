@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import (
@@ -26,6 +27,7 @@ from syna.connections.errors import ConnectionFailure
 from syna.connections.models import (
     ConnectionRun,
     ConnectionScope,
+    ConnectionState,
     DeliveryStatus,
     RestrictedItem,
     RestrictionState,
@@ -1108,6 +1110,8 @@ async def test_git_setup_persists_enrollment_on_failure_and_through_activation(
 
     async def enroll(ctx):
         ctx.cursor.update(pin)
+        await ctx.persist_cursor()
+        ctx.cursor["commit"] = "draft"
         if step == "check":
             return CheckResult.failure("Deploy key refused")
         raise AuthenticationError("Deploy key refused")
@@ -1117,24 +1121,83 @@ async def test_git_setup_persists_enrollment_on_failure_and_through_activation(
     assert not outcome.ok
     assert "Deploy key refused" in outcome.message
     async with engine.SessionLocal() as reader:
-        assert (await load(reader, connection.id)).cursor == pin
+        assert (await load(reader, connection.id)).cursor == {**pin, "commit": "draft"}
 
     ready = AsyncMock(return_value=CheckResult.success("Ready"))
     monkeypatch.setattr(connector, "check", ready)
     async with engine.SessionLocal() as session:
         active = await service.activate(session, world.admin.principal, connection.id)
-        await session.commit()
         assert active.cursor == pin
-    assert ready.await_args.args[0].cursor == pin
+        active.cursor = {**pin, "commit": "new"}
+        await session.commit()
+    assert ready.await_args.args[0].cursor == {**pin, "commit": "draft"}
 
     # A setup call holding the earlier draft cannot overwrite an active connection's cursor.
     async def active_check(ctx):
-        ctx.cursor["ssh_host_key"] = "other"
+        await ctx.persist_cursor()
+        ctx.cursor["commit"] = "stale"
         return CheckResult.success("Ready")
 
     monkeypatch.setattr(connector, "check", active_check)
     assert (await service.check(connection)).ok
-    assert (await load(db, connection.id)).cursor == pin
+    assert (await load(db, connection.id)).cursor == {**pin, "commit": "new"}
+
+
+@pytest.mark.parametrize(
+    ("change", "expected_cursor"),
+    [
+        ("host_before_probe", {}),
+        ("repository", {"ssh_host_key": "checked"}),
+        ("pin", {"ssh_host_key": "replacement"}),
+    ],
+)
+async def test_activation_rejects_a_change_during_check(
+    db: AsyncSession, world: World, monkeypatch, change: str, expected_cursor: dict
+) -> None:
+    connector = registry.get_connector("git")
+    connection = await service.create_connection(
+        db,
+        world.admin.principal,
+        uuid.UUID(world.acme),
+        connector_key="git",
+        name="Docs",
+        scope=ConnectionScope.SHARED,
+        config={"url": "ssh://git@git.example/repo"},
+        secrets={"ssh_private_key": "deploy"},
+    )
+    await db.commit()
+
+    async def check(ctx):
+        ctx.cursor["ssh_host_key"] = "checked"
+        if change != "host_before_probe":
+            await ctx.persist_cursor()
+        async with engine.SessionLocal() as editor:
+            if change == "pin":
+                row = await load(editor, connection.id)
+                row.cursor = expected_cursor
+            else:
+                host = "other.example" if change == "host_before_probe" else "git.example"
+                await service.update_connection(
+                    editor,
+                    world.admin.principal,
+                    connection.id,
+                    {"config": {"url": f"git@{host}:other"}},
+                )
+            await editor.commit()
+        if change == "host_before_probe":
+            await ctx.persist_cursor()
+        ctx.cursor["commit"] = "stale"
+        return CheckResult.success("Ready")
+
+    monkeypatch.setattr(connector, "check", check)
+    connection_id = connection.id
+    with pytest.raises(HTTPException, match="check it again") as error:
+        await service.activate(db, world.admin.principal, connection_id)
+    assert error.value.status_code == 409
+    await db.rollback()
+    row = await load(db, connection_id)
+    assert row.state is ConnectionState.DRAFT
+    assert row.cursor == expected_cursor
 
 
 async def test_https_connection_can_enroll_after_switching_to_ssh(
@@ -1156,6 +1219,27 @@ async def test_https_connection_can_enroll_after_switching_to_ssh(
         db, world.admin.principal, connection_id, {"config": {"url": "git@git.example:repo"}}
     )
     assert connection.cursor == {}
+    await db.commit()
+
+    async def refused(ctx):
+        async with engine.SessionLocal() as worker:
+            row = await load(worker, connection_id)
+            row.cursor = {"commit": "new"}
+            await worker.commit()
+        ctx.cursor.update(ssh_host_key="learned", commit="stale")
+        await ctx.persist_cursor()
+        async with engine.SessionLocal() as reader:
+            assert (await load(reader, connection_id)).cursor == {
+                "ssh_host_key": "learned",
+                "commit": "new",
+            }
+        raise AuthenticationError("Deploy key refused")
+
+    monkeypatch.setattr(connector, "check", refused)
+    outcome = await service.check(connection)
+    assert not outcome.ok
+    assert "Deploy key refused" in outcome.message
+    assert (await load(db, connection_id)).cursor == {"ssh_host_key": "learned", "commit": "new"}
 
 
 async def test_git_full_sync_and_settings_changes_preserve_host_trust(

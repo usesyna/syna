@@ -13,6 +13,7 @@ from git_fakes import SECRETS, Recorder, SourceRepo, push_request
 from pydantic import SecretStr
 from syna_connector_git import GitConfig, GitConnector, remote
 from syna_connector_git import git as git_module
+from syna_connector_git import ssh as ssh_module
 from syna_connector_git.remote import parse_url
 from syna_connector_git.ssh import SshTransport
 from syna_connector_sdk import InvalidConfigurationError, TransientError, open_context
@@ -184,11 +185,22 @@ async def test_check_remembers_the_pin_before_any_pull(
         assert (await ssh.check()).ok
     if refused:
         (tmp_path / "refuse").touch()
+    persisted = []
+
+    async def persist_cursor():
+        persisted.append(ctx.cursor["ssh_host_key"])
+
+    def write_key(path, key):
+        assert persisted == host_key_records(cache)
+        git_module._write_private(path, key)
+
+    monkeypatch.setattr(ssh_module, "_write_private", write_key)
     async with open_context(
         ssh.connector.manifest,
         config=ssh.config,
         secrets=ssh.secrets,
         connection_id=ssh.connection_id,
+        persist_cursor=persist_cursor,
     ) as ctx:
         checked = await ssh.connector.check(ctx)
         cursor = dict(ctx.cursor)
@@ -198,6 +210,7 @@ async def test_check_remembers_the_pin_before_any_pull(
         line not in str([checked.message, checked.fix, caplog.text]) for line in KEY.splitlines()
     )
     [pin] = host_key_records(cache)
+    assert persisted == [pin]
     assert cursor == {"ssh_host_key": pin}
     monkeypatch.setenv("SYNA_CONNECTOR_CACHE_DIR", str(tmp_path / "empty"))
     (tmp_path / "server-key").write_bytes(b"rotated")

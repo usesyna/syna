@@ -28,7 +28,7 @@ class SshTransport:
         record: str | None,
         allow_enrollment: bool,
         established: bool = False,
-        remember: Callable[[str], None] | None = None,
+        remember: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         self._addresses = iter(addresses)
         self.address = next(self._addresses)
@@ -121,7 +121,7 @@ class SshTransport:
             hosts.write_text(record)
             self.record = record
             if self.remember is not None:
-                self.remember(record)
+                await self.remember(record)
             self.fingerprint = fingerprint
         key = self.private_key.get_secret_value().replace("\r\n", "\n")
         _write_private(scratch / "deploy_key", key.rstrip("\n") + "\n")

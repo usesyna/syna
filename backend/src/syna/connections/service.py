@@ -682,6 +682,9 @@ def _audience_sentence(
 # --- Guided setup -----------------------------------------------------------
 
 
+_CHECK_CHANGED = "The connection changed while it was checked; check it again"
+
+
 @dataclass(frozen=True, slots=True)
 class StepOutcome:
     """Result of a setup step: ok, or a problem with a stable code."""
@@ -696,6 +699,7 @@ class StepOutcome:
     message_code: str = FROM_CONNECTOR
     fix_code: str | None = None
     params: Mapping[str, Any] = field(default_factory=dict)
+    checked_host_key: str | None = None
 
     @classmethod
     def failed(cls, problem: Problem) -> "StepOutcome":
@@ -714,24 +718,41 @@ class StepOutcome:
 async def _setup_context(
     connection: Connection, transport: httpx.AsyncBaseTransport | None
 ) -> AsyncIterator[tuple[Connector, Context]]:
+    config = connection.config
+    expected_cursor = connection.cursor
+    session = async_object_session(connection)
+
+    async def persist_cursor() -> None:
+        nonlocal expected_cursor
+        assert session is not None
+        await session.refresh(connection, ["state", "config", "cursor"], with_for_update=True)
+        pin = ctx.cursor["ssh_host_key"]
+        current_pin = connection.cursor.get("ssh_host_key")
+        expected_pin = expected_cursor.get("ssh_host_key")
+        if connection.config != config or current_pin not in (expected_pin, pin):
+            await session.commit()
+            raise _conflict(_CHECK_CHANGED)
+        connection.cursor = {**connection.cursor, "ssh_host_key": pin}
+        await session.commit()
+        # Account for our write alone when saving the rest of a draft cursor.
+        expected_cursor = {**expected_cursor, "ssh_host_key": pin}
+
     async with engine.connection_context(
-        connection, cursor=connection.cursor, transport=transport
+        connection, cursor=expected_cursor, persist_cursor=persist_cursor, transport=transport
     ) as (connector, ctx):
         try:
             yield connector, ctx
         finally:
-            if connection.state is ConnectionState.DRAFT and ctx.cursor != connection.cursor:
-                session = async_object_session(connection)
+            if connection.state is ConnectionState.DRAFT and ctx.cursor != expected_cursor:
                 assert session is not None
                 # Setup can overlap activation or a settings edit during the remote call.
-                config, cursor = connection.config, connection.cursor
                 await session.refresh(
                     connection, ["state", "config", "cursor"], with_for_update=True
                 )
                 if (
                     connection.state is ConnectionState.DRAFT
                     and connection.config == config
-                    and connection.cursor == cursor
+                    and connection.cursor == expected_cursor
                 ):
                     connection.cursor = dict(ctx.cursor)
                 await session.commit()
@@ -744,6 +765,8 @@ async def check(
     try:
         async with _setup_context(connection, transport) as (connector, ctx):
             result = await connector.check(ctx)
+    except HTTPException:
+        raise
     except Exception as exc:
         return StepOutcome.failed(problem_of(exc))
     if not result.ok:
@@ -754,7 +777,9 @@ async def check(
             fix=result.fix,
             fix_code=FROM_CONNECTOR if result.fix else None,
         )
-    return StepOutcome(ok=True, message=result.message)
+    return StepOutcome(
+        ok=True, message=result.message, checked_host_key=ctx.cursor.get("ssh_host_key")
+    )
 
 
 async def discover(
@@ -828,6 +853,7 @@ async def activate(
     connection = await get_connection(session, principal, connection_id, manage=True)
     if connection.state is not ConnectionState.DRAFT:
         raise _conflict("Only a connection being set up can be activated")
+    config = connection.config
     outcome = await check(connection, transport=transport)
     if not outcome.ok:
         raise HTTPException(
@@ -837,8 +863,10 @@ async def activate(
     connection = await get_connection(session, principal, connection_id, manage=True, lock=True)
     if connection.state is not ConnectionState.DRAFT:
         raise _conflict("Only a connection being set up can be activated")
-    connection.state = ConnectionState.ACTIVE
     pin = connection.cursor.get("ssh_host_key")
+    if connection.config != config or pin != outcome.checked_host_key:
+        raise _conflict(_CHECK_CHANGED)
+    connection.state = ConnectionState.ACTIVE
     connection.cursor = {"ssh_host_key": pin} if connection.connector_key == "git" and pin else {}
     if schedule:
         await _schedule_now(session, connection, RunTrigger.ACTIVATE)

@@ -65,6 +65,8 @@ class Context[ConfigT: BaseModel, SecretsT: BaseModel]:
 
     #: Stable identifier assigned by the engine across checks, webhooks and syncs.
     connection_id: str | None = None
+    #: Persist trust learned during setup before using credentials.
+    persist_cursor: Callable[[], Awaitable[None]] | None = None
 
     async def request(
         self,
@@ -170,6 +172,7 @@ async def open_context(
     config: Mapping[str, Any] | BaseModel | None = None,
     secrets: Mapping[str, Any] | BaseModel | None = None,
     cursor: Cursor | None = None,
+    persist_cursor: Callable[[], Awaitable[None]] | None = None,
     connection_id: str | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     max_rate_limit_wait: float = DEFAULT_MAX_RATE_LIMIT_WAIT,
@@ -197,6 +200,7 @@ async def open_context(
             http=http,
             logger=logger,
             cursor=dict(cursor or {}),
+            persist_cursor=persist_cursor,
             connection_id=connection_id,
             max_rate_limit_wait=max_rate_limit_wait,
             sleep=sleep,
