@@ -53,6 +53,7 @@ def test_a_meeting_becomes_one_readable_item():
         "provider": "generic",
         "participants": ["Alice", "Bob"],
         "action_items": 2,
+        "action_owners": [{"text": "Send it", "assignee": "Alice"}],
         "started_at": "2026-03-05T16:00:00+00:00",
         "duration_seconds": 2700,
     }

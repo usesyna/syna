@@ -90,6 +90,14 @@ def meeting_item(meeting: Meeting) -> Item:
         "participants": list(meeting.participants),
         "action_items": len(meeting.action_items),
     }
+    # The assignees as the provider gave them, so that a name nobody else carries is still
+    # read as the owner of its action and not as the end of its text.
+    if owners := [
+        {"text": item.text.strip(), "assignee": item.assignee.strip()}
+        for item in meeting.action_items
+        if item.assignee and item.assignee.strip()
+    ]:
+        metadata["action_owners"] = owners
     if when:
         metadata["started_at"] = when.isoformat()
     if meeting.duration_seconds:

@@ -45,7 +45,7 @@ Let's revisit the budget. Starting with Q1.
 Sounds good.
 ```
 
-Consecutive lines of the same speaker read as one turn, with the time the turn started. Times are measured from the start of the recording, the date and time of the meeting are in UTC. The item links to the recording (for Fathom the address that needs an account, never the public share link). Metadata: provider, participants, start time, duration and the number of action items.
+Consecutive lines of the same speaker read as one turn, with the time the turn started. Times are measured from the start of the recording, the date and time of the meeting are in UTC. The item links to the recording (for Fathom the address that needs an account, never the public share link). Metadata: provider, participants, start time, duration, the number of action items and the assignee of each action that has one.
 
 A meeting whose transcript is not ready yet is not imported: it is picked up by the next synchronization or by the webhook.
 
