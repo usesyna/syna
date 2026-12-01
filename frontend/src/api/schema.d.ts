@@ -4733,6 +4733,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/mcp/uploads/{link}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Upload Through Link
+     * @description The raw bytes of a file sent to a link from ``create_upload_link``, added to its page
+     *     by ``upload_file`` as the token that asked for the link, with every check of a call.
+     */
+    put: operations['upload_through_link']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/home': {
     parameters: {
       query?: never
@@ -23832,6 +23853,32 @@ export interface components {
       /** Url */
       url: string | null
     }
+    /**
+     * UploadedThroughLink
+     * @description A file sent to an upload link: in a new block of its page, or in a row's Files cell.
+     */
+    UploadedThroughLink: {
+      /**
+       * Attachment Id
+       * Format: uuid
+       */
+      attachment_id: string
+      /** Block Id */
+      block_id: string | null
+      /**
+       * Memory Item Id
+       * Format: uuid
+       */
+      memory_item_id: string
+      /** Page Id */
+      page_id: string | null
+      /** Property Id */
+      property_id: string | null
+      /** Row Id */
+      row_id: string | null
+      /** Url */
+      url: string
+    }
     /** UploaderFacet */
     UploaderFacet: {
       /** Count */
@@ -40625,6 +40672,86 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  upload_through_link: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        link: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/octet-stream': string
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['UploadedThroughLink']
+        }
+      }
+      /** @description The upload was refused: see `code`. */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
         headers: {
           [name: string]: unknown
         }
