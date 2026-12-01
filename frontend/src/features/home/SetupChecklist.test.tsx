@@ -48,8 +48,14 @@ function mount(fetcher: (url: URL) => Response, who: Workspace = workspace) {
     }
     if (!url.pathname.endsWith('/memory/items')) return fetcher(url)
     const author = url.searchParams.get('author_user_id')
-    const items = author ? memory.filter((item) => item.author_user_id === author) : memory
-    return Response.json({ items, next_cursor: null })
+    const all = author ? memory.filter((item) => item.author_user_id === author) : memory
+    const start = Number(url.searchParams.get('cursor') ?? 0)
+    const limit = Number(url.searchParams.get('limit') ?? 50)
+    const next = start + limit
+    return Response.json({
+      items: all.slice(start, next),
+      next_cursor: next < all.length ? String(next) : null,
+    })
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [who] })
@@ -341,6 +347,33 @@ it('does not count a source whose items are above what the model may process', a
   try {
     expect(await screen.findByText('Needs readable content')).toBeVisible()
     expect(screen.queryByRole('link', { name: /Open Ask/ })).toBeNull()
+  } finally {
+    unmount()
+  }
+})
+
+it('finds an older readable item behind many newer ones above the processing ceiling', async () => {
+  await i18n.changeLanguage('en')
+  memory = [
+    ...Array.from({ length: 550 }, (_, index) => ({
+      id: `n${index}`,
+      level_rank: 3,
+      connection_id: null,
+    })),
+    { id: 'old', level_rank: 0, connection_id: null },
+  ]
+  const unmount = mount((url) => {
+    if (url.pathname.endsWith('/rules')) {
+      return Response.json({
+        external_processing_max_rank: 1,
+        models: [{ slot: 'chat', configured: true }],
+      })
+    }
+    return url.pathname.endsWith('/pages') ? Response.json([]) : quiet(url)
+  }, viewer)
+  try {
+    expect(await screen.findByRole('link', { name: /Open Ask/ })).toBeVisible()
+    expect(screen.queryByText('Needs readable content')).toBeNull()
   } finally {
     unmount()
   }

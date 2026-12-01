@@ -124,7 +124,7 @@ export function SetupChecklist({
         ? memberChat.configured
         : instance.data?.services?.chat_model,
     sourceCount: connections.data?.length,
-    readableItems: readable.data?.any,
+    readableItems: readable.data,
     wroteContent: audience === 'editor' ? wrote.data : undefined,
     browsed,
     indexingSources: indexing,

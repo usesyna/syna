@@ -68,12 +68,11 @@ export function useRemoveSample() {
 }
 
 const ITEM_PAGE = 100
-const ITEM_PAGES = 5
 
 /**
- * What the person can read among the indexed items the model may process (no level above
- * `ceiling`; null: no ceiling), looking through the most recent ones: whether there is any
- * item, and whether one of them came from a source. Undefined while the ceiling is not known.
+ * Whether the person can read an indexed item the model may process (no level above `ceiling`;
+ * null: no ceiling). The list is followed to its end unless one qualifies, so recent items above
+ * the ceiling never hide an older one below it. Undefined while the ceiling is not known.
  */
 export function useReadableItems(workspaceId: string, ceiling: number | null | undefined) {
   return useQuery({
@@ -81,23 +80,17 @@ export function useReadableItems(workspaceId: string, ceiling: number | null | u
     queryKey: ['home', 'readable-items', workspaceId, ceiling ?? null],
     queryFn: async ({ signal }) => {
       let cursor: string | undefined
-      let any = false
-      for (let page = 0; page < ITEM_PAGES; page += 1) {
+      do {
         const result = await unwrap(
           api.GET('/api/v1/memory/items', {
             params: { query: { workspace_id: workspaceId, cursor, limit: ITEM_PAGE } },
             signal,
           }),
         )
-        const readable = result.items.filter(
-          (item) => ceiling == null || item.level_rank <= ceiling,
-        )
-        any = any || readable.length > 0
-        if (readable.some((item) => item.connection_id)) return { any, fromSource: true }
-        if (!result.next_cursor) break
-        cursor = result.next_cursor
-      }
-      return { any, fromSource: false }
+        if (result.items.some((item) => ceiling == null || item.level_rank <= ceiling)) return true
+        cursor = result.next_cursor ?? undefined
+      } while (cursor)
+      return false
     },
   })
 }
