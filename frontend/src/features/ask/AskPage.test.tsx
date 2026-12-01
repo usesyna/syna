@@ -581,3 +581,92 @@ it('holds a question handed while another is answered, and asks it once that one
   expect(request).not.toHaveProperty('conversation_id')
   expect(router.state.location.pathname).toBe('/w/north/ask')
 })
+
+/** A stream that starts with these sources, writes this text, and runs until stopped. */
+function streamUntilStopped(text: string, sources: api.AskSource[] = []) {
+  const signals: AbortSignal[] = []
+  const ask = vi.spyOn(stream, 'askStream').mockImplementation((_request, handlers, signal) => {
+    signals.push(signal)
+    handlers.onStart({ query: 'cutover', sources, conversation_id: 'c1', turn_id: 't1' })
+    handlers.onToken(text)
+    return new Promise((_resolve, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+    )
+  })
+  return { ask, signals }
+}
+
+const onlyNorth = { user: { id: 'me', name: 'Ada' }, workspaces: [north] }
+
+it('hides a follow-up and stops it when access to its conversation is lost', async () => {
+  await i18n.changeLanguage('en')
+  vi.stubGlobal('fetch', async () => Response.json([]))
+  vi.spyOn(api, 'getConversation').mockReturnValue(new Promise(() => {}))
+  const { ask, signals } = streamUntilStopped('South keeps the cutover plan.')
+  const { client } = renderAsk('/w/north/ask/c1', (client) =>
+    client.setQueryData(api.askKeys.conversation('c1'), {
+      id: 'c1',
+      title: 'Cutover',
+      workspace_id: 'w2',
+      project_id: null,
+      created_at: '2026-11-22T10:00:00Z',
+      updated_at: '2026-11-22T10:00:00Z',
+      turns: [],
+    }),
+  )
+
+  const composer = screen.getByRole('textbox', { name: 'Your question' })
+  fireEvent.change(composer, { target: { value: 'Who owns the cutover?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  expect(await screen.findByText('South keeps the cutover plan.')).toBeInTheDocument()
+  expect(ask.mock.calls[0]![0]).toMatchObject({ conversation_id: 'c1' })
+
+  act(() => client.setQueryData(queryKeys.me, onlyNorth))
+  await waitFor(() => expect(screen.queryByText('South keeps the cutover plan.')).toBeNull())
+  expect(signals[0]!.aborted).toBe(true)
+  expect(composer).toHaveValue('Who owns the cutover?')
+  // Never asked again there while it is not read.
+  fireEvent.keyDown(composer, { key: 'Enter' })
+  expect(ask).toHaveBeenCalledOnce()
+})
+
+it('hides an answer of every workspace once a workspace its sources come from is lost', async () => {
+  await i18n.changeLanguage('en')
+  vi.stubGlobal('fetch', async () => Response.json([]))
+  vi.spyOn(api, 'getConversation').mockReturnValue(new Promise(() => {}))
+  const source = {
+    number: 1,
+    state: 'available',
+    title: 'Cutover plan',
+    excerpt: 'South keeps the cutover plan.',
+    workspace_id: 'w2',
+    project_id: 'p1',
+    item_id: 'i1',
+    chunk_id: null,
+    conversation_id: null,
+    kind: null,
+    level_rank: null,
+    occurred_at: null,
+    origin: null,
+    page_id: null,
+    source_type: null,
+    url: null,
+    verification_state: null,
+    verified: null,
+    whiteboard_id: null,
+  } as api.AskSource
+  const { signals } = streamUntilStopped('Ada owns it [1].', [source])
+  const { client, router } = renderAsk('/w/north/ask')
+
+  const composer = screen.getByRole('textbox', { name: 'Your question' })
+  fireEvent.change(composer, { target: { value: 'Who owns the cutover?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  expect(await screen.findByText('Cutover plan')).toBeInTheDocument()
+
+  act(() => client.setQueryData(queryKeys.me, onlyNorth))
+  await waitFor(() => expect(screen.queryByText('Cutover plan')).toBeNull())
+  expect(screen.queryByText(/Ada owns it/)).toBeNull()
+  expect(signals[0]!.aborted).toBe(true)
+  expect(composer).toHaveValue('Who owns the cutover?')
+  expect(router.state.location.search).toBe('?scope=all')
+})

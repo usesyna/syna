@@ -271,6 +271,19 @@ export function AskPage() {
     },
   })
   const { reset } = live
+  // A follow-up is asked in its conversation's scope: lost once that is no longer read.
+  const followUpLost = Boolean(conversationId && conversation.data && !saved && !places.pending)
+  // Asked of every workspace, the live answer draws on those its sources name: each must
+  // still be read. Asked of one, its scope says.
+  const askedAll = pin ? !pin.workspace_id : conversation.data?.workspace_id === null
+  const sourcesLost =
+    askedAll &&
+    (live.live?.sources ?? []).some(
+      (source) =>
+        source.workspace_id !== null &&
+        !places.workspaces.some((item) => item.id === source.workspace_id),
+    )
+  const liveLost = live.live !== null && (pinLost || followUpLost || sourcesLost)
 
   // Stop following the turn even while a different page is still loading.
   useLayoutEffect(() => {
@@ -284,13 +297,13 @@ export function AskPage() {
   // Access to where the question is answered was lost: what arrived is no longer the person's
   // to read. It is hidden and no longer followed; the question goes back to the composer, and
   // the saved turn is shown only as the server gives it again, checked against their access.
-  const lost = pinLost ? live.live : null
+  const lost = liveLost ? live.live : null
   const lostTurn = useRef<string | null>(null)
   useLayoutEffect(() => {
-    if (!lost || !pin || lostTurn.current === lost.key) return
+    if (!lost || lostTurn.current === lost.key) return
     lostTurn.current = lost.key
     reset()
-    restoreAddress(pin)
+    if (pin) restoreAddress(pin)
     setPin(null)
     setDraft((current) => current || lost.question)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -323,6 +336,7 @@ export function AskPage() {
     if (!question || live.busy) return
     const fresh = options.fresh || !conversationId
     if (fresh && !options.scope && ((!pin && unresolved) || pinLost)) return
+    if (!fresh && followUpLost) return
     // A fresh question asks where the address says, even from a saved conversation's page;
     // asked again before its conversation has an address, where it was first asked.
     const target = options.scope ?? (fresh ? (pinned ?? addressScope ?? fallback) : scope)
@@ -424,7 +438,7 @@ export function AskPage() {
     steps: turn.steps,
     proposals: turn.proposals,
   }))
-  if (live.live && !pinLost) views.push({ ...live.live, turn: null })
+  if (live.live && !liveLost) views.push({ ...live.live, turn: null })
 
   const openSource = (source: AskSource) => {
     const found = targets.target(source)
