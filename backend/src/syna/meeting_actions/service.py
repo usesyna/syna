@@ -1,0 +1,293 @@
+"""Read the action items of a meeting and approve them into the rows of a database."""
+
+import uuid
+from typing import Any
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.auth.models import User, UserKind
+from syna.databases import rows
+from syna.databases import service as databases
+from syna.databases.access import Reader, get_database
+from syna.databases.models import Database, DatabaseRow
+from syna.databases.properties import Property, Schema
+from syna.databases.properties import PropertyType as T
+from syna.errors import ApiError
+from syna.meeting_actions.models import MeetingActionRow
+from syna.meeting_actions.parsing import MAX_TEXT, Written, fold, written_actions
+from syna.meeting_actions.schemas import (
+    ActionOption,
+    ActionProposal,
+    ActionRow,
+    ActionTarget,
+    MeetingActions,
+    MeetingActionsApprove,
+    MeetingActionsApproved,
+)
+from syna.memory import access
+from syna.memory.errors import ItemNotFound
+from syna.memory.models import MemoryItem, MemoryKind
+from syna.pages import document
+from syna.pages import service as pages
+from syna.pages.models import Page
+from syna.permissions import Principal
+from syna.workspaces.models import MembershipStatus, Role, WorkspaceMember
+
+TRANSCRIPT = "transcript"
+# The name of the "type" property of a tracker, in the languages of the presets.
+_TYPE_NAMES = frozenset({"type", "tipo"})
+
+
+def _is_meeting(item: MemoryItem) -> bool:
+    return item.kind is MemoryKind.SOURCE and item.item_type == TRANSCRIPT
+
+
+async def _members(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, list[uuid.UUID]]:
+    """The people of a workspace by folded name: a name shared by two people names both."""
+    found = await session.execute(
+        select(User.id, User.name)
+        .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+        .where(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.status == MembershipStatus.ACTIVE,
+            User.is_active,
+            User.kind == UserKind.PERSON,
+        )
+    )
+    names: dict[str, list[uuid.UUID]] = {}
+    for user_id, name in found:
+        names.setdefault(fold(name), []).append(user_id)
+    return names
+
+
+async def _links(session: AsyncSession, item_id: uuid.UUID) -> dict[str, uuid.UUID]:
+    """The rows created from a meeting, by action item. A row in the trash counts for nothing."""
+    found = await session.execute(
+        select(MeetingActionRow.fingerprint, MeetingActionRow.row_id)
+        .join(Page, Page.id == MeetingActionRow.row_id)
+        .where(MeetingActionRow.item_id == item_id, Page.trashed_at.is_(None))
+    )
+    return dict(found.all())
+
+
+def _key(properties: list[dict[str, Any]], number: int | None) -> str | None:
+    if number is None:
+        return None
+    for prop in Schema(properties).active:
+        if prop.type is T.UNIQUE_ID:
+            prefix = prop.config.get("prefix")
+            return f"{prefix}-{number}" if prefix else str(number)
+    return None
+
+
+async def _readable_rows(
+    session: AsyncSession, principal: Principal, row_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, ActionRow]:
+    if not row_ids:
+        return {}
+    found = await session.execute(
+        select(Page.id, Page.parent_id, Page.project_id, Page.title, DatabaseRow.number, Database)
+        .join(DatabaseRow, DatabaseRow.id == Page.id)
+        .join(Database, Database.id == Page.parent_id)
+        .where(
+            Page.id.in_(row_ids),
+            Page.trashed_at.is_(None),
+            Reader(principal).can_read(Page.project_id, Page.level_rank, Page.audience_id),
+        )
+    )
+    return {
+        row_id: ActionRow(
+            id=row_id,
+            database_id=database_id,
+            project_id=project_id,
+            title=title,
+            key=_key(database.properties, number),
+        )
+        for row_id, database_id, project_id, title, number, database in found
+    }
+
+
+def _split(action: Written, folded_names: set[str]) -> tuple[str, str | None]:
+    """The text of an action item and its owner.
+
+    The last words in brackets name the owner only when they are the name of a member
+    or of someone at the meeting; otherwise they are part of the text.
+    """
+    if action.bracketed is None:
+        return action.text, None
+    if fold(action.bracketed) in folded_names:
+        return action.text, action.bracketed
+    return f"{action.text} ({action.bracketed})", None
+
+
+async def _targets(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> list[ActionTarget]:
+    """The databases of the workspace the caller can add rows to and that look like a tracker:
+    they have a person property to assign and a status."""
+    candidates = await databases.list_databases(session, principal, workspace_id)
+    schemas = dict(
+        (
+            await session.execute(
+                select(Database.id, Database.properties).where(
+                    Database.id.in_([page.id for page in candidates])
+                )
+            )
+        ).all()
+    )
+    targets = []
+    for page in candidates:
+        active = Schema(schemas.get(page.id, [])).active
+        assignee = _first(active, T.PERSON)
+        if assignee is None or _first(active, T.STATUS) is None:
+            continue
+        try:
+            await get_database(session, principal, page.id, Role.EDITOR)
+        except ApiError:
+            continue
+        kind = next(
+            (
+                prop
+                for prop in active
+                if prop.type is T.SELECT and prop.name.strip().casefold() in _TYPE_NAMES
+            ),
+            None,
+        )
+        due = _first(active, T.DATE)
+        targets.append(
+            ActionTarget(
+                id=page.id,
+                project_id=page.project_id,
+                title=page.title,
+                icon=page.icon,
+                level_rank=page.level_rank,
+                assignee_property_id=assignee.id,
+                due_property_id=due.id if due else None,
+                type_property_id=kind.id if kind else None,
+                type_options=[
+                    ActionOption(id=option["id"], name=option["name"])
+                    for option in (kind.options if kind else [])
+                ],
+            )
+        )
+    return targets
+
+
+def _first(properties: list[Property], kind: T) -> Property | None:
+    return next((prop for prop in properties if prop.type is kind), None)
+
+
+async def _read(
+    session: AsyncSession, principal: Principal, item: MemoryItem
+) -> list[ActionProposal]:
+    members = await _members(session, item.workspace_id)
+    participants = item.meta.get("participants")
+    folded_names = set(members)
+    if isinstance(participants, list):
+        folded_names |= {fold(name) for name in participants if isinstance(name, str)}
+    links = await _links(session, item.id)
+    shown = await _readable_rows(session, principal, list(links.values()))
+    proposals = []
+    for action in written_actions(item.body):
+        text, owner = _split(action, folded_names)
+        ids = members.get(fold(owner), []) if owner else []
+        linked = links.get(action.id)
+        proposals.append(
+            ActionProposal(
+                id=action.id,
+                text=text,
+                owner_name=owner,
+                user_id=ids[0] if len(ids) == 1 else None,
+                done=action.done,
+                row=shown.get(linked) if linked else None,
+                created=linked is not None,
+            )
+        )
+    return proposals
+
+
+async def proposals(
+    session: AsyncSession, principal: Principal, item_id: uuid.UUID
+) -> MeetingActions:
+    item = await access.get_readable(session, principal, item_id)
+    if not _is_meeting(item):
+        return MeetingActions(items=[], targets=[])
+    items = await _read(session, principal, item)
+    targets = await _targets(session, principal, item.workspace_id) if items else []
+    return MeetingActions(items=items, targets=targets)
+
+
+def _conflict(code: str, detail: str) -> ApiError:
+    return ApiError(409, f"meeting_actions.{code}", detail)
+
+
+async def _cite(
+    session: AsyncSession, row_id: uuid.UUID, item_id: uuid.UUID, editor_id: uuid.UUID
+) -> None:
+    """Make the body of a row one line: a citation of the meeting it came from."""
+    content = document.from_text(" ")
+    paragraph = content["content"][0]["content"][0]["content"][0]
+    paragraph["content"] = [{"type": "memoryCitation", "attrs": {"itemId": str(item_id)}}]
+    doc = document.load(None)
+    document.replace_content(doc, content)
+    plain, snapshot = document.derive(doc)
+    await pages.store_content(
+        session, row_id, state=doc.get_update(), text=plain, snapshot=snapshot, editor_id=editor_id
+    )
+
+
+async def approve(
+    session: AsyncSession,
+    principal: Principal,
+    item_id: uuid.UUID,
+    payload: MeetingActionsApprove,
+) -> MeetingActionsApproved:
+    item = await access.get_readable(session, principal, item_id)
+    if not _is_meeting(item):
+        raise ItemNotFound()
+    if item.audience_id is not None:
+        raise _conflict("private", "The action items of a private meeting cannot be shared")
+    found = await get_database(session, principal, payload.database_id, Role.EDITOR)
+    if found.page.workspace_id != item.workspace_id:
+        raise ItemNotFound()
+    # One approval at a time per meeting: two people never create the same row.
+    await session.execute(
+        select(MemoryItem.id).where(MemoryItem.id == item.id).with_for_update(of=MemoryItem)
+    )
+    wanted = {proposal.id: proposal for proposal in await _read(session, principal, item)}
+    chosen = [approval.id for approval in payload.items]
+    if len(set(chosen)) != len(chosen) or any(key not in wanted for key in chosen):
+        raise ApiError(422, "meeting_actions.unknown", "Not an action item of this meeting")
+    if any(wanted[key].created for key in chosen):
+        raise _conflict("already_created", "An action item was already created in a database")
+    # A row from the trash makes room for the new one.
+    await session.execute(
+        delete(MeetingActionRow).where(
+            MeetingActionRow.item_id == item.id, MeetingActionRow.fingerprint.in_(chosen)
+        )
+    )
+    level = max(found.page.level_rank, item.level_rank)
+    created: list[uuid.UUID] = []
+    for approval in payload.items:
+        row_id = await rows.create_row(
+            session,
+            principal,
+            found,
+            title=approval.title[:MAX_TEXT],
+            values=approval.values,
+            level_rank=level,
+        )
+        await _cite(session, row_id, item.id, principal.user_id)
+        session.add(
+            MeetingActionRow(
+                item_id=item.id,
+                fingerprint=approval.id,
+                row_id=row_id,
+                created_by_id=principal.user_id,
+            )
+        )
+        created.append(row_id)
+    await session.flush()
+    shown = await _readable_rows(session, principal, created)
+    return MeetingActionsApproved(rows=[shown[row_id] for row_id in created if row_id in shown])
