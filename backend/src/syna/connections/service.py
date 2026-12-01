@@ -1612,17 +1612,19 @@ events.subscribe(
 
 
 async def _check_owners(session: AsyncSession, event: events.Event) -> None:
-    """A change of role, clearance or project access: owners who can no longer feed their
-    personal connections see them paused, once the change is committed.
+    """A change of what a person reaches: removal, suspension, deactivation, a change of
+    role, clearance, project access or instance admin role. Owners who can no longer feed
+    their personal connections see them paused, once the change is committed.
 
-    In the transaction of the change, the syncs running for the connections concerned
-    lose their lease, so they stop before their next write and commit nothing more; the
-    next sync checks the owner when it starts, like pulls and webhook deliveries do until
-    the job has run. A workspace that starts requiring two-step verification checks
-    every owner in it.
+    In the transaction of the change, every connection whose writers rely on the grants
+    concerned is locked, and its running sync loses its lease: the connections of an
+    owner concerned, and those filing through rules whose authors it concerns, on either
+    side. A webhook delivery or a filing of what waits holds a share lock on its
+    connection while it writes, so the change waits for what was decided with the old
+    grants to commit, and the next writer checks them again after it; a sync stops before
+    its next write and commits nothing more. A workspace that starts requiring two-step
+    verification concerns every person in it.
     """
-    if event.workspace_id is None or event.target_id is None:
-        return
     if event.action == "workspace.change_settings":
         if not event.metadata.get("changes", {}).get("require_two_step", {}).get("to"):
             return
@@ -1631,40 +1633,50 @@ async def _check_owners(session: AsyncSession, event: events.Event) -> None:
         user_id, project_id = event.target_id, None
     else:
         user_id, project_id = event.metadata.get("user_id"), event.target_id
-    running = update(Connection).where(
-        Connection.workspace_id == event.workspace_id,
-        Connection.owner_id.is_not(None),
-        Connection.lease_token.is_not(None),
-    )
-    if user_id is not None:
-        running = running.where(Connection.owner_id == uuid.UUID(str(user_id)))
-    if project_id is not None:
-        running = running.where(Connection.project_id == uuid.UUID(str(project_id)))
-    await session.execute(
-        running.values(lease_token=None, lease_until=None).execution_options(
-            synchronize_session=False
+    if user_id is None and event.workspace_id is None:
+        return
+    owned = select(Connection.id).where(Connection.owner_id.is_not(None))
+    concerned = select(RoutingRule.connection_id)
+    if event.workspace_id is not None:
+        in_workspace = select(Connection.id).where(Connection.workspace_id == event.workspace_id)
+        owned = owned.where(Connection.workspace_id == event.workspace_id)
+        concerned = concerned.where(
+            or_(
+                RoutingRule.workspace_id == event.workspace_id,
+                RoutingRule.connection_id.in_(in_workspace),
+            )
         )
-    )
-    # The syncs filing through rules whose authors the change concerns stop too: the next
-    # one checks each author again, on both sides, before it writes anything.
-    concerned = select(RoutingRule.connection_id).where(
-        or_(
-            RoutingRule.workspace_id == event.workspace_id,
-            RoutingRule.connection_id.in_(
-                select(Connection.id).where(Connection.workspace_id == event.workspace_id)
-            ),
-        )
-    )
     if user_id is not None:
+        owned = owned.where(Connection.owner_id == uuid.UUID(str(user_id)))
         concerned = concerned.where(RoutingRule.created_by_id == uuid.UUID(str(user_id)))
     if project_id is not None:
-        concerned = concerned.where(RoutingRule.project_id == uuid.UUID(str(project_id)))
-    await session.execute(
-        update(Connection)
-        .where(Connection.id.in_(concerned), Connection.lease_token.is_not(None))
-        .values(lease_token=None, lease_until=None)
-        .execution_options(synchronize_session=False)
+        project = uuid.UUID(str(project_id))
+        owned = owned.where(Connection.project_id == project)
+        concerned = concerned.where(
+            or_(
+                RoutingRule.project_id == project,
+                RoutingRule.connection_id.in_(
+                    select(Connection.id).where(Connection.project_id == project)
+                ),
+            )
+        )
+    locked = list(
+        await session.scalars(
+            select(Connection.id)
+            .where(or_(Connection.id.in_(owned), Connection.id.in_(concerned)))
+            .order_by(Connection.id)
+            .with_for_update(key_share=True)
+        )
     )
+    if locked:
+        await session.execute(
+            update(Connection)
+            .where(Connection.id.in_(locked), Connection.lease_token.is_not(None))
+            .values(lease_token=None, lease_until=None)
+            .execution_options(synchronize_session=False)
+        )
+    if event.workspace_id is None:
+        return  # A deactivated account pauses its connections (see _pause_for_owner).
     await jobs.enqueue(
         session,
         tasks.check_owners,
@@ -1680,9 +1692,13 @@ events.subscribe(
     actions=(
         "member.change_role",
         "member.change_clearance",
+        "member.change_status",
+        "member.remove",
         "project_member.change_role",
         "project_member.remove",
         "project.change_visibility",
         "workspace.change_settings",
+        "user.deactivate",
+        "user.revoke_instance_admin",
     ),
 )

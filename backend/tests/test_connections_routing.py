@@ -809,6 +809,69 @@ async def test_a_restriction_seen_while_an_item_waited_follows_it_into_the_memor
     assert state is RestrictionState.LIFTED
 
 
+async def _cut_off(world: World, change: str):
+    """Remove, suspend or deactivate the admin of Acme, the author of the rule."""
+    url = f"/workspaces/{world.acme}/members/{world.admin.id}"
+    if change == "remove":
+        return await world.owner.client.delete(url)
+    if change == "suspend":
+        return await world.owner.client.patch(url, json={"status": "suspended"})
+    return await world.owner.client.patch(
+        f"/instance/users/{world.admin.id}", json={"is_active": False}
+    )
+
+
+@pytest.mark.parametrize("change", ["remove", "suspend", "deactivate"])
+async def test_cutting_off_the_author_of_a_rule_stops_a_sync_filing_through_it(
+    db: AsyncSession, world: World, monkeypatch, change: str
+) -> None:
+    hold = asyncio.Event()
+    scenario = install(
+        monkeypatch,
+        Scenario(pages=[[item(1, labels=("ops",))], [item(2, labels=("ops",))]], hold_at={1: hold}),
+    )
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.admin,
+        connection_id,
+        conditions={"labels": ["ops"]},
+        project_id=world.general,
+        level_rank=20,
+    )
+    task = asyncio.create_task(sync(connection_id))
+    await scenario.holding.wait()
+    response = await _cut_off(world, change)
+    assert response.status_code in (200, 204), response.text
+    hold.set()
+
+    run = await task
+
+    assert run.status.value == "interrupted"
+    assert set(await items_of(db, connection_id)) == {"1"}
+
+
+@pytest.mark.parametrize("change", ["remove", "suspend", "deactivate"])
+async def test_cutting_off_the_author_of_a_rule_waits_for_a_writer_filing_through_it(
+    db: AsyncSession, world: World, monkeypatch, change: str
+) -> None:
+    install(monkeypatch)
+    connection_id = await connect(db, world)
+    await add_rule(world.admin, connection_id, project_id=world.general, level_rank=20)
+    async with engine.SessionLocal() as writer:
+        # A webhook delivery writing with the rules as they are: it holds the connection.
+        await writer.execute(
+            select(Connection).where(Connection.id == connection_id).with_for_update(read=True)
+        )
+        task = asyncio.create_task(_cut_off(world, change))
+        await wait_for_waiters(1)
+        assert not task.done()
+        await writer.rollback()
+
+    response = await task
+
+    assert response.status_code in (200, 204), response.text
+
+
 async def test_an_older_unrestricted_version_never_lifts_a_newer_restricted_one_that_waits(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
