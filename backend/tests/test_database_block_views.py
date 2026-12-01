@@ -235,6 +235,31 @@ async def test_a_deleted_property_detaches_from_the_view_of_a_block_until_restor
     ]
 
 
+async def test_a_view_back_with_its_block_follows_the_properties_changed_meanwhile(
+    world: World,
+) -> None:
+    host = await page(world.editor, world.general, "Host", level_rank=0)
+    tasks = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    due = await add_property(world.editor, tasks, "Due", "date")
+    sorts = [{"property": due["id"], "direction": "descending"}]
+    own = await block_view(world.editor, tasks, host["id"], config={"sorts": sorts})
+    url = f"/database-views/{own['id']}"
+    property_url = f"/databases/{tasks['id']}/properties/{due['id']}"
+    await store(host["id"], view_block(tasks["id"], own["id"]))
+    await store(host["id"], paragraph("Block removed"))
+    assert (await world.editor.client.get(url)).status_code == 404
+
+    # The property is deleted while the view is in the trash: back, the view leaves it out.
+    assert (await world.editor.client.delete(property_url)).status_code < 300
+    await store(host["id"], view_block(tasks["id"], own["id"]))
+    assert (await world.editor.client.get(url)).json()["config"]["sorts"] == []
+    # Restored while the view is in the trash again: back, the view has it again.
+    await store(host["id"], paragraph("Block removed again"))
+    assert (await world.editor.client.post(f"{property_url}/restore")).status_code < 300
+    await store(host["id"], view_block(tasks["id"], own["id"]))
+    assert (await world.editor.client.get(url)).json()["config"]["sorts"] == sorts
+
+
 async def test_a_copy_of_the_page_has_copies_of_the_views_of_its_blocks(
     world: World, db: AsyncSession
 ) -> None:

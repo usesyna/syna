@@ -474,8 +474,19 @@ async def sync_property_references(
     restored: str | None,
     expired: set[str],
 ) -> None:
-    """Update views while the owning database's schema is locked for a property change."""
-    for view in await list_views(session, database_id, owned=True):
+    """Update views while the owning database's schema is locked for a property change.
+
+    The views of pages in the trash of views follow too: they come back with their blocks.
+    """
+    for view in await session.scalars(
+        select(DatabaseView)
+        .where(
+            DatabaseView.database_id == database_id,
+            DatabaseView.deleted_at.is_(None) | DatabaseView.page_id.is_not(None),
+        )
+        .order_by(DatabaseView.id)
+        .execution_options(populate_existing=True)
+    ):
         config, detached_ids = _restorable_config(view)
         if deleted is not None and _prune_config(config, lambda prop: prop == deleted) != config:
             detached_ids.add(deleted)
