@@ -567,8 +567,8 @@ async def _check(
             await validate(guard, owner, draft.workspace_id, rule.project_id, definition)
         except (ApiError, HTTPException):
             return "rule_changed", None
-        # Every row it tells of still matches its filters: row changes wait for the
-        # publication on the project locked above.
+        # Every row it tells of still matches its filters: the values of those rows wait
+        # for the publication, tree changes on the project locked above.
         if await _rows_left(guard, owner, rule.project_id, definition.action.rows, draft):
             return "sources_changed", None
     return None, owner
@@ -581,22 +581,31 @@ async def _rows_left(
     bound: RuleRowScope,
     draft: AutomationPublication,
 ) -> bool:
-    """Whether a row of the database the draft was prepared from no longer matches."""
-    from syna.automations.database_rules import matching_rows
+    """Whether a row of the database the draft was prepared from no longer matches.
 
-    matching = matching_rows(owner, project_id, bound).with_only_columns(Page.id)
-    left = await session.scalar(
-        select(MemoryItem.id)
-        .join(Page, cast(Page.id, String) == MemoryItem.external_id)
+    The rows it read are share-locked first, by id, until the transaction ends: a change
+    of their values (``update_row`` locks its row to write) waits for the publication."""
+    from syna.automations.database_rules import matching_rows
+    from syna.databases.models import DatabaseRow
+
+    drafted = (
+        select(Page.id)
+        .join(MemoryItem, cast(Page.id, String) == MemoryItem.external_id)
         .where(
-            MemoryItem.id.in_(draft.input_ids),
+            MemoryItem.id.in_(draft.read_ids),
             MemoryItem.kind == MemoryKind.PAGE,
             Page.parent_id == bound.database_id,
             Page.kind == PageKind.ROW,
-            Page.id.not_in(matching),
         )
-        .limit(1)
     )
+    await session.execute(
+        select(DatabaseRow.id)
+        .where(DatabaseRow.id.in_(drafted))
+        .order_by(DatabaseRow.id)
+        .with_for_update(read=True)
+    )
+    matching = matching_rows(owner, project_id, bound).with_only_columns(Page.id)
+    left = await session.scalar(drafted.where(Page.id.not_in(matching)).limit(1))
     return left is not None
 
 

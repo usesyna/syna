@@ -6,8 +6,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select, text, update
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived
@@ -1085,6 +1085,60 @@ async def test_a_rows_digest_is_not_published_once_a_row_it_tells_of_leaves_its_
     approved = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
     assert approved.json() == {"state": "failed", "reason": "sources_changed"}, approved.text
     assert (await content(world.admin, page))["content"] == before
+
+
+async def blocked(statement: str, **params: object) -> bool:
+    """Whether the change waits for a lock held elsewhere."""
+    async with SessionLocal() as session:
+        await session.execute(text("SET LOCAL lock_timeout = '300ms'"))
+        try:
+            await session.execute(text(statement), params)
+        except DBAPIError:
+            return True
+        finally:
+            await session.rollback()
+        return False
+
+
+async def test_the_rows_a_digest_tells_of_keep_their_values_while_it_is_published(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    deals = await create_database(world.admin, world.general, "Deals")
+    stage = await add_property(
+        world.admin, deals, "Stage", "select", options=[{"name": "Open"}, {"name": "Closed"}]
+    )
+    row = await create_row(
+        world.admin, deals, "Acme", values={stage["id"]: option_id(stage, "Open")}
+    )
+    page = await create(world.admin, world.general, "Pipeline")
+    rows = {
+        "database_id": deals["id"],
+        "filters": [
+            {"property": stage["id"], "operator": "equals", "value": option_id(stage, "Open")}
+        ],
+    }
+    rule = await page_rule(world, page, world.editor, rows=rows)
+    await run(world.admin, rule)
+    [card] = (await inbox(world.editor))["publications"]
+    publish = actions.publish_draft
+    waited = []
+
+    async def closing_meanwhile(*args, **kwargs):
+        # The deal is closed while the digest is written.
+        waited.append(
+            await blocked(
+                "UPDATE database_rows SET version = version + 1 WHERE id = :id",
+                id=uuid.UUID(row["id"]),
+            )
+        )
+        return await publish(*args, **kwargs)
+
+    monkeypatch.setattr(actions, "publish_draft", closing_meanwhile)
+    approved = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+
+    assert approved.json() == {"state": "published", "reason": None}, approved.text
+    assert waited == [True]
 
 
 async def test_an_approver_is_a_member_who_reaches_the_destination(world: World) -> None:
