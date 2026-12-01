@@ -827,6 +827,7 @@
     "title": "Dove sono finiti",
     "lead": "Gli ultimi elementi che puoi leggere, dove sono stati messi quando sono arrivati e cosa li ha mandati lì. Cambiare le regole cambia solo quello che arriva dopo.",
     "empty": "Nessun elemento è ancora passato dalle regole.",
+    "now": "Ora in",
     "rule": "Regola {{position}}",
     "via": {
       "anyRule": "Una regola",

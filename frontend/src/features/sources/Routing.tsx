@@ -42,6 +42,7 @@ import {
   conditionsFrom,
   draftsOf,
   moved,
+  placeOf,
   routeKey,
   routeOf,
   ruleTargets,
@@ -797,6 +798,7 @@ function RoutedRow({ item, route, now }: { item: RoutedItem; route: Route; now: 
   const name = useRouteName()
   const workspace = useWorkspaces().find((entry) => entry.id === item.workspace_id)
   const title = item.title ?? t('restricted.untitled')
+  const place = placeOf(item)
   return (
     <li className="grid gap-x-4 gap-y-0.5 border-b border-border py-2.5 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,18rem)_auto] sm:items-center">
       <span className="min-w-0 truncate">
@@ -811,8 +813,21 @@ function RoutedRow({ item, route, now }: { item: RoutedItem; route: Route; now: 
       </span>
       <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted">
         <i aria-hidden className={cn('size-2 shrink-0 rounded-xs', toneOf(route))} />
-        <span className="min-w-0 truncate">
-          {name(route)}, <Destination workspaceId={item.workspace_id} projectId={item.project_id} />
+        <span className="min-w-0">
+          <span className="block truncate">
+            {name(route)}
+            {place.filed ? (
+              <>
+                , <Destination {...place.filed} />
+              </>
+            ) : null}
+          </span>
+          {place.now ? (
+            <span className="block truncate text-fg-subtle">
+              {t('routed.now')}{' '}
+              <Destination workspaceId={item.workspace_id} projectId={item.project_id} />
+            </span>
+          ) : null}
         </span>
       </span>
       <span className="text-xs text-fg-subtle tabular-nums sm:text-right">

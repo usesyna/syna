@@ -155,3 +155,21 @@ export function tally(routes: Route[]): { route: Route; count: number }[] {
       : 1000 + ['anyRule', 'default', 'parent', 'manual', 'removed'].indexOf(route.kind)
   return [...counts.values()].sort((a, b) => rank(a.route) - rank(b.route))
 }
+
+type Place = { workspaceId: string; projectId: string }
+
+/**
+ * Where the route filed an item, when the log kept it, and whether to say where it is now:
+ * because it moved since, or because where it was filed is not known.
+ */
+export function placeOf(item: {
+  filed_workspace_id: string | null
+  filed_project_id: string | null
+  project_id: string
+}): { filed: Place | null; now: boolean } {
+  if (!item.filed_workspace_id || !item.filed_project_id) return { filed: null, now: true }
+  return {
+    filed: { workspaceId: item.filed_workspace_id, projectId: item.filed_project_id },
+    now: item.filed_project_id !== item.project_id,
+  }
+}

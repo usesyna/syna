@@ -827,6 +827,7 @@
     "title": "Where items went",
     "lead": "The latest items you can read, where each was filed when it arrived and what sent it there. Changing the rules only changes what comes next.",
     "empty": "No item has come through the rules yet.",
+    "now": "Now in",
     "rule": "Rule {{position}}",
     "via": {
       "anyRule": "A rule",

@@ -5,6 +5,7 @@ import {
   conditionsOf,
   draftsOf,
   moved,
+  placeOf,
   routeOf,
   ruleTargets,
   splitValues,
@@ -132,6 +133,22 @@ describe('the routing log', () => {
   it('never calls removed a rule the list does not show, nor before the list is there', () => {
     expect(routeOf({ via: 'rule', rule_id: 'c' }, ['a', 'b'])).toEqual({ kind: 'anyRule' })
     expect(routeOf({ via: 'rule', rule_id: 'a' }, [])).toEqual({ kind: 'anyRule' })
+  })
+
+  it('says where an item was filed, and where it is now when it moved or that is unknown', () => {
+    const now = { project_id: 'p2' }
+    expect(placeOf({ ...now, filed_workspace_id: 'w', filed_project_id: 'p2' })).toEqual({
+      filed: { workspaceId: 'w', projectId: 'p2' },
+      now: false,
+    })
+    expect(placeOf({ ...now, filed_workspace_id: 'w', filed_project_id: 'p1' })).toEqual({
+      filed: { workspaceId: 'w', projectId: 'p1' },
+      now: true,
+    })
+    expect(placeOf({ ...now, filed_workspace_id: null, filed_project_id: null })).toEqual({
+      filed: null,
+      now: true,
+    })
   })
 
   it('counts the rules in their order before the other routes', () => {
