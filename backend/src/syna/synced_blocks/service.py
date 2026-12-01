@@ -327,16 +327,17 @@ type DetachRefusal = Literal["audience", "public"]
 
 
 async def _published(session: AsyncSession, page: Page) -> bool:
-    """Whether people outside the workspace read the page: a link of its own or of an
-    ancestor, or a published site of its project."""
+    """Whether people outside the workspace read the page: through a link of its own (even
+    suspended) or of an ancestor that serves it, or the published site of its project when
+    the site serves it."""
     if await has_public_link(session, page.id):
         return True
-    published = await session.scalar(
-        select(PublicSite.id).where(
+    confirmed = await session.scalar(
+        select(PublicSite.confirmed).where(
             PublicSite.project_id == page.project_id, PublicSite.published_at.is_not(None)
         )
     )
-    return published is not None
+    return confirmed is not None and str(page.id) in (confirmed.get("nodes") or {})
 
 
 async def _refusal(
@@ -353,10 +354,10 @@ async def _refusal(
     """
     from syna.ask.provenance import Place, Provenance, check_target
 
-    if host.id == source.id:
-        return None
     if await _published(session, host):
         return "public"
+    if host.id == source.id:
+        return None
     provenance = Provenance()
     provenance.add(source)
     refused = await check_target(

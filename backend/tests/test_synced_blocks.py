@@ -391,3 +391,29 @@ async def test_detaching_follows_where_the_pages_are_not_who_is_a_member(
         f"/synced-blocks/{private_block['id']}/detach", params={"page_id": general["id"]}
     )
     assert checked.json() == {"allowed": False, "reason": "audience"}
+
+
+async def test_detaching_looks_at_what_is_really_published(world: World, enabled: None) -> None:
+    public_limiter.clear()
+    await allow(world)
+    origin = await create(world.editor, world.general, "Launch status", level_rank=0)
+    block = await make(world.editor, origin["id"])
+    url = f"/synced-blocks/{block['id']}/detach"
+
+    async def check(page: dict) -> dict:
+        response = await world.editor.client.get(url, params={"page_id": page["id"]})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    # A site of the project serves its root and what is under it, not the rest.
+    home = await create(world.editor, world.general, "Home", level_rank=0)
+    beside = await create(world.editor, world.general, "Beside", level_rank=0)
+    await publish_site(world, root_id=home["id"])
+    assert await check(home) == {"allowed": False, "reason": "public"}
+    assert await check(beside) == {"allowed": True, "reason": None}
+
+    # The original itself, once published, holds the content as text only privately.
+    assert await check(origin) == {"allowed": True, "reason": None}
+    await share(world.editor, origin["id"])
+    assert await check(origin) == {"allowed": False, "reason": "public"}
+    public_limiter.clear()
