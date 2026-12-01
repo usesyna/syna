@@ -147,8 +147,21 @@
     "pending": "It waits for review: until someone approves it, answers don't use it.",
     "goReview": "Open the review inbox",
     "contradiction": {
-      "open_one": "Another approved fact says something different about the same subject.",
-      "open_other": "{{count}} other approved facts say something different about the same subject.",
+      "open": {
+        "contradict_one": "Another approved fact says something different about the same subject.",
+        "contradict_other": "{{count}} other approved facts say something different about the same subject.",
+        "update_one": "Another approved fact may be a newer or older version of this one.",
+        "update_other": "{{count}} other approved facts may be newer or older versions of this one.",
+        "duplicate_one": "Another approved fact says exactly the same thing.",
+        "duplicate_other": "{{count}} other approved facts say exactly the same thing.",
+        "mixed_other": "{{count}} other approved facts repeat, update or contradict this one."
+      },
+      "some": {
+        "contradict": "Other approved facts say something different about the same subject.",
+        "update": "Other approved facts may be newer or older versions of this one.",
+        "duplicate": "Other approved facts say exactly the same thing.",
+        "mixed": "Other approved facts repeat, update or contradict this one."
+      },
       "compare": "Compare the facts",
       "decision": "See the decision",
       "kept": "A reviewer chose this fact over one that disagreed with it.",

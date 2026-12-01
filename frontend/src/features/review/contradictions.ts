@@ -68,21 +68,19 @@ export function useContradiction(id: string | undefined) {
 /**
  * The pairs of one fact the person can read: the open ones, or the decisions taken on
  * them as they read now (one on wording edited since no longer says how they relate),
- * newest first.
+ * newest first. A page: all of them only when it has no next cursor.
  */
 export function useFactContradictions(itemId: string | undefined, status: ContradictionStatus) {
   return useQuery({
     queryKey: [...contradictionKeys.all, 'fact', itemId ?? '', status] as const,
-    queryFn: async () =>
-      (
-        await unwrap(
-          api.GET('/api/v1/memory/contradictions', {
-            params: {
-              query: { item_id: itemId, status, current_only: status === 'resolved', limit: 5 },
-            },
-          }),
-        )
-      ).items,
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/memory/contradictions', {
+          params: {
+            query: { item_id: itemId, status, current_only: status === 'resolved', limit: 5 },
+          },
+        }),
+      ),
     enabled: Boolean(itemId),
   })
 }

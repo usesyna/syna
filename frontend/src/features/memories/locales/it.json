@@ -147,8 +147,21 @@
     "pending": "È in attesa di revisione: finché qualcuno non lo approva, le risposte non lo usano.",
     "goReview": "Apri la revisione",
     "contradiction": {
-      "open_one": "Un altro fatto approvato dice una cosa diversa sullo stesso argomento.",
-      "open_other": "Altri {{count}} fatti approvati dicono cose diverse sullo stesso argomento.",
+      "open": {
+        "contradict_one": "Un altro fatto approvato dice una cosa diversa sullo stesso argomento.",
+        "contradict_other": "Altri {{count}} fatti approvati dicono cose diverse sullo stesso argomento.",
+        "update_one": "Un altro fatto approvato potrebbe esserne una versione più recente o precedente.",
+        "update_other": "Altri {{count}} fatti approvati potrebbero esserne versioni più recenti o precedenti.",
+        "duplicate_one": "Un altro fatto approvato dice esattamente la stessa cosa.",
+        "duplicate_other": "Altri {{count}} fatti approvati dicono esattamente la stessa cosa.",
+        "mixed_other": "Altri {{count}} fatti approvati ripetono, aggiornano o contraddicono questo."
+      },
+      "some": {
+        "contradict": "Altri fatti approvati dicono cose diverse sullo stesso argomento.",
+        "update": "Altri fatti approvati potrebbero esserne versioni più recenti o precedenti.",
+        "duplicate": "Altri fatti approvati dicono esattamente la stessa cosa.",
+        "mixed": "Altri fatti approvati ripetono, aggiornano o contraddicono questo."
+      },
       "compare": "Confronta i fatti",
       "decision": "Vedi la decisione",
       "kept": "In revisione è stato scelto questo fatto rispetto a un altro in contrasto.",

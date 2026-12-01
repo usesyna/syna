@@ -16,8 +16,9 @@ import { paths } from '@/lib/paths'
 export function FactContradictions({ itemId }: { itemId: string }) {
   const { t, i18n } = useTranslation('memories')
   const workspace = useCurrentWorkspace()
-  const open = useFactContradictions(itemId, 'open').data ?? []
-  const decided = useFactContradictions(itemId, 'resolved').data ?? []
+  const openPage = useFactContradictions(itemId, 'open').data
+  const open = openPage?.items ?? []
+  const decided = useFactContradictions(itemId, 'resolved').data?.items ?? []
   const pair = open[0] ?? decided[0]
   if (!pair) return null
   const base = `${paths.review(workspace.slug)}/contradictions`
@@ -32,7 +33,7 @@ export function FactContradictions({ itemId }: { itemId: string }) {
       <GitCompareArrows aria-hidden />
       <span>
         {open.length
-          ? t('detail.contradiction.open', { count: open.length })
+          ? opened(open, !openPage?.next_cursor, t)
           : outcome(pair, itemId, t, i18n.language)}{' '}
         <Link to={href} className="font-semibold text-secondary-text hover:underline">
           {open.length ? t('detail.contradiction.compare') : t('detail.contradiction.decision')}
@@ -40,6 +41,18 @@ export function FactContradictions({ itemId }: { itemId: string }) {
       </span>
     </p>
   )
+}
+
+/**
+ * The open pairs, said of this fact by how the others relate to it, and how many they
+ * are only when every one was read.
+ */
+function opened(open: Contradiction[], all: boolean, t: TFunction<'memories'>): string {
+  const relations = new Set(open.map((pair) => pair.relation))
+  const relation = relations.size === 1 ? open[0]!.relation : 'mixed'
+  return all
+    ? t(`detail.contradiction.open.${relation}`, { count: open.length })
+    : t(`detail.contradiction.some.${relation}`)
 }
 
 /** The decision, said of this fact. */

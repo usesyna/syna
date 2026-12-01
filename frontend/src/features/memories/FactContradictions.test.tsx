@@ -43,7 +43,7 @@ const pair = {
 
 const requests: string[] = []
 
-function show(open: unknown[], resolved: unknown[]) {
+function show(open: unknown[], resolved: unknown[], more = false) {
   requests.length = 0
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
@@ -55,7 +55,7 @@ function show(open: unknown[], resolved: unknown[]) {
       (pair) => !currentOnly || (pair as { current: boolean }).current,
     )
     requests.push(status)
-    return Response.json({ items, next_cursor: null })
+    return Response.json({ items, next_cursor: status === 'open' && more ? 'next' : null })
   })
   const workspace = { id: 'workspace', slug: 'acme', kind: 'company' } as Workspace
   render(
@@ -115,4 +115,31 @@ it('says nothing of a decision taken on wording edited since', async () => {
   await waitFor(() => expect(requests.sort()).toEqual(['open', 'resolved']))
   await new Promise((resolve) => setTimeout(resolve))
   expect(screen.queryByRole('link')).not.toBeInTheDocument()
+})
+
+it('says how the other fact relates to this one', async () => {
+  await i18n.changeLanguage('en')
+  show([{ ...pair, relation: 'duplicate' }], [])
+  expect(
+    await screen.findByText(/Another approved fact says exactly the same thing\./),
+  ).toBeVisible()
+  expect(screen.queryByText(/something different/)).not.toBeInTheDocument()
+})
+
+it('counts the other facts only when every one was read', async () => {
+  await i18n.changeLanguage('en')
+  const five = Array.from({ length: 5 }, (_, index) => ({ ...pair, id: `pair-${index}` }))
+  show(five, [], true)
+  expect(
+    await screen.findByText(
+      /^Other approved facts say something different about the same subject\./,
+    ),
+  ).toBeVisible()
+  expect(screen.queryByText(/5 other/)).not.toBeInTheDocument()
+  cleanup()
+
+  show([...five.slice(0, 2), { ...pair, id: 'copy', relation: 'duplicate' }], [])
+  expect(
+    await screen.findByText(/3 other approved facts repeat, update or contradict this one\./),
+  ).toBeVisible()
 })
