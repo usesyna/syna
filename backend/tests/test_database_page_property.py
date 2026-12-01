@@ -319,3 +319,50 @@ async def test_links_hidden_from_an_editor_do_not_count_against_its_choice(world
     assert stored == [handbook["id"], *hidden]
     # What one chooses is still at most 100 pages.
     assert await write(owner, row, {key: stored}) == 422
+
+
+async def test_an_export_imports_back_to_the_same_pages(world: World) -> None:
+    owner = world.owner
+    source = await create_database(owner, world.general, "Tasks", level_rank=0)
+    target = await create_database(owner, world.general, "Copy", level_rank=0)
+    key = (await add_property(owner, source, "Docs", "page"))["id"]
+    copied_key = (await add_property(owner, target, "Docs", "page"))["id"]
+    plan = await page(owner, world.general, "Plan, Q1", level_rank=0)
+    older = await page(owner, world.general, "Brief", level_rank=0)
+    newer = await page(owner, world.general, "Brief", level_rank=0)
+    handbook = await page(owner, world.general, "Handbook", level_rank=0)
+    linked = {
+        "Comma": [plan["id"]],
+        "Newer": [newer["id"]],
+        "Plain": [older["id"], handbook["id"]],
+    }
+    for title, ids in linked.items():
+        await update_row(owner, await create_row(owner, source, title), {key: ids})
+
+    exported = (await owner.client.get(f"/databases/{source['id']}/export")).text
+    records = list(csv.reader(io.StringIO(exported)))
+    docs = records[0].index("Docs")
+    cells = {record[0]: record[docs] for record in records[1:]}
+    assert cells["Comma"] == plan["id"]
+    assert cells["Newer"] == newer["id"]
+    assert cells["Plain"] == "Brief, Handbook"
+
+    done = await owner.client.post(
+        f"/databases/{target['id']}/import", json={"csv": exported, "dry_run": False}
+    )
+    assert done.status_code == 200, done.text
+    result = await run_query(owner, target)
+    imported = {
+        row["title"]: [item["id"] for item in row["values"][copied_key]] for row in result["rows"]
+    }
+    assert imported == linked
+
+    # An id that is not a readable page of the project is not taken.
+    secret = await page(owner, world.general, "Board minutes", level_rank=20)
+    body = f"Name,Docs\nHidden,{secret['id']}\n"
+    preview = await world.editor.client.post(
+        f"/databases/{target['id']}/import", json={"csv": body, "dry_run": True}
+    )
+    assert preview.status_code == 200, preview.text
+    column = next(item for item in preview.json()["columns"] if item["name"] == "Docs")
+    assert column["invalid"] == 1

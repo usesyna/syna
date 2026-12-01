@@ -110,6 +110,11 @@ async def rows_csv(
         if any(prop.type is T.PERSON for prop in props)
         else None
     )
+    linkable = (
+        await _page_lookup(session, principal, found.page.project_id)
+        if any(prop.type is T.PAGE for prop in props)
+        else None
+    )
     for row in loaded:
         cells = []
         for prop in props:
@@ -117,6 +122,9 @@ async def rows_csv(
             if prop.type is T.PERSON and members is not None:
                 ids = fitting_value(row, prop) or []
                 cell = _person_cell(prop, cell, ids, members)
+            elif prop.type is T.PAGE and linkable is not None:
+                shown = await computer.linked_pages(fitting_value(row, prop), row.project_id)
+                cell = _page_cell(prop, cell, [str(page.id) for page in shown], linkable)
             cells.append(_inert(cell))
         writer.writerow(cells)
     return output.getvalue(), len(loaded)
@@ -135,6 +143,15 @@ def _person_cell(prop: Property, label: str, ids: list[str], members: MemberLook
     while len(ids) > 1 and separator.join(ids) in members.by_name:
         separator += " "
     return separator.join(ids)
+
+
+def _page_cell(
+    prop: Property, label: str, ids: list[str], lookup: Callable[[str], str | None]
+) -> str:
+    """Keep the titles when importing the exported cell links the same pages; else the ids
+    (a title with a comma, or one another page of the project has too)."""
+    parsed, valid = parse_text(prop, _inert(label), lookup)
+    return label if valid and parsed == ids else ", ".join(ids)
 
 
 @dataclass
@@ -235,7 +252,8 @@ async def _relation_lookup(
 async def _page_lookup(
     session: AsyncSession, principal: Principal, project_id: uuid.UUID
 ) -> Callable[[str], str | None]:
-    """Standalone pages of the project the caller reads, by title (the oldest of a name)."""
+    """Standalone pages of the project the caller reads, by id or by title (the oldest of a
+    name): an export writes the ids of the pages a title does not name alone."""
     reader = Reader(principal)
     targets = await session.execute(
         select(Page.id, Page.title)
@@ -247,8 +265,9 @@ async def _page_lookup(
         )
         .order_by(Page.created_at, Page.id)
     )
-    lookup: dict[str, str] = {}
-    for target in targets:
+    found = targets.all()
+    lookup = {str(target.id): str(target.id) for target in found}
+    for target in found:
         lookup.setdefault(target.title.casefold(), str(target.id))
     return lambda label: lookup.get(label.casefold())
 
