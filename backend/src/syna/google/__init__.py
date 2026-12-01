@@ -27,8 +27,10 @@ Connecting (``syna.google.accounts``)
    of the same Google account (``subject``), and a person reconnecting with fewer
    permissions keeps the grant they had. A revocation Google does not confirm (a timeout,
    an outage, any answer but success or ``invalid_token``) is kept encrypted in
-   ``google_revocations`` and tried again every 15 minutes for 30 days
-   (``google.retry_revocations``); connecting the same Google account again cancels it.
+   ``google_revocations`` and tried again (``google.retry_revocations``) after 15
+   minutes, then twice as long after each failure, up to once a day, until Google confirms
+   or answers ``invalid_token``; after 30 days the audit log says so once, and the retries
+   go on. Connecting the same Google account again cancels it.
    Connecting, disconnecting and deactivating lock the person's account, which a call
    share-locks while it creates its meeting.
 

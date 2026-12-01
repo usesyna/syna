@@ -281,6 +281,22 @@ async def connect(actor: Actor, google: FakeGoogle, **consent: Any) -> dict[str,
     return query
 
 
+async def make_due(db: AsyncSession) -> None:
+    """Bring the next attempt of every pending revocation to now."""
+    await db.execute(
+        update(GoogleRevocation)
+        .where(GoogleRevocation.revoked_at.is_(None))
+        .values(next_attempt_at=func.now() - timedelta(seconds=1))
+    )
+    await db.commit()
+
+
+async def retry_due(db: AsyncSession) -> int:
+    """The periodic task, once the pending revocations are due."""
+    await make_due(db)
+    return await accounts.retry_revocations(db)
+
+
 async def account_of(actor: Actor) -> dict:
     response = await actor.client.get("/google/account")
     assert response.status_code == 200, response.text
@@ -560,11 +576,12 @@ async def test_a_revocation_google_does_not_confirm_is_tried_again(
     assert pending.refresh_token != refresh
     assert crypto.decrypt(pending.refresh_token) == refresh
     assert refresh in google.refresh_tokens
-    # Still down: kept for later.
-    assert await accounts.retry_revocations(db) == 1
+    # Still down: kept for later, and not tried again before then.
+    assert await retry_due(db) == 1
     assert refresh in google.refresh_tokens
+    assert await accounts.retry_revocations(db) == 0
     google.revoke_answer = None
-    assert await accounts.retry_revocations(db) == 1
+    assert await retry_due(db) == 1
     assert google.refresh_tokens == {}
     db.expire_all()
     [done] = (await db.scalars(select(GoogleRevocation))).all()
@@ -572,22 +589,63 @@ async def test_a_revocation_google_does_not_confirm_is_tried_again(
     [retried] = await api.audit(world.owner, action="google_account.revoke")
     assert retried["metadata"] == {"revocation": "revoked", "attempts": 3}
     # Nothing is left to try.
-    assert await accounts.retry_revocations(db) == 0
+    assert await retry_due(db) == 0
 
 
-async def test_a_revocation_never_confirmed_is_given_up_after_a_while(
+async def test_retries_wait_longer_after_each_failure(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    await connect(world.editor, google)
+    google.revoke_answer = Response(503)
+    await world.editor.client.delete("/google/account")
+    waits = []
+    for _ in range(9):
+        await retry_due(db)
+        row = await db.scalar(select(GoogleRevocation).execution_options(populate_existing=True))
+        assert row is not None
+        waits.append(round((row.next_attempt_at - row.created_at) / accounts.RETRY_EVERY))
+        await db.rollback()
+    # In quarters of an hour: doubling from the second attempt, then once a day.
+    assert waits == [2, 4, 8, 16, 32, 64, 96, 96, 96]
+
+
+async def test_a_revocation_never_confirmed_is_kept_and_reported(
+    api: Api, db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    await connect(world.editor, google)
+    [refresh] = google.refresh_tokens
+    google.revoke_answer = Response(503)
+    await world.editor.client.delete("/google/account")
+    await db.execute(
+        update(GoogleRevocation).values(
+            created_at=func.now() - accounts.REVOCATION_OVERDUE_AFTER - timedelta(minutes=1)
+        )
+    )
+    await db.commit()
+    await retry_due(db)
+    await retry_due(db)
+    # Still kept with its token, and the audit log says so once.
+    pending = await db.scalar(select(GoogleRevocation))
+    assert pending is not None
+    assert crypto.decrypt(pending.refresh_token) == refresh
+    [event] = await api.audit(world.owner, action="google_account.revoke")
+    assert (event["outcome"], event["metadata"]["revocation"]) == ("failure", "overdue")
+    await db.rollback()
+    # Google comes back: the grant ends after all.
+    google.revoke_answer = None
+    assert await retry_due(db) == 1
+    assert google.refresh_tokens == {}
+
+
+async def test_a_revocation_whose_token_cannot_be_read_is_given_up(
     api: Api, db: AsyncSession, world: World, google: FakeGoogle
 ) -> None:
     await connect(world.editor, google)
     google.revoke_answer = Response(503)
     await world.editor.client.delete("/google/account")
-    await db.execute(
-        update(GoogleRevocation).values(
-            created_at=func.now() - accounts.REVOCATION_RETRY_FOR - timedelta(minutes=1)
-        )
-    )
+    await db.execute(update(GoogleRevocation).values(refresh_token="not-a-ciphertext"))
     await db.commit()
-    await accounts.retry_revocations(db)
+    assert await retry_due(db) == 1
     assert await db.scalar(select(GoogleRevocation)) is None
     [event] = await api.audit(world.owner, action="google_account.revoke")
     assert (event["outcome"], event["metadata"]["revocation"]) == ("failure", "abandoned")
@@ -664,7 +722,7 @@ async def test_connecting_again_cancels_a_revocation_still_pending(
     google.revoke_answer = None
     await connect(world.editor, google)
     assert await db.scalar(select(GoogleRevocation)) is None
-    assert await accounts.retry_revocations(db) == 0
+    assert await retry_due(db) == 0
     assert google.revoked == []
     assert (await start(world.editor, channel)).status_code == 201
 
@@ -686,7 +744,7 @@ async def test_a_grant_of_another_cloud_project_is_revoked_apart(
     # Consenting in the new project leaves the grant of the old one to be revoked.
     [pending] = (await db.scalars(select(GoogleRevocation))).all()
     assert (pending.project, pending.subject) == ("111", "google-subject-1")
-    assert await accounts.retry_revocations(db) == 1
+    assert await retry_due(db) == 1
     assert old not in google.refresh_tokens
     assert new in google.refresh_tokens
     assert (await start(world.editor, channel)).status_code == 201
@@ -725,7 +783,7 @@ async def test_a_connection_under_way_when_its_google_account_is_revoked_keeps_n
     try:
         await asyncio.wait_for(arrived.wait(), 5)
         # The earlier grant is revoked now, and with it the token being issued.
-        assert await accounts.retry_revocations(db) == 1
+        assert await retry_due(db) == 1
     finally:
         release.set()
     assert (await finishing)[1] == {"google_error": "google.refused"}
@@ -743,7 +801,7 @@ async def test_a_retry_waits_for_the_google_account_before_its_revocation(
     await world.editor.client.delete("/google/account")
     google.revoke_answer = None
     [owner] = (await db.execute(select(GoogleRevocation.project, GoogleRevocation.subject))).all()
-    await db.rollback()
+    await make_due(db)
     async with SessionLocal() as connecting, SessionLocal() as worker:
         # A connection of the same Google account holds it, about to cancel the revocation.
         await accounts._lock_subject(connecting, *owner)

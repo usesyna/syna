@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -63,7 +63,8 @@ class GoogleRevocation(Base):
     Google ends every token of a person for the project when one is revoked, so a grant is
     revoked only while no person in Syna keeps one of the same Google account and project.
     Until Google confirms, the row keeps the refresh token, encrypted, and a periodic task
-    tries again; once confirmed, ``revoked_at`` is set and the token cleared, which tells a
+    tries again, less often after each failure and without ever giving up a token it can
+    still read; once confirmed, ``revoked_at`` is set and the token cleared, which tells a
     connection of the same Google account that was under way that its new token ended too.
     """
 
@@ -77,3 +78,9 @@ class GoogleRevocation(Base):
     refresh_token: Mapped[str | None] = mapped_column(Text)
     attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When to try again; the delay doubles after each failure, up to a day.
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    # When the audit log said Google had not confirmed for a long time.
+    overdue_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

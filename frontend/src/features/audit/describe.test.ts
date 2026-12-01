@@ -59,7 +59,12 @@ describe('describeEvent', () => {
     expect(
       sentence(event('google_account.revoke', { revocation: 'abandoned' }, { outcome: 'failure' })),
     ).toBe(
-      'Google never confirmed the access of a disconnected Google account ended: Syna stopped asking',
+      'The access of a disconnected Google account could not be ended: Syna can no longer read it',
+    )
+    expect(
+      sentence(event('google_account.revoke', { revocation: 'overdue' }, { outcome: 'failure' })),
+    ).toBe(
+      "Google hasn't confirmed for 30 days that the access of a disconnected Google account ended: Syna keeps asking",
     )
   })
 

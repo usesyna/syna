@@ -156,7 +156,12 @@ export function describeEvent(
     }
     // A revocation tried again after Google did not confirm it at first.
     case 'google_account.revoke':
-      if (failed) return t('events.googleRevokeAbandoned')
+      if (failed) {
+        // Overdue: still tried, after a long time. Abandoned: the stored token is unreadable.
+        return meta.revocation === 'overdue'
+          ? t('events.googleRevokeOverdue')
+          : t('events.googleRevokeAbandoned')
+      }
       return meta.revocation === 'shared'
         ? t('events.googleRevokeShared')
         : t('events.googleRevoked')

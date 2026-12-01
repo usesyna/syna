@@ -305,12 +305,20 @@ def connector_credentials(account: GoogleAccount) -> tuple[dict[str, Any], dict[
 # What became of a grant given up: ``revoked`` (Google confirmed it), ``pending`` (tried
 # again until Google confirms), ``shared`` (someone in Syna still keeps a grant of the same
 # Google account, which revoking would end too) or ``abandoned`` (the stored token cannot be
-# read, or Google never confirmed in time).
+# read, so nothing can revoke it).
 Revocation = str
-# How long a grant Google never confirmed revoking is tried again.
-REVOCATION_RETRY_FOR = timedelta(days=30)
+# A revocation Google does not confirm is tried again after this, then twice as long after
+# each failure, up to once a day, until Google confirms or answers that the token is over.
+RETRY_EVERY = timedelta(minutes=15)
+RETRY_AT_MOST_EVERY = timedelta(days=1)
+# After this long without a confirmation the audit log says so, once; the retries go on.
+REVOCATION_OVERDUE_AFTER = timedelta(days=30)
 # How long a confirmed revocation is remembered, for the connections under way at the time.
 REVOCATION_KEPT_FOR = timedelta(days=1)
+
+
+def _next_attempt(attempts: int) -> datetime:
+    return datetime.now(UTC) + min(RETRY_EVERY * 2 ** min(attempts - 1, 10), RETRY_AT_MOST_EVERY)
 
 
 def _decrypted(token: str) -> str | None:
@@ -370,6 +378,7 @@ async def release(
             refresh_token=None if revoked else crypto.encrypt(refresh_token),
             attempts=1,
             revoked_at=func.clock_timestamp() if revoked else None,
+            next_attempt_at=_next_attempt(1),
         )
     )
     await session.flush()
@@ -423,8 +432,9 @@ events.subscribe(_on_deactivate, actions=["user.deactivate"])
 
 
 async def retry_revocations(session: AsyncSession, *, limit: int = 100) -> int:
-    """Try again the revocations Google has not confirmed, one transaction each, and forget
-    the confirmed ones once no connection can still be under way. How many were tried."""
+    """Try again the revocations Google has not confirmed that are due, one transaction
+    each, and forget the confirmed ones once no connection can still be under way. How many
+    were tried."""
     await session.execute(
         delete(GoogleRevocation).where(
             GoogleRevocation.revoked_at < func.now() - REVOCATION_KEPT_FOR
@@ -434,8 +444,11 @@ async def retry_revocations(session: AsyncSession, *, limit: int = 100) -> int:
     pending = list(
         await session.scalars(
             select(GoogleRevocation.id)
-            .where(GoogleRevocation.revoked_at.is_(None))
-            .order_by(GoogleRevocation.created_at)
+            .where(
+                GoogleRevocation.revoked_at.is_(None),
+                GoogleRevocation.next_attempt_at <= func.now(),
+            )
+            .order_by(GoogleRevocation.next_attempt_at)
             .limit(limit)
         )
     )
@@ -474,8 +487,19 @@ async def _retry(session: AsyncSession, revocation_id: uuid.UUID) -> None:
         )
         return
     token = _decrypted(row.refresh_token or "")
+    if token is None:
+        # Unreadable with the key of the server: nothing can revoke it any more.
+        await session.delete(row)
+        await events.emit(
+            session,
+            "google_account.revoke",
+            outcome="failure",
+            metadata={"revocation": "abandoned", "attempts": row.attempts},
+            **audit,
+        )
+        return
     row.attempts += 1
-    if token is not None and await oauth.revoke(token):
+    if await oauth.revoke(token):
         row.refresh_token = None
         row.revoked_at = func.clock_timestamp()
         await events.emit(
@@ -484,12 +508,15 @@ async def _retry(session: AsyncSession, revocation_id: uuid.UUID) -> None:
             metadata={"revocation": "revoked", "attempts": row.attempts},
             **audit,
         )
-    elif row.created_at < datetime.now(UTC) - REVOCATION_RETRY_FOR or token is None:
-        await session.delete(row)
+        return
+    # Kept with its token for as long as it takes: forgetting it would leave the grant on.
+    row.next_attempt_at = _next_attempt(row.attempts)
+    if row.overdue_at is None and row.created_at < datetime.now(UTC) - REVOCATION_OVERDUE_AFTER:
+        row.overdue_at = func.clock_timestamp()
         await events.emit(
             session,
             "google_account.revoke",
             outcome="failure",
-            metadata={"revocation": "abandoned", "attempts": row.attempts},
+            metadata={"revocation": "overdue", "attempts": row.attempts},
             **audit,
         )
