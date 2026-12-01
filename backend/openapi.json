@@ -195,6 +195,11 @@
             "title": "Id",
             "type": "string"
           },
+          "owner_ambiguous": {
+            "description": "Whether several members have that name.",
+            "title": "Owner Ambiguous",
+            "type": "boolean"
+          },
           "owner_name": {
             "anyOf": [
               {
@@ -240,6 +245,7 @@
           "text",
           "owner_name",
           "user_id",
+          "owner_ambiguous",
           "done",
           "row",
           "created"

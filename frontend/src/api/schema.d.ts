@@ -10103,6 +10103,11 @@ export interface components {
        */
       id: string
       /**
+       * Owner Ambiguous
+       * @description Whether several members have that name.
+       */
+      owner_ambiguous: boolean
+      /**
        * Owner Name
        * @description Who the meeting gave it to, as it was written.
        */
