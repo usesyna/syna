@@ -1722,6 +1722,55 @@ async def receive_webhook(
     return Received(DeliveryStatus.PENDING, stored, result.response)
 
 
+async def queue_events(
+    session: AsyncSession,
+    connection: Connection,
+    events: list[ItemEvent],
+    *,
+    delivery_id: str | None,
+) -> uuid.UUID | None:
+    """Queue items Syna received for a connection by itself (mail sent to a capture
+    address), as a delivery the worker applies like a webhook's. The caller commits.
+
+    None when a delivery with the same identifier was received before: it is dropped.
+    """
+    stored = await session.scalar(
+        insert(WebhookDelivery)
+        .values(
+            connection_id=connection.id,
+            delivery_id=delivery_id[:255] if delivery_id else None,
+            **_delivery_values(WebhookResult(events=events)),
+        )
+        .on_conflict_do_nothing()
+        .returning(WebhookDelivery.id)
+    )
+    if stored is not None and events:
+        await jobs.enqueue(
+            session,
+            "connections.apply_delivery",
+            delivery_id=stored,
+            idempotency_key=f"connection-delivery:{stored}",
+        )
+    return stored
+
+
+async def record_refusal(session: AsyncSession, connection: Connection, sentence: Sentence) -> None:
+    """Show why something Syna received for a connection by itself was refused, among its
+    deliveries, a few times an hour at most."""
+    if await _recent_rejections(session, connection.id) < REJECTED_DELIVERIES_PER_HOUR:
+        session.add(
+            WebhookDelivery(
+                connection_id=connection.id,
+                reach=[],
+                status=DeliveryStatus.REJECTED,
+                message=sentence.text,
+                message_code=sentence.code,
+                message_params=dict(sentence.params),
+            )
+        )
+        await session.flush()
+
+
 def _receipt_keys(delivery_id: str | None, replay_key: str | None) -> list[Any]:
     """What tells a delivery received before: its identifier, or its replay key, also where
     a receipt kept before replay keys recorded that key as its identifier."""
