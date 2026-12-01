@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
@@ -75,31 +76,39 @@ class HomeFeed(BaseModel):
 
 @router.get("/me/home/briefing/summary", responses=responses(422))
 async def get_briefing_summary(
-    principal: PrincipalDep, session: SessionDep, day: date, language: briefing.Language = "en"
+    principal: PrincipalDep,
+    session: SessionDep,
+    time_zone: str = "UTC",
+    language: briefing.Language = "en",
 ) -> briefing.BriefingSummaryOut:
     """Today's summary of the briefing if a model wrote it, otherwise whether one can.
 
-    `day` is the reader's today. Never calls a model. Each sentence is shown only while
-    the caller can read every item it cites. `off` when the caller turned the briefing off."""
-    briefing.check_day(day)
+    Today and what is due are read in `time_zone`, the reader's. Never calls a model. Each
+    sentence is shown only while the caller can read every item it cites. `off` when the
+    caller turned the briefing off."""
+    day, zone = briefing.today_in(time_zone)
     if not await _briefing_on(session, principal):
         return briefing.BriefingSummaryOut(state="off")
-    items = await _briefing_items(session, principal, day)
+    items = await _briefing_items(session, principal, day, zone)
     return await briefing.read(session, principal, items, day, language)
 
 
 @router.post("/me/home/briefing/summary", responses=responses(422))
 async def write_briefing_summary(
-    principal: PrincipalDep, session: SessionDep, day: date, language: briefing.Language = "en"
+    principal: PrincipalDep,
+    session: SessionDep,
+    time_zone: str = "UTC",
+    language: briefing.Language = "en",
 ) -> briefing.BriefingSummaryOut:
     """Write today's summary of the briefing, once a day per language: a later call reads
-    the one already written. `failed` when no model answered with a usable sentence; nothing
-    is kept then. `off`, without calling a model, when the caller turned the briefing off."""
-    briefing.check_day(day)
+    the one already written. Today and what is due are read in `time_zone`, the reader's.
+    `failed` when no model answered with a usable sentence; nothing is kept then. `off`,
+    without calling a model, when the caller turned the briefing off."""
+    day, zone = briefing.today_in(time_zone)
     if not await _briefing_on(session, principal):
         return briefing.BriefingSummaryOut(state="off")
     return await briefing.write(
-        session, principal, lambda: _briefing_items(session, principal, day), day, language
+        session, principal, lambda: _briefing_items(session, principal, day, zone), day, language
     )
 
 
@@ -107,12 +116,12 @@ async def _briefing_on(session: AsyncSession, principal: Principal) -> bool:
     return (await preferences.get_preferences(session, principal.user_id)).briefing_enabled
 
 
-async def _briefing_items(session: AsyncSession, principal: Principal, day: date):
+async def _briefing_items(session: AsyncSession, principal: Principal, day: date, zone: ZoneInfo):
     chosen = await preferences.get_preferences(session, principal.user_id)
     if not chosen.briefing_enabled:
         return []
     feed = await home_feed(session, principal)
-    return briefing.candidates(feed, day, chosen.briefing_hidden_projects)
+    return briefing.candidates(feed, day, zone, chosen.briefing_hidden_projects)
 
 
 @router.get("/me/home")

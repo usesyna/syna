@@ -3,7 +3,8 @@
 import asyncio
 import json
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import func, select, update
@@ -21,13 +22,9 @@ from .test_favourites import page
 from .test_llm import set_ceiling
 from .test_memory_api import extracted, imported, queue_reviews
 
-TODAY = datetime.now(UTC).date().isoformat()
-
 
 async def summary(actor: Actor, method: str = "GET", **params) -> dict:
-    response = await actor.client.request(
-        method, "/me/home/briefing/summary", params={"day": TODAY, **params}
-    )
+    response = await actor.client.request(method, "/me/home/briefing/summary", params=params)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -247,14 +244,34 @@ async def test_a_briefing_turned_off_calls_no_model(world: World, model: FakeCha
     assert (await summary(world.owner, "POST"))["state"] == "ready"
 
 
-async def test_hidden_projects_stay_out_and_the_day_is_today(world: World, model: FakeChat) -> None:
+async def test_hidden_projects_stay_out(world: World, model: FakeChat) -> None:
     await page(world.admin, world.general, "Launch plan", level_rank=0)
     await settle(world.owner, briefing_hidden_projects=[world.general])
     settings = (await world.owner.client.get("/notifications/settings")).json()
     assert settings["briefing_hidden_projects"] == [world.general]
     assert await summary(world.owner, "POST") == {"state": "empty", "sentences": []}
     assert model.requests == []
-    far = (datetime.now(UTC).date() + timedelta(days=3)).isoformat()
-    response = await world.owner.client.get("/me/home/briefing/summary", params={"day": far})
+
+
+async def test_what_is_due_is_read_on_the_readers_calendar(world: World, model: FakeChat) -> None:
+    table = await create_database(world.owner, world.general)
+    person = await add_property(world.owner, table, "Owner", "person")
+    due = await add_property(world.owner, table, "Due", "date")
+    zone = ZoneInfo("Pacific/Pago_Pago")  # UTC-11 all year
+    today = datetime.now(zone).date()
+    # Late tonight there is already tomorrow in UTC.
+    late = datetime.combine(today, time(23, 30), tzinfo=zone).astimezone(UTC)
+    await create_row(
+        world.owner,
+        table,
+        "Call the bank",
+        values={person["id"]: [str(world.editor.id)], due["id"]: late.isoformat()},
+    )
+    await summary(world.editor, "POST", time_zone="Pacific/Pago_Pago")
+    prompt = json.loads(model.requests[0]["messages"][-1]["content"])
+    assert {"number": 1, "type": "due today", "title": "Call the bank"} in prompt["items"]
+    response = await world.editor.client.get(
+        "/me/home/briefing/summary", params={"time_zone": "Mars/Olympus"}
+    )
     assert response.status_code == 422
-    assert response.json()["code"] == "briefing.day_out_of_range"
+    assert response.json()["code"] == "briefing.time_zone"

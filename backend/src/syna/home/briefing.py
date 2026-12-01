@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import status
 from pydantic import BaseModel, Field
@@ -128,25 +129,38 @@ class _Plan:
     limited: bool = False
 
 
-def check_day(day: date) -> None:
-    """The person's today, which is never more than a day from the server's."""
-    if abs(day - datetime.now(UTC).date()) > timedelta(days=1):
+def today_in(time_zone: str) -> tuple[date, ZoneInfo]:
+    """The reader's today, from their time zone: never a day the caller picks."""
+    try:
+        zone = ZoneInfo(time_zone)
+    except (ValueError, ZoneInfoNotFoundError):
         raise ApiError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "briefing.day_out_of_range",
-            "The day must be today in the reader's time zone",
-        )
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "briefing.time_zone", "Unknown time zone"
+        ) from None
+    return datetime.now(zone).date(), zone
 
 
-def candidates(feed: "HomeFeed", day: date, hidden: list[uuid.UUID]) -> list[_Item]:
+def _due_day(due: str, zone: ZoneInfo) -> date | None:
+    """A calendar date as it is; a date and time on the reader's calendar."""
+    try:
+        if len(due) == 10:
+            return date.fromisoformat(due)
+        moment = datetime.fromisoformat(due)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.astimezone(zone).date()
+
+
+def candidates(feed: "HomeFeed", day: date, zone: ZoneInfo, hidden: list[uuid.UUID]) -> list[_Item]:
     """What the summary may speak of, in the order of the briefing."""
     skip = set(hidden)
-    today = day.isoformat()
     items: list[_Item] = []
     for row in feed.assigned:
-        due = (row.due or "")[:10]
-        if due and due <= today and row.project_id not in skip:
-            kind = "overdue" if due < today else "due today"
+        due = _due_day(row.due, zone) if row.due else None
+        if due and due <= day and row.project_id not in skip:
+            kind = "overdue" if due < day else "due today"
             items.append(_Item("task", row.id, row.workspace_id, kind))
     tasks = {item.id for item in items}
     for page in feed.changes:
