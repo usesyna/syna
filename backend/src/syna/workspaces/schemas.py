@@ -72,7 +72,7 @@ class WorkspaceOut(BaseModel):
         description="Who may invite guests and add them to channels (the workspace setting "
         "`guests`), so that the conversation screens offer it only to them. Null for a guest."
     )
-    calls: Literal["off", "rooms", "personal", "both"] = Field(
+    calls: Literal["off", "rooms", "personal", "both", "google_meet"] = Field(
         default="off",
         description="How calls are started in conversations (the workspace setting `calls`), "
         "so that the conversation screens offer them, guests included.",

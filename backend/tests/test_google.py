@@ -1,4 +1,4 @@
-"""Google accounts of people, against Google faked inside the tests."""
+"""Google accounts of people and Google Meet calls, against Google faked inside the tests."""
 
 import base64
 import hashlib
@@ -19,8 +19,10 @@ from syna import crypto
 from syna.config import get_settings
 from syna.google import accounts, meet, oauth
 from syna.google.models import GoogleAccount
+from syna.messaging import calls
 
 from .conftest import Actor, Api, World
+from .messaging import create_channel
 
 CLIENT_ID = "syna-test.apps.googleusercontent.com"
 CLIENT_SECRET = "google-client-secret"
@@ -155,6 +157,12 @@ def google(monkeypatch: pytest.MonkeyPatch) -> FakeGoogle:
     return fake
 
 
+@pytest.fixture(autouse=True)
+def _fresh_limits() -> None:
+    calls.by_person.clear()
+    calls.by_conversation.clear()
+
+
 def landing(response: Response) -> tuple[str, dict[str, str]]:
     assert response.status_code == 302, response.text
     parts = urlsplit(response.headers["location"])
@@ -194,6 +202,11 @@ async def test_without_a_client_google_is_not_offered(world: World) -> None:
     path, query = landing(await world.editor.client.get("/google/connect"))
     assert (path, query) == ("/settings/you/profile", {"google_error": "google.not_configured"})
     assert (await account_of(world.editor))["connected"] is False
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"calls": "google_meet"}
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == "settings.google_not_configured"
 
 
 # --- Connecting -----------------------------------------------------------------------
@@ -370,3 +383,108 @@ async def test_the_grant_fits_the_oauth_sign_in_of_the_google_connectors(
     assert (parsed.auth, parsed.client_id) == ("oauth", CLIENT_ID)
     assert secret.refresh_token is not None
     assert secret.refresh_token.get_secret_value() in google.refresh_tokens
+
+
+# --- Google Meet calls ----------------------------------------------------------------
+
+
+async def meet_calls(world: World) -> dict:
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"calls": "google_meet"}
+    )
+    assert response.status_code == 200, response.text
+    return await create_channel(world.editor, world.general, "launch-plan")
+
+
+async def start(actor: Actor, channel: dict) -> Response:
+    return await actor.client.post(f"/conversations/{channel['id']}/calls", json={})
+
+
+async def test_a_call_creates_a_google_meet_meeting(
+    api: Api, world: World, google: FakeGoogle
+) -> None:
+    channel = await meet_calls(world)
+    workspace = (await world.editor.client.get(f"/workspaces/{world.acme}")).json()
+    assert workspace["calls"] == "google_meet"
+    await connect(world.editor, google)
+    response = await start(world.editor, channel)
+    assert response.status_code == 201, response.text
+    message = response.json()
+    assert message["call"] == {"url": MEET_LINK, "host": "meet.google.com"}
+    assert message["body"] == "started a call"
+    # Nothing about the conversation goes to Google.
+    [space] = google.spaces
+    assert space["body"] == "{}"
+    [event] = await api.audit(world.owner, world.acme, action="conversation.start_call")
+    assert event["metadata"] == {"host": "meet.google.com"}
+
+
+async def test_without_google_a_call_uses_the_own_link_or_asks(
+    world: World, google: FakeGoogle
+) -> None:
+    channel = await meet_calls(world)
+    refused = await start(world.editor, channel)
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "call.google_required"
+    await world.editor.client.put("/auth/me/meeting-link", json={"url": "https://zoom.us/j/9"})
+    response = await start(world.editor, channel)
+    assert response.status_code == 201, response.text
+    assert response.json()["call"]["url"] == "https://zoom.us/j/9"
+    assert google.spaces == []
+
+
+async def test_a_revoked_grant_asks_to_connect_again(world: World, google: FakeGoogle) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    google.refresh_tokens.clear()
+    response = await start(world.editor, channel)
+    assert response.status_code == 409
+    assert response.json()["code"] == "call.google_reconnect"
+
+
+async def test_a_google_failure_posts_no_call(world: World, google: FakeGoogle) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    google.meet_status = 503
+    response = await start(world.editor, channel)
+    assert response.status_code == 502
+    assert response.json()["code"] == "call.google_failed"
+    history = await world.editor.client.get(f"/conversations/{channel['id']}/messages")
+    assert all(item.get("call") is None for item in history.json()["items"])
+
+
+async def test_a_rate_limited_call_creates_no_meeting(world: World, google: FakeGoogle) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    for _ in range(calls.by_person.limit):
+        assert (await start(world.editor, channel)).status_code == 201
+    created = len(google.spaces)
+    refused = await start(world.editor, channel)
+    assert refused.status_code == 429
+    assert len(google.spaces) == created
+
+
+async def test_meet_calls_stop_when_the_instance_loses_its_client(
+    world: World, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    monkeypatch.setattr(get_settings(), "google_client_id", None)
+    response = await start(world.editor, channel)
+    assert response.status_code == 409
+    assert response.json()["code"] == "call.google_required"
+    assert google.spaces == []
+    # Other settings of the workspace can still be changed.
+    other = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"call_link_hosts": ["zoom.us"]}
+    )
+    assert other.status_code == 200, other.text
+
+
+async def test_only_a_google_meet_link_is_posted(world: World, google: FakeGoogle) -> None:
+    channel = await meet_calls(world)
+    await connect(world.editor, google)
+    google.meeting_uri = "https://evil.example/join"
+    response = await start(world.editor, channel)
+    assert response.status_code == 502
+    assert response.json()["code"] == "call.google_failed"

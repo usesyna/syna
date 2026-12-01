@@ -48,6 +48,7 @@ STATUS_DESCRIPTIONS = {
     413: "The content is too large.",
     422: "The request is not valid.",
     429: "Too many attempts: retry after `params.retry_after` seconds.",
+    502: "A service Syna relies on refused or did not answer.",
     503: "A concurrent change is in progress. Retry after the `Retry-After` delay.",
 }
 

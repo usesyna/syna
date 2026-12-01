@@ -126,13 +126,15 @@ class WorkspaceSettings(BaseModel):
         ),
     )
 
-    calls: Literal["off", "rooms", "personal", "both"] = Field(
+    calls: Literal["off", "rooms", "personal", "both", "google_meet"] = Field(
         default="off",
         description=(
             "Calls in conversations, held by the service the company already uses "
             "(``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of "
             "`call_link_template`; `personal`, the meeting link each person saved; `both`, the "
-            "person's own link when they saved one, a fresh room otherwise."
+            "person's own link when they saved one, a fresh room otherwise; `google_meet`, a "
+            "new Google Meet meeting of the person's connected Google account, or their own "
+            "link (only where the instance has Google sign-in)."
         ),
     )
     call_link_template: str | None = Field(
@@ -186,7 +188,7 @@ class WorkspaceRules(BaseModel):
     notification_text_limit: Literal["summary", "full"]
     external_processing_max_rank: int | None
     index_direct_messages: bool
-    calls: Literal["off", "rooms", "personal", "both"]
+    calls: Literal["off", "rooms", "personal", "both", "google_meet"]
     custom_emoji: Literal["everyone", "admins"]
     public_links: Literal["off", "admins", "editors"]
     guests: Literal["off", "admins", "managers"]
@@ -232,6 +234,8 @@ def widens(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:
         return True
     if "call_link_template" in fields and patch.call_link_template != current.call_link_template:
         return True
+    if "calls" in fields and patch.calls == "google_meet" and current.calls != "google_meet":
+        return True
     if "public_links_show_workspace" in fields:
         return patch.public_links_show_workspace and not current.public_links_show_workspace
     return False
@@ -265,6 +269,8 @@ async def update_settings(
     from syna.messaging import calls
 
     calls.check_settings(updated)
+    if "calls" in changes:
+        calls.check_google(updated)
     workspace.settings = updated.model_dump()
     await session.flush()
     await events.emit(

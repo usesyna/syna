@@ -9,7 +9,10 @@ how that link comes to exist:
 * ``personal``: the meeting link the person saved with their account (a Zoom personal
   room, a Google Meet link they keep), checked against ``call_link_hosts`` when the
   workspace lists hosts;
-* ``both``: the person's own link when they saved one, a fresh room otherwise.
+* ``both``: the person's own link when they saved one, a fresh room otherwise;
+* ``google_meet``: a new Google Meet meeting of the person's connected Google account
+  (``syna.google``), or their own link when they have not connected one. Only on an
+  instance with a Google OAuth client.
 
 The link is data of the message (``Message.system_event``: ``{"event": "call.started",
 "url", "host"}``), shown to the readers of the conversation and nobody else. The text of
@@ -29,9 +32,12 @@ from urllib.parse import urlsplit, urlunsplit
 from fastapi import status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, limits
+from syna import events, google, limits
 from syna.auth.models import User
 from syna.errors import ApiError
+from syna.google import accounts as google_accounts
+from syna.google import meet
+from syna.google.models import GoogleAccount
 from syna.messaging import messages
 from syna.messaging.access import ConversationAccess
 from syna.messaging.models import Message
@@ -48,7 +54,7 @@ TEMPLATE_MAX_LENGTH = 300
 LINK_MAX_LENGTH = 1000
 HOSTS_MAX = 20
 
-Mode = Literal["off", "rooms", "personal", "both"]
+Mode = Literal["off", "rooms", "personal", "both", "google_meet"]
 
 by_person = RateLimiter(limit=limits.CALLS_PER_PERSON_PER_MINUTE, window=60.0)
 by_conversation = RateLimiter(limit=limits.CALLS_PER_CONVERSATION_PER_MINUTE, window=60.0)
@@ -187,6 +193,16 @@ def check_settings(settings: workspace_settings.WorkspaceSettings) -> None:
             )
 
 
+def check_google(settings: workspace_settings.WorkspaceSettings) -> None:
+    """Google Meet calls need the instance's Google OAuth client (checked when chosen)."""
+    if settings.calls == "google_meet" and not google.configured():
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "settings.google_not_configured",
+            "Google Meet calls need Google sign-in, which is not set up on this server",
+        )
+
+
 def template_host(settings: workspace_settings.WorkspaceSettings) -> str | None:
     if settings.calls not in ("rooms", "both") or not settings.call_link_template:
         return None
@@ -258,7 +274,18 @@ async def start_call(
             status.HTTP_409_CONFLICT, "call.off", "Calls are turned off in this workspace"
         )
     own = await saved_link(session, access.user_id)
-    if settings.calls == "personal" or (settings.calls == "both" and own):
+    google_account = None
+    if settings.calls == "google_meet":
+        google_account = await google_accounts.account_with(session, access.user_id, meet.SCOPE)
+        if google_account is None and not own:
+            raise ApiError(
+                status.HTTP_409_CONFLICT,
+                "call.google_required",
+                "Connect your Google account, or save your meeting link, to start a call",
+            )
+    if google_account is not None:
+        link = None
+    elif settings.calls in ("personal", "google_meet") or (settings.calls == "both" and own):
         if not own:
             raise ApiError(
                 status.HTTP_409_CONFLICT,
@@ -271,6 +298,9 @@ async def start_call(
         link = fill(settings.call_link_template or "", room_name())
     _admit(by_person, access.user_id)
     _admit(by_conversation, conversation.id)
+    if google_account is not None:
+        # Only once the call is admitted: every one creates a meeting at Google.
+        link = normalize_link(await _meet_link(google_account))
     host = host_of(link)
     message = await messages.post_message(
         session,
@@ -288,3 +318,20 @@ async def start_call(
         metadata={"host": host},
     )
     return message
+
+
+async def _meet_link(account: GoogleAccount) -> str:
+    try:
+        return await meet.create_meeting(await google_accounts.access_token(account))
+    except google_accounts.GoogleError as failure:
+        if failure.code in ("google.revoked", "google.meet_refused"):
+            raise ApiError(
+                status.HTTP_409_CONFLICT,
+                "call.google_reconnect",
+                "Google no longer lets Syna create meetings for you: connect your account again",
+            ) from None
+        raise ApiError(
+            status.HTTP_502_BAD_GATEWAY,
+            "call.google_failed",
+            "Google could not create the meeting: try again in a moment",
+        ) from None

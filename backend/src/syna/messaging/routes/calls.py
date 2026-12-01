@@ -44,7 +44,7 @@ def _link_out(url: str | None) -> MeetingLinkOut:
 @router.post(
     "/conversations/{conversation_id}/calls",
     status_code=status.HTTP_201_CREATED,
-    responses=responses(403, 404, 409, 422, 429),
+    responses=responses(403, 404, 409, 422, 429, 502),
 )
 async def start_call(
     conversation_id: uuid.UUID,
@@ -55,8 +55,11 @@ async def start_call(
     """Post a call message: its "Join" opens the service the workspace uses for calls
     (setting `calls`) in a new tab. A browser session only; the rules of posting a
     message apply. 409 `call.off` when calls are off, `call.link_required` when the
-    caller must save their own meeting link first; 422 `call.host_not_allowed` when the
-    workspace does not allow the host of that link."""
+    caller must save their own meeting link first, `call.google_required` when Google Meet
+    calls need the caller to connect their Google account (or save their own link) first,
+    `call.google_reconnect` when Google no longer accepts that connection; 422
+    `call.host_not_allowed` when the workspace does not allow the host of that link; 502
+    `call.google_failed` when Google could not create the meeting."""
     # Like posting: a 404 for whoever cannot read it, then the person's lock, then access
     # read again under it.
     access = await require_access(session, principal, conversation_id)
