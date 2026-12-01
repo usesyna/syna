@@ -219,6 +219,33 @@ async def test_an_expired_draft_can_no_longer_be_approved(world: World, db: Asyn
     ]
 
 
+async def test_a_deadline_passing_while_the_approver_is_checked_refuses_the_approval(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor)
+    await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+    [card] = (await inbox(world.editor))["publications"]
+    require_editor = publications._require_editor
+
+    async def slow(session, approver, draft):
+        await require_editor(session, approver, draft)
+        # The deadline passes while the approver's role is looked up.
+        draft.expires_at = datetime.now(UTC)
+
+    monkeypatch.setattr(publications, "_require_editor", slow)
+    response = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "inbox.publication_expired"
+    assert await rule_messages(db, channel) == []
+    [draft] = await drafts(rule)
+    assert draft.state is PublicationState.EXPIRED
+    assert draft.decided_at is not None
+    assert draft.decided_at >= draft.expires_at
+
+
 async def test_the_tick_closes_drafts_past_their_deadline(world: World, db: AsyncSession) -> None:
     await only_defaults(world.acme)
     channel = await create_channel(world.admin, world.general, "customers", level_rank=10)

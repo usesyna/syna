@@ -282,13 +282,19 @@ async def _pending(
         return draft
     if draft.state is not PublicationState.PENDING:
         raise ApiError(409, "inbox.publication_decided", "This draft was already decided")
-    if draft.expires_at <= datetime.now(UTC):
-        draft.state = PublicationState.EXPIRED
-        draft.decided_at = datetime.now(UTC)
-        await _emit(session, "expire", draft)
-        await session.commit()
-        raise ApiError(409, "inbox.publication_expired", "This draft expired")
+    await _unexpired(session, draft, datetime.now(UTC))
     return draft
+
+
+async def _unexpired(session: AsyncSession, draft: AutomationPublication, now: datetime) -> None:
+    """Close the locked draft and refuse the decision when its deadline passed at ``now``."""
+    if draft.expires_at > now:
+        return
+    draft.state = PublicationState.EXPIRED
+    draft.decided_at = now
+    await _emit(session, "expire", draft)
+    await session.commit()
+    raise ApiError(409, "inbox.publication_expired", "This draft expired")
 
 
 async def edits_destination(
@@ -352,8 +358,11 @@ async def approve(
     draft = await _pending(session, principal, publication_id, approved=True)
     if draft.state is PublicationState.PENDING:
         await _require_editor(session, principal, draft)
+        # The moment of the decision, under the draft's lock: approved before its deadline.
+        now = datetime.now(UTC)
+        await _unexpired(session, draft, now)
         draft.state = PublicationState.APPROVED
-        draft.decided_at = datetime.now(UTC)
+        draft.decided_at = now
         draft.decided_by = principal.user_id
         await _emit(session, "approve", draft)
         await jobs.enqueue(
