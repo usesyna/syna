@@ -395,11 +395,19 @@ async def write_block(
     status: str,
     digest: str,
     record: Record | None = None,
+    insert: bool = False,
 ) -> WriteOutcome:
-    """Replace the content of the rule's block; nothing is written when it is unchanged."""
+    """Replace the content of the rule's block; nothing is written when it is unchanged.
+
+    With ``insert`` a block that is not there yet is added at the end of the page with
+    its content, in the same change: the page never shows it being prepared.
+    """
 
     def change(doc: Doc) -> WriteOutcome:
         block = find_block(doc, rule_id)
+        if block is None and insert:
+            _insert(doc, rule_id, None, False)
+            block = find_block(doc, rule_id)
         if block is None:
             return "missing"
         if block.attributes.get("contentHash") == digest:

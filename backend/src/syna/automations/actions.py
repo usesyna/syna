@@ -12,7 +12,7 @@ import logging
 import re
 import uuid
 from collections import Counter
-from collections.abc import Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -1310,32 +1310,39 @@ async def _editable_page(ctx: RunContext, page_id: uuid.UUID, *, lock: bool = Fa
 
 async def _record_write(
     ctx: RunContext,
-    binding: AutomationPageBlock,
+    binding: AutomationPageBlock | None,
     page: Page,
     statements: list[tuple[str, list[uuid.UUID]]],
     empty_message: str,
     inputs: list[uuid.UUID],
     provenance,
+    *,
+    receipt: Callable[[AsyncSession], Awaitable[None]] | None = None,
 ) -> None:
     """Write the block, if the owner may still edit the page where the sources were chosen
     and every input is still readable by everyone who reads the page.
 
     The inputs and their projects are locked before the page, in the order a change of
     their level or audience takes them before it blanks the block.
+
+    Without ``binding`` the block is added to the page with its content and its binding
+    is created with that change, once every check passed. ``receipt`` runs in the
+    transaction that stores the change.
     """
     from syna.ask.provenance import Place, Provenance, check_target
 
     chosen_for = (page.project_id, page.level_rank)
     if not await permissions.lock_active_tenancy(ctx.session, page.workspace_id, page.project_id):
         return ctx.skip("page_unavailable")
-    await ctx.session.refresh(binding)
-    if binding.suspended_content is not None:
-        return ctx.skip("outside_page_scope")
+    if binding is not None:
+        await ctx.session.refresh(binding)
+        if binding.suspended_content is not None:
+            return ctx.skip("outside_page_scope")
     scope = await page_scope(
         ctx.session, page.workspace_id, page.project_id, page.level_rank, page.id
     )
     usable = await current_levels(ctx, inputs, scope, lock=True) is not None
-    fresh = await _editable_page(ctx, binding.page_id, lock=True)
+    fresh = await _editable_page(ctx, page.id, lock=True)
     if fresh is None or (fresh.project_id, fresh.level_rank) != chosen_for:
         await ctx.session.commit()
         return ctx.skip("page_unavailable")
@@ -1354,21 +1361,31 @@ async def _record_write(
     digest = living.content_hash(statements, status)
 
     async def record(session, version):
-        stored = await session.get_one(AutomationPageBlock, binding.id, with_for_update=True)
+        if binding is None:
+            stored = AutomationPageBlock(
+                rule_id=ctx.rule.id, workspace_id=page.workspace_id, page_id=page.id, state=status
+            )
+            session.add(stored)
+            await session.flush()
+        else:
+            stored = await session.get_one(AutomationPageBlock, binding.id, with_for_update=True)
         stored.source_ids = sources
         stored.input_ids = await derived.all_inputs(session, [*inputs, *sources])
         stored.content_hash = digest
         stored.generated_at = datetime.now(UTC)
         await dependencies.replace_block(session, stored, stored.input_ids, provenance=provenance)
+        if receipt is not None:
+            await receipt(session)
 
     outcome = await living.write_block(
-        binding.page_id,
+        page.id,
         ctx.rule.id,
         blocks=blocks,
         sources=sources,
         status=status,
         digest=digest,
         record=record,
+        insert=binding is None,
     )
     if outcome == "written":
         ctx.written += 1
@@ -1988,19 +2005,18 @@ async def publish_draft(ctx: RunContext, draft: AutomationPublication) -> None:
     if not await _caller_reads_page(ctx, draft.page_id):
         ctx.skip("page_unavailable")
         return
-    existing = await ctx.session.scalar(
-        select(AutomationPageBlock).where(
-            AutomationPageBlock.rule_id == ctx.rule.id,
-            AutomationPageBlock.page_id == draft.page_id,
-        )
-    )
-    binding = await _digest_page(ctx, ctx.rule.project_id, existing, None)
-    if binding is None:
-        return
-    page = await _editable_page(ctx, binding.page_id)
+    page = await _editable_page(ctx, draft.page_id)
     if page is None:
         ctx.skip("page_unavailable")
         return
+    # On the first approval the block and its binding come with the content, once every
+    # check passed: a refused approval leaves the page as it was.
+    binding = await ctx.session.scalar(
+        select(AutomationPageBlock).where(
+            AutomationPageBlock.rule_id == ctx.rule.id,
+            AutomationPageBlock.page_id == page.id,
+        )
+    )
     await _record_write(ctx, binding, page, statements, NOTHING_CHANGED, inputs, draft.provenance)
 
 

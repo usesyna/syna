@@ -11,7 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
 from syna.automations import publications
-from syna.automations.models import AutomationPublication, PublicationState, RunStatus
+from syna.automations.models import (
+    AutomationPageBlock,
+    AutomationPublication,
+    PublicationState,
+    RunStatus,
+)
 from syna.db import SessionLocal
 from syna.memory.models import (
     FactOrigin,
@@ -27,7 +32,7 @@ from .conftest import Actor, Api, World
 from .messaging import create_channel
 from .search_support import note
 from .test_automations_channels import rule_messages
-from .test_automations_living import citations, content
+from .test_automations_living import citations, content, living_blocks
 from .test_inbox import inbox
 from .test_pages import create
 
@@ -494,6 +499,36 @@ async def test_the_audit_of_a_draft_is_listed_only_to_who_reads_its_channel(
     assert about(await api.audit(world.owner, world.acme)) == ["automation_publication.prepare"]
     # The admin does not read the channel (clearance 20, channel at 30).
     assert about(await api.audit(world.admin, world.acme)) == []
+
+
+async def test_a_refused_first_approval_leaves_the_page_as_it_was(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.admin, world.general, "Customer page", level_rank=10)
+    rule = await page_rule(world, page, world.editor)
+    await note(db, world.admin, world.general, "Roadmap", "Q3 roadmap.", level_rank=10)
+    await run(world.admin, rule)
+    before = (await content(world.admin, page))["content"]
+    # Its readers no longer all read the source.
+    lowered = await world.admin.client.put(
+        f"/pages/{page['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+    [card] = (await inbox(world.editor))["publications"]
+
+    approved = await world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    assert approved.json() == {"state": "failed", "reason": "sources_changed"}
+    assert (await content(world.admin, page))["content"] == before
+    assert living_blocks((await content(world.admin, page))["content"]) == []
+    async with SessionLocal() as session:
+        assert not list(
+            await session.scalars(
+                select(AutomationPageBlock).where(
+                    AutomationPageBlock.rule_id == uuid.UUID(rule["id"])
+                )
+            )
+        )
 
 
 async def test_an_approver_is_a_member_who_reaches_the_destination(world: World) -> None:
