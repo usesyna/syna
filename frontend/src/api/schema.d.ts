@@ -11484,7 +11484,7 @@ export interface components {
       unchanged: boolean
       /**
        * Webhook Payload
-       * @description The body a webhook would receive, without its delivery id.
+       * @description The body a webhook would receive, without its delivery id. For the steps of a row rule, each row shows its own (`rows[].webhooks`).
        */
       webhook_payload: {
         [key: string]: unknown
@@ -11663,6 +11663,23 @@ export interface components {
       values: {
         [key: string]: unknown
       }
+      /** Webhooks */
+      webhooks: components['schemas']['AutomationRowWebhookPreview'][]
+    }
+    /**
+     * AutomationRowWebhookPreview
+     * @description The body a webhook step would send for a row, without its delivery id.
+     */
+    AutomationRowWebhookPreview: {
+      /** Payload */
+      payload: {
+        [key: string]: unknown
+      }
+      /**
+       * Step
+       * @description The position of the step in the rule, from 0.
+       */
+      step: number
     }
     /** AutomationRuleCreate */
     AutomationRuleCreate: {
@@ -23417,10 +23434,16 @@ export interface components {
     /**
      * RowWebhookStep
      * @description A webhook step of a row rule: also the values of these properties of the row.
+     *
+     *     ``body`` is the row page's own text, without its values; a ``summary`` is not
+     *     offered, as it is written from every value of the row.
      */
     RowWebhookStep: {
       /** Fields */
       fields?: (
+        | 'rule_name'
+        | 'kind'
+        | 'level_rank'
         | 'title'
         | 'url'
         | 'source_type'
@@ -23448,6 +23471,9 @@ export interface components {
     RowWebhookStepOut: {
       /** Fields */
       fields: (
+        | 'rule_name'
+        | 'kind'
+        | 'level_rank'
         | 'title'
         | 'url'
         | 'source_type'
@@ -24258,6 +24284,9 @@ export interface components {
     RuleWebhookAction: {
       /** Fields */
       fields?: (
+        | 'rule_name'
+        | 'kind'
+        | 'level_rank'
         | 'title'
         | 'url'
         | 'source_type'
@@ -24283,6 +24312,9 @@ export interface components {
     RuleWebhookActionOut: {
       /** Fields */
       fields: (
+        | 'rule_name'
+        | 'kind'
+        | 'level_rank'
         | 'title'
         | 'url'
         | 'source_type'

@@ -3221,7 +3221,7 @@
                 "type": "null"
               }
             ],
-            "description": "The body a webhook would receive, without its delivery id.",
+            "description": "The body a webhook would receive, without its delivery id. For the steps of a row rule, each row shows its own (`rows[].webhooks`).",
             "title": "Webhook Payload"
           }
         },
@@ -3696,15 +3696,44 @@
             "additionalProperties": true,
             "title": "Values",
             "type": "object"
+          },
+          "webhooks": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationRowWebhookPreview"
+            },
+            "title": "Webhooks",
+            "type": "array"
           }
         },
         "required": [
           "row_id",
           "title",
           "values",
-          "actions"
+          "actions",
+          "webhooks"
         ],
         "title": "AutomationRowPreview",
+        "type": "object"
+      },
+      "AutomationRowWebhookPreview": {
+        "description": "The body a webhook step would send for a row, without its delivery id.",
+        "properties": {
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "step": {
+            "description": "The position of the step in the rule, from 0.",
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step",
+          "payload"
+        ],
+        "title": "AutomationRowWebhookPreview",
         "type": "object"
       },
       "AutomationRuleCreate": {
@@ -32590,11 +32619,14 @@
       },
       "RowWebhookStep": {
         "additionalProperties": false,
-        "description": "A webhook step of a row rule: also the values of these properties of the row.",
+        "description": "A webhook step of a row rule: also the values of these properties of the row.\n\n``body`` is the row page's own text, without its values; a ``summary`` is not\noffered, as it is written from every value of the row.",
         "properties": {
           "fields": {
             "items": {
               "enum": [
+                "rule_name",
+                "kind",
+                "level_rank",
                 "title",
                 "url",
                 "source_type",
@@ -32607,7 +32639,7 @@
               ],
               "type": "string"
             },
-            "maxItems": 9,
+            "maxItems": 12,
             "title": "Fields",
             "type": "array"
           },
@@ -32644,6 +32676,9 @@
           "fields": {
             "items": {
               "enum": [
+                "rule_name",
+                "kind",
+                "level_rank",
                 "title",
                 "url",
                 "source_type",
@@ -32656,7 +32691,7 @@
               ],
               "type": "string"
             },
-            "maxItems": 9,
+            "maxItems": 12,
             "title": "Fields",
             "type": "array"
           },
@@ -34451,6 +34486,9 @@
           "fields": {
             "items": {
               "enum": [
+                "rule_name",
+                "kind",
+                "level_rank",
                 "title",
                 "url",
                 "source_type",
@@ -34463,7 +34501,7 @@
               ],
               "type": "string"
             },
-            "maxItems": 9,
+            "maxItems": 12,
             "title": "Fields",
             "type": "array"
           },
@@ -34490,6 +34528,9 @@
           "fields": {
             "items": {
               "enum": [
+                "rule_name",
+                "kind",
+                "level_rank",
                 "title",
                 "url",
                 "source_type",
@@ -34502,7 +34543,7 @@
               ],
               "type": "string"
             },
-            "maxItems": 9,
+            "maxItems": 12,
             "title": "Fields",
             "type": "array"
           },
