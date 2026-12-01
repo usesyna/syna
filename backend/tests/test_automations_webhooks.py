@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import net
 from syna.audiences import service as audiences
 from syna.auth.principal import principal_of_user
-from syna.automations import webhooks
+from syna.automations import engine, webhooks
 from syna.automations.models import (
     AutomationWebhook,
     AutomationWebhookDelivery,
@@ -423,6 +423,27 @@ async def test_a_rule_that_chose_no_field_sends_ids_only_and_more_only_when_chos
         "kind": "source",
         "level_rank": hotfix.level_rank,
     }
+
+
+async def test_a_webhook_rule_never_runs_on_demand(
+    world: World, receiver: Receiver, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world)
+    rule = await create_rule(
+        world.admin, world.acme, **webhook_rule(world, webhook, project_id=None)
+    )
+    await note(db, world.editor, world.general, "Release", "We deploy on Friday.")
+    await db.commit()
+    refused = await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "automation_rule.event_required"
+    # A manual run queued before, or recovered, sends nothing either.
+    await engine.run_rule(rule_id=uuid.UUID(rule["id"]), trigger="manual", key="queued")
+    assert [run for run in await runs_of(rule["id"]) if run.trigger == "manual"] == []
+    assert await deliveries(webhook) == []
+    await run_due()
+    assert len(await deliveries(webhook)) == 1
 
 
 async def test_what_may_no_longer_go_out_is_dropped_before_it_is_sent(

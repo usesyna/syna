@@ -1177,6 +1177,9 @@ async def run_now(session: AsyncSession, principal: Principal, rule_id: uuid.UUI
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     if rule.action.get("operation") == "steps":
         raise _conflict("event_required", "Use the row trigger or try a dry run.")
+    if rule.action.get("type") == "webhook":
+        # What goes out is what its event matched, never a batch of other items.
+        raise _conflict("event_required", "This rule sends on its event only: try a dry run.")
     if not rule.enabled:
         raise _conflict("disabled", "This rule is disabled: enable it first")
     if rule.paused_at is not None:

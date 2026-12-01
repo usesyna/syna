@@ -770,6 +770,8 @@ async def _run_chunk(
         kind = definition.trigger.type
         if kind == "button_clicked" and (trigger != kind or page_id is None):
             return
+        if definition.action.type == "webhook" and trigger != kind:
+            return  # Sends what its event matched only: never a manual or recovered batch.
         modern = getattr(definition.action, "operation", None) == "steps"
         parts = (key or "").split("~")
         row_job = trigger in ROW_EVENT_TYPES or (trigger == "schedule" and len(parts) == 3)
