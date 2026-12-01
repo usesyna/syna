@@ -70,3 +70,26 @@ it('titles a fact by its statement instead of calling it untitled', async () => 
   // The statement shows once, with the searched word marked.
   expect(screen.getAllByText('offline', { selector: 'mark' })).toHaveLength(1)
 })
+
+it('reads a fact out where it is when there is no link to it', async () => {
+  await i18n.changeLanguage('en')
+  render(
+    <MemoryRouter>
+      <TooltipProvider>
+        <ResultList
+          hits={[fact]}
+          words={['offline']}
+          hrefFor={() => null}
+          selectedId={null}
+          showWorkspace={false}
+          onOpen={() => {}}
+          inputRef={createRef()}
+          listRef={createRef()}
+        />
+      </TooltipProvider>
+    </MemoryRouter>,
+  )
+  expect(screen.queryByRole('link')).toBeNull()
+  const statement = screen.getByText('offline', { selector: 'mark' }).closest('[aria-hidden]')
+  expect(statement).toBeNull()
+})

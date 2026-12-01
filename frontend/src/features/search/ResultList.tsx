@@ -161,7 +161,8 @@ function ResultRow({
         )}
         <div className="min-w-0">
           {statement ? (
-            <div aria-hidden>
+            // The link reads the statement out; without one, it is read here.
+            <div aria-hidden={href ? true : undefined}>
               <Snippet parts={hit.snippet} className="text-md leading-snug font-semibold text-fg" />
             </div>
           ) : (
