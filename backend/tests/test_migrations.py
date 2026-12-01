@@ -20,7 +20,10 @@ from syna.automations import triggers
 from syna.automations.models import AutomationPageBlock, AutomationRule
 from syna.databases.models import DatabaseRow
 from syna.db import Base, engine
+from syna.imports.models import Import, ImportAsset, ImportState
+from syna.imports.plan import ImportFormat
 from syna.models import include_name
+from syna.pages.models import Page
 
 from .automation_support import create_rule, only_defaults, waiting_jobs
 from .conftest import BACKEND_DIR, Api, World, wait_for_waiters
@@ -32,6 +35,7 @@ from .migration_support import (
     historical_downgrade,
     run_migration,
 )
+from .test_pages import create as new_page
 from .test_sharing import allow, page, publish
 from .test_whiteboards import create as create_whiteboard
 
@@ -41,6 +45,7 @@ PUBLIC_SITES = "6ef935ec145b"
 REMINDERS_REVISION = "a820fa6e3101"
 REMINDERS_PARENT = "73a8da5c18b4"
 REDEEMED_UPLOAD_LINKS_PARENT = "d8e68ce4ff2d"
+IMPORT_FLOOR_PARENT = "1a5bfc9c6416"
 
 
 def head_revision() -> str:
@@ -134,6 +139,63 @@ async def test_redeemed_upload_links_migration_downgrade(db: AsyncSession, claim
             assert await db.scalar(text("SELECT to_regclass('redeemed_upload_links')")) is None
             # Only this revision is undone: the one before it keeps its table.
             assert await db.scalar(text("SELECT to_regclass('mcp_idempotency_keys')")) is not None
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+@pytest.mark.parametrize("floor", ["rebuilt", "lost"])
+async def test_import_floor_migration_downgrade(world: World, db: AsyncSession, floor: str) -> None:
+    config = Config(BACKEND_DIR / "alembic.ini")
+    page = await new_page(world.owner, world.general, "Imported", level_rank=0)
+    attachment = await world.owner.client.post(
+        f"/projects/{world.general}/attachments",
+        data={"level_rank": "20"},
+        files={"file": ("notes.txt", b"Imported notes")},
+    )
+    assert attachment.is_success, attachment.text
+    run = Import(
+        workspace_id=uuid.UUID(world.acme),
+        project_id=uuid.UUID(world.general),
+        format=ImportFormat.NOTION,
+        file_name="export.zip",
+        size_bytes=1,
+        sha256="0" * 64,
+        level_rank=0,
+        state=ImportState.DONE,
+        analysis={},
+    )
+    db.add(run)
+    await db.flush()
+    db.add(
+        ImportAsset(
+            import_id=run.id,
+            workspace_id=run.workspace_id,
+            page_id=uuid.UUID(page["id"]),
+            attachment_id=uuid.UUID(attachment.json()["id"]),
+            level_floor=20,
+        )
+    )
+    if floor == "lost":
+        # The page rose to its file: the upgrade would not find the floor again.
+        await db.execute(update(Page).where(Page.id == uuid.UUID(page["id"])).values(level_rank=20))
+    await db.commit()
+
+    try:
+        if floor == "lost":
+            with pytest.raises(DBAPIError, match="keep level floors this downgrade would lose"):
+                await asyncio.to_thread(command.downgrade, config, IMPORT_FLOOR_PARENT)
+            assert (
+                await db.scalar(text("SELECT version_num FROM alembic_version")) == head_revision()
+            )
+        else:
+            await asyncio.to_thread(command.downgrade, config, IMPORT_FLOOR_PARENT)
+            assert (
+                await db.scalar(text("SELECT version_num FROM alembic_version"))
+                == IMPORT_FLOOR_PARENT
+            )
+            await asyncio.to_thread(command.upgrade, config, "head")
+            assert await db.scalar(text("SELECT level_floor FROM import_assets")) == 20
     finally:
         await db.rollback()
         await asyncio.to_thread(command.upgrade, config, "head")

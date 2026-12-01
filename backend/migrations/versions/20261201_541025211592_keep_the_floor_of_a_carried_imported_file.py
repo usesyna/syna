@@ -36,4 +36,28 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # A floor the upgrade would not rebuild as it is would be lost: a later lowering of
+    # its page could then take the file below it.
+    op.execute("LOCK TABLE import_assets IN ACCESS EXCLUSIVE MODE")
+    op.execute("""
+        DO $$
+        BEGIN
+            IF EXISTS (
+                SELECT 1
+                FROM import_assets
+                LEFT JOIN attachments ON attachments.id = import_assets.attachment_id
+                LEFT JOIN pages ON pages.id = import_assets.page_id
+                WHERE import_assets.level_floor IS NOT NULL
+                  AND (
+                    attachments.level_rank IS DISTINCT FROM import_assets.level_floor
+                    OR pages.level_rank IS NULL
+                    OR attachments.level_rank <= pages.level_rank
+                  )
+            ) THEN
+                RAISE EXCEPTION
+                    'Imported files keep level floors this downgrade would lose';
+            END IF;
+        END
+        $$
+        """)
     op.drop_column("import_assets", "level_floor")
