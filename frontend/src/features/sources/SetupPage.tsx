@@ -193,7 +193,7 @@ function initialBasics(
   if (draft) {
     return {
       name: draft.name,
-      scope: draft.scope,
+      scope: draft.scope === 'personal' ? 'personal' : 'shared',
       target: { projectId: draft.project_id, levelRank: draft.level_rank, private: draft.private },
     }
   }
