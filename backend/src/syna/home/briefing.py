@@ -4,7 +4,8 @@ It is written from the titles of what the briefing lists (rows due, pages others
 changed, facts to review), one workspace at a time, with that workspace's model and
 within its external processing ceiling. Messages and sources stay in the list only:
 their text has no level to check against the ceiling. Each sentence cites the items
-it comes from and is shown only while the person can still read all of them.
+it comes from and is shown only while they are still in the briefing and the person
+can still read every item its call saw: a sentence may name more than it cites.
 """
 
 import json
@@ -20,11 +21,12 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import llm
+from syna import llm, permissions
 from syna.auth.principal import Principal
 from syna.errors import ApiError
 from syna.home.models import BriefingSummary
 from syna.llm.settings import resolve
+from syna.memory import access
 from syna.memory.models import MemoryItem
 from syna.pages.models import Page
 from syna.workspaces.models import Workspace
@@ -154,12 +156,60 @@ def candidates(feed: "HomeFeed", day: date, hidden: list[uuid.UUID]) -> list[_It
     return items
 
 
-def _shown(sentences: list[dict[str, Any]], items: list[_Item]) -> list[BriefingSentence]:
-    readable = {(item.kind, item.id) for item in items}
+def _keys(cites: list[dict[str, Any]]) -> set[tuple[str, uuid.UUID]]:
+    return {(cite["kind"], uuid.UUID(cite["id"])) for cite in cites}
+
+
+async def _readable(
+    session: AsyncSession, principal: Principal, keys: set[tuple[str, uuid.UUID]]
+) -> set[tuple[str, uuid.UUID]]:
+    """Which of these items the principal can read now, whatever lists them."""
+    scope = permissions.access_scope_cte(principal)
+    pages = [key for kind, key in keys if kind != "review"]
+    facts = [key for kind, key in keys if kind == "review"]
+    found: set[uuid.UUID] = set()
+    if pages:
+        visible = permissions.content_visible(
+            principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+        )
+        found.update(
+            await session.scalars(
+                select(Page.id)
+                .join_from(Page, scope, visible)
+                .where(Page.id.in_(pages), Page.trashed_at.is_(None))
+            )
+        )
+    if facts:
+        found.update(
+            await session.scalars(
+                select(MemoryItem.id)
+                .join(scope, access.manageable(principal, scope))
+                .where(
+                    MemoryItem.id.in_(facts),
+                    MemoryItem.trashed_at.is_(None),
+                    access.evidence_readable(principal, scope),
+                )
+            )
+        )
+    return {key for key in keys if key[1] in found}
+
+
+async def _shown(
+    session: AsyncSession,
+    principal: Principal,
+    sentences: list[dict[str, Any]],
+    items: list[_Item],
+) -> list[BriefingSentence]:
+    listed = {(item.kind, item.id) for item in items}
+    seen = [_keys(raw.get("seen") or []) for raw in sentences]
+    readable = await _readable(session, principal, set().union(*seen))
     shown = []
-    for raw in sentences:
+    for raw, saw in zip(sentences, seen, strict=True):
         sentence = BriefingSentence.model_validate(raw)
-        if sentence.cites and all((c.kind, c.id) in readable for c in sentence.cites):
+        cited = {(c.kind, c.id) for c in sentence.cites}
+        # The model chose what to cite, not what the text names: every input of its call
+        # must still be readable, and what it cites still listed.
+        if saw and cited and cited <= listed and saw <= readable:
             shown.append(sentence)
     return shown
 
@@ -234,7 +284,8 @@ async def read(
     """Today's summary if it was written, otherwise whether it can be. Never calls a model."""
     row = await _cached(session, principal.user_id, day, language)
     if row is not None:
-        return BriefingSummaryOut(state="ready", sentences=_shown(row.sentences, items))
+        shown = await _shown(session, principal, row.sentences, items)
+        return BriefingSummaryOut(state="ready", sentences=shown)
     return BriefingSummaryOut(state=_state(await _plans(session, items)))
 
 
@@ -265,17 +316,24 @@ async def _write(plan: _Plan, principal: Principal, language: Language) -> list[
         except ValueError:
             raise llm.LlmError("The model did not answer with the summary") from None
     found = data.get("sentences") if isinstance(data, dict) else None
+    seen = [{"kind": item.kind, "id": str(item.id)} for item in plan.items]
     sentences = []
     for raw in found[:SENTENCES] if isinstance(found, list) else []:
         cites = raw.get("cites") if isinstance(raw, dict) else None
-        if not isinstance(cites, list):
+        if not isinstance(cites, list) or not cites:
+            continue
+        # A sentence citing anything but an item it was given is dropped, not trimmed.
+        if not all(type(n) is int and n in numbered for n in cites):
             continue
         text = _MARKERS.sub("", str(raw.get("text") or "")).strip()[:MAX_TEXT]
-        numbers = [n for n in cites if isinstance(n, int) and not isinstance(n, bool)]
-        cited = [numbered[n] for n in dict.fromkeys(numbers) if n in numbered]
-        if text and cited:
+        cited = [numbered[n] for n in dict.fromkeys(cites)]
+        if text:
             sentences.append(
-                {"text": text, "cites": [{"kind": i.kind, "id": str(i.id)} for i in cited]}
+                {
+                    "text": text,
+                    "cites": [{"kind": i.kind, "id": str(i.id)} for i in cited],
+                    "seen": seen,
+                }
             )
     return sentences
 
@@ -318,4 +376,5 @@ async def write(
         .on_conflict_do_nothing()
     )
     await session.commit()
-    return BriefingSummaryOut(state="ready", sentences=_shown(sentences, items))
+    shown = await _shown(session, principal, sentences, items)
+    return BriefingSummaryOut(state="ready", sentences=shown)

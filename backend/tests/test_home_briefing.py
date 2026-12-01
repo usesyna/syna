@@ -96,8 +96,10 @@ async def test_the_model_gets_only_numbers_kinds_and_own_titles(
     await extracted(db, "Titled fact body", source, title="Budget check")
     await page(world.admin, world.general, "Launch plan", level_rank=0)
 
-    await summary(world.owner, "POST")
+    written = await summary(world.owner, "POST")
 
+    # Both inputs are still readable: the sentence stays.
+    assert len(written["sentences"]) == 1
     [request] = model.requests
     assert json.loads(request["messages"][-1]["content"]) == {
         "items": [
@@ -106,6 +108,36 @@ async def test_the_model_gets_only_numbers_kinds_and_own_titles(
         ]
     }
     assert not model.sent("fact body")
+
+
+def answer(fake: FakeChat, *sentences: tuple[str, list]) -> None:
+    reply = {"sentences": [{"text": text, "cites": cites} for text, cites in sentences]}
+    fake._text = lambda body: json.dumps(reply)  # type: ignore[method-assign]
+
+
+async def test_a_sentence_goes_with_anything_its_call_saw(
+    world: World, model: FakeChat, db: AsyncSession
+) -> None:
+    memo = await page(world.admin, world.general, "Layoff memo", level_rank=0)
+    launch = await page(world.admin, world.general, "Launch plan", level_rank=0)
+    # The text names both pages but cites one; a citation of nothing it was given voids it.
+    answer(
+        model,
+        ("The layoff memo and the launch plan changed.", [1]),
+        ("Something else entirely.", [1, 99]),
+    )
+    written = await summary(world.owner, "POST")
+    assert written["sentences"] == [
+        {
+            "text": "The layoff memo and the launch plan changed.",
+            "cites": [{"kind": "page", "id": launch["id"]}],
+        }
+    ]
+    await db.execute(
+        update(Page).where(Page.id == uuid.UUID(memo["id"])).values(trashed_at=func.now())
+    )
+    await db.commit()
+    assert await summary(world.owner) == {"state": "ready", "sentences": []}
 
 
 async def test_due_rows_are_cited_as_tasks(world: World, model: FakeChat) -> None:
