@@ -98,6 +98,7 @@ export function AgentGuideSection({
             <GuideEditor
               content={guide.data.content}
               editable={editable && !save.isPending}
+              dirty={draft !== null}
               onChange={editable ? change : undefined}
               labelledBy={titleId}
             />

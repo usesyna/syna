@@ -1,6 +1,6 @@
 import { BlockNoteEditor } from '@blocknote/core'
 import { render, screen } from '@testing-library/react'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { dictionaryFor } from './dictionary'
 import GuideEditor from './GuideEditor'
@@ -39,6 +39,16 @@ const GUIDE = {
   ],
 }
 
+const NEWER = {
+  type: 'doc',
+  content: [
+    {
+      type: 'blockGroup',
+      content: [block('d', 'heading', { ...PLAIN, level: 2 }, [{ type: 'text', text: 'Pantry' }])],
+    },
+  ],
+}
+
 describe('GuideEditor', () => {
   it('lays out the guide the server returns, with the blocks of a page', async () => {
     const { container } = render(<GuideEditor content={GUIDE} editable={false} />)
@@ -46,6 +56,31 @@ describe('GuideEditor', () => {
     expect(screen.getByText('Recipes').tagName).toBe('STRONG')
     expect(screen.getByText('Ask before you trash a page.')).toBeInTheDocument()
     expect(container.querySelector('[data-content-type="callout"]')).not.toBeNull()
+  })
+
+  it('shows a newer guide of the server, as a reader and in an editor without a draft', async () => {
+    for (const editable of [false, true]) {
+      const onChange = vi.fn()
+      const { rerender, unmount } = render(
+        <GuideEditor content={GUIDE} editable={editable} onChange={onChange} />,
+      )
+      expect(await screen.findByText('Kitchen')).toBeInTheDocument()
+      // The cached guide first, then the one a refetch brings.
+      rerender(<GuideEditor content={NEWER} editable={editable} onChange={onChange} />)
+      expect(await screen.findByText('Pantry')).toBeInTheDocument()
+      expect(screen.queryByText('Kitchen')).toBeNull()
+      expect(onChange).not.toHaveBeenCalled()
+      unmount()
+    }
+  })
+
+  it('keeps a draft when a newer guide comes', async () => {
+    const { rerender } = render(<GuideEditor content={GUIDE} editable dirty />)
+    expect(await screen.findByText('Kitchen')).toBeInTheDocument()
+    rerender(<GuideEditor content={NEWER} editable dirty />)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.getByText('Kitchen')).toBeInTheDocument()
+    expect(screen.queryByText('Pantry')).toBeNull()
   })
 
   it('opens empty without a guide', async () => {
