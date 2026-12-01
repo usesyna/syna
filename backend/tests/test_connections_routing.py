@@ -2099,3 +2099,40 @@ async def test_the_upgrade_records_where_past_runs_went_only_since_the_last_chan
     assert (await db.get(type(after), after.id)).reach == [
         {"project_id": world.general, "level_rank": 30, "audience_id": None}
     ]
+
+
+# --- Holds keep what their rule asks for ------------------------------------
+
+
+async def test_an_older_version_than_a_withheld_restriction_never_lifts_it(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    await sync(connection_id)
+    scenario.pages.append(
+        [
+            item(
+                1,
+                labels=("ops",),
+                restricted=True,
+                title="Secret plan",
+                updated_at=datetime(2026, 3, 3, tzinfo=UTC),
+            )
+        ]
+    )
+    await sync(connection_id)
+
+    # Older than the restriction, newer than the copy in Other.
+    scenario.pages.append(
+        [item(1, labels=("ops",), title="Draft", updated_at=datetime(2026, 3, 2, tzinfo=UTC))]
+    )
+    await sync(connection_id)
+
+    stored = (await items_of(db, connection_id))["1"]
+    assert (stored.title, stored.level_rank) == ("Item 1", 30)
+    state = await db.scalar(select(RestrictedItem.state).where(RestrictedItem.item_id == stored.id))
+    assert state is RestrictionState.RESTRICTED

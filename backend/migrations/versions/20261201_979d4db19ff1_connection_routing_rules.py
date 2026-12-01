@@ -290,6 +290,10 @@ def upgrade() -> None:
         "(project_id IS NULL) = (level_rank IS NULL) "
         "AND (project_id IS NOT NULL OR scope = 'instance')",
     )
+    op.add_column(
+        "connection_restricted_items",
+        sa.Column("source_updated_at", sa.DateTime(timezone=True), nullable=True),
+    )
     op.add_column("connection_deliveries", sa.Column("replay_key", sa.String(length=255)))
     op.create_unique_constraint(
         op.f("uq_connection_deliveries_connection_id_replay_key"),
@@ -355,6 +359,7 @@ def downgrade() -> None:
         type_="unique",
     )
     op.drop_column("connection_deliveries", "replay_key")
+    op.drop_column("connection_restricted_items", "source_updated_at")
     op.drop_column("connection_runs", "reach")
     op.drop_constraint(op.f("ck_connections_default_target"), "connections", type_="check")
     op.drop_constraint(op.f("ck_connections_scope"), "connections", type_="check")

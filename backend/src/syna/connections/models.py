@@ -271,6 +271,9 @@ class RestrictedItem(Base):
     state: Mapped[RestrictionState] = mapped_column(string_enum(RestrictionState, "state"))
     # When the source stopped restricting it.
     lifted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The latest version of the source seen restricted, kept even when its content was not
+    # (a copy filed in another workspace keeps what it said): an older version never lifts it.
+    source_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class RouteState(enum.StrEnum):

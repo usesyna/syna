@@ -486,6 +486,20 @@ class Writer:
         if stored is not None:
             if held is not None:
                 await session.delete(held)
+            restricted_at = await session.scalar(
+                select(RestrictedItem.source_updated_at).where(RestrictedItem.item_id == stored.id)
+            )
+            if _stale(source, restricted_at):
+                # Older than a version the source restricted, whose content was withheld:
+                # it changes nothing, and lifts nothing.
+                await session.execute(
+                    update(MemoryItem)
+                    .where(MemoryItem.id == stored.id)
+                    .values(last_seen_at=self.seen_at, updated_at=MemoryItem.updated_at)
+                )
+                self.counts.items.add((stored.project_id, stored.level_rank, stored.audience_id))
+                self.counts.skipped += 1
+                return None
             if (
                 item.restricted
                 and stored.workspace_id != self.workspace_id
@@ -499,7 +513,7 @@ class Writer:
                     .values(last_seen_at=self.seen_at, updated_at=MemoryItem.updated_at)
                 )
                 top_rank = await self._top(session, stored.workspace_id)
-                await self._restrict(session, stored.id, top_rank)
+                await self._restrict(session, stored.id, top_rank, source.updated_at)
                 self.counts.items.add(
                     (stored.project_id, max(stored.level_rank, top_rank), stored.audience_id)
                 )
@@ -775,19 +789,35 @@ class Writer:
             )
         return self._has_restrictions
 
-    async def _restrict(self, session: AsyncSession, item_id: uuid.UUID, top_rank: int) -> None:
-        """Keep the item at the top level of its workspace, whatever level it had before."""
+    async def _restrict(
+        self,
+        session: AsyncSession,
+        item_id: uuid.UUID,
+        top_rank: int,
+        version: datetime | None = None,
+    ) -> None:
+        """Keep the item at the top level of its workspace, whatever level it had before.
+
+        ``version``: when the source changed the restricted version, kept even when its
+        content is not, so that no older version lifts the restriction."""
         await memory.restrict_source_item(session, item_id, top_rank)
+        statement = insert(RestrictedItem).values(
+            connection_id=self.connection_id,
+            item_id=item_id,
+            state=RestrictionState.RESTRICTED,
+            source_updated_at=version,
+        )
         await session.execute(
-            insert(RestrictedItem)
-            .values(
-                connection_id=self.connection_id,
-                item_id=item_id,
-                state=RestrictionState.RESTRICTED,
-            )
-            .on_conflict_do_update(
+            statement.on_conflict_do_update(
                 index_elements=[RestrictedItem.item_id],
-                set_={"state": RestrictionState.RESTRICTED, "lifted_at": None},
+                set_={
+                    "state": RestrictionState.RESTRICTED,
+                    "lifted_at": None,
+                    # NULLs aside: the latest version seen restricted.
+                    "source_updated_at": func.greatest(
+                        RestrictedItem.source_updated_at, statement.excluded.source_updated_at
+                    ),
+                },
             )
         )
         self._has_restrictions = True
