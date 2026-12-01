@@ -844,6 +844,19 @@ def test_min_and_max_follow_the_first_usable_value_when_types_are_mixed() -> Non
     assert compute.rollup("max", [["n/a"], [day], [3.0]]) == (day, 2)
 
 
+def test_percent_checked_does_not_count_empty_values_as_ignored() -> None:
+    assert compute.rollup("percent_checked", [True, "", []]) == (100.0, 0)
+    assert compute.rollup("percent_checked", [True, "text", 3]) == (100.0, 2)
+
+
+async def test_a_rollup_over_empty_formula_results_has_no_marker(
+    world: World, rollup_setup: dict
+) -> None:
+    cell = await _roll(world, rollup_setup, 'if(prop("Done"), true, "")', "percent_checked")
+
+    assert "ignored" not in cell
+
+
 async def test_a_rollup_with_nothing_ignored_has_no_marker(
     world: World, rollup_setup: dict
 ) -> None:

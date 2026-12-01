@@ -248,7 +248,7 @@ def rollup(function: str, values: list[Any]) -> tuple[formula.Value, int]:
     if function == "percent_checked":
         usable = [value for value in values if isinstance(value, bool)]
         return aggregate(function, usable), sum(
-            1 for value in values if value is not None and not isinstance(value, bool)
+            1 for value in values if _present(value) and not isinstance(value, bool)
         )
     present = [item for value in values for item in _flat([value]) if _present(item)]
     # min and max compare dates or numbers, as the first value that is either says.
