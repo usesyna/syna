@@ -75,6 +75,47 @@ async def test_calendar_uses_current_access_and_valid_ical(world, anonymous, ass
     assert timed["id"] in refreshed.text
 
 
+async def test_assignments_use_first_populated_date(world, anonymous, db):
+    table = await create_database(world.owner, world.general, level_rank=0)
+    person = await add_property(world.owner, table, "Assignee", "person")
+    first = await add_property(world.owner, table, "Due", "date")
+    second = await add_property(world.owner, table, "Follow-up", "date")
+    assigned = {person["id"]: [str(world.editor.id)]}
+    second_only = await create_row(
+        world.owner, table, "Follow-up only", values={**assigned, second["id"]: "2026-12-01"}
+    )
+    both = await create_row(
+        world.owner,
+        table,
+        "Both dates",
+        values={**assigned, first["id"]: "2026-12-05", second["id"]: "2026-12-01"},
+    )
+    undated = await create_row(world.owner, table, "Undated", values=assigned)
+
+    issued = await world.editor.client.post(MANAGE)
+    assert issued.status_code == 201
+    calendar = await anonymous.get(issued.json()["url"])
+    assert calendar.status_code == 200
+    events = calendar.text.split("BEGIN:VEVENT")[1:]
+    assert len(events) == 2
+    for row, start in ((second_only, "20261201"), (both, "20261205")):
+        event = next(event for event in events if f"UID:{row['id']}@syna" in event)
+        assert f"DTSTART;VALUE=DATE:{start}\r\n" in event
+
+    assert await remind_due_rows(db, NOW) == 1
+    await db.commit()
+    notices = (await centre(world.editor))["items"]
+    assert [item["source"]["id"] for item in notices] == [second_only["id"]]
+
+    feed = await world.editor.client.get("/me/tasks/feed")
+    assert feed.status_code == 200, feed.text
+    assert [(task["id"], task["due"]) for task in feed.json()["tasks"]] == [
+        (second_only["id"], "2026-12-01"),
+        (both["id"], "2026-12-05"),
+        (undated["id"], None),
+    ]
+
+
 async def test_only_a_browser_can_manage_its_secret(world, api, anonymous, db):
     mine = world.editor.client
     assert (await anonymous.get(MANAGE)).status_code == 401

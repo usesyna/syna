@@ -93,7 +93,26 @@ class TaskFacet(BaseModel):
 
 
 def assignment_date():
-    return DatabaseRow.values[_first_property(PropertyType.DATE)["id"].astext]
+    props = (
+        func.jsonb_array_elements(Database.properties)
+        .table_valued("value", with_ordinality="position")
+        .render_derived()
+    )
+    prop = props.c.value.cast(JSONB)
+    value = DatabaseRow.values[prop["id"].astext]
+    return (
+        select(value)
+        .select_from(props)
+        .where(
+            prop["type"].astext == PropertyType.DATE,
+            prop["deleted_at"].astext.is_(None),
+            value["start"].astext.is_not(None),
+        )
+        .order_by(props.c.position)
+        .limit(1)
+        .correlate(Database, DatabaseRow)
+        .scalar_subquery()
+    )
 
 
 def _due_day(zone: str):
@@ -442,7 +461,12 @@ async def assigned_rows(
     stmt = _filter_tasks(stmt, database_id, status_name)
     if order_by_due:
         stmt = stmt.order_by(None).order_by(_due_day(zone).asc().nulls_last(), Page.title, Page.id)
-    stmt = stmt.add_columns(_done_id, _completion_values(), _status_definition()["id"].astext)
+    stmt = stmt.add_columns(
+        _done_id,
+        _completion_values(),
+        _status_definition()["id"].astext,
+        assignment_date()["start"].astext,
+    )
     schemas = {}
     items = []
     for (
@@ -455,13 +479,11 @@ async def assigned_rows(
         done_id,
         complete,
         status_id,
+        due,
     ) in await session.execute(stmt):
         if database.id not in schemas:
             schemas[database.id] = Schema(database.properties)
         schema = schemas[database.id]
-        active = schema.active
-        date = next((p for p in active if p.type == PropertyType.DATE), None)
-        due = (row.values.get(date.id) or {}).get("start") if date else None
         status = schema.get(status_id) if status_id else None
         option = status.option(row.values.get(status.id)) if status else None
         editable = role.at_least(Role.EDITOR) and not principal.read_only
