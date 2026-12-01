@@ -25,15 +25,17 @@ test.afterAll(async () => {
   await context?.close()
 })
 
-test('a fresh workspace says what Syna is and offers three ways to begin', async () => {
+test('a fresh workspace says what Syna is, offers the sample company and its first steps', async () => {
   await page.goto('/w/first-run')
   await expect(page.getByRole('heading', { name: 'Welcome, Ada', level: 1 })).toBeVisible()
   await expect(
     page.getByText("Syna is where your company's knowledge lives", { exact: false }),
   ).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Explore a sample company' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Connect a first source' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Write a first page' })).toBeVisible()
+  // The first steps lead: no cards above them repeat the source and the page.
+  await expect(page.getByRole('heading', { name: 'Three ways to begin' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Connect a first source' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Write a first page' })).toHaveCount(0)
 
   // The first steps reflect what the instance really has: no model provider yet, nobody invited.
   const checklist = page.getByRole('region', { name: 'First steps' })
@@ -45,8 +47,8 @@ test('a fresh workspace says what Syna is and offers three ways to begin', async
   // The optional steps sit in a disclosure that opens on request.
   await checklist.getByText('Do it when you like').click()
   await expect(checklist.getByRole('heading', { name: 'Invite your team' })).toBeVisible()
-  // The source card already offers a source, and only the sample card has a filled button.
-  await expect(checklist.getByRole('heading', { name: 'Connect a source' })).toHaveCount(0)
+  // Every step the meter counts is a row of the guide, connecting a source included.
+  await expect(checklist.getByRole('heading', { name: 'Connect a source' })).toBeVisible()
 })
 
 test('the checklist stays away once it is hidden, and comes back with undo', async () => {

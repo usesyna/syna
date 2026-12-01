@@ -64,42 +64,25 @@ const glyphs: Record<StepId, LucideIcon> = {
  * question is asked, and stays away once hidden in this browser. A hidden guide reads nothing:
  * its requests start only once it is drawn.
  */
-export function SetupChecklist({
-  workspace,
-  quiet = false,
-}: {
-  workspace: Workspace
-  /** Under the ways to begin: the next step stays marked but has no filled button, and no source step (they offer it). */
-  quiet?: boolean
-}) {
+export function SetupChecklist({ workspace }: { workspace: Workspace }) {
   const userId = useMe().data?.user.id
   if (userId === undefined) return null
-  return <Dismissable workspace={workspace} quiet={quiet} userId={userId} />
+  return <Dismissable workspace={workspace} userId={userId} />
 }
 
-function Dismissable({
-  workspace,
-  quiet,
-  userId,
-}: {
-  workspace: Workspace
-  quiet: boolean
-  userId: string
-}) {
+function Dismissable({ workspace, userId }: { workspace: Workspace; userId: string }) {
   const [hidden, hide, show] = useChecklistDismissed(userId, workspace.id)
   if (hidden) return null
-  return <Checklist workspace={workspace} quiet={quiet} userId={userId} hide={hide} show={show} />
+  return <Checklist workspace={workspace} userId={userId} hide={hide} show={show} />
 }
 
 function Checklist({
   workspace,
-  quiet,
   userId,
   hide,
   show,
 }: {
   workspace: Workspace
-  quiet: boolean
   userId: string
   hide: () => void
   show: () => void
@@ -203,13 +186,11 @@ function Checklist({
     verified,
   ].filter((query) => query.isError)
 
-  // Under the ways to begin, connecting a source is already offered by its own card.
-  const steps = quiet ? all.filter((step) => step.id !== 'source') : all
-  const core = steps.filter((step) => !step.optional)
-  const optional = steps.filter((step) => step.optional)
-  const settled = isSettled(steps)
-  const finished = steps.find((step) => step.id === 'answer')?.done === true
-  // The meter counts the approved rows of the guide, the optional ones and a source offered above included.
+  const core = all.filter((step) => !step.optional)
+  const optional = all.filter((step) => step.optional)
+  const settled = isSettled(all)
+  const finished = all.find((step) => step.id === 'answer')?.done === true
+  // The meter counts every row of the guide, the optional ones included.
   const done = all.filter((step) => step.done).length
   // A verified answer ends the guide at once, whatever optional request is still loading or failed.
   const shown = asked || (answered !== true && (!settled || !finished))
@@ -319,7 +300,7 @@ function Checklist({
   const action = (step: Step, isNext: boolean) => {
     // The first question is asked in its row, not somewhere else.
     if (step.id === 'answer') return null
-    const variant = isNext && !quiet ? 'primary' : 'secondary'
+    const variant = isNext ? 'primary' : 'secondary'
     const label = t(`checklist.steps.${step.id}.action`)
     const arrow = isNext ? <ArrowRight aria-hidden /> : null
     const noPlace = step.id === 'content' && noDestination

@@ -28,6 +28,8 @@ function WorkspaceSetup({ workspace }: { workspace: Workspace }) {
   const connections = useConnections(workspace.id)
   const fresh = hasPages === false && connections.isSuccess && connections.data.length === 0
   const isAdmin = isAdminRole(workspace.role)
+  // The first steps lead the way: the ways to begin then only add the sample company.
+  const guided = Boolean(audienceOf(workspace.role)) && !workspace.is_sample
   return (
     <>
       {workspace.is_sample && <SampleBanner workspace={workspace} />}
@@ -41,12 +43,11 @@ function WorkspaceSetup({ workspace }: { workspace: Workspace }) {
             workspace={workspace}
             project={project}
             canWrite={isAdmin || workspace.role === 'editor'}
+            sampleOnly={guided}
           />
         </>
       )}
-      {audienceOf(workspace.role) && !workspace.is_sample && (
-        <SetupChecklist workspace={workspace} quiet={fresh} />
-      )}
+      {guided && <SetupChecklist workspace={workspace} />}
     </>
   )
 }

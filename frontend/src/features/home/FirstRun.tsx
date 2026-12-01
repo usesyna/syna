@@ -17,14 +17,17 @@ interface FirstRunProps {
   project: Project | undefined
   /** Whether this person may add pages and sources here. */
   canWrite: boolean
+  /** The first steps below offer the source and the page: only the sample company is left. */
+  sampleOnly?: boolean
 }
 
 /** Three quiet ways to begin, for a workspace that has no pages and no sources yet. */
-export function FirstRun({ workspace, project, canWrite }: FirstRunProps) {
+export function FirstRun({ workspace, project, canWrite, sampleOnly = false }: FirstRunProps) {
   const { t } = useTranslation('home')
   if (!canWrite) {
     return <p className="max-w-(--measure) text-fg-muted">{t('firstRun.waiting')}</p>
   }
+  if (sampleOnly) return <SampleCard />
   return (
     <section aria-labelledby="first-run-title">
       <h2 id="first-run-title" className="font-display text-xl font-semibold tracking-heading">
