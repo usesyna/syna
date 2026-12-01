@@ -108,6 +108,10 @@ it.each([
           undo_token: null,
         })
       }
+      // The site that goes offline is the one of the project the page leaves.
+      if (path === `/api/v1/projects/${project.id}/site`)
+        return Response.json({ published_at: '2026-11-30T10:00:00Z' })
+      if (path === `/api/v1/projects/${lab.id}/site`) return Response.json({ published_at: null })
       return Response.json(path.endsWith('/projects') ? [project, lab] : [])
     }),
   )
@@ -138,6 +142,7 @@ it.each([
 
   const dialog = await screen.findByRole('dialog')
   await waitFor(() => expect(dialog).toHaveTextContent(note))
+  expect(dialog).not.toHaveTextContent('is offline now')
   expect(moves).toEqual([])
   fireEvent.click(screen.getByRole('button', { name: 'Move here' }))
   await waitFor(() =>

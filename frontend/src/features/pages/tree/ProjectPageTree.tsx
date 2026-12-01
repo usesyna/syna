@@ -464,7 +464,12 @@ export function ProjectPageTree({
           />
         ) : null}
         {widening ? <FilesStaying workspaceId={workspace.id} change={widening.change} /> : null}
-        {widening ? <SiteGoingOffline projectId={project.id} site={widening.site} /> : null}
+        {widening ? (
+          <SiteGoingOffline
+            projectId={widening.change?.from_project_id ?? project.id}
+            site={widening.site}
+          />
+        ) : null}
       </ConfirmDialog>
       {moving ? (
         <MoveDialog
