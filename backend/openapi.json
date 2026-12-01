@@ -55772,7 +55772,7 @@
     },
     "/api/v1/databases/{database_id}/linkable-pages": {
       "get": {
-        "description": "Standalone pages of the project that a page property can point at, among the ones the\ncaller can read: titles containing the text, those starting with it first.",
+        "description": "Standalone pages of the project that a page property can point at, among the ones the\ncaller can read: titles containing the text, those starting with it first; or the ones\namong ``ids``, to show a choice made earlier.",
         "operationId": "list_linkable_pages",
         "parameters": [
           {
@@ -55808,6 +55808,29 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only these pages, the ones among them it can point at (q is ignored).",
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these pages, the ones among them it can point at (q is ignored).",
+              "title": "Ids"
             }
           }
         ],

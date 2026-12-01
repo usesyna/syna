@@ -3358,7 +3358,8 @@ export interface paths {
     /**
      * List Linkable Pages
      * @description Standalone pages of the project that a page property can point at, among the ones the
-     *     caller can read: titles containing the text, those starting with it first.
+     *     caller can read: titles containing the text, those starting with it first; or the ones
+     *     among ``ids``, to show a choice made earlier.
      */
     get: operations['list_linkable_pages']
     put?: never
@@ -36732,6 +36733,8 @@ export interface operations {
         /** @description Part of a title. */
         q?: string
         limit?: number
+        /** @description Only these pages, the ones among them it can point at (q is ignored). */
+        ids?: string[] | null
       }
       header?: never
       path: {
