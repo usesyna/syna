@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { MemoryRouter, useLocation } from 'react-router'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SearchPage } from './SearchPage'
 
@@ -29,12 +29,20 @@ vi.mock('./api', () => ({
 
 function Where() {
   const { search } = useLocation()
-  return <output data-testid="url">{search}</output>
+  const navigate = useNavigate()
+  return (
+    <>
+      <output data-testid="url">{search}</output>
+      <button type="button" onClick={() => void navigate(-1)}>
+        Back
+      </button>
+    </>
+  )
 }
 
-function renderPage(at = '/search') {
+function renderPage(at: string | string[] = '/search') {
   render(
-    <MemoryRouter initialEntries={[at]}>
+    <MemoryRouter initialEntries={typeof at === 'string' ? [at] : at}>
       <TooltipProvider>
         <SearchPage />
       </TooltipProvider>
@@ -133,5 +141,15 @@ describe('search page operators', () => {
     expect(JSON.parse(localStorage.getItem('syna.recentSearches.w1') ?? '[]')).toEqual([
       'okta kind:fact',
     ])
+  })
+
+  it('drops the typing pause when Back brings another query into the field', () => {
+    const input = renderPage(['/search?q=alpha', '/search?q=beta'])
+    typeAt(input, 'gamma', 5)
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(input.value).toBe('alpha')
+    act(() => void vi.advanceTimersByTime(200))
+    expect(url().get('q')).toBe('alpha')
+    expect(input.value).toBe('alpha')
   })
 })
