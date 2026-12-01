@@ -974,19 +974,24 @@ async def _carried_files(
     import gave it to a page that stays, or its memory item stays
     (``memory.plan_sources_move``). The usage is read from the stored content in one
     statement, not from the references derived from it later. ``only`` and ``only_items``
-    limit what may go: an undo takes back only what the move brought. The rows are locked,
-    items first as their own changes do, until the move ends. Nothing is changed.
+    limit what may go: an undo takes back only what the move brought. The rows are locked
+    until the move ends: the pages, then items before files as their own changes do.
+    Nothing is changed.
     """
     from syna.databases.models import Database, DatabaseRow
     from syna.imports.models import ImportAsset
 
     page_ids = list(page_levels)
     shown: dict[uuid.UUID, set[uuid.UUID]] = {}
+    # The pages first, in a stable order, as the refresh of their mirrors does before it
+    # locks the facts derived from them: one waits for the other instead of a deadlock.
     for page_id, content, values, properties in await session.execute(
         select(Page.id, Page.content_json, DatabaseRow.values, Database.properties)
         .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
         .outerjoin(Database, Database.id == Page.parent_id)
         .where(Page.id.in_(page_ids))
+        .order_by(Page.id)
+        .with_for_update(of=Page)
     ):
         for attachment_id in document.attachment_ids(content) | _files_in(values, properties):
             shown.setdefault(attachment_id, set()).add(page_id)

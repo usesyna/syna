@@ -315,6 +315,48 @@ async def test_a_fact_resting_only_on_a_page_without_files_goes_and_comes_back_w
     assert await evidence(db, derived) == {(str(mirror), world.general)}
 
 
+async def test_a_move_waits_for_its_pages_before_locking_the_facts_derived_from_them(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    text = {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Numbers"}]}],
+    }
+    await store(plan["id"], text)
+    mirror = await db.scalar(
+        select(MemoryItem.id).where(
+            MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == plan["id"]
+        )
+    )
+    derived = await fact(db, str(mirror))
+
+    async with SessionLocal() as refresh:
+        # The refresh of the mirror holds the page, as it does before it locks the facts.
+        await refresh.execute(
+            select(Page.id).where(Page.id == uuid.UUID(plan["id"])).with_for_update()
+        )
+        moving = asyncio.create_task(
+            world.owner.client.post(
+                f"/pages/{plan['id']}/move", json={"project_id": lab, "parent_id": None}
+            )
+        )
+        await wait_until_blocked(moving)
+        # The move waits for the page without holding the fact the refresh locks next.
+        await refresh.execute(
+            select(MemoryItem.id).where(MemoryItem.id == derived).with_for_update(nowait=True)
+        )
+        await refresh.commit()
+    moved = await moving
+
+    assert moved.status_code == 200, moved.text
+    went = await item(db, derived)
+    assert went is not None
+    assert str(went.project_id) == lab
+
+
 @pytest.mark.parametrize("through", ["browser", "mcp"])
 async def test_a_pending_fact_stays_when_more_editors_would_review_it(
     api: Api, world: World, db: AsyncSession, through: str
