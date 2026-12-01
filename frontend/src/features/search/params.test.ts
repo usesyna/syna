@@ -122,6 +122,9 @@ describe('operators written back', () => {
       new URLSearchParams('q=okta&kind=fact&source=jira&date=month&verified=1&project=p1'),
     )
     expect(withOperators(state)).toBe('kind:fact source:jira date:month verified:yes okta')
+    expect(withOperators({ ...state, q: 'okta kind:page' })).toBe(
+      'kind:fact source:jira date:month verified:yes okta',
+    )
     const open = { ...state, q: '"release' }
     expect(parseOperators(withOperators(open))).toEqual({
       q: '"release',

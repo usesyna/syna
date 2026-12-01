@@ -160,16 +160,18 @@ export function parseOperators(
 
 /**
  * The query with its filters written back as operators, so a recent search replays them.
- * They go first: an unclosed quote in the query would otherwise swallow them.
+ * They go first: an unclosed quote in the query would otherwise swallow them. An operator
+ * still in the query (typed, not yet applied) is left out: the filters searched with win.
  */
 export function withOperators(state: SearchState): string {
+  const { q } = parseOperators(state.q)
   const operators = [
     state.kind && `kind:${state.kind}`,
     state.source && `source:${state.source}`,
     state.date && `date:${state.date}`,
     state.verified && 'verified:yes',
   ]
-  return [...operators, state.q.trim()].filter(Boolean).join(' ')
+  return [...operators, q].filter(Boolean).join(' ')
 }
 
 /** The search screen params for typed text, its operators as filters. */
