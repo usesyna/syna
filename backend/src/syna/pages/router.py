@@ -327,6 +327,7 @@ async def move_page(
         before_id=payload.before_id,
         dry_run=payload.dry_run,
         confirm_widening=payload.confirm_widening,
+        confirm_site_offline=payload.confirm_site_offline,
         history=history,
     )
     if payload.dry_run:

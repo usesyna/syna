@@ -270,10 +270,30 @@ async def test_moving_the_start_page_away_says_the_site_goes_offline(world: Worl
         return response.json()["move_change"]["site_offline"]
 
     assert await preview(other["id"]) is None
-    # The start page goes with the page above it as with itself.
     assert await preview(root["id"]) == "handbook"
     assert await preview(child["id"]) is None
     assert (await api.client().get(PUBLIC)).status_code == 200
+
+    # The start page also goes with a page above it.
+    above = await page(editor, world.general, level_rank=0)
+    moved = await editor.client.post(f"/pages/{root['id']}/move", json={"parent_id": above["id"]})
+    assert moved.status_code == 200, moved.text
+    # A page moved in the site needs a new confirmation: publish again.
+    await publish(world, root_id=root["id"])
+    assert (await api.client().get(PUBLIC)).status_code == 200
+    assert await preview(above["id"]) == "handbook"
+
+    # A preview seen without the warning does not let the site go offline unannounced.
+    url = f"/pages/{above['id']}/move"
+    body = {"project_id": lab, "parent_id": None}
+    refused = await world.owner.client.post(url, json={**body, "confirm_site_offline": False})
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "page.site_offline_confirmation_required"
+    assert refused.json()["params"]["move_change"]["site_offline"] == "handbook"
+    assert (await api.client().get(PUBLIC)).status_code == 200
+    confirmed = await world.owner.client.post(url, json={**body, "confirm_site_offline": True})
+    assert confirmed.status_code == 200, confirmed.text
+    assert (await api.client().get(PUBLIC)).status_code == 404
 
 
 async def test_rollup_does_not_reveal_a_hidden_assignment(world: World, api: Api):

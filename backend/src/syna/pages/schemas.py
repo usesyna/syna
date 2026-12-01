@@ -271,6 +271,12 @@ class PageMove(BaseModel):
         description="Needed when the move lets more people read the page or its sub-pages "
         "(`move_change.widening`); needs a browser session.",
     )
+    confirm_site_offline: bool | None = Field(
+        default=None,
+        description="What the preview showed about the project's published site: false "
+        "refuses a move that takes it offline (409 page.site_offline_confirmation_required "
+        "with `move_change`), true lets it go. Omitted, it is not checked.",
+    )
 
 
 class PageLevelUpdate(BaseModel):

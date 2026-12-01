@@ -1424,6 +1424,7 @@ async def move_page(
     before_id: uuid.UUID | None,
     dry_run: bool = False,
     confirm_widening: bool = False,
+    confirm_site_offline: bool | None = None,
     history: MoveHistory | None = None,
     whole_tree: bool = False,
 ) -> tuple[list[uuid.UUID], ContentMoveChange | None]:
@@ -1583,6 +1584,15 @@ async def move_page(
     ensure_widening_confirmed(
         principal, change, confirm_widening, "page.widening_confirmation_required"
     )
+    # Whoever saw a preview without it learns before the site goes offline.
+    if confirm_site_offline is False and change is not None and change.site_offline:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "page.site_offline_confirmation_required",
+            "Moving it takes the published site of the project offline: preview the move, "
+            "then confirm it",
+            params={"move_change": change.model_dump(mode="json")},
+        )
 
     if history is not None:
         await history.carry(session, list(carried.files), list(carried.items))
