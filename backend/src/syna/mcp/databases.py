@@ -681,7 +681,8 @@ class ListMyTasks(ListDatabases):
     ListMyTasks,
     target="database",
     description=(
-        "List your open assigned rows across readable databases. "
+        "List the open rows assigned to you (the person asking) across the databases you "
+        "can read, the answer to 'my tasks'. Mentions are not included. "
         "Filter by workspace, project or database."
     ),
 )
@@ -698,6 +699,13 @@ async def list_my_tasks(call: Call, args: ListMyTasks) -> Outcome:
         limit=args.limit + 1,
     )
     page = tasks[: args.limit]
+    # The rows and their databases are followed as they were read, like the rows of a query.
+    followed = {task.id for task in page} | {task.database_id for task in page}
+    if followed:
+        for found_id, project_id, level_rank in await call.session.execute(
+            select(Page.id, Page.project_id, Page.level_rank).where(Page.id.in_(followed))
+        ):
+            call.authorization.follow(Page, found_id, project_id=project_id, level_rank=level_rank)
     out = [
         dict(task.model_dump(mode="json"), uri=content.page_uri(task.id), untrusted=True)
         for task in page

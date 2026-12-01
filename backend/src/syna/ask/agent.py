@@ -147,7 +147,8 @@ PREVIOUS_ANSWER = "get_previous_answer"
 # revisions of a page: one is kept at the level the page had then, which may be above the
 # page's level now, and only the current page is followed in what the turn read. Nor do the
 # mentions and threads of the person, which give messages without the conversations they
-# are in.
+# are in. The rows assigned to the person are read: they are rows the person can already
+# read, followed like the rows of a query.
 READ_TOOLS = frozenset(
     {
         "list_workspaces",
@@ -164,6 +165,7 @@ READ_TOOLS = frozenset(
         "get_database",
         "query_database",
         "get_row",
+        "list_my_tasks",
         "calculate_database",
         "list_whiteboards",
         "get_whiteboard",
@@ -238,6 +240,7 @@ _LABELS = {
     "get_database": "Reading a database",
     "query_database": "Querying a database",
     "get_row": "Reading a row",
+    "list_my_tasks": "Listing your tasks",
     "calculate_database": "Calculating over a database",
     "list_whiteboards": "Listing whiteboards",
     "get_whiteboard": "Reading a whiteboard",

@@ -937,6 +937,55 @@ async def test_mentions_and_threads_are_not_read_in_the_chat(
     assert outcomes == ["tool.not_available", "tool.not_available"]
 
 
+async def test_my_tasks_are_the_rows_assigned_to_the_asker_they_can_read(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """The tasks of the asker only: not another person's, not rows above their clearance."""
+    database = await create_database(world.owner, world.general, "Studio", level_rank=0)
+    reviewer = await add_property(world.owner, database, "Reviewer", "person")
+    mine = {reviewer["id"]: [str(world.editor.id)]}
+    theirs = {reviewer["id"]: [str(world.admin.id)]}
+    await create_row(world.owner, database, "Write the brief", values=mine)
+    await create_row(world.owner, database, "Admin only task", values=theirs)
+    await create_row(world.owner, database, "Above clearance", values=mine, level_rank=20)
+    await create_row(world.owner, database, "Unassigned")
+
+    def cite(body: dict) -> Reply:
+        [result] = tool_results(body)
+        assert "Write the brief" in result
+        assert not {"Admin only task", "Above clearance", "Unassigned"} & set(result.split("\n"))
+        for hidden in ("Admin only task", "Above clearance", "Unassigned"):
+            assert hidden not in result
+        return "You have one task."
+
+    agent.script = [("", [("list_my_tasks", {})]), cite]
+
+    events = await ask_stream(world.editor.client, "What are my tasks?", workspace_id=world.acme)
+
+    defined = {tool["function"]["name"] for tool in agent.requests[0]["tools"]}
+    assert "list_my_tasks" in defined
+    assert _result(events)["steps"][0]["outcome"] == "ok"
+
+
+async def test_my_tasks_above_the_ceiling_are_left_out(world: World, agent: ScriptedAgent) -> None:
+    """A task of the asker above the level a model may read is never given to it."""
+    database = await create_database(world.owner, world.general, "Studio", level_rank=0)
+    reviewer = await add_property(world.owner, database, "Reviewer", "person")
+    await create_row(
+        world.owner,
+        database,
+        "Merger plan",
+        values={reviewer["id"]: [str(world.admin.id)]},
+        level_rank=20,
+    )
+    await _ceiling(world)
+
+    result = await _left_out(agent, world.admin, world.acme, ("list_my_tasks", {}))
+
+    assert "Merger plan" not in json.dumps(agent.requests)
+    assert result["steps"][0]["outcome"] == "left_out"
+
+
 async def test_a_search_hit_counts_at_the_level_it_was_found_at(
     db: AsyncSession, world: World, agent: ScriptedAgent, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2109,6 +2158,7 @@ def test_the_allow_list_has_no_tool_that_changes_access() -> None:
     assert not ask_agent.READ_TOOLS & {"ask", "give_feedback"}
     assert not ask_agent.READ_TOOLS & {"list_page_revisions", "get_page_revision"}
     assert not ask_agent.READ_TOOLS & {"list_mentions", "list_my_threads"}
+    assert "list_my_tasks" in ask_agent.READ_TOOLS
     assert dataclasses.is_dataclass(ask_agent.AgentTurn)
 
 
