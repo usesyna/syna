@@ -987,6 +987,17 @@ async def test_a_database_search_sends_the_query_only_to_its_workspace_provider(
     assert results[2][1] == "hybrid"
     assert embedder.models[sent:] == ["text-embedding-3-small"]
 
+    # A database outside the project named finds nothing, without asking any provider.
+    elsewhere = await search_service.search(
+        db,
+        world.owner.principal,
+        "payment",
+        project_ids=[uuid.UUID(world.secret)],
+        filters=search_service.SearchFilters(database_id=uuid.UUID(pumps["id"])),
+    )
+    assert (elsewhere.hits, elsewhere.mode) == ([], "text")
+    assert embedder.models[sent:] == ["text-embedding-3-small"]
+
 
 async def test_an_unreadable_project_is_searched_like_one_that_does_not_exist(
     db: AsyncSession, world: World, embedder: FakeEmbeddings

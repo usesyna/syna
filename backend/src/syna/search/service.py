@@ -66,6 +66,7 @@ from sqlalchemy import (
     or_,
     select,
     text,
+    true,
     union_all,
     values,
 )
@@ -362,6 +363,7 @@ async def _workspaces(
                     Page.id == database_id,
                     Page.kind == PageKind.DATABASE,
                     Page.trashed_at.is_(None),
+                    Page.project_id.in_(list(project_ids)) if project_ids is not None else true(),
                 )
             )
         )
