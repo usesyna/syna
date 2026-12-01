@@ -161,13 +161,13 @@ function Cartesian({
   labelOf,
   format,
   locale,
-  overlaps,
+  additive,
 }: PlotProps & {
   kind: 'bar' | 'stacked' | 'line' | 'area'
   labelOf: (bucket: ChartBucket) => string
   format: (value: number) => string
   locale: string
-  overlaps: boolean
+  additive: boolean
 }) {
   const viewport = useRef<HTMLDivElement>(null)
   const [available, setAvailable] = useState(0)
@@ -289,9 +289,8 @@ function Cartesian({
         {points.map(({ x, bars, label, positive, negative }) => {
           const maxLabel = Math.floor(stepX / 7)
           const end = positive || negative
-          // Segments that count a row more than once do not add up to the rows of the stack.
-          const showTotal =
-            kind === 'stacked' && !overlaps && bars.some((bar) => bar.value !== null)
+          // Segments that are not parts of one whole (a row in two series, averages) have no total.
+          const showTotal = kind === 'stacked' && additive && bars.some((bar) => bar.value !== null)
           const edgeLabel = format(
             Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, end * scale)),
           )
@@ -328,7 +327,7 @@ function Cartesian({
                         fill={datum.color}
                       />
                     )}
-                    {showValues && kind === 'stacked' && overlaps ? (
+                    {showValues && kind === 'stacked' && !additive ? (
                       Math.abs(endY - y(base)) >= 16 ? (
                         <text
                           x={x}
@@ -527,7 +526,11 @@ export function ChartGraphic({
           labelOf={axisOf}
           format={format}
           locale={locale}
-          overlaps={chart.split_overlaps}
+          // Only counts and sums of rows in one series each add up to the stack.
+          additive={
+            !chart.split_overlaps &&
+            (config.aggregation === 'count' || config.aggregation === 'sum')
+          }
         />
       )}
       {!error &&

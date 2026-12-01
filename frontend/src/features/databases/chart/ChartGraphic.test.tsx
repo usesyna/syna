@@ -115,6 +115,12 @@ describe('database charts', () => {
     rerender(<ChartGraphic title="Tasks" chart={{ ...base, split_overlaps: true }} />)
     expect(labels()).not.toContain('80')
     expect(labels()).toEqual(expect.arrayContaining(['30', '50']))
+
+    // Averages of two series are not parts of one whole either.
+    const average = { ...config, aggregation: 'average' as const, value: 'points' }
+    rerender(<ChartGraphic title="Tasks" chart={{ ...base, config: average }} />)
+    expect(labels()).not.toContain('80')
+    expect(labels()).toEqual(expect.arrayContaining(['30', '50']))
   })
 
   it('formats the single number with the measure’s currency and precision', () => {
