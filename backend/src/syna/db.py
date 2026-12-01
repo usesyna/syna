@@ -8,6 +8,7 @@ visible to other sessions goes through :func:`after_outer_commit`.
 
 import enum
 import uuid
+import weakref
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -16,6 +17,7 @@ from typing import Annotated
 from fastapi import Depends
 from sqlalchemy import BigInteger, DateTime, Enum, MetaData, Uuid, func, text
 from sqlalchemy import event as sqlalchemy_event
+from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -129,13 +131,23 @@ def _drop_after_end(session: Session, transaction: SessionTransaction) -> None:
         session.info[_AFTER_COMMIT].clear()
 
 
+_COMMIT_SENT: "weakref.WeakSet[Connection]" = weakref.WeakSet()
+
+
+def _note_commit_sent(connection: Connection) -> None:
+    # Fires right before COMMIT is sent: from here its outcome may be unknown.
+    _COMMIT_SENT.add(connection)
+
+
 def make_engine(pool_size: int, max_overflow: int) -> AsyncEngine:
-    return create_async_engine(
+    engine = create_async_engine(
         get_settings().database_url,
         pool_size=pool_size,
         max_overflow=max_overflow,
         pool_timeout=10,
     )
+    sqlalchemy_event.listen(engine.sync_engine, "commit", _note_commit_sent)
+    return engine
 
 
 _settings = get_settings()

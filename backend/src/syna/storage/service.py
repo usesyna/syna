@@ -4,7 +4,6 @@ import hashlib
 import re
 import unicodedata
 import uuid
-import weakref
 from collections.abc import AsyncIterator, Collection
 from datetime import datetime, timedelta
 from typing import Protocol
@@ -19,7 +18,7 @@ from sqlalchemy.util.concurrency import await_only
 
 from syna import events, jobs, permissions
 from syna.config import get_settings
-from syna.db import engine
+from syna.db import _COMMIT_SENT
 from syna.errors import ApiError
 from syna.pages.models import Page
 from syna.permissions import Principal, ProjectAccess, Role
@@ -99,19 +98,12 @@ def too_large_error(limit_bytes: int | None = None) -> ApiError:
 
 _PENDING_BLOBS = "syna_pending_blobs"
 _CONNECTIONS = "syna_blob_connections"
-_COMMIT_SENT: "weakref.WeakSet[Connection]" = weakref.WeakSet()
-
-
-@event.listens_for(engine.sync_engine, "commit")
-def _note_commit_sent(connection: Connection) -> None:
-    # Fires right before COMMIT is sent: from here its outcome may be unknown.
-    _COMMIT_SENT.add(connection)
 
 
 def _note_connection(
     session: Session, transaction: SessionTransaction, connection: Connection
 ) -> None:
-    session.info[_CONNECTIONS].append(connection)
+    session.info[_CONNECTIONS].add(connection)
 
 
 def _keep_committed_blobs(session: Session) -> None:
@@ -127,7 +119,7 @@ def _discard_uncommitted_blobs(session: Session, transaction: SessionTransaction
     keys = session.info[_PENDING_BLOBS].pop(transaction, [])
     connections = session.info[_CONNECTIONS] if transaction.parent is None else []
     if connections:
-        session.info[_CONNECTIONS] = []
+        session.info[_CONNECTIONS] = set()
     if any(connection in _COMMIT_SENT for connection in connections):
         # COMMIT may still be running or may have succeeded with its acknowledgement
         # lost: an unreferenced blob is harmless, a missing one is not.
@@ -136,16 +128,17 @@ def _discard_uncommitted_blobs(session: Session, transaction: SessionTransaction
         await_only(get_storage().delete(key))
 
 
-def _track_blob(session: AsyncSession, key: str) -> None:
+def _track_blob(session: AsyncSession, key: str, connection: Connection) -> None:
     """Remove a new blob if its attachment transaction rolls back or closes."""
     sync = session.sync_session
     if _PENDING_BLOBS not in sync.info:
         sync.info[_PENDING_BLOBS] = {}
-        sync.info[_CONNECTIONS] = []
+        sync.info[_CONNECTIONS] = set()
         event.listen(sync, "after_begin", _note_connection)
         # Mark the bytes committed before any post-commit notification can fail.
         event.listen(sync, "after_commit", _keep_committed_blobs, insert=True)
         event.listen(sync, "after_transaction_end", _discard_uncommitted_blobs)
+    sync.info[_CONNECTIONS].add(connection)
     transaction = sync.get_nested_transaction() or sync.get_transaction()
     sync.info[_PENDING_BLOBS].setdefault(transaction, []).append(key)
 
@@ -182,6 +175,7 @@ async def _store(
             yield chunk
 
     storage_key = f"{workspace_id}/{uuid.uuid4().hex}"
+    connection = await session.connection()
     await get_storage().write(storage_key, chunks())
     attachment = Attachment(
         workspace_id=workspace_id,
@@ -200,7 +194,7 @@ async def _store(
         upload_batch_chosen=upload_batch_chosen,
     )
     session.add(attachment)
-    _track_blob(session, storage_key)
+    _track_blob(session, storage_key, connection.sync_connection)
     await session.flush()
     return attachment
 

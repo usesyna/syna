@@ -12,10 +12,10 @@ from fastapi import UploadFile
 from httpx import AsyncClient
 from sqlalchemy import event, func, select, update
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from syna.config import get_settings
-from syna.db import SessionLocal, engine
+from syna.db import engine, make_engine
 from syna.storage import service, tasks
 from syna.storage.backend import BlobNotFound, LocalStorage
 from syna.storage.download import content_response
@@ -217,6 +217,18 @@ async def test_blob_cleanup_follows_savepoints(
     assert _files(storage_dir) == [committed]
 
 
+@pytest.fixture(params=["main", "worker"])
+async def commit_engine(request: pytest.FixtureRequest) -> AsyncIterator[AsyncEngine]:
+    if request.param == "main":
+        yield engine
+    else:
+        worker_engine = make_engine(pool_size=1, max_overflow=0)
+        try:
+            yield worker_engine
+        finally:
+            await worker_engine.dispose()
+
+
 @pytest.mark.parametrize(
     "committed",
     [True, False, None],
@@ -228,8 +240,10 @@ async def test_blob_cleanup_after_commit_error(
     storage_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     committed: bool | None,
+    commit_engine: AsyncEngine,
 ) -> None:
-    async with SessionLocal() as session:
+    async with AsyncSession(commit_engine, expire_on_commit=False) as session:
+        await session.execute(select(1))
         attachment = await service.create_owned_attachment(
             session,
             UploadFile(BytesIO(b"notes")),
@@ -240,7 +254,7 @@ async def test_blob_cleanup_after_commit_error(
         )
         key = attachment.storage_key
         if committed is not False:
-            do_commit = engine.dialect.do_commit
+            do_commit = commit_engine.dialect.do_commit
 
             def lose_acknowledgement(connection):
                 if committed:
@@ -248,7 +262,7 @@ async def test_blob_cleanup_after_commit_error(
                 # Otherwise the connection drops while the server may still commit.
                 raise psycopg.OperationalError("lost commit acknowledgement")
 
-            monkeypatch.setattr(engine.dialect, "do_commit", lose_acknowledgement)
+            monkeypatch.setattr(commit_engine.dialect, "do_commit", lose_acknowledgement)
             with pytest.raises(OperationalError, match="lost commit acknowledgement"):
                 await session.commit()
         else:
