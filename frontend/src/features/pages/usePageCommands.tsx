@@ -11,6 +11,7 @@ import { useToast } from '@/lib/toast'
 import { errorMessage } from '@/api/errors'
 import { invalidatePages, pageKeys, usePage, useUpdatePage } from './api'
 import { PageIcon } from './PageIcon'
+import { dropEarlyTyping, holdEarlyTyping } from './page/earlyTyping'
 import { pagePaths } from './paths'
 import { recentPageIds } from './recent'
 import type { OpenGallery } from './templates/galleryContext'
@@ -69,19 +70,33 @@ export function usePageCommands(
         group: t('palette.group'),
         icon: kind === 'doc' ? <FilePlus aria-hidden /> : <CodeXml aria-hidden />,
         keywords: ['new', 'create', 'nuova', 'crea', ...(kind === 'html' ? ['html'] : [])],
-        onSelect: () =>
+        onSelect: () => {
+          let typing: number | undefined
+          let settled = false
+          // Once the palette has closed and handed focus back, the keys wait for the title.
+          requestAnimationFrame(() =>
+            setTimeout(() => {
+              if (!settled) typing = holdEarlyTyping()
+            }),
+          )
           create.mutate(
             { projectId: here.id, kind },
             {
               onSuccess: (page) => {
+                settled = true
                 queryClient.setQueryData(pageKeys.page(page.id), page)
                 void invalidatePages(queryClient)
                 void navigate(pagePaths.page(workspace.slug, here.slug, page.id), {
-                  state: { created: true },
+                  state: { created: true, typing },
                 })
               },
+              onError: () => {
+                settled = true
+                if (typing !== undefined) dropEarlyTyping(typing)
+              },
             },
-          ),
+          )
+        },
       })
     }
     commands.push({
