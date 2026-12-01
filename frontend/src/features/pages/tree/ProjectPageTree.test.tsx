@@ -139,6 +139,10 @@ it.each([
   await waitFor(() => expect(dialog).toHaveTextContent(note))
   expect(moves).toEqual([])
   fireEvent.click(screen.getByRole('button', { name: 'Move here' }))
-  await waitFor(() => expect(moves).toEqual([expect.objectContaining({ confirm_widening: false })]))
+  await waitFor(() =>
+    expect(moves).toEqual([
+      expect.objectContaining({ confirm_widening: false, confirm_site_offline: site !== null }),
+    ]),
+  )
   stopDragging()
 })

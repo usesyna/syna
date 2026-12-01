@@ -101,7 +101,16 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
       onClose()
     }
     if (isBoard) moveBoard.mutate({ whiteboardId: page.id, target, confirmWidening }, { onSuccess })
-    else movePage.mutate({ pageId: page.id, target, confirmWidening }, { onSuccess })
+    else
+      movePage.mutate(
+        {
+          pageId: page.id,
+          target,
+          confirmWidening,
+          confirmSiteOffline: Boolean(change?.site_offline),
+        },
+        { onSuccess },
+      )
   }
 
   return (

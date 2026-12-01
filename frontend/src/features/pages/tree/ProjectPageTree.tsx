@@ -418,7 +418,12 @@ export function ProjectPageTree({
             )
           } else {
             moveMutation.mutate(
-              { pageId: widening.page.id, target: widening.target, confirmWidening },
+              {
+                pageId: widening.page.id,
+                target: widening.target,
+                confirmWidening,
+                confirmSiteOffline: Boolean(widening.change.site_offline),
+              },
               done,
             )
           }

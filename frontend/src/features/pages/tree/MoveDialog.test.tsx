@@ -36,10 +36,11 @@ vi.mock('@/features/whiteboards/api', () => ({
   useMoveWhiteboard: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
 }))
 
+const movePage = vi.hoisted(() => vi.fn())
 vi.mock('../api', () => ({
   isPageNode: () => true,
   usePageChildren: () => ({ data: [], isPending: false, isError: false }),
-  useMovePage: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
+  useMovePage: () => ({ mutate: movePage, isPending: false, isError: false, error: null }),
   useMovePreview: (_pageId: string, target: unknown) =>
     target
       ? { data: { move_change: change }, isPending: false, error: null }
@@ -75,6 +76,12 @@ describe('MoveDialog', () => {
     expect(list.parentElement).not.toHaveClass('overflow-y-auto')
     expect(list).not.toContainElement(note)
     expect(screen.getByText(/start page of the published site \/s\/engineering/)).toBeVisible()
+    // The move says the person saw it, so the server lets the site go offline.
+    await userEvent.click(screen.getByRole('button', { name: 'Move here' }))
+    expect(movePage).toHaveBeenCalledWith(
+      expect.objectContaining({ confirmSiteOffline: true }),
+      expect.anything(),
+    )
   })
 
   it('says nothing about files within the same project', async () => {

@@ -415,7 +415,11 @@ export function useMovePreview(
 
 /** The change a refused move carries (409 `page.widening_confirmation_required`), if any. */
 export function wideningOf(error: unknown): Schemas['ContentMoveChange'] | null {
-  if (!isApiError(error, 409) || !String(error.code).endsWith('.widening_confirmation_required')) {
+  // Who gains access, or a site going offline: either way the fresh preview is shown again.
+  if (
+    !isApiError(error, 409) ||
+    !/\.(widening|site_offline)_confirmation_required$/.test(String(error.code))
+  ) {
     return null
   }
   const change = error.params.move_change
@@ -442,16 +446,24 @@ export function useMovePage() {
       pageId,
       target,
       confirmWidening = false,
+      confirmSiteOffline = false,
     }: {
       pageId: string
       target: MoveTarget
       /** Sent only once the person saw who gains access. */
       confirmWidening?: boolean
+      /** Whether the person saw that the project's published site goes offline. */
+      confirmSiteOffline?: boolean
     }) =>
       unwrap(
         api.POST('/api/v1/pages/{page_id}/move', {
           params: { path: { page_id: pageId } },
-          body: { ...moveBody(target), confirm_widening: confirmWidening, remember: true },
+          body: {
+            ...moveBody(target),
+            confirm_widening: confirmWidening,
+            confirm_site_offline: confirmSiteOffline,
+            remember: true,
+          },
         }),
       ),
     onMutate: ({ pageId, target }) => {

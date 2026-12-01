@@ -5,7 +5,16 @@ import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { databaseKeys } from '@/features/databases/api'
 import { fileLibraryKeys } from '@/features/files/library/api'
-import { pageKeys, pageQueryOptions, useMovePage, usePage, useTrashPage, useUpdatePage } from './api'
+import { ApiError } from '@/api/client'
+import {
+  pageKeys,
+  pageQueryOptions,
+  useMovePage,
+  usePage,
+  useTrashPage,
+  useUpdatePage,
+  wideningOf,
+} from './api'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -182,4 +191,12 @@ it('refreshes the files of both projects after a page moves between them', async
   )
 
   expect(lists.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, false])
+})
+
+it('shows the fresh preview again when the move is refused for a site going offline', () => {
+  const change = { site_offline: 'handbook' }
+  const refusal = (code: string) => new ApiError(409, { code, params: { move_change: change } })
+  expect(wideningOf(refusal('page.site_offline_confirmation_required'))).toEqual(change)
+  expect(wideningOf(refusal('page.widening_confirmation_required'))).toEqual(change)
+  expect(wideningOf(refusal('page.other_conflict'))).toBeNull()
 })
