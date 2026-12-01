@@ -477,7 +477,7 @@ async def _check(
     """Why the draft may not be published now, else None and the owner's access.
 
     Locks what it checks until ``guard`` ends: the tenancy, then the rule, then the
-    grants of the owner and of the approver.
+    grants of the owner and of the approver, then the project the page is in.
     """
     from syna.automations import engine
 
@@ -509,6 +509,16 @@ async def _check(
     owner, _, _ = await engine.owner_access(guard, rule)
     if owner is None:
         return "owner_lost_access", None
+    if draft.page_id is not None:
+        # Where the page is now waits for the publication (a move, a level change, the
+        # trash), whatever the rule's project: the approver edits it there until it is written.
+        found = await pages.find_page(guard, approver, draft.page_id)
+        if found is None:
+            return "approver_lost_access", None
+        try:
+            await pages.lock_for_content(guard, found)
+        except HTTPException:
+            return "approver_lost_access", None
     if not await edits_destination(
         guard, approver, page_id=draft.page_id, conversation_id=draft.conversation_id
     ):

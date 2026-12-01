@@ -367,6 +367,59 @@ async def test_a_rule_change_waits_for_the_publication_in_progress(
     assert len(await rule_messages(db, channel)) == 1
 
 
+async def test_a_page_moved_during_its_publication_moves_once_it_is_written(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    added = await world.owner.client.post(
+        f"/projects/{world.secret}/members",
+        json={"user_id": str(world.editor.id), "role": "viewer"},
+    )
+    assert added.status_code == 201, added.text
+    page = await create(world.admin, world.general, "Customer page")
+    # A rule of the whole workspace: no project of its own is held by its publication.
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Customer page",
+        trigger={"type": "manual"},
+        action={
+            "type": "digest",
+            "page_id": page["id"],
+            "approval": {"approver_id": str(world.editor.id)},
+        },
+    )
+    await note(db, world.admin, world.general, "Roadmap", "Q3 roadmap.")
+    await run(world.admin, rule)
+    [card] = (await inbox(world.editor))["publications"]
+    writing, release = asyncio.Event(), asyncio.Event()
+    publish = actions.publish_draft
+
+    async def held(*args, **kwargs):
+        writing.set()
+        await release.wait()
+        return await publish(*args, **kwargs)
+
+    monkeypatch.setattr(actions, "publish_draft", held)
+    approving = asyncio.create_task(
+        world.editor.client.post(f"/me/inbox/publications/{card['id']}/approve")
+    )
+    await asyncio.wait_for(writing.wait(), 10)
+    # To a project where the approver only reads it.
+    moving = asyncio.create_task(
+        world.owner.client.post(
+            f"/pages/{page['id']}/move", json={"project_id": world.secret, "parent_id": None}
+        )
+    )
+    await asyncio.sleep(0.5)
+    waited = not moving.done()
+    release.set()
+    approved, moved = await asyncio.wait_for(asyncio.gather(approving, moving), 20)
+    assert waited
+    assert approved.json() == {"state": "published", "reason": None}, approved.text
+    assert moved.status_code < 300, moved.text
+
+
 async def test_an_approval_that_ends_before_its_outcome_is_finished_once(
     world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
