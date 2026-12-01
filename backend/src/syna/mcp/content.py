@@ -34,7 +34,7 @@ from syna.pages.markdown import (
     safe_link,
 )
 from syna.permissions import Principal
-from syna.sharing.content import site_attachment_id
+from syna.sharing.content import on_site, site_attachment_id
 from syna.storage.models import Attachment
 
 type Json = dict[str, Any]
@@ -236,7 +236,8 @@ def from_markdown(markdown: str, attachments: Collection[uuid.UUID] = ()) -> Jso
         found = site_attachment_id(target)
         if found is not None:
             return Image(_attachment_path(found)) if found in attachments else None
-        return safe_image(target)
+        # An address of this instance is never taken for an image from elsewhere.
+        return None if on_site(target) else safe_image(target)
 
     page = markdown_to_page_content(markdown, link=_keep_addresses, image=embed)
     return _with_references(page)

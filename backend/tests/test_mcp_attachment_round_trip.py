@@ -7,8 +7,10 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.config import get_settings
 from syna.mcp import content
 from syna.mcp.authorization import Authorization
+from syna.sharing.content import site_attachment_id
 from syna.storage.models import Attachment
 
 from .conftest import Actor, Api, World
@@ -176,11 +178,28 @@ async def test_an_unreadable_file_block_stays_a_link(api: Api, world: World) -> 
             client,
             "update_page",
             id=page["id"],
-            markdown=_file(_path(secret), "notes.txt"),
+            markdown=f"{_file(_path(secret), 'notes.txt')}\n\n![x]({BASE_URL}{_path(secret)}/)",
             mode="append",
         )
     blocks = await _blocks(world.editor, page["id"])
-    assert [b["type"] for b in blocks] == ["paragraph"]
+    assert [b["type"] for b in blocks] == ["paragraph", "paragraph"]
+
+
+def test_the_default_port_is_this_instance(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "public_base_url", "https://Syna.Example")
+    readable, unreadable = uuid.uuid4(), uuid.uuid4()
+    for host in ("syna.example:443", "SYNA.example", "syna.example."):
+        assert site_attachment_id(f"https://{host}/api/v1/attachments/{readable}/content")
+    for host in ("syna.example:8443", "example.org"):
+        assert not site_attachment_id(f"https://{host}/api/v1/attachments/{readable}/content")
+    markdown = "\n\n".join(
+        f"![x](https://syna.example:443/api/v1/attachments/{target}/content{suffix})"
+        for target, suffix in ((readable, ""), (unreadable, ""), (readable, "/"))
+    )
+    page = content.from_markdown(f"{markdown}\n\n![x](https://example.org/a.png)", {readable})
+    blocks = [c["content"][0] for c in page["content"][0]["content"]]
+    assert [b["type"] for b in blocks] == ["image", "paragraph", "paragraph", "image"]
+    assert blocks[0]["attrs"]["url"] == f"/api/v1/attachments/{readable}/content"
 
 
 async def test_attachment_lookup_batches_only_markdown_targets(

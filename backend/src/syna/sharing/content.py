@@ -46,7 +46,7 @@ import uuid
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from pydantic import BaseModel
 from sqlalchemy import case, func, or_, select
@@ -278,19 +278,36 @@ def _written_text(node: Any) -> str:
     return joiner.join(_written_text(child) for child in children)
 
 
-def site_attachment_id(value: Any) -> uuid.UUID | None:
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _origin(parts: SplitResult, scheme: str) -> tuple[str, str, int | None]:
+    """Scheme, host and effective port; raises ValueError for a port that is not one."""
+    host = (parts.hostname or "").rstrip(".")
+    return scheme, host, parts.port or _DEFAULT_PORTS.get(scheme)
+
+
+def on_site(value: Any) -> bool:
+    """Whether a URL points at this instance: a relative one, or one on its origin, the
+    default port written out or not."""
     if not isinstance(value, str):
-        return None
+        return False
     try:
-        parts = urlsplit(value)
+        parts = urlsplit(value.strip())
+        base = urlsplit(get_settings().public_base_url)
+        base_scheme = base.scheme.lower()
+        scheme = parts.scheme.lower() or base_scheme
+        if not parts.netloc:
+            return scheme == base_scheme
+        return _origin(parts, scheme) == _origin(base, base_scheme)
     except ValueError:
+        return False
+
+
+def site_attachment_id(value: Any) -> uuid.UUID | None:
+    if not on_site(value):
         return None
-    base = urlsplit(get_settings().public_base_url)
-    if parts.netloc and parts.netloc != base.netloc:
-        return None
-    if parts.scheme and parts.scheme != base.scheme:
-        return None
-    match = document.ATTACHMENT_URL.fullmatch(parts.path)
+    match = document.ATTACHMENT_URL.fullmatch(urlsplit(value.strip()).path)
     return _uuid(match[1]) if match else None
 
 
