@@ -1,6 +1,7 @@
 """The files of a project through the MCP server: list them, trash and restore several."""
 
 import uuid
+from collections.abc import Sequence
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.audit.models import AuditEvent
 from syna.auth.principal import principal_of_token
 from syna.db import SessionLocal
-from syna.mcp import tools
+from syna.mcp import content, tools
 from syna.mcp.invoke import invoke
 
 from .conftest import Actor, Api, World
@@ -105,13 +106,14 @@ async def test_list_files_is_read_again_before_it_leaves(api: Api, world: World)
     assert principal is not None
     arguments = {"project_id": str(world.general)}
 
-    async def raise_file(call: tools.Call, outcome: tools.Outcome) -> None:
+    async def raise_file(call: tools.Call, outcome: tools.Outcome) -> Sequence[content.Guide]:
         async with SessionLocal() as session:
             await session.execute(
                 text("UPDATE attachments SET level_rank = 20 WHERE id = :id"),
                 {"id": notes["attachment_id"]},
             )
             await session.commit()
+        return ()
 
     refused = await invoke(principal, tools.MCP, "list_files", arguments, after=raise_file)
     assert refused.outcome is None
