@@ -1242,6 +1242,35 @@ async def test_https_connection_can_enroll_after_switching_to_ssh(
     assert (await load(db, connection_id)).cursor == {"ssh_host_key": "learned", "commit": "new"}
 
 
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("reader@other.example:repo", {}),
+        ("ssh://git@git.example:2222/repo", {}),
+        ("ssh://reader@GIT.EXAMPLE:22/other", {"ssh_host_key": None}),
+    ],
+)
+async def test_legacy_git_cursor_follows_the_ssh_endpoint(
+    db: AsyncSession, world: World, monkeypatch, url: str, expected: dict
+) -> None:
+    connector = registry.get_connector("git")
+    monkeypatch.setattr(connector, "check", AsyncMock(return_value=CheckResult.success("Ready")))
+    connection_id = await connect(
+        db,
+        world,
+        connector="git",
+        config={"url": "git.example:repo"},
+        secrets={"ssh_private_key": "deploy"},
+    )
+    connection = await load(db, connection_id)
+    connection.cursor = {"commit": "old"}
+    await db.commit()
+    await service.update_connection(
+        db, world.admin.principal, connection_id, {"config": {"url": url}}
+    )
+    assert connection.cursor == expected
+
+
 async def test_git_full_sync_and_settings_changes_preserve_host_trust(
     db: AsyncSession, world: World, tmp_path, monkeypatch
 ) -> None:

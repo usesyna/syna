@@ -26,6 +26,7 @@ from fastapi import HTTPException, status
 from pydantic import ValidationError
 from sqlalchemy import CTE, ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_object_session
+from syna_connector_git.remote import parse_url
 from syna_connector_sdk import Capability, Connector, Context, Estimate, Resource, Target
 
 from syna import events, jobs, permissions
@@ -486,7 +487,7 @@ async def update_connection(
     if "config" in changes:
         config = _validate_config(connector, changes["config"])
         if config != connection.config:
-            _reset_sync_cursor(connection)
+            _reset_sync_cursor(connection, new_url=config.get("url"))
             connection.config = config
             engine.release_lease(connection)
             changed.append("config")
@@ -896,17 +897,23 @@ async def _schedule_now(session: AsyncSession, connection: Connection, trigger: 
     )
 
 
-def _reset_sync_cursor(connection: Connection) -> None:
+def _ssh_endpoint(url: str) -> tuple[str, int] | None:
+    if url.lower().startswith(("http://", "https://")):
+        return None
+    remote = parse_url(url)
+    return remote.host, remote.port
+
+
+def _reset_sync_cursor(connection: Connection, *, new_url: str | None = None) -> None:
     # Keep an established Git connection recognizable even if its pin is only in the cache.
-    pin = connection.cursor.get("ssh_host_key")
-    if (
-        connection.connector_key == "git"
-        and connection.cursor
-        and (pin or not connection.config["url"].lower().startswith(("http://", "https://")))
-    ):
-        connection.cursor = {"ssh_host_key": pin}
-    else:
-        connection.cursor = {}
+    cursor = {}
+    if connection.connector_key == "git" and connection.cursor:
+        endpoint = _ssh_endpoint(connection.config["url"])
+        pin = connection.cursor.get("ssh_host_key")
+        same_endpoint = new_url is None or endpoint == _ssh_endpoint(new_url)
+        if same_endpoint and (pin or endpoint is not None):
+            cursor = {"ssh_host_key": pin}
+    connection.cursor = cursor
     connection.full_sync_started_at = None
 
 
