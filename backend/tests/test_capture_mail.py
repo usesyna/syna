@@ -290,8 +290,9 @@ async def test_mail_from_the_owner_lands_in_their_captures_with_its_files(
 
 
 async def test_mail_from_anyone_else_or_judged_forged_is_refused(
-    world: World, anonymous: httpx.AsyncClient
+    world: World, anonymous: httpx.AsyncClient, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level("INFO", logger=inbound.__name__)
     editor = world.editor
     address = await address_of(editor)
 
@@ -321,6 +322,9 @@ async def test_mail_from_anyone_else_or_judged_forged_is_refused(
     )
 
     assert await inbox(editor) == []
+    # Never told to the sender, but kept in the log for whoever runs the instance.
+    assert caplog.text.count("not from the address of the account") == 2
+    assert caplog.text.count("did not verify the sender") == 3
 
 
 async def test_the_inbound_webhook_needs_its_secret_and_the_setup(

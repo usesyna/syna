@@ -167,18 +167,25 @@ async def deliver(
     return outcome
 
 
+def _refuse(outcome: Outcome, reason: str) -> None:
+    """Count a message a personal address does not keep, and say why in the log: the
+    sender is never told, and nothing in it is worth retrying."""
+    logger.info("Mail to a personal capture address was refused: %s", reason)
+    outcome.refused += 1
+
+
 async def _to_inbox(
     session: AsyncSession, user_id: uuid.UUID, message: mail.Mail, outcome: Outcome
 ) -> None:
     user = await session.get(User, user_id)
-    if (
-        user is None
-        or not user.is_active
-        or message.sender is None
-        or message.sender != user.email.lower()
-        or not mail.authenticated(message.authentication)
-    ):
-        outcome.refused += 1
+    if user is None or not user.is_active:
+        _refuse(outcome, "the person cannot sign in")
+        return
+    if message.sender is None or message.sender != user.email.lower():
+        _refuse(outcome, "it is not from the address of the account")
+        return
+    if not mail.authenticated(message.authentication):
+        _refuse(outcome, "the receiving server did not verify the sender")
         return
     if message.message_id and await session.scalar(
         select(Capture.id).where(
@@ -190,10 +197,10 @@ async def _to_inbox(
     limit = upload_limit_bytes()
     files = [file for file in message.files if len(file.data) <= limit]
     if not (message.subject or message.text or files):
-        outcome.refused += 1
+        _refuse(outcome, "it is empty")
         return
     if service.hourly_limiter.hit(str(user_id)) is not None:
-        outcome.refused += 1
+        _refuse(outcome, "the person added too many captures in the last hour")
         return
     try:
         async with session.begin_nested():
