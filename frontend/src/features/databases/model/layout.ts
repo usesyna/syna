@@ -16,6 +16,7 @@ const DEFAULT_WIDTHS: Record<PropertyType, number> = {
   phone: 150,
   files: 200,
   relation: 220,
+  page: 220,
   sub_pages: 280,
   rollup: 150,
   formula: 170,

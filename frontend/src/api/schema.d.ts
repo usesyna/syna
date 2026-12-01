@@ -13907,12 +13907,12 @@ export interface components {
      *     ``number``: number or null; ``select``, ``status``: option id or null;
      *     ``multi_select``: option ids; ``date``: ``{start, end}`` or null;
      *     ``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,
-     *     content_type, size_bytes}]``; ``relation``: ``[{id, title, icon}]``;
+     *     content_type, size_bytes}]``; ``relation``, ``page``: ``[{id, title, icon}]``;
      *     ``formula``, ``rollup``: ``{type, value}`` or ``{error}``, the error with
      *     ``code: "too_large"`` when computing it would take too much; ``created_time``,
      *     ``last_edited_time``: ISO instant; ``created_by``, ``last_edited_by``: user
      *     id; ``unique_id``: number; ``sub_pages``: ``[{id, title, icon, kind}]`` for
-     *     readable direct child pages. Relation and files cells only list what the
+     *     readable direct child pages. Relation, page and files cells only list what the
      *     caller can read, and rollups only use it: a related row the caller cannot
      *     read counts as absent.
      */
@@ -20452,6 +20452,7 @@ export interface components {
       | 'person'
       | 'files'
       | 'relation'
+      | 'page'
       | 'sub_pages'
       | 'rollup'
       | 'formula'

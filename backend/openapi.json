@@ -11261,7 +11261,7 @@
         "type": "object"
       },
       "DatabaseRowOut": {
-        "description": "A row with its cells, keyed by property id.\n\nCells: ``title``, ``text``, ``url``, ``email``, ``phone``: string or null;\n``number``: number or null; ``select``, ``status``: option id or null;\n``multi_select``: option ids; ``date``: ``{start, end}`` or null;\n``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,\ncontent_type, size_bytes}]``; ``relation``: ``[{id, title, icon}]``;\n``formula``, ``rollup``: ``{type, value}`` or ``{error}``, the error with\n``code: \"too_large\"`` when computing it would take too much; ``created_time``,\n``last_edited_time``: ISO instant; ``created_by``, ``last_edited_by``: user\nid; ``unique_id``: number; ``sub_pages``: ``[{id, title, icon, kind}]`` for\nreadable direct child pages. Relation and files cells only list what the\ncaller can read, and rollups only use it: a related row the caller cannot\nread counts as absent.",
+        "description": "A row with its cells, keyed by property id.\n\nCells: ``title``, ``text``, ``url``, ``email``, ``phone``: string or null;\n``number``: number or null; ``select``, ``status``: option id or null;\n``multi_select``: option ids; ``date``: ``{start, end}`` or null;\n``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,\ncontent_type, size_bytes}]``; ``relation``, ``page``: ``[{id, title, icon}]``;\n``formula``, ``rollup``: ``{type, value}`` or ``{error}``, the error with\n``code: \"too_large\"`` when computing it would take too much; ``created_time``,\n``last_edited_time``: ISO instant; ``created_by``, ``last_edited_by``: user\nid; ``unique_id``: number; ``sub_pages``: ``[{id, title, icon, kind}]`` for\nreadable direct child pages. Relation, page and files cells only list what the\ncaller can read, and rollups only use it: a related row the caller cannot\nread counts as absent.",
         "properties": {
           "automation_suggestions": {
             "additionalProperties": true,
@@ -27176,6 +27176,7 @@
           "person",
           "files",
           "relation",
+          "page",
           "sub_pages",
           "rollup",
           "formula",

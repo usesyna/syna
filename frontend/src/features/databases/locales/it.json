@@ -346,6 +346,7 @@
     "person": "Persona",
     "files": "File",
     "relation": "Relazione",
+    "page": "Pagina",
     "sub_pages": "Sottopagine",
     "rollup": "Aggregazione",
     "formula": "Formula",

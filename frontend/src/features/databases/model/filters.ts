@@ -72,6 +72,7 @@ export const OPERATORS: Record<PropertyType, string[]> = {
   multi_select: LIST_OPS,
   person: LIST_OPS,
   relation: LIST_OPS,
+  page: LIST_OPS,
   files: ['is_empty', 'is_not_empty'],
   date: DATE_OPS,
   created_time: DATE_OPS,
