@@ -413,7 +413,7 @@ class Writer:
             if self.routes is None:
                 # It would go to the connection's own target, restricted or not.
                 assert self.project_id is not None
-                top_rank = self._top_ranks[self.workspace_id]
+                top_rank = await self._top(session)
                 self.counts.items.add((self.project_id, top_rank, self.audience_id))
             else:
                 # Where the rules would send it cannot be told: nobody reads the details.
