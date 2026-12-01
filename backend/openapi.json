@@ -198,13 +198,24 @@
               }
             ],
             "title": "Title"
+          },
+          "writer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityWriter"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "id",
           "title",
           "excerpt",
-          "activity_at"
+          "activity_at",
+          "writer"
         ],
         "title": "ActivityItem",
         "type": "object"
@@ -235,6 +246,43 @@
           "next_cursor"
         ],
         "title": "ActivityItems",
+        "type": "object"
+      },
+      "ActivityWriter": {
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/PageRevisionAgent"
+          },
+          "created_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "required": [
+          "agent",
+          "label",
+          "created_by_id"
+        ],
+        "title": "ActivityWriter",
         "type": "object"
       },
       "AdminConfirmation": {

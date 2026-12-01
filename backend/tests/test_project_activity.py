@@ -10,7 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import realtime
 from syna.db import engine
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, ReviewStatus, TrashReason
-from syna.pages.models import Page, PageKind
+from syna.pages.models import Page, PageKind, PageRevision, PageRevisionAgent
+from syna.pages.service import AgentRevision
 from syna.workspaces.models import Project, Workspace
 
 from .conftest import Actor, Api, Streams, World
@@ -19,7 +20,7 @@ from .messaging import create_channel
 from .test_guests import invite_guest
 from .test_memory_api import fact, imported
 from .test_page_memory import mirror_of
-from .test_pages import create, write
+from .test_pages import create, revision_block, store_revision_blocks, write
 
 
 async def verify(actor: Actor, body: str, **fields) -> dict:
@@ -141,6 +142,38 @@ async def test_activity_obeys_levels_audiences_and_trash(world: World, db: Async
         for kind, visible in [("pages", pages), ("facts", facts)]:
             items = (await activity(reader, project, kind))["items"]
             assert {item["id"] for item in items} == {item["id"] for item in visible}
+
+
+async def test_page_writer_comes_from_the_current_readable_revision(world: World, db: AsyncSession):
+    owner, viewer = world.owner, world.viewer
+    page = await create(owner, world.general, "Handbook", level_rank=0)
+    label = "Written by an agent through MCP (Import agent)"
+    await store_revision_blocks(
+        db,
+        owner,
+        page,
+        revision_block("policy", "Expenses"),
+        agent_revision=AgentRevision(PageRevisionAgent.MCP, label),
+    )
+
+    async def writer(actor: Actor):
+        [item] = (await activity(actor, world.general, "pages"))["items"]
+        return item["writer"]
+
+    expected = {"agent": "mcp", "label": label, "created_by_id": str(owner.id)}
+    assert await writer(viewer) == expected
+    await db.execute(
+        update(PageRevision)
+        .where(PageRevision.page_id == uuid.UUID(page["id"]))
+        .values(level_rank=30)
+    )
+    await db.commit()
+    assert await writer(viewer) is None
+    assert await writer(owner) == expected
+
+    renamed = await owner.client.patch(f"/pages/{page['id']}", json={"title": "New handbook"})
+    assert renamed.status_code == 200
+    assert await writer(owner) is None
 
 
 async def test_activity_pages_exclude_database_rows(world: World):

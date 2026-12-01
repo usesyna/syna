@@ -9829,6 +9829,7 @@ export interface components {
       id: string
       /** Title */
       title: string | null
+      writer: components['schemas']['ActivityWriter'] | null
     }
     /** ActivityItems */
     ActivityItems: {
@@ -9836,6 +9837,14 @@ export interface components {
       items: components['schemas']['ActivityItem'][]
       /** Next Cursor */
       next_cursor: string | null
+    }
+    /** ActivityWriter */
+    ActivityWriter: {
+      agent: components['schemas']['PageRevisionAgent']
+      /** Created By Id */
+      created_by_id: string | null
+      /** Label */
+      label: string | null
     }
     /**
      * AdminConfirmation

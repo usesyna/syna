@@ -14,7 +14,7 @@ from syna.auth.principal import Principal
 from syna.feed_pagination import FeedCursor
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind
-from syna.pages.models import Page, PageKind
+from syna.pages.models import Page, PageKind, PageRevision, PageRevisionAgent
 
 ActivityKind = Literal["pages", "facts"]
 WINDOW = timedelta(days=7)
@@ -26,11 +26,18 @@ class ProjectActivity(BaseModel):
     refresh_after_ms: int | None
 
 
+class ActivityWriter(BaseModel):
+    agent: PageRevisionAgent
+    label: str | None
+    created_by_id: uuid.UUID | None
+
+
 class ActivityItem(BaseModel):
     id: uuid.UUID
     title: str | None
     excerpt: str | None
     activity_at: datetime
+    writer: ActivityWriter | None = None
 
 
 class ActivityItems(BaseModel):
@@ -134,6 +141,35 @@ async def details(
 ) -> ActivityItems:
     scope = permissions.access_scope_cte(principal, project_id=project_id)
     items = _items(principal, scope, project_id, kind, datetime.now(UTC))
+    if kind == "pages":
+        # Agent edits keep a checkpoint of the resulting version. A later rename
+        # or icon change advances updated_at even when the content version stays put.
+        writer = (
+            select(
+                func.jsonb_build_object(
+                    "agent",
+                    PageRevision.agent,
+                    "label",
+                    PageRevision.label,
+                    "created_by_id",
+                    PageRevision.created_by_id,
+                )
+            )
+            .where(
+                PageRevision.page_id == Page.id,
+                PageRevision.page_version == Page.version,
+                PageRevision.created_at >= Page.updated_at,
+                PageRevision.agent.is_not(None),
+                permissions.content_visible(
+                    principal, scope, Page.project_id, PageRevision.level_rank
+                ),
+            )
+            .correlate(Page, scope)
+            .order_by(PageRevision.created_at.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        items = items.add_columns(writer.label("writer"))
     at, item_id = items.selected_columns.activity_at, items.selected_columns.id
     if cursor is not None:
         after = ActivityCursor.decode(cursor)
