@@ -8491,7 +8491,7 @@
                 "type": "null"
               }
             ],
-            "description": "New target: applies to what is imported from now on.",
+            "description": "New target: applies to what is imported from now on. Null for an instance connection: what no rule takes waits in its workspace to be sorted.",
             "title": "Project Id"
           },
           "secrets": {
@@ -8529,6 +8529,19 @@
               }
             ],
             "title": "Sync Interval Minutes"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Instance connections only: the fallback workspace, which you administer. What no rule takes waits there from now on; what already waits stays where it is.",
+            "title": "Workspace Id"
           }
         },
         "title": "ConnectionUpdate",
@@ -30898,10 +30911,10 @@
         "type": "string"
       },
       "RoutingPreviewOut": {
-        "description": "How the conditions fare on the latest items of the connection the caller reads.",
+        "description": "How the conditions fare on the latest items of the connection the caller reads and\non the items waiting for a destination the caller may see.",
         "properties": {
           "checked": {
-            "description": "Items looked at: the latest the caller can read.",
+            "description": "Items looked at: the latest the caller can read, and those that wait.",
             "title": "Checked",
             "type": "integer"
           },
@@ -30917,11 +30930,17 @@
             "description": "Those the conditions take.",
             "title": "Matched",
             "type": "integer"
+          },
+          "taken_first": {
+            "description": "Those the conditions match but a rule tried before them takes first.",
+            "title": "Taken First",
+            "type": "integer"
           }
         },
         "required": [
           "checked",
           "matched",
+          "taken_first",
           "examples"
         ],
         "title": "RoutingPreviewOut",
@@ -30931,6 +30950,19 @@
         "properties": {
           "conditions": {
             "$ref": "#/components/schemas/RouteConditionsInput"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rule being changed: only the rules above it take items first. Without it, the conditions are those of a new rule, tried after every other.",
+            "title": "Rule Id"
           }
         },
         "title": "RoutingPreviewRequest",
@@ -38256,6 +38288,23 @@
             "description": "When the source stopped restricting it.",
             "title": "Lifted At"
           },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "proposed_level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The level accepting it lowers it to: the one the routing rule that filed it gave it, otherwise the connection's. Null when it stays where it is.",
+            "title": "Proposed Level Rank"
+          },
           "title": {
             "anyOf": [
               {
@@ -38277,13 +38326,22 @@
               }
             ],
             "title": "Url"
+          },
+          "workspace_id": {
+            "description": "Where it is: routing may have filed it there.",
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
           }
         },
         "required": [
           "item_id",
           "title",
           "url",
+          "workspace_id",
+          "project_id",
           "level_rank",
+          "proposed_level_rank",
           "lifted_at"
         ],
         "title": "UnrestrictedItemOut",
@@ -52058,7 +52116,7 @@
     },
     "/api/v1/connections/{connection_id}/runs": {
       "get": {
-        "description": "Sync runs, most recent first.\n\nTotals, item errors and summaries that count items are given only to callers who can\nread everything the connection may import; others get when each run happened and\nits outcome.",
+        "description": "Sync runs, most recent first.\n\nTotals, item errors and summaries that count items are given only to callers who can\nread everything the connection may import and every place the run reached; others\nget when each run happened and its outcome.",
         "operationId": "list_connection_runs",
         "parameters": [
           {

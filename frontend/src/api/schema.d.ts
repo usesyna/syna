@@ -2401,8 +2401,8 @@ export interface paths {
      * @description Sync runs, most recent first.
      *
      *     Totals, item errors and summaries that count items are given only to callers who can
-     *     read everything the connection may import; others get when each run happened and
-     *     its outcome.
+     *     read everything the connection may import and every place the run reached; others
+     *     get when each run happened and its outcome.
      */
     get: operations['list_connection_runs']
     put?: never
@@ -13356,7 +13356,7 @@ export interface components {
       private?: boolean | null
       /**
        * Project Id
-       * @description New target: applies to what is imported from now on.
+       * @description New target: applies to what is imported from now on. Null for an instance connection: what no rule takes waits in its workspace to be sorted.
        */
       project_id?: string | null
       /**
@@ -13368,6 +13368,11 @@ export interface components {
       } | null
       /** Sync Interval Minutes */
       sync_interval_minutes?: number | null
+      /**
+       * Workspace Id
+       * @description Instance connections only: the fallback workspace, which you administer. What no rule takes waits there from now on; what already waits stays where it is.
+       */
+      workspace_id?: string | null
     }
     /** ConnectionsOverviewOut */
     ConnectionsOverviewOut: {
@@ -22528,12 +22533,13 @@ export interface components {
     RouteState: 'active' | 'pending' | 'paused'
     /**
      * RoutingPreviewOut
-     * @description How the conditions fare on the latest items of the connection the caller reads.
+     * @description How the conditions fare on the latest items of the connection the caller reads and
+     *     on the items waiting for a destination the caller may see.
      */
     RoutingPreviewOut: {
       /**
        * Checked
-       * @description Items looked at: the latest the caller can read.
+       * @description Items looked at: the latest the caller can read, and those that wait.
        */
       checked: number
       /**
@@ -22546,10 +22552,20 @@ export interface components {
        * @description Those the conditions take.
        */
       matched: number
+      /**
+       * Taken First
+       * @description Those the conditions match but a rule tried before them takes first.
+       */
+      taken_first: number
     }
     /** RoutingPreviewRequest */
     RoutingPreviewRequest: {
       conditions?: components['schemas']['RouteConditionsInput']
+      /**
+       * Rule Id
+       * @description The rule being changed: only the rules above it take items first. Without it, the conditions are those of a new rule, tried after every other.
+       */
+      rule_id?: string | null
     }
     /** RoutingRuleCreate */
     RoutingRuleCreate: {
@@ -25486,10 +25502,26 @@ export interface components {
        * @description When the source stopped restricting it.
        */
       lifted_at: string | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Proposed Level Rank
+       * @description The level accepting it lowers it to: the one the routing rule that filed it gave it, otherwise the connection's. Null when it stays where it is.
+       */
+      proposed_level_rank: number | null
       /** Title */
       title: string | null
       /** Url */
       url: string | null
+      /**
+       * Workspace Id
+       * Format: uuid
+       * @description Where it is: routing may have filed it there.
+       */
+      workspace_id: string
     }
     /** UnroutedItemFile */
     UnroutedItemFile: {
