@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
+import type { Schemas } from '@/api/client'
 import { useProjects } from '@/api/hooks'
 import { Kbd } from '@/components/ui/Kbd'
 import { Spinner } from '@/components/ui/Spinner'
@@ -58,6 +59,35 @@ interface ReferenceItem extends DefaultReactSuggestionItem {
 }
 
 const MEMORY_KINDS: MemoryKind[] = ['source', 'fact']
+
+/**
+ * Active people whose name or email contains what is typed. The email is shown under
+ * the name, so two people with the same name can be told apart.
+ */
+export function personReferences(
+  members: Schemas['MemberOut'][],
+  text: string,
+  group: string,
+): ReferenceItem[] {
+  const needle = text.toLocaleLowerCase()
+  return members
+    .filter(
+      (member) =>
+        member.account_active &&
+        member.status === 'active' &&
+        [member.name, member.email].some((value) => value.toLocaleLowerCase().includes(needle)),
+    )
+    .slice(0, RECENT)
+    .map((member) => ({
+      key: `person-${member.user_id}`,
+      target: 'person',
+      id: member.user_id,
+      title: member.name,
+      place: member.email,
+      group,
+      onItemClick: () => {},
+    }))
+}
 
 /**
  * The "@" picker: pages and memories whose title starts like what is typed,
@@ -119,25 +149,8 @@ export function ReferenceMenu() {
       await new Promise((resolve) => setTimeout(resolve, TYPING_MS))
       const kinds =
         mode === 'memory' ? MEMORY_KINDS : mode === 'page' ? ['page' as const] : undefined
-      const people: ReferenceItem[] =
-        mode === 'all'
-          ? (members ?? [])
-              .filter(
-                (member) =>
-                  member.account_active &&
-                  member.status === 'active' &&
-                  member.name.toLocaleLowerCase().includes(text.toLocaleLowerCase()),
-              )
-              .slice(0, RECENT)
-              .map((member) => ({
-                key: `person-${member.user_id}`,
-                target: 'person',
-                id: member.user_id,
-                title: member.name,
-                group: t('references.people'),
-                onItemClick: () => {},
-              }))
-          : []
+      const people =
+        mode === 'all' ? personReferences(members ?? [], text, t('references.people')) : []
       try {
         const found = await suggest({ q: text, workspaceId: workspace.id, kinds, limit: 8 })
         const items: ReferenceItem[] = found
