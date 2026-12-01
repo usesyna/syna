@@ -17840,7 +17840,7 @@
         "type": "object"
       },
       "InboxPublication": {
-        "description": "A draft waiting for the caller's approval. ``withheld``: the caller no longer reads\neverything it was prepared from, so its statements are not shown.",
+        "description": "A draft waiting for the caller's approval. ``withheld``: the caller no longer reads\neverything it was prepared from, so its statements are not shown. When the caller no\nlonger sees its rule or its destination, nothing names them either (``rule_id``,\n``rule_name``, ``title``, ``destination_id`` and ``destination`` are null): it can\nstill be rejected.",
         "properties": {
           "approver": {
             "title": "Approver",
@@ -17868,9 +17868,16 @@
             "title": "Destination"
           },
           "destination_id": {
-            "format": "uuid",
-            "title": "Destination Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Id"
           },
           "expires_at": {
             "format": "date-time",
@@ -17894,13 +17901,27 @@
             "title": "Project Slug"
           },
           "rule_id": {
-            "format": "uuid",
-            "title": "Rule Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Id"
           },
           "rule_name": {
-            "title": "Rule Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Name"
           },
           "statements": {
             "items": {
@@ -17918,8 +17939,15 @@
             "type": "string"
           },
           "title": {
-            "title": "Title",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "withheld": {
             "title": "Withheld",
@@ -28687,6 +28715,7 @@
                 "enum": [
                   "rule_changed",
                   "owner_lost_access",
+                  "approver_lost_access",
                   "destination_unavailable",
                   "sources_changed",
                   "block_removed",

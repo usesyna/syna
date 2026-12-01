@@ -16810,7 +16810,10 @@ export interface components {
     /**
      * InboxPublication
      * @description A draft waiting for the caller's approval. ``withheld``: the caller no longer reads
-     *     everything it was prepared from, so its statements are not shown.
+     *     everything it was prepared from, so its statements are not shown. When the caller no
+     *     longer sees its rule or its destination, nothing names them either (``rule_id``,
+     *     ``rule_name``, ``title``, ``destination_id`` and ``destination`` are null): it can
+     *     still be rejected.
      */
     InboxPublication: {
       /** Approver */
@@ -16827,11 +16830,8 @@ export interface components {
       created_at: string
       /** Destination */
       destination: string | null
-      /**
-       * Destination Id
-       * Format: uuid
-       */
-      destination_id: string
+      /** Destination Id */
+      destination_id: string | null
       /**
        * Expires At
        * Format: date-time
@@ -16844,13 +16844,10 @@ export interface components {
       id: string
       /** Project Slug */
       project_slug: string | null
-      /**
-       * Rule Id
-       * Format: uuid
-       */
-      rule_id: string
+      /** Rule Id */
+      rule_id: string | null
       /** Rule Name */
-      rule_name: string
+      rule_name: string | null
       /** Statements */
       statements: components['schemas']['PublicationStatement'][]
       /**
@@ -16859,7 +16856,7 @@ export interface components {
        */
       target: 'page' | 'channel'
       /** Title */
-      title: string
+      title: string | null
       /** Withheld */
       withheld: boolean
       /**
@@ -21309,6 +21306,7 @@ export interface components {
         | (
             | 'rule_changed'
             | 'owner_lost_access'
+            | 'approver_lost_access'
             | 'destination_unavailable'
             | 'sources_changed'
             | 'block_removed'
