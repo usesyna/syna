@@ -205,7 +205,9 @@ async def calculate(
     schema, computer = compiled.schema, compiled.computer
     config = ChartConfig.model_validate(compiled.config.get("chart") or {})
     axis = schema.get(config.axis) if config.axis and config.type != "number" else None
-    split = schema.get(config.split) if config.split and config.type == "stacked" else None
+    # A split by the axis itself, saved before that was refused, splits nothing.
+    split_ref = config.split if config.split != config.axis else None
+    split = schema.get(split_ref) if split_ref and config.type == "stacked" else None
     value = schema.get(config.value) if config.value and config.aggregation != "count" else None
     result = ChartResult(
         config=config,
@@ -231,7 +233,7 @@ async def calculate(
         (config.type != "number" and config.axis and (axis is None or axis.type not in DIMENSIONS))
         or (
             config.type == "stacked"
-            and config.split
+            and split_ref
             and (split is None or split.type not in DIMENSIONS)
         )
         or (config.aggregation != "count" and (value is None or value.type not in MEASURES))

@@ -9,6 +9,7 @@ from datetime import datetime
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import event
+from sqlalchemy import text as sa_text
 
 from syna.config import get_settings
 from syna.databases import charts, query
@@ -194,6 +195,29 @@ async def test_chart_refuses_a_split_by_the_axis_property(world: World) -> None:
     )
     assert response.status_code == 422, response.text
     assert "different property" in response.text
+
+
+async def test_a_chart_saved_split_by_its_axis_reads_as_unsplit(world: World) -> None:
+    tasks = await create_database(world.owner, world.general)
+    tags = await add_property(
+        world.owner, tasks, "Tags", "multi_select", options=[{"name": "Web", "color": "blue"}]
+    )
+    web = option_id(tags, "Web")
+    await create_row(world.owner, tasks, values={tags["id"]: [web]})
+    view = await chart_view(world.owner, tasks, chart={"type": "stacked", "axis": tags["id"]})
+    # As a view saved before the refusal: written straight into its configuration.
+    async with engine.begin() as connection:
+        await connection.execute(
+            sa_text(
+                "UPDATE database_views SET config = jsonb_set(config, '{chart,split}', "
+                "to_jsonb(CAST(:split AS text))) WHERE id = :id"
+            ),
+            {"split": tags["id"], "id": view["id"]},
+        )
+    chart = (await run_query(world.owner, tasks, view_id=view["id"]))["chart"]
+    assert chart["split_name"] is None, chart
+    assert chart["error"] is None, chart
+    assert [(b["axis"], b["series"], b["value"]) for b in chart["buckets"]] == [(web, None, 1)]
 
 
 async def test_chart_drill_down_uses_row_order_even_over_the_formula_sort_limit(
