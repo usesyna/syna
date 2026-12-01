@@ -7,15 +7,17 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from alembic import command
 from httpx import Response
 from pydantic import ValidationError
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import ItemUpsert
 
 from syna import permissions
 from syna.audiences.models import AudienceMember
+from syna.backup import alembic_config
 from syna.connections import engine, service, tasks
 from syna.connections.models import (
     Connection,
@@ -2197,6 +2199,48 @@ async def test_filing_what_waits_decides_after_a_change_of_the_connection_it_wai
     assert await items_of(db, connection_id) == {}
 
 
+# --- Migrations -------------------------------------------------------------
+
+#: The revision that keeps where the routing log filed each item.
+FILED_REVISION = "06f09ba87f04"
+
+
+async def test_the_upgrade_leaves_where_logged_items_were_filed_unknown(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await connect(db, world)
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.other_general
+    )
+    await sync(connection_id)
+    await db.commit()
+    config = alembic_config()
+    try:
+        # A database that applied the routing revision as first released, with its log.
+        await asyncio.to_thread(command.downgrade, config, "979d4db19ff1")
+        logged = await db.scalar(text("SELECT count(*) FROM connection_routed_items"))
+        assert logged == 1
+        await db.commit()
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    assert await db.scalar(text("SELECT version_num FROM alembic_version")) == FILED_REVISION
+    url = f"/connections/{connection_id}/routed-items"
+    [row] = (await world.owner.client.get(url)).json()
+    assert (row["filed_workspace_id"], row["filed_project_id"]) == (None, None)
+    assert (row["workspace_id"], row["project_id"]) == (world.other, world.other_general)
+    # What arrives after the upgrade is logged with where it was filed.
+    scenario.pages.append([item(2)])
+    await sync(connection_id)
+    filed = {
+        row["title"]: (row["filed_workspace_id"], row["filed_project_id"])
+        for row in (await world.owner.client.get(url)).json()
+    }
+    assert filed == {"Item 1": (None, None), "Item 2": (world.acme, world.general)}
+
+
 # --- Downgrade --------------------------------------------------------------
 
 
@@ -2232,8 +2276,10 @@ async def test_the_upgrade_records_where_past_runs_went_only_since_the_last_chan
     scenario.pages.append([item(2)])
     after = await sync(connection_id)
 
+    await run_migration(FILED_REVISION, downgrade=True)
     await run_migration("979d4db19ff1", downgrade=True)
     await run_migration("979d4db19ff1")
+    await run_migration(FILED_REVISION)
 
     db.expire_all()
     # Before the change, the run filed for a target the connection no longer has.
