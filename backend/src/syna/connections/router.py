@@ -15,7 +15,7 @@ from syna_connector_sdk import Capability, ConnectorError, WebhookRequest
 from syna import errors, jobs, openapi, permissions
 from syna import status as status_page
 from syna.auth.principal import Principal, PrincipalDep
-from syna.connections import engine, registry, service, tasks
+from syna.connections import engine, registry, rules, service, tasks
 from syna.connections.errors import ConnectionFailure, problem_of
 from syna.connections.models import (
     Connection,
@@ -41,6 +41,10 @@ from syna.connections.schemas import (
     DiscoveredResource,
     DiscoveryOut,
     EstimateOut,
+    RoutingRuleCreate,
+    RoutingRuleOrder,
+    RoutingRuleOut,
+    RoutingRuleUpdate,
     SetupStepOut,
     UnrestrictedItemOut,
     WebhookAck,
@@ -467,6 +471,107 @@ async def keep_restricted_item(
     await session.commit()
 
 
+# --- Routing rules ----------------------------------------------------------
+
+
+@router.get("/connections/{connection_id}/routing-rules")
+async def list_routing_rules(
+    connection_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> list[RoutingRuleOut]:
+    """The rules that choose where new items go, in the order they are tried.
+
+    The first rule that matches an item wins; what none takes goes to the connection's
+    own project, or waits unrouted when it has none.
+    """
+    return [
+        RoutingRuleOut.of(rule)
+        for rule in await rules.list_rules(session, principal, connection_id)
+    ]
+
+
+@router.post("/connections/{connection_id}/routing-rules", status_code=status.HTTP_201_CREATED)
+async def create_routing_rule(
+    connection_id: uuid.UUID,
+    payload: RoutingRuleCreate,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> RoutingRuleOut:
+    """Add a rule after the others. It applies to items imported from now on, and waits
+    for an owner or admin of the target workspace unless you are one."""
+    rule = await rules.create_rule(
+        session,
+        principal,
+        connection_id,
+        conditions=payload.conditions,
+        project_id=payload.project_id,
+        level_rank=payload.level_rank,
+        private=payload.private,
+    )
+    await session.commit()
+    return RoutingRuleOut.of(rule)
+
+
+@router.put("/connections/{connection_id}/routing-rules/order")
+async def reorder_routing_rules(
+    connection_id: uuid.UUID,
+    payload: RoutingRuleOrder,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> list[RoutingRuleOut]:
+    ordered = await rules.reorder_rules(session, principal, connection_id, payload.rule_ids)
+    await session.commit()
+    return [RoutingRuleOut.of(rule) for rule in ordered]
+
+
+@router.patch("/connections/{connection_id}/routing-rules/{rule_id}")
+async def update_routing_rule(
+    connection_id: uuid.UUID,
+    rule_id: uuid.UUID,
+    payload: RoutingRuleUpdate,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> RoutingRuleOut:
+    """Change a rule; you become its author and its target is checked again."""
+    rule = await rules.update_rule(
+        session, principal, connection_id, rule_id, payload.model_dump(exclude_unset=True)
+    )
+    await session.commit()
+    return RoutingRuleOut.of(rule)
+
+
+@router.delete(
+    "/connections/{connection_id}/routing-rules/{rule_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_routing_rule(
+    connection_id: uuid.UUID, rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> None:
+    """What the rule filed stays where it is."""
+    await rules.delete_rule(session, principal, connection_id, rule_id)
+    await session.commit()
+
+
+@router.post("/connections/{connection_id}/routing-rules/{rule_id}/accept")
+async def accept_routing_rule(
+    connection_id: uuid.UUID, rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> RoutingRuleOut:
+    """For owners and admins of the workspace a pending rule files into."""
+    rule = await rules.accept_rule(session, principal, connection_id, rule_id)
+    await session.commit()
+    return RoutingRuleOut.of(rule)
+
+
+@router.get("/workspaces/{workspace_id}/routing-rules")
+async def list_workspace_routing_rules(
+    workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> list[RoutingRuleOut]:
+    """For owners and admins: the rules of any connection that file into this workspace."""
+    return [
+        RoutingRuleOut.of(rule)
+        for rule in await rules.list_workspace_rules(session, principal, workspace_id)
+    ]
+
+
 # --- Webhooks ---------------------------------------------------------------
 
 
@@ -502,7 +607,7 @@ async def receive_webhook(hook_id: str, request: Request, session: SessionDep) -
         .where(
             Connection.hook_id == hook_id,
             Connection.state.in_((ConnectionState.ACTIVE, ConnectionState.ERROR)),
-            permissions.active_project(Connection.project_id),
+            permissions.active_tenancy(Connection.workspace_id, Connection.project_id),
         )
         .with_for_update()
     )

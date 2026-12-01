@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from syna.connections import engine, registry, service
+from syna.connections import engine, registry, rules, service
 from syna.connections.errors import ProblemCode
 from syna.connections.models import (
     Connection,
@@ -13,10 +13,13 @@ from syna.connections.models import (
     ConnectionState,
     DeliveryStatus,
     RestrictedItem,
+    RouteState,
+    RoutingRule,
     RunStatus,
     RunTrigger,
     WebhookDelivery,
 )
+from syna.connections.routing import RouteConditions
 from syna.connections.service import AudiencePreview, StepOutcome
 from syna.memory.models import MemoryItem
 
@@ -65,7 +68,7 @@ class ConnectorOut(BaseModel):
 class ConnectionCreate(BaseModel):
     connector: str = Field(description="Key of an installed connector.")
     name: Name
-    scope: ConnectionScope = Field(
+    scope: Literal[ConnectionScope.SHARED, ConnectionScope.PERSONAL] = Field(
         description=(
             "shared: created by a workspace admin for a project. personal: owned by the caller "
             "and visible to them only."
@@ -481,3 +484,79 @@ class ConnectionsOverviewOut(BaseModel):
     personal: dict[str, int] = Field(description="Personal connections by state, counted only.")
     attention: list[ConnectionOut] = Field(description="Shared connections failing or stopped.")
     failed_runs_24h: int
+
+
+# --- Routing rules ----------------------------------------------------------
+
+
+class RoutingRuleCreate(BaseModel):
+    conditions: RouteConditions = Field(default_factory=RouteConditions)
+    project_id: uuid.UUID = Field(description="A project you administer.")
+    level_rank: int | None = Field(
+        default=None,
+        ge=0,
+        description=("Defaults to the project's level; never below the connection's own level."),
+    )
+    private: bool | None = Field(
+        default=None,
+        description="Personal connections only: their owner alone reads what the rule files.",
+    )
+
+
+class RoutingRuleUpdate(BaseModel):
+    conditions: RouteConditions | None = None
+    project_id: uuid.UUID | None = None
+    level_rank: int | None = Field(default=None, ge=0)
+    private: bool | None = None
+
+
+class RoutingRuleOrder(BaseModel):
+    rule_ids: list[uuid.UUID] = Field(
+        max_length=rules.MAX_RULES, description="Every rule of the connection, once."
+    )
+
+
+class RoutingRuleOut(BaseModel):
+    id: uuid.UUID
+    connection_id: uuid.UUID
+    position: int = Field(description="Rules are tried in this order; the first that matches wins.")
+    conditions: RouteConditions
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID | None = Field(description="Null once the project is deleted.")
+    level_rank: int
+    private: bool
+    state: RouteState = Field(
+        description=(
+            "active; pending until an owner or admin of the workspace accepts it; paused when "
+            "its author can no longer file there. What a pending or paused rule takes waits "
+            "unrouted."
+        )
+    )
+    state_message: str | None
+    state_message_code: str | None
+    created_by_id: uuid.UUID | None
+    accepted_by_id: uuid.UUID | None
+    accepted_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def of(cls, rule: RoutingRule) -> Self:
+        return cls(
+            id=rule.id,
+            connection_id=rule.connection_id,
+            position=rule.position,
+            conditions=RouteConditions.model_validate(rule.conditions),
+            workspace_id=rule.workspace_id,
+            project_id=rule.project_id,
+            level_rank=rule.level_rank,
+            private=rule.audience_id is not None,
+            state=rule.state,
+            state_message=rule.state_message,
+            state_message_code=rule.state_message_code,
+            created_by_id=rule.created_by_id,
+            accepted_by_id=rule.accepted_by_id,
+            accepted_at=rule.accepted_at,
+            created_at=rule.created_at,
+            updated_at=rule.updated_at,
+        )
