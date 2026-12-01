@@ -1,8 +1,10 @@
-import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import i18n from '@/i18n'
+import { pageKeys } from '../api'
 import type { PageRevision } from '../api'
-import { VersionRow } from './VersionsPanel'
+import { VersionRow, VersionsPanel } from './VersionsPanel'
 
 function revision(changes: Partial<PageRevision>): PageRevision {
   return {
@@ -55,4 +57,35 @@ describe('who a version is attributed to', () => {
     expect(screen.getByText(/dall'assistente per conto di Giulia/)).toBeInTheDocument()
     await i18n.changeLanguage('en')
   })
+})
+
+it('discloses saved versions in order and keeps each preview available', async () => {
+  await i18n.changeLanguage('en')
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+  const label = 'Written by an agent through MCP (Import agent)'
+  const versions = [
+    revision({ id: 'newer', label, agent: 'mcp' }),
+    revision({ id: 'older', label, agent: 'mcp', title: 'Earlier plan' }),
+    revision({ id: 'manual', label: 'Approved' }),
+    revision({ id: 'single', label, agent: 'mcp' }),
+  ]
+  client.setQueryData(pageKeys.revisions('page'), versions)
+  client.setQueryData(pageKeys.revision('page', 'older'), { ...versions[1], html: '<p>Draft</p>' })
+  render(
+    <QueryClientProvider client={client}>
+      <VersionsPanel pageId="page" canEdit={false} open onOpenChange={() => {}} />
+    </QueryClientProvider>,
+  )
+  const toggle = screen.getByRole('button', { name: 'Import agent saved 2 versions' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getAllByText(label)).toHaveLength(1)
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  const entries = within(toggle.closest('li')!).getAllByRole('button', {
+    name: /Written by an agent/,
+  })
+  expect(entries).toHaveLength(2)
+  fireEvent.click(entries[1]!)
+  expect(await screen.findByText('Earlier plan')).toBeVisible()
+  expect(screen.getByText('<p>Draft</p>')).toBeVisible()
 })

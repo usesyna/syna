@@ -47,6 +47,41 @@ export function actorName(event: AuditEvent, t: TFunction<'audit'>): string {
   return event.actor.name ?? event.actor.email ?? t('actor.deleted')
 }
 
+export function auditWriter(event: AuditEvent) {
+  if (event.action !== 'mcp.write') return null
+  return {
+    tokenId:
+      event.actor?.token_id ??
+      (typeof event.metadata.token_id === 'string' ? event.metadata.token_id : null),
+    userId: event.actor?.user_id,
+    name: typeof event.metadata.client_name === 'string' ? event.metadata.client_name : null,
+  }
+}
+
+export function auditWriteSummary(events: AuditEvent[]) {
+  const target = events[0]?.target_type
+  if (events.some((event) => event.outcome === 'failure')) return 'attempts'
+  if (events.some((event) => event.target_type !== target)) return 'changes'
+  switch (target) {
+    case 'page':
+      return events.every((event) => event.target_id) &&
+        new Set(events.map((event) => event.target_id)).size === events.length
+        ? 'pages'
+        : 'page'
+    case 'database':
+    case 'database_row':
+    case 'database_view':
+    case 'whiteboard':
+    case 'conversation':
+    case 'memory_item':
+    case 'project':
+    case 'workspace':
+      return target
+    default:
+      return 'changes'
+  }
+}
+
 export function describeAgentWrite(
   event: AuditEvent,
   t: TFunction<'audit'>,

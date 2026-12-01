@@ -281,5 +281,36 @@
       "open_direct_conversation": "Ha aperto una conversazione diretta"
     },
     "openLabel": "Apri"
+  },
+  "groups": {
+    "assistant": "L’assistente",
+    "attempts_one": "{{agent}} ha tentato {{count}} scrittura",
+    "attempts_other": "{{agent}} ha tentato {{count}} scritture",
+    "changes_one": "{{agent}} ha apportato {{count}} modifica",
+    "changes_other": "{{agent}} ha apportato {{count}} modifiche",
+    "conversation_one": "{{agent}} ha apportato {{count}} modifica alle conversazioni",
+    "conversation_other": "{{agent}} ha apportato {{count}} modifiche alle conversazioni",
+    "database_one": "{{agent}} ha apportato {{count}} modifica ai database",
+    "database_other": "{{agent}} ha apportato {{count}} modifiche ai database",
+    "database_row_one": "{{agent}} ha apportato {{count}} modifica alle righe dei database",
+    "database_row_other": "{{agent}} ha apportato {{count}} modifiche alle righe dei database",
+    "database_view_one": "{{agent}} ha apportato {{count}} modifica alle viste dei database",
+    "database_view_other": "{{agent}} ha apportato {{count}} modifiche alle viste dei database",
+    "facts_one": "{{agent}} ha verificato {{count}} fatto",
+    "facts_other": "{{agent}} ha verificato {{count}} fatti",
+    "memory_item_one": "{{agent}} ha apportato {{count}} modifica alle memorie",
+    "memory_item_other": "{{agent}} ha apportato {{count}} modifiche alle memorie",
+    "page_one": "{{agent}} ha apportato {{count}} modifica alle pagine",
+    "page_other": "{{agent}} ha apportato {{count}} modifiche alle pagine",
+    "pages_one": "{{agent}} ha aggiornato {{count}} pagina",
+    "pages_other": "{{agent}} ha aggiornato {{count}} pagine",
+    "project_one": "{{agent}} ha apportato {{count}} modifica ai progetti",
+    "project_other": "{{agent}} ha apportato {{count}} modifiche ai progetti",
+    "versions_one": "{{agent}} ha salvato {{count}} versione",
+    "versions_other": "{{agent}} ha salvato {{count}} versioni",
+    "whiteboard_one": "{{agent}} ha apportato {{count}} modifica alle lavagne",
+    "whiteboard_other": "{{agent}} ha apportato {{count}} modifiche alle lavagne",
+    "workspace_one": "{{agent}} ha apportato {{count}} modifica agli spazi di lavoro",
+    "workspace_other": "{{agent}} ha apportato {{count}} modifiche agli spazi di lavoro"
   }
 }

@@ -14,8 +14,9 @@ import { Input, Select } from '@/components/ui/Input'
 import { conversationKeys, fetchConversation } from '@/features/conversations/api'
 import { formatDateTime } from '@/lib/format'
 import { AgentWrite } from './AgentWrite'
+import { GroupedWrites } from './GroupedWrites'
 import { isStaleCursor } from './cursor'
-import { actionKey, describeEvent } from './describe'
+import { actionKey, auditWriter, auditWriteSummary, describeEvent } from './describe'
 import type { AuditEvent, DescribeContext, FilterAction, LogContext } from './describe'
 
 const PAGE_SIZE = 25
@@ -241,28 +242,30 @@ function EventList({ items, context }: { items: AuditEvent[]; context: DescribeC
   const { t: tCommon } = useTranslation()
   return (
     <ol className="border-y border-border">
-      {items.map((item) => (
-        <li
-          key={item.id}
-          className="grid gap-x-6 gap-y-0.5 border-b border-border py-2.5 text-sm last:border-b-0 sm:grid-cols-[11rem_1fr]"
-        >
-          <time
-            dateTime={item.occurred_at}
-            className="text-xs text-fg-subtle tabular-nums sm:pt-0.5 sm:text-sm"
+      <GroupedWrites items={items} writerOf={auditWriter} summary={auditWriteSummary}>
+        {(item) => (
+          <li
+            key={item.id}
+            className="grid gap-x-6 gap-y-0.5 border-b border-border py-2.5 text-sm last:border-b-0 sm:grid-cols-[11rem_1fr]"
           >
-            {formatDateTime(item.occurred_at, i18n.language)}
-          </time>
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-fg">
-            {item.action === 'mcp.write' ? (
-              <AgentWrite event={item} />
-            ) : (
-              describeEvent(item, t, tCommon, context)
-            )}
-            {item.outcome === 'failure' ? <Badge tone="danger">{t('log.failed')}</Badge> : null}
-            {item.actor?.token_id ? <Badge>{t('log.token')}</Badge> : null}
-          </span>
-        </li>
-      ))}
+            <time
+              dateTime={item.occurred_at}
+              className="text-xs text-fg-subtle tabular-nums sm:pt-0.5 sm:text-sm"
+            >
+              {formatDateTime(item.occurred_at, i18n.language)}
+            </time>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-fg">
+              {item.action === 'mcp.write' ? (
+                <AgentWrite event={item} />
+              ) : (
+                describeEvent(item, t, tCommon, context)
+              )}
+              {item.outcome === 'failure' ? <Badge tone="danger">{t('log.failed')}</Badge> : null}
+              {item.actor?.token_id ? <Badge>{t('log.token')}</Badge> : null}
+            </span>
+          </li>
+        )}
+      </GroupedWrites>
     </ol>
   )
 }

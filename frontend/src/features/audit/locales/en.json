@@ -281,5 +281,36 @@
       "open_direct_conversation": "Opened a direct conversation"
     },
     "openLabel": "Open"
+  },
+  "groups": {
+    "assistant": "The assistant",
+    "attempts_one": "{{agent}} attempted {{count}} write",
+    "attempts_other": "{{agent}} attempted {{count}} writes",
+    "changes_one": "{{agent}} made {{count}} change",
+    "changes_other": "{{agent}} made {{count}} changes",
+    "conversation_one": "{{agent}} made {{count}} conversation change",
+    "conversation_other": "{{agent}} made {{count}} conversation changes",
+    "database_one": "{{agent}} made {{count}} database change",
+    "database_other": "{{agent}} made {{count}} database changes",
+    "database_row_one": "{{agent}} made {{count}} database row change",
+    "database_row_other": "{{agent}} made {{count}} database row changes",
+    "database_view_one": "{{agent}} made {{count}} database view change",
+    "database_view_other": "{{agent}} made {{count}} database view changes",
+    "facts_one": "{{agent}} verified {{count}} fact",
+    "facts_other": "{{agent}} verified {{count}} facts",
+    "memory_item_one": "{{agent}} made {{count}} memory change",
+    "memory_item_other": "{{agent}} made {{count}} memory changes",
+    "page_one": "{{agent}} made {{count}} page change",
+    "page_other": "{{agent}} made {{count}} page changes",
+    "pages_one": "{{agent}} updated {{count}} page",
+    "pages_other": "{{agent}} updated {{count}} pages",
+    "project_one": "{{agent}} made {{count}} project change",
+    "project_other": "{{agent}} made {{count}} project changes",
+    "versions_one": "{{agent}} saved {{count}} version",
+    "versions_other": "{{agent}} saved {{count}} versions",
+    "whiteboard_one": "{{agent}} made {{count}} whiteboard change",
+    "whiteboard_other": "{{agent}} made {{count}} whiteboard changes",
+    "workspace_one": "{{agent}} made {{count}} workspace change",
+    "workspace_other": "{{agent}} made {{count}} workspace changes"
   }
 }

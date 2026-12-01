@@ -3,11 +3,14 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
+import type { Schemas } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { DotSeparator } from '@/components/ui/Citation'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { GroupedWrites } from '@/features/audit/GroupedWrites'
 import { itemLabel } from '@/features/memories/describe'
+import { revisionWriter } from '@/features/pages/page/versionLabels'
 import { pagePaths } from '@/features/pages/paths'
 import { fullDate, timeAgo } from '@/features/pages/time'
 import { formatNumber } from '@/lib/format'
@@ -15,6 +18,8 @@ import { paths } from '@/lib/paths'
 import { onProjectActivityEdited } from './activityEvents'
 
 type ActivityKind = 'pages' | 'facts'
+
+type ActivityItem = Schemas['ActivityItem']
 
 interface ProjectActivityProps {
   projectId: string
@@ -181,30 +186,36 @@ function ActivityItems({
           </p>
         ) : (
           <ul>
-            {details.data.items.map((item) => (
-              <li key={item.id}>
-                <Link
-                  className="flex items-baseline gap-3 rounded-sm px-1 py-2 hover:bg-subtle focus-visible:outline-none focus-visible:shadow-focus"
-                  to={
-                    kind === 'pages'
-                      ? pagePaths.page(workspaceSlug, projectSlug, item.id)
-                      : paths.memory(workspaceSlug, item.id)
-                  }
-                >
-                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                    {itemLabel(item) ||
-                      (kind === 'pages' ? pages('untitled') : memories('list.untitled'))}
-                  </span>
-                  <time
-                    className="shrink-0 text-xs text-fg-muted"
-                    dateTime={item.activity_at}
-                    title={fullDate(item.activity_at, i18n.language)}
+            <GroupedWrites<ActivityItem>
+              items={details.data.items}
+              writerOf={(item) => revisionWriter(item.writer)}
+              summary={() => kind}
+            >
+              {(item) => (
+                <li key={item.id}>
+                  <Link
+                    className="flex items-baseline gap-3 rounded-sm px-1 py-2 hover:bg-subtle focus-visible:outline-none focus-visible:shadow-focus"
+                    to={
+                      kind === 'pages'
+                        ? pagePaths.page(workspaceSlug, projectSlug, item.id)
+                        : paths.memory(workspaceSlug, item.id)
+                    }
                   >
-                    {timeAgo(item.activity_at, i18n.language)}
-                  </time>
-                </Link>
-              </li>
-            ))}
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                      {itemLabel(item) ||
+                        (kind === 'pages' ? pages('untitled') : memories('list.untitled'))}
+                    </span>
+                    <time
+                      className="shrink-0 text-xs text-fg-muted"
+                      dateTime={item.activity_at}
+                      title={fullDate(item.activity_at, i18n.language)}
+                    >
+                      {timeAgo(item.activity_at, i18n.language)}
+                    </time>
+                  </Link>
+                </li>
+              )}
+            </GroupedWrites>
           </ul>
         )}
       </div>

@@ -1,6 +1,21 @@
 import type { TFunction } from 'i18next'
 import type { PageRevision } from '../api'
 
+type RevisionWriter = Pick<PageRevision, 'agent' | 'label' | 'created_by_id'>
+
+export function revisionWriter(revision?: RevisionWriter | null) {
+  if (!revision?.agent) return null
+  const userId = revision.created_by_id
+  if (revision.agent === 'assistant') return { userId, assistant: true }
+  // Revisions store the MCP client in the generated version label.
+  const label = revision.label
+  const name =
+    label === 'Claude Code session note'
+      ? 'Claude Code'
+      : label?.match(/^Written by an agent through MCP \((.+)\)$/)?.[1]
+  return name && name !== 'unknown client' ? { userId, name } : null
+}
+
 export function attribution(
   name: string | null,
   agent: PageRevision['agent'],

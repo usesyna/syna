@@ -24,6 +24,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm } from '@/components/ui/icon'
 import { Input } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { GroupedWrites } from '@/features/audit/GroupedWrites'
 import { overlaySheetClasses, veilClasses } from '@/features/shell/DockedPanel'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
@@ -32,7 +33,7 @@ import type { PageRevision } from '../api'
 import { fullDate, timeAgo } from '../time'
 import { RevisionComparison } from './RevisionComparison'
 import type { ComparisonSelection } from './RevisionComparison'
-import { attribution, versionName } from './versionLabels'
+import { attribution, revisionWriter, versionName } from './versionLabels'
 
 const RevisionDocument = lazyWithRecovery(() => import('../editor/RevisionDocument'))
 
@@ -205,21 +206,27 @@ function VersionList({
                 )}
               </li>
             )}
-            {revisions.data.map((revision) => (
-              <li key={revision.id}>
-                <VersionRow
-                  revision={revision}
-                  onPreview={() => onPreview(revision)}
-                  selected={
-                    comparison?.from === revision.id
-                      ? t('versions.from')
-                      : comparison?.to === revision.id
-                        ? t('versions.to')
-                        : undefined
-                  }
-                />
-              </li>
-            ))}
+            <GroupedWrites
+              items={revisions.data}
+              writerOf={revisionWriter}
+              summary={() => 'versions'}
+            >
+              {(revision) => (
+                <li key={revision.id}>
+                  <VersionRow
+                    revision={revision}
+                    onPreview={() => onPreview(revision)}
+                    selected={
+                      comparison?.from === revision.id
+                        ? t('versions.from')
+                        : comparison?.to === revision.id
+                          ? t('versions.to')
+                          : undefined
+                    }
+                  />
+                </li>
+              )}
+            </GroupedWrites>
           </ol>
         )}
       </div>

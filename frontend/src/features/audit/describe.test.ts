@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import i18n from '@/i18n'
 import {
+  auditWriteSummary,
   describeAgentWrite,
   describeEvent,
   INSTANCE_ACTIONS,
@@ -208,4 +209,10 @@ describe('describeEvent', () => {
       "Ada Lovelace archived a channel you can't open",
     )
   })
+})
+
+it('counts repeated edits to a page and refused attempts accurately', () => {
+  const page = event('mcp.write', {}, { target_type: 'page', target_id: 'p1' })
+  expect(auditWriteSummary([page, { ...page, id: 'later' }])).toBe('page')
+  expect(auditWriteSummary([page, { ...page, outcome: 'failure' }])).toBe('attempts')
 })

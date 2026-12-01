@@ -74,6 +74,38 @@ it('shows localized counts and fetches the matching items when each count opens'
   expect(verified.getAllByRole('link')).toHaveLength(2)
 })
 
+it('expands only consecutive pages with the same revision writer', async () => {
+  await i18n.changeLanguage('it')
+  const writer = {
+    agent: 'mcp',
+    created_by_id: 'ada',
+    label: 'Written by an agent through MCP (Import agent)',
+  }
+  const items = ['Guida', 'Indice', 'Regole', 'Archivio'].map((title, index) => ({
+    id: String(index),
+    title,
+    activity_at: new Date().toISOString(),
+    writer: index === 2 ? null : writer,
+  }))
+  vi.stubGlobal('fetch', async (request: Request) =>
+    Response.json(
+      new URL(request.url).pathname.endsWith('/pages')
+        ? { items, next_cursor: null }
+        : { pages_updated: 4, facts_verified: 0, refresh_after_ms: null },
+    ),
+  )
+  showActivity()
+  fireEvent.click(await screen.findByRole('button', { name: '4 pagine aggiornate' }))
+  const toggle = await screen.findByRole('button', { name: 'Import agent ha aggiornato 2 pagine' })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getAllByRole('link')).toHaveLength(2)
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(
+    items.map((item) => `/w/studio/p/handbook/pages/${item.id}`),
+  )
+})
+
 it('shows an empty week without showing any count controls', async () => {
   vi.stubGlobal('fetch', async () =>
     Response.json({ pages_updated: 0, facts_verified: 0, refresh_after_ms: null }),
