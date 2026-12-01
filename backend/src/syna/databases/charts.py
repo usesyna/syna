@@ -66,6 +66,8 @@ class ChartResult(BaseModel):
     buckets: list[ChartBucket]
     axis_name: str | None = None
     split_name: str | None = None
+    # A row counted in several series of one stack, so the segments add up to more than its rows.
+    split_overlaps: bool = False
     value_name: str | None = None
     number_format: str | None = None
     precision: int | None = None
@@ -258,6 +260,8 @@ async def calculate(
                 if config.running_total and categories == [EMPTY]:
                     continue
                 series = await _dimensions(computer, schema, row, split, config.date_bucket)
+                if len(dict.fromkeys(series)) > 1:
+                    result.split_overlaps = True
                 computer.charge(len(categories) * len(series))
                 measure = (
                     await _measure(computer, schema, row, value, config.aggregation)

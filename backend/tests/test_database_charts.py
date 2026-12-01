@@ -173,6 +173,8 @@ async def test_multi_select_chart_counts_and_drills_into_each_option(
         (b[bucket_key], b[f"{bucket_key}_label"], b["color"], b["value"])
         for b in result["chart"]["buckets"]
     ] == [(design, "Design", "blue", 1), (review, "Review", "green", 2), (None, None, None, 1)]
+    # The shared row sits in two series of the same stack, so its segments overlap.
+    assert result["chart"]["split_overlaps"] is (dimension == "split")
 
     for key, members in ((design, [shared]), (review, [shared, single]), (None, [empty])):
         drill = await run_query(owner, tasks, view_id=view["id"], chart_bucket={bucket_key: key})
