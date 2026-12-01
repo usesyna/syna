@@ -83,7 +83,7 @@
     "config": {
       "allowed_senders": {
         "title": "Allowed senders",
-        "help": "Addresses that may send to the capture address, or whole domains written as *@example.com. Leave empty to accept mail from anyone who knows the address."
+        "help": "Addresses that may send to the capture address, or whole domains written as *@example.com. Write *@* to accept mail from anyone who knows the address; with an empty list no sender is known."
       },
       "unknown_senders": {
         "title": "Other senders",

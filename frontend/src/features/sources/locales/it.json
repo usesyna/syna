@@ -413,7 +413,7 @@
     },
     "email": {
       "default": [
-        "Crea la connessione, scegli dove va la posta e chi può scrivere. Lascia l'elenco vuoto per accettare posta da chiunque conosca l'indirizzo.",
+        "Crea la connessione, scegli dove va la posta e chi può scrivere. Scrivi *@* per accettare posta da chiunque conosca l'indirizzo.",
         "Quando è attiva, copia il suo indirizzo di cattura dalla connessione e dallo alle persone o ai sistemi che devono scriverci, oppure aggiungilo come regola di inoltro in una casella di posta.",
         "Aggiungi regole di smistamento per mandare la posta in altri progetti in base a mittente, dominio, oggetto o allegati. La posta è contenuto non fidato: viene conservata e cercata, mai seguita come istruzioni."
       ]

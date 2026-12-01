@@ -381,7 +381,7 @@ async def apply_deliveries(db: AsyncSession) -> list[WebhookDelivery]:
 async def test_a_workspace_address_files_mail_through_the_connection(
     world: World, db: AsyncSession, anonymous: httpx.AsyncClient
 ) -> None:
-    connection = await email_connection(world.admin, world.acme)
+    connection = await email_connection(world.admin, world.acme, allowed_senders=["*@*"])
     address = await connection_address(world.admin, connection)
     shown = await world.admin.client.get(f"/connections/{connection['id']}/capture-address")
     assert shown.json()["address"] == address
@@ -446,6 +446,29 @@ async def test_a_workspace_address_refuses_or_holds_unknown_senders(
     assert items["Invoice from the supplier"].level_rank == top
     assert items["Invoice from the supplier"].meta["sender_known"] is False
     assert items["Known"].level_rank == holding["level_rank"]
+
+
+async def test_a_workspace_address_with_no_allowed_senders_knows_nobody(
+    world: World, db: AsyncSession, anonymous: httpx.AsyncClient
+) -> None:
+    refusing = await email_connection(world.admin, world.acme)
+    await post_mail(
+        anonymous, message("ada@supplier.example", await connection_address(world.admin, refusing))
+    )
+    [refused] = await apply_deliveries(db)
+    assert refused.message_code == "connection.delivery.sender_refused"
+
+    holding = await email_connection(world.admin, world.acme, unknown_senders="hold")
+    await post_mail(
+        anonymous, message("ada@supplier.example", await connection_address(world.admin, holding))
+    )
+    await apply_deliveries(db)
+    item = await db.scalar(
+        select(MemoryItem).where(MemoryItem.connection_id == uuid.UUID(holding["id"]))
+    )
+    assert item is not None
+    assert item.meta["sender_known"] is False
+    assert item.level_rank == await engine.top_level_rank(db, uuid.UUID(world.acme))
 
 
 async def test_another_connector_has_no_capture_address(world: World) -> None:

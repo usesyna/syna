@@ -8,7 +8,7 @@ The connector itself calls nothing. Syna receives the mail through the inbound w
 
 | Field             | Meaning                                                                                          |
 | ----------------- | ------------------------------------------------------------------------------------------------ |
-| `allowed_senders` | Addresses, or domains written as `*@example.com`, that may send to the address. Empty: anyone.   |
+| `allowed_senders` | Addresses, or domains written as `*@example.com`, that may send to the address; `*@*` for anyone. Empty: no sender is known. |
 | `unknown_senders` | `refuse` drops mail from anyone else; `hold` keeps it at the top level of the workspace, or waiting unrouted when the connection routes, for a person to review. |
 
 ## Routing fields
@@ -17,7 +17,7 @@ The connector itself calls nothing. Syna receives the mail through the inbound w
 | ----------------- | ------------------------------------------------------------- |
 | `sender`          | The address in `From`.                                        |
 | `sender_domain`   | Its domain.                                                   |
-| `sender_known`    | `true` when the sender is in the allowed list (or it is empty). |
+| `sender_known`    | `true` when the sender is in the allowed list.                   |
 | `subject`         | The subject.                                                  |
 | `recipients`      | The addresses in `To` and `Cc`.                               |
 | `attachments`     | The names of the attached files.                              |

@@ -23,8 +23,8 @@ class EmailConfig(BaseModel):
         max_length=200,
         title="Allowed senders",
         description=(
-            "Addresses that may send to this address, or whole domains such as *@example.com. "
-            "Empty: anyone who knows the address."
+            "Addresses that may send to this address, or whole domains such as *@example.com; "
+            "*@* for anyone. Empty: no sender is known."
         ),
     )
     unknown_senders: Literal["refuse", "hold"] = Field(
@@ -42,13 +42,21 @@ class EmailConfig(BaseModel):
         return list(dict.fromkeys(senders))
 
     def allows(self, sender: str | None) -> bool:
-        """Whether mail from ``sender`` is accepted as it is; ``*`` stands for any text."""
-        if not self.allowed_senders:
-            return True
+        """Whether ``sender`` is in the list; ``*`` stands for any text. An empty list knows
+        nobody. The part after the last ``@`` is matched on its own, so a crafted local
+        part never passes for a domain."""
         if not sender:
             return False
-        sender = sender.casefold()
+        local, _, domain = sender.casefold().rpartition("@")
+        if not local:
+            return False
         return any(
-            re.fullmatch(".*".join(map(re.escape, pattern.split("*"))), sender)
-            for pattern in self.allowed_senders
+            _matches(want_local, local) and _matches(want_domain, domain)
+            for want_local, _, want_domain in (
+                pattern.rpartition("@") for pattern in self.allowed_senders
+            )
         )
+
+
+def _matches(pattern: str, value: str) -> bool:
+    return re.fullmatch(".*".join(map(re.escape, pattern.split("*"))), value) is not None

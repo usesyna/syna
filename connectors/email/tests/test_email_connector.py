@@ -10,11 +10,19 @@ async def test_the_connection_is_ready_without_credentials() -> None:
     assert result.ok
 
 
-def test_an_empty_list_accepts_every_sender() -> None:
-    config = EmailConfig()
+def test_an_empty_list_knows_nobody_and_a_wildcard_everyone() -> None:
+    assert not EmailConfig().allows("anyone@example.com")
+    assert not EmailConfig().allows(None)
+    assert EmailConfig(allowed_senders=["*@*"]).allows("anyone@example.com")
 
-    assert config.allows("anyone@example.com")
-    assert config.allows(None)
+
+def test_a_domain_is_matched_after_the_last_at_sign() -> None:
+    config = EmailConfig(allowed_senders=["ada@*", "*@partner.example"])
+
+    assert config.allows("ada@anywhere.example")
+    assert not config.allows("ada@partner.example@evil.example")
+    assert config.allows('"x@evil.example"@partner.example')
+    assert not config.allows("@partner.example")
 
 
 def test_senders_match_by_address_or_by_domain_ignoring_case() -> None:

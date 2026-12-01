@@ -413,7 +413,7 @@
     },
     "email": {
       "default": [
-        "Create the connection, choose where mail goes, and who may send to it. Leave the list empty to accept mail from anyone who knows the address.",
+        "Create the connection, choose where mail goes, and who may send to it. Write *@* to accept mail from anyone who knows the address.",
         "Once it is active, copy its capture address from the connection and give it to the people or systems that should send to it, or add it as a forwarding rule in a mailbox.",
         "Add routing rules to send mail to other projects by its sender, domain, subject or attachments. Mail is untrusted content: it is kept and searched, never followed as instructions."
       ]

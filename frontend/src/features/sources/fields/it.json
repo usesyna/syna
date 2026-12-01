@@ -83,7 +83,7 @@
     "config": {
       "allowed_senders": {
         "title": "Mittenti autorizzati",
-        "help": "Indirizzi che possono scrivere all'indirizzo di cattura, o interi domini scritti come *@example.com. Lascia vuoto per accettare posta da chiunque conosca l'indirizzo."
+        "help": "Indirizzi che possono scrivere all'indirizzo di cattura, o interi domini scritti come *@example.com. Scrivi *@* per accettare posta da chiunque conosca l'indirizzo; con l'elenco vuoto nessun mittente è conosciuto."
       },
       "unknown_senders": {
         "title": "Altri mittenti",

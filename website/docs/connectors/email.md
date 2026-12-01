@@ -9,7 +9,7 @@ An E-mail capture address connection gives the workspace a private address, `cap
 ## Set it up
 
 1. In **Sources**, add an **E-mail capture address** connection. Choose the project and level for mail no rule takes, or, as an instance admin, no project at all so that unrouted mail waits for an admin.
-2. In **Allowed senders**, list the addresses, or whole domains written as `*@example.com`, that may send to it. Leave it empty to accept mail from anyone who knows the address.
+2. In **Allowed senders**, list the addresses, or whole domains written as `*@example.com`, that may send to it, or `*@*` to accept mail from anyone who knows the address. With an empty list no sender is known, and all mail goes by **Other senders**.
 3. In **Other senders**, choose what happens to the rest: **Refuse it**, or **Hold it for review**. Held mail is kept at the top level of the workspace, or waits unrouted when the connection routes, until a person decides.
 4. Activate it, then copy the **Capture address** from the connection page and give it to the people or systems that should send to it. **Replace address** makes a new one; the old one stops working at once.
 
