@@ -806,7 +806,6 @@
     "save": "Salva la regola",
     "saved": "Regola salvata: vale per quello che arriva da ora",
     "cancel": "Annulla",
-    "conditionsKept": "Questa regola guarda più cose: restano come sono, cambia solo dove mette.",
     "audience": "Chi legge quello che mette",
     "audienceHidden": "Solo chi può aprire il suo progetto vede chi legge lì.",
     "takenFirst_one": "Una regola più in alto ne prende prima {{count}}.",
@@ -814,7 +813,11 @@
     "changeFallback": "Cambia",
     "toSort": "Da smistare",
     "fallbackSaved": "Salvato: quello che arriva da ora va lì",
-    "fallbackNote": "Quello che aspetta già resta dove aspetta."
+    "fallbackNote": "Quello che aspetta già resta dove aspetta.",
+    "andWhat": "E se",
+    "addClause": "Aggiungi una condizione",
+    "removeClause": "Rimuovi la condizione",
+    "catchAll": "Nessuna condizione: prende tutto quello che le arriva."
   },
   "unrouted": {
     "title": "Da smistare",

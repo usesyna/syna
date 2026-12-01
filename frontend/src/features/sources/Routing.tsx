@@ -1,5 +1,5 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ExternalLink, Pencil, Trash2, Users } from 'lucide-react'
+import { ArrowDown, ArrowUp, ExternalLink, Pencil, Plus, Trash2, Users, X } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -32,8 +32,8 @@ import {
   useRuleAudience,
 } from './api'
 import type { Connection, RouteConditions, RoutingRule, UnroutedItem } from './api'
-import { clausesOf, conditionsOf, moved, ruleTargets } from './ruleClauses'
-import type { Clause, ClauseKind } from './ruleClauses'
+import { clausesOf, conditionsFrom, draftsOf, moved, ruleTargets } from './ruleClauses'
+import type { Clause, ClauseDraft, ClauseKind } from './ruleClauses'
 import { AudiencePanel, assignableLevels } from './target'
 
 function Heading({ id, title, lead }: { id: string; title: ReactNode; lead?: ReactNode }) {
@@ -264,6 +264,77 @@ export function RulesSection({ connection }: { connection: Connection }) {
 // --- A new rule -------------------------------------------------------------------
 
 const KINDS: ClauseKind[] = ['labels', 'field', 'item_types', 'authors', 'text']
+const EMPTY_CLAUSE: ClauseDraft = { kind: 'labels', field: '', text: '' }
+
+/** A new clause, of the first kind the others do not test yet. */
+function nextClause(drafts: ClauseDraft[]): ClauseDraft {
+  const kind = KINDS.find(
+    (item) => item === 'field' || !drafts.some((draft) => draft.kind === item),
+  )
+  return { ...EMPTY_CLAUSE, kind: kind ?? 'field' }
+}
+
+function ClauseRow({
+  draft,
+  first,
+  taken,
+  onChange,
+  onRemove,
+}: {
+  draft: ClauseDraft
+  first: boolean
+  /** The kinds other clauses test: each but a field is tested once. */
+  taken: ClauseKind[]
+  onChange: (draft: Partial<ClauseDraft>) => void
+  onRemove: () => void
+}) {
+  const { t } = useTranslation('sources')
+  const { kind } = draft
+  return (
+    <div className="grid items-end gap-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto]">
+      <FormField label={first ? t('routing.what') : t('routing.andWhat')}>
+        <Select
+          value={kind}
+          onChange={(event) => onChange({ kind: event.target.value as ClauseKind })}
+        >
+          {KINDS.map((item) => (
+            <option key={item} value={item} disabled={item !== 'field' && taken.includes(item)}>
+              {t(`routing.kinds.${item}`)}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
+        {kind === 'field' ? (
+          <FormField label={t('routing.field')} help={t('routing.fieldHelp')}>
+            <Input
+              value={draft.field}
+              maxLength={64}
+              onChange={(event) => onChange({ field: event.target.value })}
+            />
+          </FormField>
+        ) : null}
+        <FormField
+          label={t('routing.values')}
+          help={kind === 'text' ? t('routing.textHelp') : t('routing.valuesHelp')}
+          className={kind === 'field' ? undefined : 'sm:col-span-2'}
+        >
+          <Input
+            value={draft.text}
+            maxLength={500}
+            onChange={(event) => onChange({ text: event.target.value })}
+          />
+        </FormField>
+      </div>
+      <IconButton
+        label={t('routing.removeClause')}
+        icon={<X aria-hidden className={iconSm} />}
+        onClick={onRemove}
+        className="sm:mb-6"
+      />
+    </div>
+  )
+}
 
 function RuleComposer({
   connection,
@@ -289,12 +360,12 @@ function RuleComposer({
     companies,
     (id) => projectLists[companies.findIndex((item) => item.id === id)]?.data,
   )
-  // A rule of several conditions keeps them: only its destination changes here.
-  const clauses = rule ? clausesOf(rule.conditions) : []
-  const editable = !rule || clauses.length === 1
-  const [kind, setKind] = useState<ClauseKind>(clauses[0]?.kind ?? 'labels')
-  const [field, setField] = useState(clauses[0]?.field ?? '')
-  const [text, setText] = useState(clauses[0]?.values.join(', ') ?? '')
+  // Every clause the rule tests, all of which must hold; none takes everything.
+  const [drafts, setDrafts] = useState<ClauseDraft[]>(() =>
+    rule ? draftsOf(rule.conditions) : [EMPTY_CLAUSE],
+  )
+  const change = (index: number, draft: Partial<ClauseDraft>) =>
+    setDrafts((list) => list.map((item, at) => (at === index ? { ...item, ...draft } : item)))
   const [chosen, setWorkspaceId] = useState<string | null>(rule?.workspace_id ?? null)
   const workspaceId =
     chosen ??
@@ -311,14 +382,14 @@ function RuleComposer({
   const project = projects.find((item) => item.id === projectId) ?? projects[0]
   const [levelRank, setLevelRank] = useState<number | null>(rule?.level_rank ?? null)
   const level = levelRank ?? project?.default_level_rank
-  const conditions = editable ? conditionsOf(kind, text, field) : (rule?.conditions ?? null)
+  const conditions = conditionsFrom(drafts)
   const preview = useRoutingPreview(connection.id, conditions ?? {}, conditions !== null, rule?.id)
   const save = useMutation({
     mutationFn: () => {
       const target = { project_id: project!.id, level_rank: level ?? null }
       if (rule) {
         return updateRoutingRule(connection.id, rule.id, {
-          ...(editable ? { conditions: conditions as RouteConditions } : {}),
+          conditions: (conditions ?? {}) as RouteConditions,
           ...target,
         })
       }
@@ -335,10 +406,7 @@ function RuleComposer({
             ? t('routing.addedPending')
             : t('routing.added'),
       })
-      if (!rule) {
-        setText('')
-        setField('')
-      }
+      if (!rule) setDrafts([EMPTY_CLAUSE])
       onDone?.()
     },
     onSettled: refresh,
@@ -352,43 +420,30 @@ function RuleComposer({
     <form onSubmit={submit} className="grid gap-4 rounded-md border border-border p-4">
       <h3 className="text-md font-semibold">{rule ? t('routing.edit') : t('routing.new')}</h3>
       {save.isError ? <FormAlert>{errorMessage(save.error)}</FormAlert> : null}
-      {editable ? (
-        <div className="grid gap-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
-          <FormField label={t('routing.what')}>
-            <Select value={kind} onChange={(event) => setKind(event.target.value as ClauseKind)}>
-              {KINDS.map((item) => (
-                <option key={item} value={item}>
-                  {t(`routing.kinds.${item}`)}
-                </option>
-              ))}
-            </Select>
-          </FormField>
-          <div className="grid gap-4 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
-            {kind === 'field' ? (
-              <FormField label={t('routing.field')} help={t('routing.fieldHelp')}>
-                <Input
-                  value={field}
-                  maxLength={64}
-                  onChange={(event) => setField(event.target.value)}
-                />
-              </FormField>
-            ) : null}
-            <FormField
-              label={t('routing.values')}
-              help={kind === 'text' ? t('routing.textHelp') : t('routing.valuesHelp')}
-              className={kind === 'field' ? undefined : 'sm:col-span-2'}
-            >
-              <Input
-                value={text}
-                maxLength={500}
-                onChange={(event) => setText(event.target.value)}
-              />
-            </FormField>
-          </div>
+      <div className="grid gap-3">
+        {drafts.map((draft, index) => (
+          <ClauseRow
+            key={index}
+            draft={draft}
+            first={index === 0}
+            taken={drafts.filter((_, at) => at !== index).map((item) => item.kind)}
+            onChange={(next) => change(index, next)}
+            onRemove={() => setDrafts((list) => list.filter((_, at) => at !== index))}
+          />
+        ))}
+        {drafts.length ? null : <p className="text-sm text-fg-muted">{t('routing.catchAll')}</p>}
+        <div>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => setDrafts((list) => [...list, nextClause(list)])}
+          >
+            <Plus aria-hidden className={iconSm} />
+            {t('routing.addClause')}
+          </Button>
         </div>
-      ) : (
-        <p className="text-sm text-fg-muted">{t('routing.conditionsKept')}</p>
-      )}
+      </div>
       <div className="grid gap-4 sm:grid-cols-3">
         <FormField label={t('routing.workspace')}>
           <Select

@@ -50,6 +50,49 @@ export function conditionsOf(
   return { [kind]: values }
 }
 
+/** One clause as the composer edits it: its kind, its field, and its values as typed. */
+export interface ClauseDraft {
+  kind: ClauseKind
+  field: string
+  text: string
+}
+
+/** The clauses of saved conditions, ready to edit; none for a rule that takes everything. */
+export function draftsOf(conditions: Partial<RouteConditions>): ClauseDraft[] {
+  return clausesOf(conditions).map((clause) => ({
+    kind: clause.kind,
+    field: clause.field ?? '',
+    text: clause.values.join(', '),
+  }))
+}
+
+/**
+ * The conditions of every clause typed, all of which must hold: null while one says nothing
+ * yet, or tests what another already does (a kind, or a field, once). No clause takes
+ * everything that reaches the rule.
+ */
+export function conditionsFrom(drafts: ClauseDraft[]): Partial<RouteConditions> | null {
+  const conditions: Partial<RouteConditions> = {}
+  for (const draft of drafts) {
+    const one = conditionsOf(draft.kind, draft.text, draft.field)
+    if (!one) return null
+    if (one.fields) {
+      const fields = { ...conditions.fields }
+      for (const [name, values] of Object.entries(one.fields)) {
+        if (name in fields) return null
+        fields[name] = values
+      }
+      conditions.fields = fields
+      continue
+    }
+    for (const key of Object.keys(one) as (keyof RouteConditions)[]) {
+      if (key in conditions) return null
+    }
+    Object.assign(conditions, one)
+  }
+  return conditions
+}
+
 /** The order of the rules once the one at `index` moves by `step`; null at either end. */
 export function moved<T>(items: T[], index: number, step: -1 | 1): T[] | null {
   const target = index + step

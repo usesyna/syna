@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { clausesOf, conditionsOf, moved, ruleTargets, splitValues } from './ruleClauses'
+import {
+  clausesOf,
+  conditionsFrom,
+  conditionsOf,
+  draftsOf,
+  moved,
+  ruleTargets,
+  splitValues,
+} from './ruleClauses'
 
 describe('the clauses of a routing rule', () => {
   it('come in the order the sentence says them, empty ones left out', () => {
@@ -33,6 +41,52 @@ describe('the clauses of a routing rule', () => {
     expect(conditionsOf('labels', ' , ')).toBeNull()
     expect(conditionsOf('field', 'x', 'a.b')).toBeNull()
     expect(conditionsOf('text', ' ')).toBeNull()
+  })
+})
+
+describe('editing the clauses of a saved rule', () => {
+  it('gives back every clause it tests, and none for a rule that takes everything', () => {
+    const conditions = {
+      labels: ['ops'],
+      fields: { repository: ['syna-*', 'infra'] },
+      text_contains: 'cache',
+    }
+    const drafts = draftsOf(conditions)
+    expect(drafts).toEqual([
+      { kind: 'labels', field: '', text: 'ops' },
+      { kind: 'field', field: 'repository', text: 'syna-*, infra' },
+      { kind: 'text', field: '', text: 'cache' },
+    ])
+    expect(conditionsFrom(drafts)).toEqual(conditions)
+    expect(draftsOf({})).toEqual([])
+    expect(conditionsFrom([])).toEqual({})
+  })
+
+  it('keeps several fields, each once, and waits for every clause to say something', () => {
+    expect(
+      conditionsFrom([
+        { kind: 'field', field: 'repository', text: 'syna' },
+        { kind: 'field', field: 'channel', text: 'ops' },
+      ]),
+    ).toEqual({ fields: { repository: ['syna'], channel: ['ops'] } })
+    expect(
+      conditionsFrom([
+        { kind: 'field', field: 'repository', text: 'syna' },
+        { kind: 'field', field: 'repository', text: 'infra' },
+      ]),
+    ).toBeNull()
+    expect(
+      conditionsFrom([
+        { kind: 'labels', field: '', text: 'ops' },
+        { kind: 'labels', field: '', text: 'infra' },
+      ]),
+    ).toBeNull()
+    expect(
+      conditionsFrom([
+        { kind: 'labels', field: '', text: 'ops' },
+        { kind: 'authors', field: '', text: ' ' },
+      ]),
+    ).toBeNull()
   })
 })
 

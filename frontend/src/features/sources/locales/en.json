@@ -806,7 +806,6 @@
     "save": "Save rule",
     "saved": "Rule saved: it applies to what comes from now on",
     "cancel": "Cancel",
-    "conditionsKept": "This rule tests several things: they stay as they are, only where it files changes.",
     "audience": "Who reads what it files",
     "audienceHidden": "Only those who can open its project see who reads there.",
     "takenFirst_one": "{{count}} more is taken first by a rule above.",
@@ -814,7 +813,11 @@
     "changeFallback": "Change",
     "toSort": "Waits to be sorted",
     "fallbackSaved": "Saved: what comes from now on goes there",
-    "fallbackNote": "What already waits stays where it waits."
+    "fallbackNote": "What already waits stays where it waits.",
+    "andWhat": "And if",
+    "addClause": "Add a condition",
+    "removeClause": "Remove condition",
+    "catchAll": "No condition: it takes everything that reaches it."
   },
   "unrouted": {
     "title": "To sort",
