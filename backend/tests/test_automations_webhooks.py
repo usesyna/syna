@@ -1,6 +1,8 @@
 """Outgoing webhooks: admins create them, rules send ids and chosen fields, signed, retried,
 paused and logged, and never content above the webhook's level or of a private audience."""
 
+import asyncio
+import contextlib
 import hashlib
 import hmac
 import ipaddress
@@ -806,6 +808,45 @@ async def test_a_revocation_waits_for_the_request_it_would_have_stopped(
     assert seen == dict.fromkeys(changes, "waits")
     [delivery] = await deliveries(webhook)
     assert delivery.status is WebhookDeliveryStatus.DELIVERED
+
+
+async def test_failures_of_concurrent_attempts_are_all_counted(
+    world: World, receiver: Receiver, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def later(*args, **kwargs) -> None:
+        """The attempts are made by hand below."""
+
+    monkeypatch.setattr(webhooks, "_enqueue", later)
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world)
+    await create_rule(world.admin, world.acme, **webhook_rule(world, webhook, project_id=None))
+    await note(db, world.editor, world.general, "Release", "We deploy on Friday.")
+    await note(db, world.editor, world.general, "Hotfix", "Deploy the hotfix.")
+    await run_due()
+    first, second = await deliveries(webhook)
+    receiver.status = 503
+    settle = webhooks._settle
+    arrived = 0
+    both = asyncio.Event()
+
+    async def settle_together(*args, **kwargs) -> None:
+        """Each attempt records its outcome only once the other could have read the count."""
+        nonlocal arrived
+        arrived += 1
+        if arrived == 2:
+            both.set()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(both.wait(), 1)
+        await settle(*args, **kwargs)
+
+    monkeypatch.setattr(webhooks, "_settle", settle_together)
+    await asyncio.wait_for(
+        asyncio.gather(webhooks.attempt(first.id), webhooks.attempt(second.id)), 20
+    )
+    async with SessionLocal() as session:
+        stored = await session.get(AutomationWebhook, uuid.UUID(webhook["id"]))
+        assert stored is not None
+        assert stored.failure_count == 2
 
 
 async def test_a_test_request_is_signed_and_logged(world: World, receiver: Receiver) -> None:
