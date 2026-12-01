@@ -286,7 +286,10 @@ async def test_blob_cleanup_after_commit_error(
             def lose_acknowledgement(connection):
                 if committed:
                     do_commit(connection)
-                # Otherwise the connection drops while the server may still commit.
+                else:
+                    # The connection drops while the server may still commit. Its transaction
+                    # ends here, so that it holds no rows the next tests clean up.
+                    connection.rollback()
                 raise psycopg.OperationalError("lost commit acknowledgement")
 
             monkeypatch.setattr(commit_engine.dialect, "do_commit", lose_acknowledgement)
