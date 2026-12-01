@@ -136,6 +136,13 @@ async def held(db: AsyncSession) -> dict[str, UnroutedItem]:
     return {row.external_id: row for row in await db.scalars(select(UnroutedItem))}
 
 
+async def set_state(db: AsyncSession, rule: dict, state: RouteState) -> None:
+    await db.execute(
+        update(RoutingRule).where(RoutingRule.id == uuid.UUID(rule["id"])).values(state=state)
+    )
+    await db.commit()
+
+
 async def instance_connection(
     db: AsyncSession, world: World, workspace_id: str | None = None
 ) -> uuid.UUID:
@@ -637,6 +644,61 @@ async def test_a_restriction_seen_while_an_item_waited_follows_it_into_the_memor
         30,
         "Newer",
     )
+    state = await db.scalar(select(RestrictedItem.state).where(RestrictedItem.item_id == stored.id))
+    assert state is RestrictionState.LIFTED
+
+
+async def test_an_older_unrestricted_version_never_lifts_a_newer_restricted_one_that_waits(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    newer = datetime(2026, 4, 1, tzinfo=UTC)
+    scenario = install(
+        monkeypatch,
+        Scenario(pages=[[item(1, labels=("ops",), restricted=True, updated_at=newer)]]),
+    )
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.secret
+    )
+    await set_state(db, rule, RouteState.PENDING)
+    await sync(connection_id)
+    await set_state(db, rule, RouteState.ACTIVE)
+
+    scenario.pages.append([item(1, labels=("ops",), title="Older")])
+    await sync(connection_id)
+
+    # Filed with the newer content, which the source restricts: nothing to review.
+    stored = (await items_of(db, connection_id))["1"]
+    assert (stored.title, stored.level_rank) == ("Item 1", 30)
+    state = await db.scalar(select(RestrictedItem.state).where(RestrictedItem.item_id == stored.id))
+    assert state is RestrictionState.RESTRICTED
+
+
+async def test_an_item_lifted_while_it_waited_is_offered_for_review_once_filed(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    newer = datetime(2026, 4, 1, tzinfo=UTC)
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",), restricted=True)]]))
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.secret
+    )
+    await set_state(db, rule, RouteState.PENDING)
+    await sync(connection_id)
+    scenario.pages.append([item(1, labels=("ops",), updated_at=newer)])
+    await sync(connection_id)
+    waiting = (await held(db))["1"]
+    assert (waiting.restricted, waiting.source_restricted) == (True, False)
+
+    response = await world.owner.client.post(
+        f"/connections/{connection_id}/routing-rules/{rule['id']}/accept"
+    )
+    assert response.status_code == 200, response.text
+    await run_jobs()
+
+    # Filed at the top level, and offered for review since the latest version is open.
+    stored = (await items_of(db, connection_id))["1"]
+    assert stored.level_rank == 30
     state = await db.scalar(select(RestrictedItem.state).where(RestrictedItem.item_id == stored.id))
     assert state is RestrictionState.LIFTED
 

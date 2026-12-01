@@ -201,8 +201,9 @@ def upgrade() -> None:
         sa.Column("source_updated_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("restricted", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.Column(
-            "awaiting_parent", sa.Boolean(), server_default=sa.text("false"), nullable=False
+            "source_restricted", sa.Boolean(), server_default=sa.text("false"), nullable=False
         ),
+        sa.Column("awaiting_parent", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.Column("last_seen_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column(
             "created_at",

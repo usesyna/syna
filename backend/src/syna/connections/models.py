@@ -375,6 +375,9 @@ class UnroutedItem(UpdatedAtMixin, Base):
     # The source restricted it while it waited: filed at the top level of the connection's
     # workspace, until a person agrees to lower it.
     restricted: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Whether the version in ``item`` is restricted by the source: once it is filed, a
+    # person is asked to lower it when this is false and ``restricted`` is true.
+    source_restricted: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # It names a parent not imported yet, and waits for it in the connection's workspace.
     awaiting_parent: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

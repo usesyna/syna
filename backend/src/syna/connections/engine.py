@@ -351,11 +351,12 @@ class Writer:
             .values(
                 last_seen_at=self.seen_at,
                 restricted=UnroutedItem.restricted | item.restricted,
+                source_restricted=UnroutedItem.source_restricted | item.restricted,
             )
         )
 
     async def _upsert(self, session: AsyncSession, item: Item, source: SourceItem) -> None:
-        held_restricted = False
+        latest = sticky = item.restricted
         if self.routes is None:
             top_rank = await self._top(session)
             assert self.project_id is not None
@@ -374,9 +375,9 @@ class Writer:
             routed = await self._routed(session, self.routes, item, source)
             if routed is None:
                 return
-            result, held_restricted = routed
+            result, latest, sticky = routed
         self._count(result)
-        await self._after_write(session, result, item.restricted, held_restricted)
+        await self._after_write(session, result, latest, sticky)
 
     def _count(self, result: memory.UpsertResult) -> None:
         if result.outcome is UpsertOutcome.CREATED:
@@ -387,23 +388,28 @@ class Writer:
             self.counts.skipped += 1
 
     async def _after_write(
-        self, session: AsyncSession, result: memory.UpsertResult, restricted: bool, held: bool
+        self, session: AsyncSession, result: memory.UpsertResult, restricted: bool, kept: bool
     ) -> None:
         """Restrict what the source restricts, at the top level of the workspace the item is
-        in (the stored one, whoever wrote it first). One restricted while it waited stays
-        so until a person agrees to lower it."""
-        if restricted or held:
+        in (the stored one, whoever wrote it first). ``restricted``: the latest version is;
+        ``kept``: it was restricted while it waited, and stays so until a person agrees to
+        lower it. A version older than the stored one changes nothing."""
+        if result.outcome is UpsertOutcome.STALE:
+            return
+        if restricted or kept:
             top_rank = await self._top(session, result.item.workspace_id)
             await self._restrict(session, result.item.id, top_rank)
-        if not restricted and (held or await self._any_restriction(session)):
+        if not restricted and (kept or await self._any_restriction(session)):
             await self._flag_lifted(session, result.item.id)
 
     async def _routed(
         self, session: AsyncSession, routes: Routes, item: Item, source: SourceItem
-    ) -> tuple[memory.UpsertResult, bool] | None:
+    ) -> tuple[memory.UpsertResult, bool, bool] | None:
         """Write the item where it is or where the rules send it; None when it waits.
 
-        Returns whether it was restricted while it waited."""
+        Returns whether the latest version the source sent is restricted, and whether the
+        item was restricted while it waited. Both follow the order of the versions: an older
+        delivery than what waits changes neither."""
         await self._lock_item(session, item.external_id)
         stored = (
             await session.execute(
@@ -428,17 +434,18 @@ class Writer:
                 seen_at=self.seen_at,
                 audience_id=stored.audience_id,
             )
-            return result, False
-        held_restricted = held is not None and held.restricted
+            return result, item.restricted, False
+        latest = item.restricted
         if held is not None and _older(source, held):
             # An older delivery than what waits: what waits stays the content.
             source = SourceItem.model_validate(held.item)
-        restricted = item.restricted or held_restricted
-        decision = self._guard(await routes.decide(session, source), restricted, held)
+            latest = held.source_restricted
+        kept = latest or (held is not None and held.restricted)
+        decision = self._guard(await routes.decide(session, source), kept, held)
         if isinstance(decision, Hold):
-            await self._hold(session, source, decision, restricted, held)
+            await self._hold(session, source, decision, kept, latest, held)
             return None
-        return await self._create(session, source, decision, restricted), held_restricted
+        return await self._create(session, source, decision, kept), latest, kept
 
     async def _held(self, session: AsyncSession, external_id: str) -> UnroutedItem | None:
         return await session.scalar(
@@ -516,6 +523,7 @@ class Writer:
         source: SourceItem,
         hold: Hold,
         restricted: bool,
+        latest: bool,
         held: UnroutedItem | None,
     ) -> None:
         """Keep the item out of the memory until a person or a rule files it."""
@@ -530,6 +538,7 @@ class Writer:
         held.item = source.model_dump(mode="json")
         held.source_updated_at = source.updated_at
         held.restricted = restricted
+        held.source_restricted = latest
         held.last_seen_at = self.seen_at
         await session.flush()
         self.counts.skipped += 1
@@ -580,7 +589,7 @@ class Writer:
         if held is None or held.awaiting_parent is not awaiting:
             return False  # Filed or deleted meanwhile, or waiting for something else now.
         source = SourceItem.model_validate(held.item)
-        restricted = held.restricted
+        restricted, latest = held.restricted, held.source_restricted
         decision = self._guard(
             routes.match(source) if orphan else await routes.decide(session, source),
             restricted,
@@ -595,7 +604,7 @@ class Writer:
             return False
         result = await self._create(session, source, decision, restricted)
         self._count(result)
-        await self._after_write(session, result, restricted, restricted)
+        await self._after_write(session, result, latest, restricted)
         return True
 
     async def file_to(
@@ -607,11 +616,11 @@ class Writer:
         held = await self._held(session, external_id)
         if held is None:
             return None
-        restricted = held.restricted
+        restricted, latest = held.restricted, held.source_restricted
         result = await self._create(
             session, SourceItem.model_validate(held.item), destination, restricted
         )
-        await self._after_write(session, result, restricted, restricted)
+        await self._after_write(session, result, latest, restricted)
         return result.item
 
     async def _delete(self, session: AsyncSession, external_id: str, *, prefix: bool) -> None:
