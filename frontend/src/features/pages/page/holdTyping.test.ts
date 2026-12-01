@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, renderHook } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StrictMode, useLayoutEffect, useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useTitleFocus } from './holdTyping'
 
@@ -246,10 +247,40 @@ describe('useTitleFocus', () => {
     expect(document.activeElement).toBe(document.body)
   })
 
-  it('releases the keys on unmount', () => {
+  it('keeps every key typed fast when the new title hands over while it mounts', async () => {
+    const title = document.createElement('textarea')
+    document.body.append(title)
+    title.focus()
+    const user = userEvent.setup()
+    // A new title takes Enter and the text typed during creation in its first layout effect,
+    // before the page's own effects; StrictMode then unmounts and mounts the page at once.
+    const { result } = renderHook(
+      () => {
+        const focus = useTitleFocus()
+        const once = useRef(false)
+        useLayoutEffect(() => {
+          if (once.current) return
+          once.current = true
+          focus.requestFocus(title, 'Written')
+        })
+        return focus
+      },
+      { wrapper: StrictMode },
+    )
+    await Promise.resolve()
+    holder()
+    await user.keyboard(' straight away')
+    const focusStart = vi.fn()
+    result.current.onEditorReady(focusStart)
+    expect(focusStart).toHaveBeenCalledExactlyOnceWith('Written straight away', true)
+    expect([...document.querySelectorAll('textarea')]).toEqual([title])
+  })
+
+  it('releases the keys on unmount', async () => {
     const { result, title, unmount } = setup()
     result.current.requestFocus(title)
     unmount()
+    await Promise.resolve()
     expect([...document.querySelectorAll('textarea')]).toEqual([title])
   })
 

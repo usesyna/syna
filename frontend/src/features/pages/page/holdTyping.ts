@@ -64,7 +64,18 @@ export function useTitleFocus(active = true) {
     activeRef.current = active
     if (!active) cancel(true)
   }, [active, cancel])
-  useEffect(() => () => cancel(false), [cancel])
+  // A new title can start the handoff while it mounts, before this effect. React may unmount and
+  // mount the page again straight away (StrictMode does): only an unmount that lasts ends it.
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      queueMicrotask(() => {
+        if (!mounted.current) cancel(false)
+      })
+    }
+  }, [cancel])
 
   /** `extra` is text already typed for the body, before Enter reached the title. */
   function requestFocus(title: HTMLTextAreaElement, extra = '') {
