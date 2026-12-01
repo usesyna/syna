@@ -7207,7 +7207,8 @@ export interface paths {
      * Create Synced Block
      * @description Make a synced block whose original is this page and show it there, in one change of
      *     the page. The caller must edit the page. 409 `synced_block.blocks_missing` when the
-     *     page no longer holds `anchor_id` or `replace_ids`: nothing is made.
+     *     page no longer holds `anchor_id` or `replace_ids` side by side, `synced_block.
+     *     blocks_changed` when those hold other text than the one given: nothing is made.
      */
     post: operations['create_synced_block']
     delete?: never
@@ -8438,7 +8439,8 @@ export interface paths {
     }
     /**
      * List Synced Block Revisions
-     * @description The latest changes of the content, newest first.
+     * @description The latest changes of the content the caller may read, newest first, with the
+     *     version of the block they were read at.
      */
     get: operations['list_synced_block_revisions']
     put?: never
@@ -26079,7 +26081,7 @@ export interface components {
       lines?: string[]
       /**
        * Replace Ids
-       * @description Blocks of text of the page, side by side, to make it from: it takes their text (a first heading or wholly bold block as the title, the others as lines) and their place. Leave `title` and `lines` empty with it.
+       * @description Blocks of text of the page, one run of siblings, to make it from: it takes their text (a first heading or wholly bold block as the title, the others and the blocks nested in them as lines) and their place. With it, `title` and `lines` are that text as the caller sees it: 409 `synced_block.blocks_changed` when the page holds other text there.
        */
       replace_ids?: string[]
       /** Title */
@@ -26100,9 +26102,9 @@ export interface components {
       allowed: boolean
       /**
        * Reason
-       * @description `audience`: some readers of the page cannot read the original; `public`: the page is published with a link or a site.
+       * @description `audience`: some readers of the page cannot read the original; `public`: the page is published with a link or a site; `original`: the page is the original of the block, which keeps it.
        */
-      reason: ('audience' | 'public') | null
+      reason: ('audience' | 'public' | 'original') | null
     }
     /** SyncedBlockDetachRequest */
     SyncedBlockDetachRequest: {
@@ -26130,6 +26132,19 @@ export interface components {
        * @description The version of the page with the text in it.
        */
       page_version: number
+    }
+    /** SyncedBlockHistory */
+    SyncedBlockHistory: {
+      /**
+       * Revisions
+       * @description Newest first.
+       */
+      revisions: components['schemas']['SyncedBlockRevisionOut'][]
+      /**
+       * Version
+       * @description The version of the block now: the one a restore is made over, newer than every revision listed when the newest were written at a level the caller does not read.
+       */
+      version: number
     }
     /** SyncedBlockOut */
     SyncedBlockOut: {
@@ -56043,7 +56058,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['SyncedBlockRevisionOut'][]
+          'application/json': components['schemas']['SyncedBlockHistory']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
