@@ -574,31 +574,33 @@ class Writer:
         What the source restricts never leaves the workspace of the connection through a
         rule: it waits there for a person.
         """
+        # Where the connection keeps what it cannot place: where the item already waits for
+        # that reason, even once the fallback moved, or the connection's workspace.
+        home = held.workspace_id if held is not None and held.home else self.workspace_id
         pinned = (
             held is not None
             and not held.awaiting_parent
             # Held back in the connection's workspace while its rule could not file: the
             # rule goes on once it is saved again.
-            and not (
-                held.rule_id is not None
-                and held.rule_id == decision.rule_id
-                and held.workspace_id == self.workspace_id
-            )
+            and not (held.rule_id is not None and held.rule_id == decision.rule_id and held.home)
         )
         if isinstance(decision, Destination):
-            if held is not None and not restricted and _below(decision, held):
-                return Hold(held.workspace_id, held.rule_id)
+            # Restricted or not, never below the floor or outside the privacy it waits with.
+            if held is not None and _below(decision, held):
+                return _waits(held.workspace_id, held.rule_id, decision)
             if pinned and decision.workspace_id != held.workspace_id:
-                return Hold(held.workspace_id, held.rule_id)
-            if restricted and decision.workspace_id != self.workspace_id:
-                return Hold(self.workspace_id, decision.rule_id)
+                return _waits(held.workspace_id, held.rule_id, decision)
+            if restricted and decision.workspace_id != home:
+                return _waits(home, decision.rule_id, decision)
             return decision
         if decision.awaiting_parent:
-            return decision
+            return replace(decision, workspace_id=home)
         if restricted:
-            return Hold(self.workspace_id, decision.rule_id)
+            return _waits(home, decision.rule_id, decision)
         if pinned and decision.workspace_id != held.workspace_id:
-            return Hold(held.workspace_id, held.rule_id)
+            return _waits(held.workspace_id, held.rule_id, decision)
+        if decision.workspace_id == self.workspace_id:
+            return replace(decision, workspace_id=home)
         return decision
 
     async def _create(
@@ -650,7 +652,7 @@ class Writer:
         if held is None:
             held = UnroutedItem(connection_id=self.connection_id, external_id=source.external_id)
             session.add(held)
-        held.workspace_id = hold.workspace_id
+        self._place(held, hold.workspace_id)
         held.rule_id = hold.rule_id
         held.awaiting_parent = hold.awaiting_parent
         held.parent_external_id = source.parent_external_id
@@ -673,16 +675,26 @@ class Writer:
                     UnroutedItem.awaiting_parent,
                 )
                 .values(
-                    # What the source restricts stays in the connection's workspace.
+                    # What the source restricts stays where the connection keeps it.
                     workspace_id=case(
-                        (UnroutedItem.restricted, self.workspace_id), else_=hold.workspace_id
+                        (UnroutedItem.restricted, UnroutedItem.workspace_id),
+                        else_=hold.workspace_id,
                     ),
+                    home=case((UnroutedItem.restricted, UnroutedItem.home), else_=held.home),
                     rule_id=hold.rule_id,
                     awaiting_parent=False,
                     min_level_rank=func.greatest(UnroutedItem.min_level_rank, held.min_level_rank),
                     private=UnroutedItem.private | held.private,
                 )
             )
+
+    def _place(self, held: UnroutedItem, workspace_id: uuid.UUID) -> None:
+        """Where the item waits now, and whether that is where the connection keeps what it
+        cannot place (see :meth:`_guard`)."""
+        held.home = workspace_id == self.workspace_id or (
+            bool(held.home) and held.workspace_id == workspace_id
+        )
+        held.workspace_id = workspace_id
 
     async def _keep_floor(self, session: AsyncSession, held: UnroutedItem, hold: Hold) -> None:
         """Raise the floor and the privacy the item waits with to what held it and to the
@@ -735,7 +747,7 @@ class Writer:
         decision = self._guard(await routes.decide(session, source), restricted, held)
         if isinstance(decision, Hold):
             if not (decision.awaiting_parent and held.awaiting_parent):
-                held.workspace_id = decision.workspace_id
+                self._place(held, decision.workspace_id)
                 held.rule_id = decision.rule_id
                 held.awaiting_parent = decision.awaiting_parent
             await self._keep_floor(session, held, decision)

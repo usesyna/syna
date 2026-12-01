@@ -2201,6 +2201,38 @@ async def test_what_a_paused_rule_into_another_workspace_holds_keeps_its_level(
     assert listed.json() == []
 
 
+async def test_a_restricted_item_never_leaves_the_privacy_it_waits_with(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",))]]))
+    connection_id = await personal(world, db)
+    owned = await add_rule(
+        world.owner,
+        connection_id,
+        conditions={"labels": ["ops"]},
+        project_id=world.general,
+        private=True,
+    )
+    await set_state(db, owned, RouteState.PENDING)
+    await sync(connection_id)
+    assert (await held(db))["1"].private is True
+    response = await world.owner.client.delete(
+        f"/connections/{connection_id}/routing-rules/{owned['id']}"
+    )
+    assert response.status_code == 204
+    await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
+    )
+
+    scenario.pages.append([item(1, labels=("ops",), restricted=True)])
+    await sync(connection_id)
+
+    # Not into the project for its readers at the top level: it waits for the owner.
+    assert await items_of(db, connection_id) == {}
+    waiting = (await held(db))["1"]
+    assert (waiting.private, waiting.restricted) == (True, True)
+
+
 async def test_a_child_follows_its_parent_only_where_the_author_of_its_rule_may_file(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
@@ -2293,6 +2325,24 @@ async def test_an_instance_connection_without_rules_withholds_a_restriction_from
         "Item 1",
         30,
     )
+
+
+async def test_a_restricted_item_waiting_stays_put_when_the_fallback_moves(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1, restricted=True)]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    response = await world.owner.client.patch(
+        f"/connections/{connection_id}", json={"workspace_id": world.other}
+    )
+    assert response.status_code == 200, response.text
+
+    scenario.pages.append([item(1, restricted=True, title="Again")])
+    await sync(connection_id)
+
+    waiting = (await held(db))["1"]
+    assert (str(waiting.workspace_id), waiting.item["title"]) == (world.acme, "Again")
 
 
 async def test_filing_what_waits_waits_for_a_change_of_the_grants_of_who_files_it(

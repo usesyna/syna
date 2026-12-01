@@ -355,7 +355,7 @@ async def pause_rule(
             UnroutedItem.rule_id == rule.id,
             UnroutedItem.workspace_id != connection.workspace_id,
         )
-        .values(workspace_id=connection.workspace_id)
+        .values(workspace_id=connection.workspace_id, home=True)
     )
     await audit(session, connection, rule, "pause", reason=sentence.code)
 

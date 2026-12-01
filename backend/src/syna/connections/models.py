@@ -396,6 +396,9 @@ class UnroutedItem(UpdatedAtMixin, Base):
     # so neither goes away with the rule, and neither ever goes down.
     min_level_rank: Mapped[int | None] = mapped_column(Integer)
     private: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # It waits where the connection kept what it could not place when it got there, not
+    # where a rule or its parent took it: it stays there when the fallback moves.
+    home: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
