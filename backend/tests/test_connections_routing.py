@@ -3,6 +3,7 @@
 import secrets
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from pydantic import ValidationError
@@ -24,7 +25,8 @@ from syna.connections.models import (
 )
 from syna.connections.routing import Glob, Matcher, RouteConditions
 from syna.memory.content import Author, SourceItem
-from syna.workspaces.models import Role, WorkspaceMember
+from syna.workspaces import trash
+from syna.workspaces.models import Role, Workspace, WorkspaceMember
 
 from .conftest import Actor, World
 from .connection_fakes import TOKEN, Scenario, install, item, items_of, load
@@ -128,10 +130,12 @@ async def held(db: AsyncSession) -> dict[str, UnroutedItem]:
     return {row.external_id: row for row in await db.scalars(select(UnroutedItem))}
 
 
-async def instance_connection(db: AsyncSession, world: World) -> uuid.UUID:
+async def instance_connection(
+    db: AsyncSession, world: World, workspace_id: str | None = None
+) -> uuid.UUID:
     """An active instance connection with Acme as its fallback workspace and no project."""
     connection = Connection(
-        workspace_id=uuid.UUID(world.acme),
+        workspace_id=uuid.UUID(workspace_id or world.acme),
         project_id=None,
         level_rank=None,
         scope=ConnectionScope.INSTANCE,
@@ -546,6 +550,26 @@ async def test_an_instance_connection_holds_what_no_rule_takes_in_its_workspace(
     await sync(connection_id)
     assert await held(db) == {}
     assert set(await items_of(db, connection_id)) == {"1"}
+
+
+async def test_purging_its_workspace_removes_an_instance_connection_without_a_project(
+    db: AsyncSession, world: World
+) -> None:
+    connection_id = await instance_connection(db, world, world.other)
+    moved = await world.owner.client.post(f"/trash/workspace/{world.other}", json={"name": "Other"})
+    assert moved.status_code == 200, moved.text
+    await db.execute(
+        update(Workspace)
+        .where(Workspace.id == uuid.UUID(world.other))
+        .values(trashed_at=datetime.now(UTC) - trash.RETENTION - timedelta(days=1))
+    )
+    await db.commit()
+
+    assert await trash.purge(db, "workspace", uuid.UUID(world.other))
+    await db.commit()
+
+    db.expire_all()
+    assert await db.get(Connection, connection_id) is None
 
 
 # --- Downgrade --------------------------------------------------------------

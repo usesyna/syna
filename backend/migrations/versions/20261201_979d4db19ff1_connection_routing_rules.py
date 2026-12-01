@@ -254,6 +254,16 @@ def upgrade() -> None:
         ["workspace_id", "created_at"],
         unique=False,
     )
+    # Without a project, the composite keys of a connection check nothing: its workspace
+    # gets a key of its own, so purging the workspace removes the connection with it.
+    op.create_foreign_key(
+        op.f("fk_connections_workspace_id_workspaces"),
+        "connections",
+        "workspaces",
+        ["workspace_id"],
+        ["id"],
+        ondelete="CASCADE",
+    )
     op.alter_column("connections", "project_id", existing_type=sa.UUID(), nullable=True)
     op.alter_column("connections", "level_rank", existing_type=sa.INTEGER(), nullable=True)
     op.drop_constraint(op.f("ck_connections_scope"), "connections", type_="check")
@@ -299,6 +309,9 @@ def downgrade() -> None:
     )
     op.alter_column("connections", "level_rank", existing_type=sa.INTEGER(), nullable=False)
     op.alter_column("connections", "project_id", existing_type=sa.UUID(), nullable=False)
+    op.drop_constraint(
+        op.f("fk_connections_workspace_id_workspaces"), "connections", type_="foreignkey"
+    )
     op.drop_index(
         op.f("ix_connection_unrouted_items_workspace_id_created_at"),
         table_name="connection_unrouted_items",

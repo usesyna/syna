@@ -127,7 +127,8 @@ class Connection(UpdatedAtMixin, Base):
         Index("ix_connections_due", "next_sync_at", postgresql_where=text("state = 'active'")),
     )
 
-    workspace_id: Mapped[uuid.UUID] = mapped_column()
+    # Its own key too: an instance connection without a project goes with its workspace.
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     # Unset only on an instance connection without a default project.
     project_id: Mapped[uuid.UUID | None] = mapped_column()
     level_rank: Mapped[int | None] = mapped_column(Integer)
