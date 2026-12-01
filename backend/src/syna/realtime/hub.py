@@ -946,6 +946,7 @@ _REVOKING = _SCOPE_CHANGED | {
     "memory_item.change_audience",
     "memory_item.trash",
     "memory_item.purge",
+    "project.moved_imported_items",
     "audience.change_members",
     "audience.delete",
     "connection.purge",
