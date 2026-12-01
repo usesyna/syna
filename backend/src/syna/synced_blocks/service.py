@@ -83,7 +83,11 @@ def _editable(found: Found) -> None:
 async def _record(session: AsyncSession, block: SyncedBlock, author_id: uuid.UUID) -> None:
     session.add(
         SyncedBlockRevision(
-            block_id=block.id, title=block.title, lines=list(block.lines), author_id=author_id
+            block_id=block.id,
+            version=block.version,
+            title=block.title,
+            lines=list(block.lines),
+            author_id=author_id,
         )
     )
 
@@ -103,6 +107,7 @@ async def create(
         source_page_id=source.page.id,
         title=title.strip(),
         lines=clean_lines(lines),
+        version=1,
         created_by_id=principal.user_id,
         updated_by_id=principal.user_id,
     )
@@ -177,7 +182,7 @@ async def revisions(
     rows = await session.scalars(
         select(SyncedBlockRevision)
         .where(SyncedBlockRevision.block_id == block_id)
-        .order_by(SyncedBlockRevision.created_at.desc(), SyncedBlockRevision.id.desc())
+        .order_by(SyncedBlockRevision.version.desc())
         .limit(MAX_REVISIONS)
     )
     return list(rows)

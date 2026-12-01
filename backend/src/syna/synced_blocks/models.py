@@ -45,9 +45,11 @@ class SyncedBlockRevision(Base):
     """The content a synced block had after one change. ``created_at`` is when it changed."""
 
     __tablename__ = "synced_block_revisions"
-    __table_args__ = (Index(None, "block_id", "created_at"),)
+    __table_args__ = (Index(None, "block_id", "version", unique=True),)
 
     block_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("synced_blocks.id", ondelete="CASCADE"))
+    # The version of the block this content is; version 1 is the block as it was made.
+    version: Mapped[int] = mapped_column(Integer)
     title: Mapped[str] = mapped_column(String(MAX_TITLE))
     lines: Mapped[list[str]] = mapped_column(JSONB)
     author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

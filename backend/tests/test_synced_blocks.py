@@ -122,6 +122,9 @@ async def test_readers_of_the_original_read_it_and_its_editors_change_it(
     assert [revision["lines"] for revision in revisions] == [["One", "Two", "Three"], [SECRET]]
     restored = await world.editor.client.post(f"{url}/revisions/{revisions[1]['id']}/restore")
     assert (restored.json()["lines"], restored.json()["version"]) == ([SECRET], 3)
+    # Newest first by the version each one is, whatever time their transactions began.
+    listed = (await world.editor.client.get(f"{url}/revisions")).json()
+    assert [revision["version"] for revision in listed] == [3, 2, 1]
 
     # In the trash, the original takes the block with it.
     assert (await world.editor.client.delete(f"/pages/{origin['id']}")).status_code == 204

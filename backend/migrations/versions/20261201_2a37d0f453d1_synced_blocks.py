@@ -98,6 +98,7 @@ def upgrade() -> None:
         "synced_block_revisions",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("block_id", sa.Uuid(), nullable=False),
+        sa.Column("version", sa.Integer(), nullable=False),
         sa.Column("title", sa.String(length=200), nullable=False),
         sa.Column("lines", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("author_id", sa.Uuid(), nullable=True),
@@ -119,10 +120,10 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_synced_block_revisions")),
     )
     op.create_index(
-        op.f("ix_synced_block_revisions_block_id_created_at"),
+        op.f("ix_synced_block_revisions_block_id_version"),
         "synced_block_revisions",
-        ["block_id", "created_at"],
-        unique=False,
+        ["block_id", "version"],
+        unique=True,
     )
     _reference_targets(_TARGETS_AFTER)
     # The replacement is short and committed first; the scan that validates it runs on
@@ -137,7 +138,7 @@ def downgrade() -> None:
     _reference_targets(_TARGETS_BEFORE)
     op.execute(_VALIDATE)
     op.drop_index(
-        op.f("ix_synced_block_revisions_block_id_created_at"), table_name="synced_block_revisions"
+        op.f("ix_synced_block_revisions_block_id_version"), table_name="synced_block_revisions"
     )
     op.drop_table("synced_block_revisions")
     op.drop_index(op.f("ix_synced_blocks_source_page_id"), table_name="synced_blocks")

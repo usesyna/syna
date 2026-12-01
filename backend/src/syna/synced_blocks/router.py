@@ -63,6 +63,7 @@ class SyncedBlockChoice(BaseModel):
 
 class SyncedBlockRevisionOut(BaseModel):
     id: uuid.UUID
+    version: int = Field(description="The version of the block; 1 is the block as it was made.")
     title: str
     lines: list[str]
     author_name: str | None
@@ -169,6 +170,7 @@ async def list_synced_block_revisions(
     return [
         SyncedBlockRevisionOut(
             id=row.id,
+            version=row.version,
             title=row.title,
             lines=list(row.lines),
             author_name=names.get(row.author_id) if row.author_id else None,
