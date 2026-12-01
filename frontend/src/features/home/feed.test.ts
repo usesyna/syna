@@ -155,7 +155,7 @@ describe('Morning briefing', () => {
     const snoozed = briefing(items, today, { r9: '2026-11-24' }, true).groups
     expect(snoozed.find(([g]) => g === 'message')?.[1][0]?.id).toBe('r8')
   })
-  it('leaves out the projects the person hid, never their messages, and lists every item', () => {
+  it('leaves out the projects the person hid, never their direct messages, and lists every item', () => {
     const item = (id: string, kind: 'page' | 'reply', project?: string) =>
       ({ kind, id, project, at: '2026-11-21T08:00:00Z', from: id }) as HomeItem
     const items = {
@@ -170,5 +170,32 @@ describe('Morning briefing', () => {
     expect(covered(items, [])).toBe(items)
     const brief = briefing(shown, '2026-11-21', {}, false)
     expect([...brief.listed.keys()]).toEqual(['page:kept', 'reply:dm'])
+  })
+  it('leaves out messages on a page or in a channel of a hidden project', () => {
+    const message = (id: string, project_id: string | null) =>
+      ({
+        id,
+        workspace_id: 'acme',
+        kind: 'comment_mention',
+        source: { type: 'page', id: 'page-' + id },
+        target: { type: 'comment', id: 'comment-' + id },
+        place: 'Plan',
+        excerpt: 'Look',
+        path: '/w/acme/p/general/pages/page-' + id,
+        project_id,
+        created_at: '2026-11-21T08:00:00Z',
+      }) as Feed['mentions'][number]
+    const items = homeItems(
+      {
+        ...feed,
+        mentions: [message('hidden', 'p2'), message('kept', 'p1')],
+        replies: [message('reply', 'p2'), message('dm', null)],
+      },
+      [acme],
+      [],
+    )
+    const shown = covered(items, ['p2'])
+    expect(shown.queue.map((i) => i.id)).toEqual(['kept'])
+    expect(shown.replies.map((i) => i.id)).toEqual(['dm'])
   })
 })

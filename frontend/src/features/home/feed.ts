@@ -21,7 +21,7 @@ type Source =
 export type HomeItem = Source & {
   id: string
   workspace: Workspace
-  /** The project it belongs to; messages and captures have none. */
+  /** The project it belongs to; direct and group messages and captures have none. */
   project?: string
   title: string
   place?: string
@@ -104,6 +104,7 @@ export function homeItems(feed: Feed, spaces: Workspace[], captures: Capture[]) 
         from: mention.source.type + ':' + mention.source.id,
         id: mention.id,
         workspace,
+        project: mention.project_id ?? undefined,
         title: mention.excerpt || mention.place || '',
         place: mention.place ?? undefined,
         at: mention.created_at,
@@ -119,6 +120,7 @@ export function homeItems(feed: Feed, spaces: Workspace[], captures: Capture[]) 
         from: reply.source.type + ':' + reply.source.id,
         id: reply.id,
         workspace,
+        project: reply.project_id ?? undefined,
         title: reply.excerpt || reply.place || '',
         place: reply.place ?? undefined,
         at: reply.created_at,
