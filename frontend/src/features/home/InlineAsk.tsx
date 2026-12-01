@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/Input'
 import { invalidateConversations } from '@/features/ask/api'
 import type { AskSource, AskTurn } from '@/features/ask/api'
 import { askPaths } from '@/features/ask/paths'
+import { ScopePlacesContext, useScopePlaces } from '@/features/ask/scope'
 import { useSourceTargets } from '@/features/ask/sourceLinks'
 import { Turn } from '@/features/ask/Turn'
 import type { TurnContext, TurnView } from '@/features/ask/Turn'
@@ -39,7 +40,9 @@ export function InlineAsk({
   const { t } = useTranslation('home')
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const targets = useSourceTargets()
+  // The projects of every readable workspace, as Ask reads them for its source rows.
+  const places = useScopePlaces()
+  const targets = useSourceTargets(places)
   const input = useRef<HTMLTextAreaElement>(null)
   const [draft, setDraft] = useState('')
   const [saved, setSaved] = useState<TurnView | null>(null)
@@ -100,73 +103,77 @@ export function InlineAsk({
   const notice = live.notice
 
   return (
-    <div className="grid gap-3">
-      {notice ? (
-        <p role="alert" className="text-sm text-warning-text">
-          {notice.kind === 'rate' ? t('checklist.ask.rate') : errorMessage(notice.error)}
-        </p>
-      ) : null}
-      {view ? (
-        <Turn key={view.key} view={view} context={context} position={{ index: 1, count: 1 }} />
-      ) : null}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault()
-          ask(draft)
-        }}
-        className="grid gap-2"
-      >
-        <label htmlFor="checklist-question" className="sr-only">
-          {t('checklist.ask.label')}
-        </label>
-        <Textarea
-          id="checklist-question"
-          ref={input}
-          rows={2}
-          maxLength={2000}
-          value={draft}
-          placeholder={t('checklist.ask.placeholder')}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return
-            if (event.key === 'Enter' && !event.shiftKey) {
-              event.preventDefault()
-              ask(draft)
-            }
+    <ScopePlacesContext.Provider value={places}>
+      <div className="grid gap-3">
+        {notice ? (
+          <p role="alert" className="text-sm text-warning-text">
+            {notice.kind === 'rate' ? t('checklist.ask.rate') : errorMessage(notice.error)}
+          </p>
+        ) : null}
+        {view ? (
+          <Turn key={view.key} view={view} context={context} position={{ index: 1, count: 1 }} />
+        ) : null}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            ask(draft)
           }}
-        />
-        {view ? null : (
-          <ul className="flex flex-wrap gap-1.5" aria-label={t('checklist.ask.suggestions')}>
-            {SUGGESTIONS.map((suggestion) => (
-              <li key={suggestion}>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="secondary"
-                  onClick={() => fill(t(`checklist.ask.suggestion.${suggestion}`))}
-                >
-                  {t(`checklist.ask.suggestion.${suggestion}`)}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <p className="min-w-0 flex-1 basis-48 text-sm text-fg-muted">{t('checklist.ask.note')}</p>
-          {saved?.turn ? (
-            <Link
-              to={askPaths.conversation(workspace.slug, saved.turn.conversation_id)}
-              className="text-sm font-semibold underline underline-offset-4"
-            >
-              {t('checklist.ask.continue')}
-            </Link>
-          ) : null}
-          <Button type="submit" size="sm" disabled={live.busy || draft.trim() === ''}>
-            <ArrowUp aria-hidden />
-            {t('checklist.ask.send')}
-          </Button>
-        </div>
-      </form>
-    </div>
+          className="grid gap-2"
+        >
+          <label htmlFor="checklist-question" className="sr-only">
+            {t('checklist.ask.label')}
+          </label>
+          <Textarea
+            id="checklist-question"
+            ref={input}
+            rows={2}
+            maxLength={2000}
+            value={draft}
+            placeholder={t('checklist.ask.placeholder')}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault()
+                ask(draft)
+              }
+            }}
+          />
+          {view ? null : (
+            <ul className="flex flex-wrap gap-1.5" aria-label={t('checklist.ask.suggestions')}>
+              {SUGGESTIONS.map((suggestion) => (
+                <li key={suggestion}>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="secondary"
+                    onClick={() => fill(t(`checklist.ask.suggestion.${suggestion}`))}
+                  >
+                    {t(`checklist.ask.suggestion.${suggestion}`)}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <p className="min-w-0 flex-1 basis-48 text-sm text-fg-muted">
+              {t('checklist.ask.note')}
+            </p>
+            {saved?.turn ? (
+              <Link
+                to={askPaths.conversation(workspace.slug, saved.turn.conversation_id)}
+                className="text-sm font-semibold underline underline-offset-4"
+              >
+                {t('checklist.ask.continue')}
+              </Link>
+            ) : null}
+            <Button type="submit" size="sm" disabled={live.busy || draft.trim() === ''}>
+              <ArrowUp aria-hidden />
+              {t('checklist.ask.send')}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </ScopePlacesContext.Provider>
   )
 }

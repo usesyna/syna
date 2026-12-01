@@ -570,6 +570,23 @@ it('asks the first question in its row, with suggestions, and keeps the answer a
   }
 })
 
+it('opens a page source of the first answer in its project, as Ask does', async () => {
+  await i18n.changeLanguage('en')
+  answering([{ ...source, page_id: 'listino-page' }])
+  const unmount = mount((url) =>
+    url.pathname.endsWith('/projects') ? Response.json([project, notes]) : quiet(url),
+  )
+  try {
+    await ask('How much is Arco?')
+    expect(await screen.findByRole('link', { name: 'Listino 2027' })).toHaveAttribute(
+      'href',
+      '/w/studio/p/notes/pages/listino-page',
+    )
+  } finally {
+    unmount()
+  }
+})
+
 it('keeps the question locked until a model is ready', async () => {
   await i18n.changeLanguage('en')
   const unmount = mount((url) =>
