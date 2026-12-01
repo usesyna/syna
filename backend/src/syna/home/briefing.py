@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 Language = Literal["en", "it"]
 CiteKind = Literal["task", "page", "review"]
-State = Literal["ready", "available", "empty", "no_model", "limited", "failed"]
+State = Literal["ready", "available", "empty", "no_model", "limited", "failed", "off"]
 
 #: Items of one workspace sent to its model, the first of the briefing.
 ITEMS = 12
@@ -100,7 +100,8 @@ class BriefingSummaryOut(BaseModel):
         description="`ready`: the sentences of today; `available`: a model can write them "
         "(POST); `empty`: nothing to summarise; `no_model`: no workspace with something to "
         "summarise has a model; `limited`: its external processing ceiling leaves nothing; "
-        "`failed`: no model answered with a usable sentence, try again."
+        "`failed`: no model answered with a usable sentence, try again; `off`: the reader "
+        "turned the briefing off."
     )
     sentences: list[BriefingSentence] = []
 

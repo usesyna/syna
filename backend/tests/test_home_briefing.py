@@ -232,18 +232,26 @@ async def test_a_failed_answer_is_not_kept(world: World, model: FakeChat) -> Non
     assert (await summary(world.owner, "POST"))["state"] == "ready"
 
 
+async def settle(actor: Actor, **change) -> None:
+    response = await actor.client.patch("/notifications/settings", json=change)
+    assert response.status_code == 200, response.text
+
+
+async def test_a_briefing_turned_off_calls_no_model(world: World, model: FakeChat) -> None:
+    await page(world.admin, world.general, "Launch plan", level_rank=0)
+    await settle(world.owner, briefing_enabled=False)
+    assert await summary(world.owner) == {"state": "off", "sentences": []}
+    assert await summary(world.owner, "POST") == {"state": "off", "sentences": []}
+    assert model.requests == []
+    await settle(world.owner, briefing_enabled=True)
+    assert (await summary(world.owner, "POST"))["state"] == "ready"
+
+
 async def test_hidden_projects_stay_out_and_the_day_is_today(world: World, model: FakeChat) -> None:
     await page(world.admin, world.general, "Launch plan", level_rank=0)
-    response = await world.owner.client.patch(
-        "/notifications/settings",
-        json={"briefing_enabled": False, "briefing_hidden_projects": [world.general]},
-    )
-    assert response.status_code == 200, response.text
+    await settle(world.owner, briefing_hidden_projects=[world.general])
     settings = (await world.owner.client.get("/notifications/settings")).json()
-    assert (settings["briefing_enabled"], settings["briefing_hidden_projects"]) == (
-        False,
-        [world.general],
-    )
+    assert settings["briefing_hidden_projects"] == [world.general]
     assert await summary(world.owner, "POST") == {"state": "empty", "sentences": []}
     assert model.requests == []
     far = (datetime.now(UTC).date() + timedelta(days=3)).isoformat()
