@@ -57,3 +57,9 @@ def test_a_result_may_carry_the_answer_the_source_expects():
         200,
         "application/json",
     )
+
+
+def test_a_result_built_by_position_keeps_its_response():
+    answer = WebhookResponse(body="ok")
+    result = WebhookResult((), "d-1", answer)
+    assert (result.delivery_id, result.response, result.replay_key) == ("d-1", answer, None)

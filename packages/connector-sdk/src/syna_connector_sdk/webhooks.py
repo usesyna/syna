@@ -77,18 +77,19 @@ class WebhookResult:
     it has processed for the connection and drops a request that reuses one, so a replayed
     request has no effect. Return it whenever the source or the payload provides one.
 
+    ``response``, when set, is sent back to the source as it is; by default the
+    engine acknowledges the request itself.
+
     ``replay_key`` identifies what the source signed, such as a hash of the body, when the
     signature does not cover the delivery identifier: a request that reuses either is
     dropped, so a signed body sent again under another identifier has no effect either.
-
-    ``response``, when set, is sent back to the source as it is; by default the
-    engine acknowledges the request itself.
+    It comes last, so results built by position keep their meaning.
     """
 
     events: tuple[ItemEvent, ...] = ()
     delivery_id: str | None = None
-    replay_key: str | None = None
     response: WebhookResponse | None = None
+    replay_key: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "events", tuple(self.events))
