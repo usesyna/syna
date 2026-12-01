@@ -21,7 +21,6 @@ import { Button } from '@/components/ui/Button'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useTokens } from '@/features/account/tokens'
-import { useConversations } from '@/features/ask/api'
 import { importPaths } from '@/features/imports/paths'
 import { useCreatePage } from '@/features/pages/api'
 import { pagePaths } from '@/features/pages/paths'
@@ -93,9 +92,8 @@ export function SetupChecklist({
   const pages = usePagesProbe(workspace.id, ceiling ?? null)
   // A page tree that could not be read says nothing about whether there are pages.
   const hasPages = pages.found ? true : pages.pending || pages.failed.length ? undefined : false
-  const conversations = useConversations('', workspace.id)
   // An answer counts once it finished with a source the person can read, so look inside.
-  const verified = useVerifiedAnswer(conversations.data?.items.map((item) => item.id))
+  const verified = useVerifiedAnswer(workspace.id)
   const answered = verified.data
 
   const chat = models.data?.find((slot) => slot.slot === 'chat')
@@ -145,7 +143,6 @@ export function SetupChecklist({
 
   // A request that failed leaves its steps unknown: say so and let the person ask again.
   const failed = [
-    conversations,
     connections,
     projects,
     rules,

@@ -171,7 +171,12 @@ function history(
   return (url) => {
     const path = url.pathname
     if (path.endsWith('/ask/conversations')) {
-      const items = Array.from({ length: count }, (_, index) => ({ id: `c${index + 1}` }))
+      const offset = Number(url.searchParams.get('offset') ?? 0)
+      const limit = Number(url.searchParams.get('limit') ?? 30)
+      const items = Array.from({ length: count }, (_, index) => ({ id: `c${index + 1}` })).slice(
+        offset,
+        offset + limit,
+      )
       return Response.json({ items, total: count })
     }
     const detail = /\/ask\/conversations\/(c\d+)$/.exec(path)
@@ -206,6 +211,28 @@ it('finds a verified answer behind more than five newer conversations', async ()
           turns: [turn(id === 'c12' ? [{ state: 'available' }] : [])],
         }),
       12,
+    )(url)
+    return read ?? quiet(url)
+  })
+  try {
+    await waitFor(() => expect(document.querySelector('[class*="h-40"]')).toBeNull())
+    expect(screen.queryByRole('region', { name: 'First steps' })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  } finally {
+    unmount()
+  }
+})
+
+it('follows the history past its first page to find a verified answer', async () => {
+  await i18n.changeLanguage('en')
+  const unmount = mount((url) => {
+    const read = history(
+      (id) =>
+        Response.json({
+          id,
+          turns: [turn(id === 'c130' ? [{ state: 'available' }] : [])],
+        }),
+      150,
     )(url)
     return read ?? quiet(url)
   })

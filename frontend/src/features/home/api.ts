@@ -123,35 +123,46 @@ export function useWroteContent(workspaceId: string, userId: string, enabled: bo
 }
 
 const SCAN = 10
+const HISTORY_PAGE = 100
 
 /**
- * Whether one of the conversations holds a finished answer with a source the person can read.
- * They are opened a few at a time, newest first, until one qualifies or none is left, so an
- * early answer is never missed behind newer questions. A conversation that cannot be opened
- * fails the query unless an answer was found: it may have been the one.
+ * Whether one of the workspace's conversations holds a finished answer with a source the person
+ * can read. The history is followed page by page, newest first, a few conversations at a time,
+ * until one qualifies or none is left, so an early answer is never missed behind newer questions.
+ * A conversation that cannot be opened fails the query unless an answer was found: it may have
+ * been the one.
  */
-export function useVerifiedAnswer(conversationIds: string[] | undefined) {
+export function useVerifiedAnswer(workspaceId: string) {
   const queryClient = useQueryClient()
   return useQuery({
-    enabled: conversationIds !== undefined,
-    queryKey: ['home', 'verified-answer', conversationIds],
+    queryKey: [...askKeys.conversations, 'verified-answer', workspaceId],
     retry: false,
-    queryFn: async () => {
-      const ids = conversationIds ?? []
+    queryFn: async ({ signal }) => {
       let unread = false
-      for (let start = 0; start < ids.length; start += SCAN) {
-        const chunk = await Promise.allSettled(
-          ids.slice(start, start + SCAN).map((id) =>
-            queryClient.fetchQuery({
-              queryKey: askKeys.conversation(id),
-              queryFn: ({ signal }) => getConversation(id, signal),
-            }),
-          ),
+      for (let offset = 0; ; offset += HISTORY_PAGE) {
+        const history = await unwrap(
+          api.GET('/api/v1/ask/conversations', {
+            params: {
+              query: { workspace_id: workspaceId, limit: HISTORY_PAGE, offset },
+            },
+            signal,
+          }),
         )
-        if (chunk.some((read) => read.status === 'fulfilled' && hasVerifiedAnswer(read.value))) {
-          return true
+        for (let start = 0; start < history.items.length; start += SCAN) {
+          const chunk = await Promise.allSettled(
+            history.items.slice(start, start + SCAN).map((item) =>
+              queryClient.fetchQuery({
+                queryKey: askKeys.conversation(item.id),
+                queryFn: ({ signal }) => getConversation(item.id, signal),
+              }),
+            ),
+          )
+          if (chunk.some((read) => read.status === 'fulfilled' && hasVerifiedAnswer(read.value))) {
+            return true
+          }
+          if (chunk.some((read) => read.status === 'rejected')) unread = true
         }
-        if (chunk.some((read) => read.status === 'rejected')) unread = true
+        if (!history.items.length || offset + history.items.length >= history.total) break
       }
       if (unread) throw new Error('A conversation could not be read')
       return false
