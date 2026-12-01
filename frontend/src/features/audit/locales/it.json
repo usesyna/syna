@@ -15,6 +15,7 @@
     "embedding": "modello per la ricerca"
   },
   "events": {
+    "movedImports": "{{actor}} ha spostato gli elementi importati in un altro progetto",
     "signIn": "{{actor}} ha effettuato l'accesso",
     "signInFailed": "Accesso come {{email}} rifiutato: email o password errate",
     "signInDeactivated": "Accesso come {{email}} rifiutato: l'account è disattivato",
@@ -124,6 +125,7 @@
     "project_change_visibility": "Visibilità del progetto cambiata",
     "project_change_default_level": "Livello predefinito del progetto cambiato",
     "project_make_default": "Progetto predefinito dello spazio di lavoro cambiato",
+    "project_moved_imported_items": "Spostamento degli elementi importati",
     "project_merged_into": "Progetto spostato in un altro progetto",
     "project_change_fact_review_mode": "Revisione dei fatti cambiata",
     "project_member_add": "Aggiunto a un progetto",

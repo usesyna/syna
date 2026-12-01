@@ -15,6 +15,7 @@
     "embedding": "search model"
   },
   "events": {
+    "movedImports": "{{actor}} moved imported items to another project",
     "signIn": "{{actor}} signed in",
     "signInFailed": "A sign-in as {{email}} was refused: wrong email or password",
     "signInDeactivated": "A sign-in as {{email}} was refused: the account is deactivated",
@@ -124,6 +125,7 @@
     "project_change_visibility": "Project visibility changed",
     "project_change_default_level": "Project default level changed",
     "project_make_default": "Workspace default project changed",
+    "project_moved_imported_items": "Moved imported items",
     "project_merged_into": "Project moved into another project",
     "project_change_fact_review_mode": "Fact review changed",
     "project_member_add": "Added to a project",

@@ -1,4 +1,10 @@
-import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
@@ -6,7 +12,7 @@ import { useProjects } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { useDebouncedValue } from '@/features/search/api'
 import { useMembers } from '@/features/people/api'
-import { kindQuery } from './filters'
+import { itemMatch } from './filters'
 import type { MemoryFilters } from './filters'
 
 export type MemoryItem = Schemas['MemoryItemOut']
@@ -51,12 +57,7 @@ export function useMemoryItems(workspace: Workspace, filters: MemoryFilters, use
             query: {
               workspace_id: workspace.id,
               project_id: project?.id,
-              ...kindQuery(filters.kind),
-              source_type: filters.source,
-              verified: filters.verified,
-              level_rank: filters.level,
-              q: q || undefined,
-              author_user_id: filters.mine ? userId : undefined,
+              ...itemMatch(serverFilters, userId),
               cursor: pageParam,
               limit: PAGE_SIZE,
             },
@@ -195,4 +196,36 @@ export function useOptimisticItem() {
       if (detail) queryClient.setQueryData(memoryKeys.item(itemId), detail)
     }
   }
+}
+
+export type MoveSelection =
+  { item_ids: string[] } | { filters: ReturnType<typeof itemMatch> } | { connection_id: string }
+
+export type MoveScope = { projectId: string; selection: MoveSelection } | { connectionId: string }
+
+export function useMoveImportedItems() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ scope, targetId }: { scope: MoveScope; targetId: string }) => {
+      if ('connectionId' in scope) {
+        return unwrap(
+          api.POST('/api/v1/connections/{connection_id}/memory/items/move', {
+            params: { path: { connection_id: scope.connectionId } },
+            body: { target_project_id: targetId },
+          }),
+        )
+      }
+      return unwrap(
+        api.POST('/api/v1/projects/{project_id}/memory/items/move', {
+          params: { path: { project_id: scope.projectId } },
+          body: { ...scope.selection, target_project_id: targetId },
+        }),
+      )
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: memoryKeys.all })
+      void queryClient.invalidateQueries({ queryKey: ['connections'] })
+      void queryClient.invalidateQueries({ queryKey: ['search'] })
+    },
+  })
 }

@@ -1,6 +1,6 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useProjects } from '@/api/hooks'
@@ -23,7 +23,7 @@ const grid = cn(
 const showFrom2xl = 'hidden @2xl:block'
 const ROW_HEIGHT = 53
 
-interface MemoryListProps {
+export interface MemoryListProps {
   items: MemoryItem[]
   selectedId: string | null
   /** Where a row leads: the side panel on wide screens, the full page on a phone. */
@@ -32,6 +32,7 @@ interface MemoryListProps {
   scrollElement: HTMLElement | null
   /** Called when the last rows come into view, to load the next page. */
   onEndReached?: () => void
+  checkbox?: (item: MemoryItem, index: number) => ReactNode
   /** How many memories the list holds, said in its header in place of the title column. */
   count?: string
 }
@@ -63,6 +64,7 @@ export function MemoryList({
   scrollElement,
   onEndReached,
   count,
+  checkbox,
 }: MemoryListProps) {
   const { t, i18n } = useTranslation('memories')
   const workspace = useCurrentWorkspace()
@@ -75,6 +77,8 @@ export function MemoryList({
   const listRef = useRef<HTMLUListElement>(null)
   const [offset, setOffset] = useState(0)
 
+  const selecting = Boolean(checkbox)
+
   // The list starts below the page header, inside the same scrolling column.
   useLayoutEffect(() => {
     if (listRef.current && scrollElement) {
@@ -82,7 +86,7 @@ export function MemoryList({
       const scroller = scrollElement.getBoundingClientRect().top
       setOffset(list - scroller + scrollElement.scrollTop)
     }
-  }, [scrollElement])
+  }, [scrollElement, selecting])
 
   // eslint-disable-next-line react-hooks/incompatible-library -- the list re-renders on scroll anyway
   const virtualizer = useVirtualizer({
@@ -158,6 +162,11 @@ export function MemoryList({
               className="absolute inset-x-0 top-0 border-b border-border"
               style={{ transform: `translateY(${row.start - virtualizer.options.scrollMargin}px)` }}
             >
+              {checkbox && (
+                <div className="absolute inset-y-0 left-4 z-1 flex items-center sm:left-8">
+                  {checkbox(item, row.index)}
+                </div>
+              )}
               <Link
                 to={hrefFor(item)}
                 data-row
@@ -170,6 +179,7 @@ export function MemoryList({
                   'group min-h-13 px-4 py-2.5 text-sm outline-none sm:px-8',
                   'transition-colors duration-(--duration-fast) ease-out hover:bg-subtle',
                   'focus-visible:bg-subtle focus-visible:shadow-[inset_2px_0_0_var(--color-focus)]',
+                  checkbox && 'pl-12 sm:pl-16',
                   selected &&
                     'bg-[color-mix(in_srgb,var(--color-secondary-soft)_62%,var(--color-surface))] hover:bg-secondary-soft focus-visible:bg-secondary-soft',
                 )}

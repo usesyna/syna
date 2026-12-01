@@ -30,6 +30,7 @@ import type { MemoryFilters } from './filters'
 import { useShortcuts } from './keys'
 import { MemoryDetail } from './MemoryDetail'
 import { focusFirstVisible, MemoryList, MemoryListSkeleton } from './MemoryList'
+import { SelectableMemoryList } from './SelectableMemoryList'
 import { NoteDialog } from './NoteDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import type { ShortcutGroup } from './ShortcutsDialog'
@@ -182,6 +183,19 @@ export function MemoriesPage() {
     },
   ]
 
+  const listProps = {
+    items: list.items,
+    selectedId,
+    hrefFor,
+    scrollElement: scroller,
+    onEndReached: loadMore,
+    count: t(hasFilters(ownFilters) ? 'list.matches' : 'list.count', {
+      count: list.items.length,
+      shown: hasNextPage
+        ? `${formatNumber(list.items.length, i18n.language)}+`
+        : formatNumber(list.items.length, i18n.language),
+    }),
+  }
   const showPanel = Boolean(selectedId)
   const detail = selectedId ? (
     <MemoryDetail
@@ -274,19 +288,17 @@ export function MemoriesPage() {
               list.refining && 'opacity-60',
             )}
           >
-            <MemoryList
-              items={list.items}
-              selectedId={selectedId}
-              hrefFor={hrefFor}
-              scrollElement={scroller}
-              onEndReached={loadMore}
-              count={t(hasFilters(ownFilters) ? 'list.matches' : 'list.count', {
-                count: list.items.length,
-                shown: hasNextPage
-                  ? `${formatNumber(list.items.length, i18n.language)}+`
-                  : formatNumber(list.items.length, i18n.language),
-              })}
-            />
+            {scope && canEditIn(scope) && !list.refining ? (
+              <SelectableMemoryList
+                key={JSON.stringify([scope.id, filters])}
+                projectId={scope.id}
+                filters={filters}
+                userId={me?.user.id}
+                {...listProps}
+              />
+            ) : (
+              <MemoryList {...listProps} />
+            )}
             <footer className="flex h-14 items-center justify-center gap-2 px-5 text-xs text-fg-subtle">
               {isFetchingNextPage ? (
                 <>

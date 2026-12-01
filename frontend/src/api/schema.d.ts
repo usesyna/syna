@@ -2185,6 +2185,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/connections/{connection_id}/memory/items/move': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Move Connection Imports
+     * @description Move readable imports from every source project, including earlier connection targets.
+     */
+    post: operations['move_connection_imports']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/connections/{connection_id}/pause': {
     parameters: {
       query?: never
@@ -7243,6 +7263,26 @@ export interface paths {
      * @description Change the role of a project member; a higher role needs a browser session.
      */
     patch: operations['update_project_member']
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/memory/items/move': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Move Imported Items
+     * @description Move matching imports and their complete trees and facts in one transaction (editors).
+     */
+    post: operations['move_imported_items']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
     trace?: never
   }
   '/api/v1/projects/{project_id}/merge-into': {
@@ -17639,6 +17679,58 @@ export interface components {
        */
       url?: string | null
     }
+    /** ItemMatch */
+    ItemMatch: {
+      /**
+       * Author
+       * @description Display name, case-insensitive.
+       */
+      author?: string | null
+      /** Author User Id */
+      author_user_id?: string | null
+      /** Item Type */
+      item_type?: string | null
+      kind?: components['schemas']['MemoryKind'] | null
+      /**
+       * Label
+       * @description Items with this label (exact match).
+       */
+      label?: string | null
+      /**
+       * Level Rank
+       * @description Items at exactly this confidentiality level.
+       */
+      level_rank?: number | null
+      /**
+       * Parent Id
+       * @description Replies to this item.
+       */
+      parent_id?: string | null
+      /**
+       * Q
+       * @description Words to look for, through the search: every word must match, the best matches come first instead of the most recent, and the other filters apply. Only what the search reads is found, so combined with `review_status` it is `approved`.
+       */
+      q?: string | null
+      /** @description Facts with this status. Pending and rejected facts are listed only in the projects the caller can edit. */
+      review_status?: components['schemas']['ReviewStatus'] | null
+      /**
+       * Since
+       * @description Occurred at or after.
+       */
+      since?: string | null
+      /** Source Type */
+      source_type?: string | null
+      /**
+       * Until
+       * @description Occurred before.
+       */
+      until?: string | null
+      /**
+       * Verified
+       * @description Facts confirmed by a human, or not.
+       */
+      verified?: boolean | null
+    }
     /**
      * ItemUpdate
      * @description Only the fields present in the body change. A null title or URL clears it.
@@ -17652,6 +17744,14 @@ export interface components {
       title?: string | null
       /** Url */
       url?: string | null
+    }
+    /** ItemsMoved */
+    ItemsMoved: {
+      /**
+       * Moved
+       * @description Imported items, descendants and derived facts moved.
+       */
+      moved: number
     }
     JsonValue: unknown
     /**
@@ -18583,6 +18683,27 @@ export interface components {
       model: string | null
       /** Ok */
       ok: boolean
+    }
+    /** MoveDestination */
+    MoveDestination: {
+      /**
+       * Target Project Id
+       * Format: uuid
+       */
+      target_project_id: string
+    }
+    /** MoveImportedItems */
+    MoveImportedItems: {
+      /** Connection Id */
+      connection_id?: string | null
+      filters?: components['schemas']['ItemMatch'] | null
+      /** Item Ids */
+      item_ids?: string[] | null
+      /**
+       * Target Project Id
+       * Format: uuid
+       */
+      target_project_id: string
     }
     /**
      * MyCommentThread
@@ -32985,6 +33106,59 @@ export interface operations {
       }
     }
   }
+  move_connection_imports: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['MoveDestination']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ItemsMoved']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   pause_connection: {
     parameters: {
       query?: never
@@ -42997,8 +43171,6 @@ export interface operations {
       query?: {
         /** @description Words to look for, through the search: every word must match, the best matches come first instead of the most recent, and the other filters apply. Only what the search reads is found, so combined with `review_status` it is `approved`. */
         q?: string | null
-        workspace_id?: string | null
-        project_id?: string | null
         /** @description Items at exactly this confidentiality level. */
         level_rank?: number | null
         kind?: components['schemas']['MemoryKind'] | null
@@ -43019,6 +43191,8 @@ export interface operations {
         verified?: boolean | null
         /** @description Items with this label (exact match). */
         label?: string | null
+        workspace_id?: string | null
+        project_id?: string | null
         cursor?: string | null
         limit?: number
       }
@@ -49921,6 +50095,59 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  move_imported_items: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['MoveImportedItems']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ItemsMoved']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }

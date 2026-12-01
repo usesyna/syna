@@ -61,3 +61,15 @@ export function kindQuery(kind: KindFilter | undefined): {
   if (kind === 'note') return { kind: 'source', item_type: 'note' }
   return kind ? { kind } : {}
 }
+
+/** Matching fields shared by the paginated list and a server-side move selection. */
+export function itemMatch(filters: MemoryFilters, userId?: string) {
+  return {
+    ...kindQuery(filters.kind),
+    source_type: filters.source,
+    verified: filters.verified,
+    level_rank: filters.level,
+    q: filters.q?.trim() || undefined,
+    author_user_id: filters.mine ? userId : undefined,
+  }
+}

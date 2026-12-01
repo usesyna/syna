@@ -286,5 +286,37 @@
   },
   "search": {
     "needsApproved": "Search reads approved memory only. Switch to approved items to search."
+  },
+  "move": {
+    "select": "Select imports",
+    "selectItem": "Select {{name}}",
+    "cancelSelection": "Cancel selection",
+    "matching": "All imports matching the current filters",
+    "fromConnection": "All imports from {{name}}",
+    "selected_one": "{{count}} item selected",
+    "selected_other": "{{count}} items selected",
+    "action": "Move to…",
+    "destination": "Destination project",
+    "choose": "Choose a project",
+    "noTargets": "No editable projects available",
+    "loading": "Loading projects…",
+    "confirmTitle": "Move imported items?",
+    "confirmBody": "Move this selection to {{project}} in {{workspace}}? Child items and facts based entirely on these imports move with them.",
+    "confirm": "Move",
+    "done_zero": "No matching imports to move",
+    "done_one": "{{count}} item moved",
+    "done_other": "{{count}} items moved",
+    "errors": {
+      "parent": "Select the top-level parent so the whole thread can move.",
+      "access": "Moving this selection requires access to every related item.",
+      "private": "Items restricted to an audience must stay in their project.",
+      "level": "The destination has no sufficiently high confidentiality level.",
+      "evidence": "These items must stay with their evidence. Select all related sources or choose a project that preserves their access restrictions.",
+      "dependency": "Saved content depends on these items. Its sources must stay together.",
+      "duplicate": "A matching import already exists in the destination project.",
+      "changed": "The item tree changed. Select the items again.",
+      "self": "Choose another project."
+    },
+    "continue": "Continue"
   }
 }

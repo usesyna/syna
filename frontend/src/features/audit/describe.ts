@@ -168,6 +168,8 @@ export function describeEvent(
     case 'workspace.purge':
     case 'server_workspace.purge':
       return t('events.workspacePurge')
+    case 'project.moved_imported_items':
+      return t('events.movedImports', { actor })
     case 'project.trash':
       return t('events.projectTrash', { actor })
     case 'project.restore':
@@ -338,6 +340,7 @@ export const WORKSPACE_ACTIONS = [
   'invite.revoke',
   'project.create',
   'project.rename',
+  'project.moved_imported_items',
   'project.trash',
   'project.restore',
   'project.purge',

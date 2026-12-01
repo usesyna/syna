@@ -1,0 +1,111 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, it, vi } from 'vitest'
+import { queryKeys } from '@/api/hooks'
+import type { MemoryItem } from './api'
+import type { MemoryListProps } from './MemoryList'
+import { MoveImportsAction } from './MoveImportsAction'
+import { SelectableMemoryList } from './SelectableMemoryList'
+
+vi.mock('@/features/shell/WorkspaceContext', () => ({ useCurrentWorkspace: () => ({ id: 'ws' }) }))
+vi.mock('@/features/sources/api', () => ({
+  useConnections: () => ({ data: [{ id: 'connection', name: 'Tracker' }] }),
+}))
+// Render the row controls without the virtual scroller, which needs browser geometry.
+vi.mock('./MemoryList', () => ({
+  MemoryList: ({ items, checkbox }: MemoryListProps) =>
+    items.map((item, index) => <div key={item.id}>{checkbox?.(item, index)}</div>),
+}))
+
+afterEach(() => vi.unstubAllGlobals())
+
+function setup(settings = false) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(queryKeys.me, {
+    user: { id: 'user' },
+    workspaces: [{ id: 'ws', name: 'Team' }],
+  })
+  client.setQueryData(queryKeys.projects('ws'), [
+    { id: 'source', name: 'Source', role: 'editor' },
+    { id: 'target', name: 'Destination', role: 'editor' },
+    { id: 'readonly', name: 'Read only', role: 'viewer' },
+  ])
+  const fetch = vi
+    .fn<(request: Request) => Promise<Response>>()
+    .mockResolvedValue(Response.json({ moved: 2 }))
+  vi.stubGlobal('fetch', fetch)
+  const items = ['one', 'two'].map(
+    (id) =>
+      ({
+        id,
+        title: id,
+        project_id: 'source',
+        kind: 'source',
+        source_type: 'github',
+        connection_id: 'connection',
+      }) as MemoryItem,
+  )
+  render(
+    <QueryClientProvider client={client}>
+      {settings ? (
+        <MoveImportsAction scope={{ connectionId: 'connection' }} summary="Tracker" />
+      ) : (
+        <SelectableMemoryList
+          projectId="source"
+          userId="user"
+          filters={{ q: 'update', mine: true, source: 'github' }}
+          items={items}
+          selectedId={null}
+          hrefFor={() => '#'}
+          scrollElement={null}
+        />
+      )}
+    </QueryClientProvider>,
+  )
+  return { user: userEvent.setup(), fetch }
+}
+
+it.each(['individual', 'matching', 'connection', 'settings'])(
+  'confirms the %s request before moving',
+  async (mode) => {
+    const { user, fetch } = setup(mode === 'settings')
+    if (mode !== 'settings') {
+      await user.click(screen.getByRole('button', { name: 'Select imports' }))
+      if (mode === 'individual') {
+        expect(screen.getByRole('button', { name: 'Move to…' })).toBeDisabled()
+        for (const box of screen.getAllByRole('checkbox')) await user.click(box)
+      } else {
+        await user.selectOptions(screen.getByRole('combobox', { name: 'Select imports' }), mode)
+      }
+    }
+    await user.click(screen.getByRole('button', { name: 'Move to…' }))
+    expect(screen.queryByRole('option', { name: 'Read only' })).toBeNull()
+    if (mode !== 'settings') expect(screen.queryByRole('option', { name: 'Source' })).toBeNull()
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Destination project' }),
+      'target',
+    )
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByText(/Move this selection to Destination in Team/)).toBeVisible()
+    expect(fetch).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: /^Move$/ }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    const request = fetch.mock.calls[0]![0]
+    expect(new URL(request.url).pathname).toBe(
+      mode === 'settings'
+        ? '/api/v1/connections/connection/memory/items/move'
+        : '/api/v1/projects/source/memory/items/move',
+    )
+    const selection = {
+      individual: { item_ids: ['one', 'two'] },
+      matching: { filters: { q: 'update', author_user_id: 'user', source_type: 'github' } },
+      connection: { connection_id: 'connection' },
+      settings: {},
+    }
+    expect(await request.json()).toEqual({
+      target_project_id: 'target',
+      ...selection[mode as keyof typeof selection],
+    })
+  },
+)

@@ -286,5 +286,37 @@
   },
   "search": {
     "needsApproved": "La ricerca legge solo la memoria approvata. Passa agli elementi approvati per cercare."
+  },
+  "move": {
+    "select": "Seleziona importazioni",
+    "selectItem": "Seleziona {{name}}",
+    "cancelSelection": "Annulla selezione",
+    "matching": "Tutte le importazioni che corrispondono ai filtri",
+    "fromConnection": "Tutte le importazioni da {{name}}",
+    "selected_one": "{{count}} elemento selezionato",
+    "selected_other": "{{count}} elementi selezionati",
+    "action": "Sposta in…",
+    "destination": "Progetto di destinazione",
+    "choose": "Scegli un progetto",
+    "noTargets": "Nessun progetto modificabile disponibile",
+    "loading": "Caricamento dei progetti…",
+    "confirmTitle": "Spostare gli elementi importati?",
+    "confirmBody": "Spostare la selezione in {{project}} nello spazio {{workspace}}? Verranno spostati anche gli elementi figli e i fatti basati interamente su queste importazioni.",
+    "confirm": "Sposta",
+    "done_zero": "Nessuna importazione da spostare",
+    "done_one": "{{count}} elemento spostato",
+    "done_other": "{{count}} elementi spostati",
+    "errors": {
+      "parent": "Seleziona l’elemento principale per spostare l’intera discussione.",
+      "access": "Per spostare la selezione devi poter accedere a tutti gli elementi collegati.",
+      "private": "Gli elementi riservati a un pubblico specifico devono restare nel loro progetto.",
+      "level": "Il progetto di destinazione non ha un livello di riservatezza sufficiente.",
+      "evidence": "Questi elementi devono restare con le loro evidenze. Seleziona tutte le fonti collegate o scegli un progetto che mantenga le restrizioni di accesso.",
+      "dependency": "Alcuni contenuti salvati dipendono da questi elementi. Le loro fonti devono restare insieme.",
+      "duplicate": "Nel progetto di destinazione esiste già un’importazione corrispondente.",
+      "changed": "La gerarchia degli elementi è cambiata. Selezionali di nuovo.",
+      "self": "Scegli un altro progetto."
+    },
+    "continue": "Continua"
   }
 }
