@@ -197,7 +197,11 @@ async def complete(
         # revoking would end too: the person reconnecting with fewer permissions keeps theirs.
         await release(session, user_id, project, grant.subject, grant.refresh_token)
         raise refusal
-    await _lock_subject(session, project, grant.subject)
+    previous = await get_account(session, user_id)
+    held = [(project, grant.subject)]
+    if previous is not None:
+        held.append((previous.project, previous.subject))
+    await _lock_subjects(session, held)
     ended = await session.scalar(
         select(GoogleRevocation.id)
         .where(
@@ -219,7 +223,6 @@ async def complete(
             GoogleRevocation.revoked_at.is_(None),
         )
     )
-    previous = await get_account(session, user_id)
     values = {
         "subject": grant.subject,
         "project": project,
@@ -326,6 +329,12 @@ async def _lock_subject(session: AsyncSession, project: str, subject: str) -> No
     await session.execute(
         select(func.pg_advisory_xact_lock(func.hashtextextended(_subject_key(project, subject), 0)))
     )
+
+
+async def _lock_subjects(session: AsyncSession, subjects: list[tuple[str, str]]) -> None:
+    """Lock several Google accounts in one order, whoever takes them."""
+    for key in sorted(set(subjects)):
+        await _lock_subject(session, *key)
 
 
 async def _shared(session: AsyncSession, project: str, subject: str) -> bool:
@@ -437,14 +446,25 @@ async def retry_revocations(session: AsyncSession, *, limit: int = 100) -> int:
 
 
 async def _retry(session: AsyncSession, revocation_id: uuid.UUID) -> None:
+    pending = GoogleRevocation.id == revocation_id, GoogleRevocation.revoked_at.is_(None)
+    owner = (
+        await session.execute(
+            select(GoogleRevocation.project, GoogleRevocation.subject).where(*pending)
+        )
+    ).first()
+    if owner is None:
+        return
+    # The Google account first, then the row, as a connection cancelling it does.
+    await _lock_subject(session, owner.project, owner.subject)
     row = await session.scalar(
         select(GoogleRevocation)
-        .where(GoogleRevocation.id == revocation_id, GoogleRevocation.revoked_at.is_(None))
-        .with_for_update(skip_locked=True)
+        .where(*pending)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if row is None:
+        # Cancelled by a connection, or confirmed by another worker, meanwhile.
         return
-    await _lock_subject(session, row.project, row.subject)
     audit = {"target_type": "user", "target_id": row.user_id}
     if await _shared(session, row.project, row.subject):
         # The same Google account was connected again meanwhile: revoking would end it.

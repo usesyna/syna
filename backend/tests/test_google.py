@@ -21,6 +21,7 @@ from syna_connector_google_common import GoogleAuthConfig, GoogleAuthSecrets
 
 from syna import crypto
 from syna.config import get_settings
+from syna.db import SessionLocal
 from syna.google import accounts, meet, oauth
 from syna.google.models import GoogleAccount, GoogleRevocation
 from syna.messaging import calls, throttle
@@ -732,6 +733,55 @@ async def test_a_connection_under_way_when_its_google_account_is_revoked_keeps_n
 
 
 # --- One change at a time ---------------------------------------------------------------
+
+
+async def test_a_retry_waits_for_the_google_account_before_its_revocation(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    await connect(world.editor, google)
+    google.revoke_answer = Response(503)
+    await world.editor.client.delete("/google/account")
+    google.revoke_answer = None
+    [owner] = (await db.execute(select(GoogleRevocation.project, GoogleRevocation.subject))).all()
+    await db.rollback()
+    async with SessionLocal() as connecting, SessionLocal() as worker:
+        # A connection of the same Google account holds it, about to cancel the revocation.
+        await accounts._lock_subject(connecting, *owner)
+        retrying = asyncio.create_task(accounts.retry_revocations(worker))
+        try:
+            await wait_until_blocked(retrying)
+            assert not retrying.done()
+            # The worker waits without holding the row the connection deletes.
+            async with SessionLocal() as other:
+                await other.execute(select(GoogleRevocation.id).with_for_update(nowait=True))
+                await other.rollback()
+        finally:
+            await connecting.rollback()
+        assert await retrying == 1
+    assert google.refresh_tokens == {}
+
+
+async def test_two_people_swapping_google_accounts_at_once_both_connect(
+    db: AsyncSession, world: World, google: FakeGoogle
+) -> None:
+    await connect(world.editor, google, subject="google-subject-1")
+    await connect(world.admin, google, subject="google-subject-2")
+    swaps = [
+        google.consent(await begin(world.editor.client), subject="google-subject-2"),
+        google.consent(await begin(world.admin.client), subject="google-subject-1"),
+    ]
+    arrived, release = google.hold("code")
+    finishing = [
+        asyncio.create_task(callback(actor.client, *attempt))
+        for actor, attempt in zip((world.editor, world.admin), swaps, strict=True)
+    ]
+    await asyncio.wait_for(arrived.wait(), 5)
+    release.set()
+    # Each locks both Google accounts in the same order: neither deadlocks the other. The
+    # first to finish revokes the grant it replaces, which ends the token the other was
+    # being issued for that Google account.
+    outcomes = sorted([str((await task)[1]) for task in finishing])
+    assert outcomes == [str({"google": "connected"}), str({"google_error": "google.refused"})]
 
 
 async def test_a_disconnect_waits_for_a_call_using_the_grant(
