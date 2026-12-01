@@ -13236,6 +13236,13 @@ export interface components {
       mapping?: {
         [key: string]: string | null
       }
+      /**
+       * People
+       * @description A name shared by several members, as written in the file, to the member it means.
+       */
+      people?: {
+        [key: string]: string
+      }
     }
     /** DatabaseImportColumn */
     DatabaseImportColumn: {
@@ -13244,6 +13251,12 @@ export interface components {
        * @enum {string}
        */
       action: 'map' | 'create' | 'skip'
+      /**
+       * Ambiguous People
+       * @description Names in this column that several members share, to choose for.
+       * @default []
+       */
+      ambiguous_people: string[]
       blocking_reason: components['schemas']['ErrorResponse'] | null
       /**
        * Invalid

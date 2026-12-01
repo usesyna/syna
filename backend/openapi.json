@@ -9872,6 +9872,15 @@
             "description": "Column name to property id, or null to skip. Other columns match by name.",
             "title": "Mapping",
             "type": "object"
+          },
+          "people": {
+            "additionalProperties": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "description": "A name shared by several members, as written in the file, to the member it means.",
+            "title": "People",
+            "type": "object"
           }
         },
         "required": [
@@ -9890,6 +9899,15 @@
             ],
             "title": "Action",
             "type": "string"
+          },
+          "ambiguous_people": {
+            "default": [],
+            "description": "Names in this column that several members share, to choose for.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Ambiguous People",
+            "type": "array"
           },
           "blocking_reason": {
             "anyOf": [
@@ -9970,7 +9988,8 @@
           "invalid",
           "new_options",
           "reason",
-          "blocking_reason"
+          "blocking_reason",
+          "ambiguous_people"
         ],
         "title": "DatabaseImportColumn",
         "type": "object"
