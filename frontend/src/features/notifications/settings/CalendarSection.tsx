@@ -36,7 +36,7 @@ export function CalendarSection() {
       {feed.data.active && (
         <p className="text-sm text-fg-muted">{t(url ? 'shownOnce' : 'active')}</p>
       )}
-      {url && <CopyField value={url} label={t('url')} />}
+      {url && <CopyField key={url} value={url} label={t('url')} />}
       <div className="flex flex-wrap gap-2">
         {feed.data.active ? (
           (['regenerate', 'revoke'] as const).map((action) => (
