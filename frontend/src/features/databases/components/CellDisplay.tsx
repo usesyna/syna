@@ -1,4 +1,4 @@
-import { FileText, Paperclip, TriangleAlert } from 'lucide-react'
+import { FileText, Info, Paperclip, TriangleAlert } from 'lucide-react'
 import { memo } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -329,7 +329,8 @@ export const CellDisplay = memo(function CellDisplay({
         )
       }
       const text = cellText(prop, computed, ctx)
-      if (isEmptyValue(text)) return null
+      const ignored = computed.ignored ?? 0
+      if (isEmptyValue(text) && !ignored) return null
       return (
         <span
           className={cn(
@@ -340,6 +341,19 @@ export const CellDisplay = memo(function CellDisplay({
             className,
           )}
         >
+          {ignored > 0 && (
+            // Some related values had the wrong type for the function and were left out.
+            <Tooltip content={t('cell.ignoredHelp', { count: ignored })}>
+              <span
+                tabIndex={-1}
+                role="img"
+                aria-label={t('cell.ignoredHelp', { count: ignored })}
+                className="mr-1 inline-block align-middle text-fg-subtle"
+              >
+                <Info aria-hidden className="size-3" />
+              </span>
+            </Tooltip>
+          )}
           {text}
         </span>
       )

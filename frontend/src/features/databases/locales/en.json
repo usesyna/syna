@@ -519,7 +519,9 @@
     "formulaError": "Can't compute",
     "notANumber": "That isn't a number. Try 12, 3.5 or -4.",
     "tooLarge": "Too large to compute",
-    "tooLargeHelp": "The relation or the rollup reads too many rows. Narrow the relation, or roll up fewer rows, to see a value."
+    "tooLargeHelp": "The relation or the rollup reads too many rows. Narrow the relation, or roll up fewer rows, to see a value.",
+    "ignoredHelp_one": "{{count}} related value was ignored because it has the wrong type for this calculation.",
+    "ignoredHelp_other": "{{count}} related values were ignored because they have the wrong type for this calculation."
   },
   "picker": {
     "search": "Search or create",

@@ -96,6 +96,8 @@ export type ComputedValue =
   | {
       type: 'empty' | 'boolean' | 'number' | 'text' | 'date' | 'list'
       value: unknown
+      /** Rollups only: related values of the wrong type that were left out. */
+      ignored?: number
     }
   | { error: string; code?: 'too_large' | string }
 

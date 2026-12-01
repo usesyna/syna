@@ -519,7 +519,9 @@
     "formulaError": "Non calcolabile",
     "notANumber": "Non è un numero. Prova con 12, 3,5 o -4.",
     "tooLarge": "Troppo grande da calcolare",
-    "tooLargeHelp": "La relazione o l'aggregazione legge troppe righe. Restringi la relazione, o aggrega meno righe, per vedere un valore."
+    "tooLargeHelp": "La relazione o l'aggregazione legge troppe righe. Restringi la relazione, o aggrega meno righe, per vedere un valore.",
+    "ignoredHelp_one": "{{count}} valore collegato è stato ignorato perché non è del tipo adatto a questo calcolo.",
+    "ignoredHelp_other": "{{count}} valori collegati sono stati ignorati perché non sono del tipo adatto a questo calcolo."
   },
   "picker": {
     "search": "Cerca o crea",

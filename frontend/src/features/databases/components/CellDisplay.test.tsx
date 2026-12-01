@@ -45,6 +45,24 @@ describe('computed cells', () => {
   it('show values without any hint of hidden related rows', () => {
     show('rollup', { type: 'number', value: 3 })
     expect(screen.getByText('3')).toBeInTheDocument()
+    expect(screen.queryByRole('img')).not.toBeInTheDocument()
+  })
+
+  it('mark a rollup that left out values of the wrong type', async () => {
+    await i18n.changeLanguage('en')
+    show('rollup', { type: 'number', value: 3, ignored: 2 })
+    expect(screen.getByText('3')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /2 related values were ignored/ })).toBeInTheDocument()
+    expect(screen.queryByText("Can't compute")).not.toBeInTheDocument()
+  })
+
+  it('mark an empty rollup that ignored its only value, in Italian too', async () => {
+    await i18n.changeLanguage('it')
+    show('rollup', { type: 'number', value: null, ignored: 1 })
+    expect(
+      screen.getByRole('img', { name: /1 valore collegato è stato ignorato/ }),
+    ).toBeInTheDocument()
+    await i18n.changeLanguage('en')
   })
 })
 
