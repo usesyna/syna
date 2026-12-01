@@ -25,6 +25,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, permissions
+from syna.ask.provenance import restricted_sources
 from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.auth.principal import principal_of_user
@@ -317,7 +318,8 @@ async def _audited_rule(session, principal, workspace_id, _include_deleted=False
 
 async def _audited_publication(session, principal, workspace_id, _include_deleted=False):
     """The events of a draft are listed to an admin who sees its rule, reads its
-    destination and every input it was prepared from."""
+    destination and every input it was prepared from, as it is now and as it was read
+    (a source lowered since keeps the level it had)."""
     rule_visible, page_ids, channels, item_ids = await _audit_reach(
         session, principal, workspace_id
     )
@@ -335,6 +337,7 @@ async def _audited_publication(session, principal, workspace_id, _include_delete
                 draft.conversation_id.in_(channels.with_only_columns(Conversation.id)),
             ),
             ~select(inputs.c.id).where(inputs.c.id.not_in(item_ids)).exists(),
+            ~restricted_sources(principal, draft.provenance).exists(),
         )
         .exists()
     )

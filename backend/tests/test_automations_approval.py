@@ -851,6 +851,37 @@ async def test_the_audit_of_a_draft_is_listed_only_to_who_reads_its_channel(
     assert about(await api.audit(world.admin, world.acme)) == []
 
 
+async def test_the_audit_of_a_draft_is_not_listed_to_who_does_not_read_its_sources_as_read(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    channel = await create_channel(world.admin, world.general, "customers", level_rank=10)
+    rule = await channel_rule(world, channel, world.editor)
+    item = await note(db, world.editor, world.general, "Roadmap", "Q3 plan.", level_rank=0)
+    await run(world.admin, rule)
+    [draft] = await drafts(rule)
+
+    def about(events: list[dict]) -> list[str]:
+        return [event["action"] for event in events if event["target_id"] == str(draft.id)]
+
+    assert about(await api.audit(world.admin, world.acme)) == ["automation_publication.prepare"]
+    # Read at a level the admin does not reach (clearance 20), lowered since.
+    read_then = [
+        {**source, "level_rank": 30} if source["id"] == str(item.id) else source
+        for source in draft.provenance
+    ]
+    async with SessionLocal() as session:
+        await session.execute(
+            update(AutomationPublication)
+            .where(AutomationPublication.id == draft.id)
+            .values(provenance=read_then)
+        )
+        await session.commit()
+
+    assert about(await api.audit(world.admin, world.acme)) == []
+    assert about(await api.audit(world.owner, world.acme)) == ["automation_publication.prepare"]
+
+
 async def test_a_refused_first_approval_leaves_the_page_as_it_was(
     world: World, db: AsyncSession
 ) -> None:
