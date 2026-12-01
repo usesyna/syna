@@ -6,6 +6,7 @@ requires-python = "==3.12.*"
 members = [
     "syna",
     "syna-connector-confluence",
+    "syna-connector-email",
     "syna-connector-git",
     "syna-connector-github",
     "syna-connector-gmail",
@@ -1199,6 +1200,7 @@ dependencies = [
     { name = "pyyaml" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "syna-connector-confluence" },
+    { name = "syna-connector-email" },
     { name = "syna-connector-git" },
     { name = "syna-connector-github" },
     { name = "syna-connector-gmail" },
@@ -1250,6 +1252,7 @@ requires-dist = [
     { name = "pyyaml" },
     { name = "sqlalchemy", extras = ["asyncio"] },
     { name = "syna-connector-confluence", editable = "connectors/confluence" },
+    { name = "syna-connector-email", editable = "connectors/email" },
     { name = "syna-connector-git", editable = "connectors/git" },
     { name = "syna-connector-github", editable = "connectors/github" },
     { name = "syna-connector-gmail", editable = "connectors/gmail" },
@@ -1279,6 +1282,30 @@ dev = [
 [[package]]
 name = "syna-connector-confluence"
 source = { editable = "connectors/confluence" }
+dependencies = [
+    { name = "syna-connector-sdk" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "syna-connector-sdk", editable = "packages/connector-sdk" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[[package]]
+name = "syna-connector-email"
+source = { editable = "connectors/email" }
 dependencies = [
     { name = "syna-connector-sdk" },
 ]
