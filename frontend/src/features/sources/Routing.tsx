@@ -37,6 +37,7 @@ import {
 } from './api'
 import type { Connection, RouteConditions, RoutedItem, RoutingRule, UnroutedItem } from './api'
 import { When, useNow } from './parts'
+import { RerouteNote } from './Reroute'
 import {
   clausesOf,
   conditionsFrom,
@@ -270,6 +271,7 @@ export function RulesSection({ connection }: { connection: Connection }) {
             <Fallback connection={connection} />
           </ol>
         )}
+        {rules.isSuccess ? <RerouteNote connection={connection} /> : null}
       </div>
       <RuleComposer connection={connection} />
       <RoutedSection connection={connection} rules={list} />

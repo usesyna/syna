@@ -199,7 +199,8 @@ export function useOptimisticItem() {
 }
 
 export type MoveSelection =
-  | { item_ids: string[] }
+  // A level the items end at least at, as a routing rule asks: none goes down.
+  | { item_ids: string[]; level_rank?: number }
   | { filters: ReturnType<typeof itemConditions> }
   | { connection_id: string }
 

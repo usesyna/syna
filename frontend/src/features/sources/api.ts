@@ -26,6 +26,8 @@ export type RoutingRule = Schemas['RoutingRuleOut']
 export type RouteConditions = Schemas['RouteConditions']
 export type UnroutedItem = Schemas['UnroutedItemOut']
 export type RoutedItem = Schemas['RoutedItemOut']
+export type ReroutePlan = Schemas['ReroutePlanOut']
+export type RerouteGroup = Schemas['RerouteGroupOut']
 
 export const sourceKeys = {
   connectors: ['connectors'] as const,
@@ -47,6 +49,8 @@ export const sourceKeys = {
   // Under the rules: a change of them, or of what waits, refreshes it.
   routed: (connectionId: string) =>
     ['connections', 'one', connectionId, 'rules', 'routed'] as const,
+  reroute: (connectionId: string) =>
+    ['connections', 'one', connectionId, 'rules', 'reroute'] as const,
   unrouted: (connectionId: string) => ['connections', 'one', connectionId, 'unrouted'] as const,
   workspaceRules: (workspaceId: string) => ['connections', 'rules', workspaceId] as const,
   workspaceUnrouted: (workspaceId: string) => ['connections', 'unrouted', workspaceId] as const,
@@ -392,6 +396,24 @@ export function useRoutedItems(connectionId: string) {
           params: { path: { connection_id: connectionId } },
         }),
       ),
+  })
+}
+
+/**
+ * What the rules as they are now would file in another project of the same workspace, among
+ * the imports the person reads and may move. Each group moves with the move of imports.
+ */
+export function useReroutePlan(connectionId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: sourceKeys.reroute(connectionId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/connections/{connection_id}/reroute', {
+          params: { path: { connection_id: connectionId } },
+        }),
+      ),
+    enabled,
+    retry: false,
   })
 }
 

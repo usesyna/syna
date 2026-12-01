@@ -868,5 +868,28 @@
     "file": "Metti lì",
     "filed": "Messo in {{project}}",
     "failed": "Impossibile mettere l'elemento"
+  },
+  "reroute": {
+    "note": "Cambiare le regole vale per i prossimi elementi. Quelli già importati puoi rismistarli, ma solo dentro il loro spazio: un elemento non passa mai da uno spazio all'altro.",
+    "offer_one": "Con le regole di adesso, {{count}} elemento già importato andrebbe in un altro progetto del suo spazio.",
+    "offer_other": "Con le regole di adesso, {{count}} elementi già importati andrebbero in un altro progetto del loro spazio.",
+    "review": "Rismista…",
+    "title": "Rismista gli elementi importati",
+    "lead": "Con le regole di adesso questi elementi andrebbero in un altro progetto dello stesso spazio. I loro commenti, e i fatti ricavati solo da loro, li seguono.",
+    "group_one": "{{count}} elemento da {{from}} a {{to}}, a {{level}}",
+    "group_other": "{{count}} elementi da {{from}} a {{to}}, a {{level}}",
+    "more_one": "Ne resta {{count}} da rismistare dopo questi.",
+    "more_other": "Ne restano {{count}} da rismistare dopo questi.",
+    "elsewhere_one": "{{count}} resta dov'è: le regole ora lo manderebbero in un altro spazio.",
+    "elsewhere_other": "{{count}} restano dove sono: le regole ora li manderebbero in un altro spazio.",
+    "kept_one": "{{count}} resta dov'è: quello che ora lo prende non può metterlo da nessuna parte, oppure tu non puoi spostarlo lì.",
+    "kept_other": "{{count}} restano dove sono: quello che ora li prende non può metterli da nessuna parte, oppure tu non puoi spostarli lì.",
+    "continue": "Continua",
+    "confirmTitle": "Spostare questi elementi?",
+    "confirmBody_one": "Spostare {{count}} elemento? Chi può leggerlo segue il nuovo progetto, il suo livello non scende mai e lo spostamento resta nel registro delle attività.",
+    "confirmBody_other": "Spostare {{count}} elementi? Chi può leggerli segue il nuovo progetto, nessun livello scende e ogni spostamento resta nel registro delle attività.",
+    "confirm": "Sposta",
+    "done_one": "{{count}} elemento spostato",
+    "done_other": "{{count}} elementi spostati"
   }
 }

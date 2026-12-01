@@ -69,6 +69,11 @@ const errors = {
   'memory.move_removing': 'removing',
 } as const
 
+/** The key under ``move.errors`` of a refused move, when it has one. */
+export function moveErrorKey(error: unknown) {
+  return isApiError(error) ? errors[error.code as keyof typeof errors] : undefined
+}
+
 function MoveDialog({
   workspaceId,
   scope,
@@ -88,7 +93,7 @@ function MoveDialog({
   const target = targets.find((p) => p.id === targetId)
   const notify = useToast()
   const error = move.error ?? projects.error
-  const code = isApiError(error) ? errors[error.code as keyof typeof errors] : undefined
+  const code = moveErrorKey(error)
   return (
     <DialogContent className="w-120">
       <DialogHeader title={confirming ? t('move.confirmTitle') : t('move.action')} />

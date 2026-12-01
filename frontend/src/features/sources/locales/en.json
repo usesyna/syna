@@ -868,5 +868,28 @@
     "file": "File",
     "filed": "Filed in {{project}}",
     "failed": "Couldn't file the item"
+  },
+  "reroute": {
+    "note": "Changing the rules applies to what comes next. What was already imported can be re-routed, but only within its workspace: an item never moves from one workspace to another.",
+    "offer_one": "With the rules as they are now, {{count}} imported item would go to another project of its workspace.",
+    "offer_other": "With the rules as they are now, {{count}} imported items would go to another project of their workspace.",
+    "review": "Re-route…",
+    "title": "Re-route imported items",
+    "lead": "The rules as they are now file these imports in another project of the same workspace. Their comments, and the facts drawn only from them, go with them.",
+    "group_one": "{{count}} item from {{from}} to {{to}}, at {{level}}",
+    "group_other": "{{count}} items from {{from}} to {{to}}, at {{level}}",
+    "more_one": "{{count}} more comes once these are moved.",
+    "more_other": "{{count}} more come once these are moved.",
+    "elsewhere_one": "{{count}} stays where it is: the rules now send it to another workspace.",
+    "elsewhere_other": "{{count}} stay where they are: the rules now send them to another workspace.",
+    "kept_one": "{{count}} stays where it is: nothing that takes it now can file it, or you cannot move it there.",
+    "kept_other": "{{count}} stay where they are: nothing that takes them now can file them, or you cannot move them there.",
+    "continue": "Continue",
+    "confirmTitle": "Move these imports?",
+    "confirmBody_one": "Move {{count}} item? Who can read it follows its new project, its level never goes down, and the move is recorded in the audit log.",
+    "confirmBody_other": "Move {{count}} items? Who can read them follows their new project, no level goes down, and each move is recorded in the audit log.",
+    "confirm": "Move",
+    "done_one": "{{count}} item moved",
+    "done_other": "{{count}} items moved"
   }
 }
