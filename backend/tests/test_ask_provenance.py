@@ -421,6 +421,8 @@ async def test_the_connection_preview_is_unchanged(db: AsyncSession, world: Worl
     private = await connections.preview_audience(db, connection, level_rank=0, private=True)
 
     assert shared == connections.AudiencePreview(
+        workspace_id=ws(world),
+        rule_id=None,
         project_id=uuid.UUID(world.general),
         level_rank=10,
         private=False,
