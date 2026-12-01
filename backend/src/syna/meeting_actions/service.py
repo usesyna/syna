@@ -79,18 +79,20 @@ async def _members(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, 
 
 
 async def _links(session: AsyncSession, item_id: uuid.UUID) -> dict[str, uuid.UUID]:
-    """The rows created from a meeting, by action item. A row in the trash counts for nothing.
+    """The rows created from a meeting, by action item.
 
-    An action item created again after its row was trashed has both rows linked: if the first
-    is restored, it is the one shown.
+    A row in the trash still holds its action item: restoring it must not leave a second row
+    for the same action, so the action is created again only once its row is deleted for good.
     """
     found = await session.execute(
         select(MeetingActionRow.fingerprint, MeetingActionRow.row_id)
         .join(Page, Page.id == MeetingActionRow.row_id)
-        .where(MeetingActionRow.item_id == item_id, Page.trashed_at.is_(None))
-        .order_by(MeetingActionRow.created_at.desc(), MeetingActionRow.id)
+        .where(MeetingActionRow.item_id == item_id)
+        .order_by(
+            Page.trashed_at.is_(None), MeetingActionRow.created_at.desc(), MeetingActionRow.id
+        )
     )
-    # The oldest comes last, so it is the one kept.
+    # The one shown comes last: a row that is not in the trash, the oldest first.
     return dict(found.all())
 
 

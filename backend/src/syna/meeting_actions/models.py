@@ -13,9 +13,8 @@ class MeetingActionRow(Base):
 
     The fingerprint names the action item inside the text of its meeting (see
     :mod:`syna.meeting_actions.parsing`), so a meeting read again keeps its links.
-    The link goes with the meeting or the row when either is deleted for good: a row in the
-    trash keeps it, so an action item created again after a trash has two links, and the
-    first row, if restored, is still the one the meeting shows.
+    The link goes with the meeting or the row when either is deleted for good. A row in the
+    trash keeps it: the action item stays created, so a restore never leaves two rows.
     """
 
     __tablename__ = "meeting_action_rows"

@@ -12,7 +12,7 @@ from syna.meeting_actions.parsing import written_actions
 from syna.memory import service
 from syna.memory.content import SourceItem
 from syna.memory.models import MemoryItem
-from syna.pages.models import ContentDependency
+from syna.pages.models import ContentDependency, Page
 from syna.permissions import UNLIMITED_CLEARANCE, Role, WorkspaceAccess
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, ProjectVisibility
@@ -184,7 +184,9 @@ async def test_approving_creates_the_rows_once(world: World, db) -> None:
     assert repeated.json()["code"] == "meeting_actions.already_created"
 
 
-async def test_a_trashed_row_lets_the_item_be_created_again(world: World, db) -> None:
+async def test_a_trashed_row_keeps_its_action_item_until_it_is_deleted_for_good(
+    world: World, db
+) -> None:
     tracker = await make_preset(world.owner, world.general, "issue-tracker")
     item_id = await meeting(db, world.general)
     [first, *_] = (await proposals(world.editor, item_id))["items"]
@@ -193,33 +195,46 @@ async def test_a_trashed_row_lets_the_item_be_created_again(world: World, db) ->
     )
     row_id = created.json()["rows"][0]["id"]
 
+    async def live_rows() -> int:
+        return len(
+            list(
+                await db.scalars(
+                    select(Page.id)
+                    .join(MeetingActionRow, MeetingActionRow.row_id == Page.id)
+                    .where(Page.trashed_at.is_(None))
+                )
+            )
+        )
+
+    # In the trash the row is not shown, but the action item is still created: a restore
+    # must not find a second row for it.
     assert (await world.editor.client.delete(f"/database-rows/{row_id}")).status_code == 204
-    after = (await proposals(world.editor, item_id))["items"][0]
-    assert not after["created"]
-    assert after["row"] is None
+    trashed = (await proposals(world.editor, item_id))["items"][0]
+    assert trashed["created"]
+    assert trashed["row"] is None
+    again = await approve(world.editor, item_id, tracker["id"], [{"id": first["id"], "title": "B"}])
+    assert again.status_code == 409
+    assert again.json()["code"] == "meeting_actions.already_created"
+    assert await live_rows() == 0
 
-    second = await approve(
-        world.editor, item_id, tracker["id"], [{"id": first["id"], "title": "B"}]
-    )
-    assert second.status_code == 201, second.text
-    replacement = second.json()["rows"][0]["id"]
-
-    # Restoring the first row keeps the link of both: the meeting shows the original one and
-    # the action item is still created once.
     restored = await world.editor.client.post(f"/database-rows/{row_id}/restore")
     assert restored.status_code == 200, restored.text
-    both = (await proposals(world.editor, item_id))["items"][0]
-    assert both["created"]
-    assert both["row"]["id"] == row_id
-    links = set(await db.scalars(select(MeetingActionRow.row_id)))
-    assert links == {uuid.UUID(row_id), uuid.UUID(replacement)}
-    again = await approve(world.editor, item_id, tracker["id"], [{"id": first["id"], "title": "C"}])
-    assert again.status_code == 409
+    shown = (await proposals(world.editor, item_id))["items"][0]
+    assert shown["row"]["id"] == row_id
+    assert await live_rows() == 1
+    assert len(list(await db.scalars(select(MeetingActionRow.id)))) == 1
 
-    # Trashing the original leaves the replacement as the row of the action item.
+    # Once the row is deleted for good, the action item can be created again.
     assert (await world.editor.client.delete(f"/database-rows/{row_id}")).status_code == 204
-    left = (await proposals(world.editor, item_id))["items"][0]
-    assert left["row"]["id"] == replacement
+    purged = await world.admin.client.post(f"/database-rows/{row_id}/purge")
+    assert purged.status_code == 204, purged.text
+    free = (await proposals(world.editor, item_id))["items"][0]
+    assert not free["created"]
+    second = await approve(
+        world.editor, item_id, tracker["id"], [{"id": first["id"], "title": "C"}]
+    )
+    assert second.status_code == 201, second.text
+    assert await live_rows() == 1
 
 
 async def test_approving_needs_rights_on_the_database(world: World, db) -> None:
