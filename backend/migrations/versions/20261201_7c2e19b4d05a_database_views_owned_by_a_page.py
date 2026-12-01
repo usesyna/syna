@@ -5,7 +5,7 @@ database that belongs to the page showing it, hidden from the database's own
 views and removed with the page.
 
 Revision ID: 7c2e19b4d05a
-Revises: 58a933f8ae43
+Revises: 7c2e91d4a6b3
 Create Date: 2026-12-01 13:00:00.000000
 
 """
