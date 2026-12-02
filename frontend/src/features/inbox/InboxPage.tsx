@@ -1,4 +1,11 @@
-import { AtSign, FileCheck, FolderInput, GitCompareArrows, ListChecks, ShieldCheck } from 'lucide-react'
+import {
+  AtSign,
+  FileCheck,
+  FolderInput,
+  GitCompareArrows,
+  ListChecks,
+  ShieldCheck,
+} from 'lucide-react'
 import { memo, useContext, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
@@ -140,6 +147,8 @@ function Queue({
   )
   const pairsLoading = showsPairs && pairQuery.isPending
   const pairsError = showsPairs && pairQuery.isError
+  // The facts alone head their own group: the pairs head theirs.
+  const facts = totals.review
   if (pairCount !== undefined) {
     totals.all += pairCount
     totals.review += pairCount
@@ -390,11 +399,17 @@ function Queue({
                     <WorkspaceMark workspace={first.workspace} />
                   )}
                   {groupBy === 'type' ? t(`groups.${first.kind}`) : label(first.workspace)}{' '}
-                  {(groupBy === 'type' ? counted(first.kind) : counts) && (
+                  {(groupBy === 'type'
+                    ? first.kind === 'review'
+                      ? counts
+                      : counted(first.kind)
+                    : counts) && (
                     <Count
                       value={
                         groupBy === 'type'
-                          ? totals[first.kind]
+                          ? first.kind === 'review'
+                            ? facts
+                            : totals[first.kind]
                           : (workspaceCounts.get(first.workspace.id) ?? 0)
                       }
                     />
