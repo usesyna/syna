@@ -225,7 +225,18 @@ async def create(
         made_title, made_lines = title, lines
         try:
             if replace_ids:
-                made_title, made_lines = document.take_synced_text(draft, replace_ids, container)
+                taken, before = document.take_synced_text(
+                    draft, replace_ids, container, max_title=MAX_TITLE
+                )
+                # A caller reading the blocks as before a paragraph leading into a list was
+                # a title gets what it saw.
+                seen = (title.strip(), clean_lines(lines))
+                made_title, made_lines = (
+                    before
+                    if seen == (before[0].strip(), clean_lines(before[1]))
+                    and seen != (taken[0].strip(), clean_lines(taken[1]))
+                    else taken
+                )
             else:
                 document.place_block(draft, container, anchor_id)
         except document.AnchorError as exc:

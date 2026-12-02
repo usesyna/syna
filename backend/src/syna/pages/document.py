@@ -1114,27 +1114,32 @@ def _block_lines(container: XmlElement) -> list[str]:
 LIST_BLOCKS = frozenset({"bulletListItem", "numberedListItem", "checkListItem", "toggleListItem"})
 
 
-def _is_title(block: XmlElement, following: XmlElement | None) -> bool:
-    """A heading, a wholly bold paragraph, or a paragraph that leads into a list."""
+def _is_title(block: XmlElement) -> bool:
+    """A heading or a wholly bold paragraph."""
     if block.tag == "heading":
         return True
-    if block.tag != "paragraph":
-        return False
-    if following is not None and following.tag in LIST_BLOCKS:
-        return True
     texts = [node for node in node_json(block).get("content", []) if node.get("type") == "text"]
-    return bool(texts) and all(
-        any(mark.get("type") == "bold" for mark in node.get("marks", [])) for node in texts
+    return (
+        block.tag == "paragraph"
+        and bool(texts)
+        and all(any(mark.get("type") == "bold" for mark in node.get("marks", [])) for node in texts)
     )
 
 
-def take_synced_text(doc: Doc, container_ids: list[str], node: Json) -> tuple[str, list[str]]:
+SyncedText = tuple[str, list[str]]
+
+
+def take_synced_text(
+    doc: Doc, container_ids: list[str], node: Json, *, max_title: int
+) -> tuple[SyncedText, SyncedText]:
     """Put ``node`` in place of blocks of the page that sit side by side, as one change,
     and return their text as the title and the lines of a synced block: the first block is
-    the title when it is a heading, wholly bold or a paragraph leading into a list, less a
-    closing colon; every other block, nested ones included,
-    is a line. `AnchorError` when a block is not in the page or the blocks are not one run
-    of siblings, `NotText` when one holds anything but text."""
+    the title when it is a heading, wholly bold, or a paragraph of at most ``max_title``
+    characters leading into a list, less a closing colon; every other block, nested ones
+    included, is a line. Second, the same text as read before a paragraph leading into a
+    list was a title (the first block the title only when a heading or wholly bold, as it
+    is). `AnchorError` when a block is not in the page or the blocks are not one run of
+    siblings, `NotText` when one holds anything but text."""
     parent, _, _ = _container_of(doc, container_ids[0])
     siblings = {
         child.attributes.get("id"): (index, child)
@@ -1149,10 +1154,21 @@ def take_synced_text(doc: Doc, container_ids: list[str], node: Json) -> tuple[st
     lines = [line for _, container in chosen for line in _block_lines(container)]
     first = _elements_of(chosen[0][1])[0]
     following = _elements_of(chosen[1][1])[0] if len(chosen) > 1 else None
+    leads = (
+        first.tag == "paragraph"
+        and following is not None
+        and following.tag in LIST_BLOCKS
+        and len(lines[0].strip()) <= max_title
+    )
+    before: SyncedText = (lines[0], lines[1:]) if _is_title(first) else ("", lines)
     # "Before the release:" leading a list is its title, without the colon.
-    title = lines.pop(0).strip().removesuffix(":").rstrip() if _is_title(first, following) else ""
+    taken: SyncedText = (
+        (lines[0].strip().removesuffix(":").rstrip(), lines[1:])
+        if _is_title(first) or leads
+        else ("", lines)
+    )
     with doc.transaction():
         for index, _ in reversed(chosen):
             del parent.children[index]
         insert_node(parent, chosen[0][0], node)
-    return title, lines
+    return taken, before

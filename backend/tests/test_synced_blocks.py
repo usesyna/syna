@@ -697,6 +697,33 @@ async def test_blocks_of_text_become_a_synced_block_in_their_place(
         "Before the release",
         ["Build signed"],
     )
+    # Read as before, with the paragraph as a line, it is taken as it was seen.
+    await store(
+        page["id"],
+        text_block("lead", "paragraph", "Before the release:"),
+        text_block("item", "bulletListItem", "Build signed"),
+    )
+    legacy = await world.editor.client.post(
+        url,
+        json={"lines": ["Before the release:", "Build signed"], "replace_ids": ["lead", "item"]},
+    )
+    assert legacy.status_code == 201, legacy.text
+    assert (legacy.json()["block"]["title"], legacy.json()["block"]["lines"]) == (
+        "",
+        ["Before the release:", "Build signed"],
+    )
+    # Too long for a title, it stays a line.
+    long = "x" * 201
+    await store(
+        page["id"],
+        text_block("lead", "paragraph", long),
+        text_block("item", "bulletListItem", "Build signed"),
+    )
+    lined = await world.editor.client.post(
+        url, json={"lines": [long, "Build signed"], "replace_ids": ["lead", "item"]}
+    )
+    assert lined.status_code == 201, lined.text
+    assert lined.json()["block"]["lines"] == [long, "Build signed"]
 
     # Anything but text stays a block of the page.
     image = {

@@ -62,6 +62,8 @@ const linesOf = (block: SelectedBlock): string[] => [
   ...block.children.flatMap(linesOf),
 ]
 
+// The longest title of a synced block (backend: `synced_blocks.models.MAX_TITLE`).
+const MAX_TITLE = 200
 const LIST_BLOCKS = new Set([
   'bulletListItem',
   'numberedListItem',
@@ -71,7 +73,7 @@ const LIST_BLOCKS = new Set([
 
 /** The text the blocks make a synced block of, as the server takes it
  * (`document.take_synced_text`): a first heading, wholly bold paragraph or paragraph
- * leading into a list is the title, less a closing colon; every other block a line,
+ * of at most 200 characters leading into a list is the title, less a closing colon; every other block a line,
  * nested ones included. */
 export function syncedText(blocks: SelectedBlock[]): { title: string; lines: string[] } {
   const lines = blocks.flatMap(linesOf)
@@ -79,7 +81,9 @@ export function syncedText(blocks: SelectedBlock[]): { title: string; lines: str
   const title =
     first?.type === 'heading' ||
     (first?.type === 'paragraph' &&
-      ((following !== undefined && LIST_BLOCKS.has(following.type)) ||
+      ((following !== undefined &&
+        LIST_BLOCKS.has(following.type) &&
+        (lines[0] ?? '').trim().length <= MAX_TITLE) ||
         (runs(first).length > 0 && runs(first).every((run) => run.styles?.bold === true))))
   return title
     ? { title: (lines[0] ?? '').trim().replace(/:$/, '').trimEnd(), lines: lines.slice(1) }

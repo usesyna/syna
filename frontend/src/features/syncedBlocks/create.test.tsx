@@ -62,6 +62,8 @@ it('reads the text of the blocks as the server takes it', () => {
   const lead = text('l', [], [run('Before the release:')])
   const item = { ...text('i', [], [run('Build signed')]), type: 'bulletListItem' }
   expect(syncedText([lead, item])).toEqual({ title: 'Before the release', lines: ['Build signed'] })
+  const long = text('x', [], [run('x'.repeat(201))])
+  expect(syncedText([long, item])).toEqual({ title: '', lines: ['x'.repeat(201), 'Build signed'] })
   expect(syncedText([lead, owner])).toEqual({
     title: '',
     lines: ['Before the release:', 'Owner: Sara', 'Nested'],
