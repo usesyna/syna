@@ -3,7 +3,14 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router'
-import { isAdminRole, useLevels, useMe, useProjects } from '@/api/hooks'
+import {
+  hasCapability as hasInstanceCapability,
+  isAdminRole,
+  useInstance,
+  useLevels,
+  useMe,
+  useProjects,
+} from '@/api/hooks'
 import type { Level, Project, Workspace } from '@/api/hooks'
 import { ChoiceList } from '@/components/ChoiceList'
 import { LoadError } from '@/components/LoadError'
@@ -249,9 +256,16 @@ function Wizard({ workspace, connector, initialDraft, projects, levels, preferre
       ? { ...saved, target: { ...fresh.target, private: saved.target.private } }
       : saved
   })
-  const [config, setConfig] = useState<FormValues>(() =>
-    initialValues(fields, initialDraft?.config ?? stored?.config ?? {}),
-  )
+  const googleSignIn = hasInstanceCapability(useInstance().data, 'google_sign_in')
+  const [config, setConfig] = useState<FormValues>(() => {
+    const values = initialValues(fields, initialDraft?.config ?? stored?.config ?? {})
+    // Without Google sign-in on the server, a new connection starts on its own sign-in method.
+    const guide = guideOf(connector.key)
+    if (initialDraft || stored?.config || googleSignIn || !guide?.variantField) return values
+    if (values[guide.variantField] !== 'account') return values
+    const other = guide.variants.find((variant) => variant !== 'account')
+    return other ? { ...values, [guide.variantField]: other } : values
+  })
   const [step, setStep] = useState<StepId>(() => {
     const saved = stored?.step
     if (initialDraft)
