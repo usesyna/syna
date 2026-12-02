@@ -876,6 +876,30 @@
       "nameTaken": "Un altro webhook ha questo nome.",
       "levelAboveClearance": "Un webhook non può inviare sopra la tua autorizzazione.",
       "inUse": "Delle regole inviano ancora a questo webhook: modificale o eliminale prima."
+    },
+    "delivery": {
+      "unreachable": "Non è stato possibile raggiungere l’indirizzo.",
+      "timeout": "L’indirizzo non ha risposto entro {{seconds}} secondi.",
+      "redirect": "L’indirizzo ha risposto con un reindirizzamento ({{code}}), che non viene seguito.",
+      "status": "L’indirizzo ha risposto con lo stato {{code}}.",
+      "invalid": "L’indirizzo non è un URL valido.",
+      "private": "L’indirizzo porta in una rete privata: lì non viene inviato niente.",
+      "https": "L’indirizzo deve usare https.",
+      "unresolved": "Non è stato possibile risolvere l’host dell’indirizzo.",
+      "paused": "Non inviato: il webhook è in pausa.",
+      "addressChanged": "Non inviato: l’indirizzo del webhook è cambiato.",
+      "levelLowered": "Non inviato: il livello del webhook è stato abbassato.",
+      "ruleDeleted": "Non inviato: la regola è stata eliminata.",
+      "ruleOff": "Non inviato: la regola è stata disattivata o messa in pausa.",
+      "ruleChanged": "Non inviato: la regola è stata modificata.",
+      "ownerCannotRun": "Non inviato: chi ha creato la regola non può più eseguirla.",
+      "ownerNotAdmin": "Non inviato: chi ha creato la regola non è più amministratore.",
+      "itemDeleted": "Non inviato: l’elemento è stato eliminato.",
+      "itemUnreadable": "Non inviato: chi ha creato la regola non può più leggere l’elemento.",
+      "itemOutOfReach": "Non inviato: l’elemento non rientra più in ciò che il webhook può inviare.",
+      "itemLevel": "Non inviato: l’elemento è stato registrato a un livello non più raggiungibile.",
+      "itemChanged": "Non inviato: l’elemento è cambiato nel frattempo.",
+      "nothing": "Non inviato: non c’era niente da inviare."
     }
   }
 }

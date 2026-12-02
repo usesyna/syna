@@ -876,6 +876,30 @@
       "nameTaken": "Another webhook has this name.",
       "levelAboveClearance": "A webhook can't send above your own clearance.",
       "inUse": "Rules still send to this webhook: change or delete them first."
+    },
+    "delivery": {
+      "unreachable": "The address could not be reached.",
+      "timeout": "The address did not answer within {{seconds}} seconds.",
+      "redirect": "The address answered with a redirect ({{code}}), which is not followed.",
+      "status": "The address answered with the status {{code}}.",
+      "invalid": "The address is not a valid URL.",
+      "private": "The address points into a private network: nothing is sent there.",
+      "https": "The address must use https.",
+      "unresolved": "The host of the address cannot be resolved.",
+      "paused": "Not sent: the webhook is paused.",
+      "addressChanged": "Not sent: the address of the webhook changed.",
+      "levelLowered": "Not sent: the level of the webhook was lowered.",
+      "ruleDeleted": "Not sent: the rule was deleted.",
+      "ruleOff": "Not sent: the rule was turned off or paused.",
+      "ruleChanged": "Not sent: the rule was changed.",
+      "ownerCannotRun": "Not sent: the owner of the rule can no longer run it.",
+      "ownerNotAdmin": "Not sent: the owner of the rule is no longer an admin.",
+      "itemDeleted": "Not sent: the item was deleted.",
+      "itemUnreadable": "Not sent: the owner of the rule can no longer read the item.",
+      "itemOutOfReach": "Not sent: the item is no longer within what the webhook may send.",
+      "itemLevel": "Not sent: the item was recorded at a level no longer within reach.",
+      "itemChanged": "Not sent: the item changed since.",
+      "nothing": "Not sent: there was nothing to send."
     }
   }
 }

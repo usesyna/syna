@@ -169,6 +169,41 @@ export function webhookError(error: unknown, t: TFunction<'automations'>): strin
   return errorMessage(error)
 }
 
+/** The reasons the server records for a delivery, in English, and how they are said here. */
+const DELIVERY_ERRORS: [RegExp, string][] = [
+  [/^The address could not be reached$/, 'unreachable'],
+  [/^The address did not answer within (?<seconds>\d+) seconds$/, 'timeout'],
+  [/^The address answered with a redirect \((?<code>\d+)\), which is not followed$/, 'redirect'],
+  [/^The address answered with the status (?<code>\d+)$/, 'status'],
+  [/^The address is not a valid URL$/, 'invalid'],
+  [/private network/, 'private'],
+  [/^The address must (be an https URL|use https)$/, 'https'],
+  [/^The host .+ cannot be resolved$/, 'unresolved'],
+  [/^Not sent: the webhook (is|was) paused$/, 'paused'],
+  [/^Not sent: the address of the webhook changed$/, 'addressChanged'],
+  [/^Not sent: the level of the webhook was lowered$/, 'levelLowered'],
+  [/^Not sent: the rule was deleted$/, 'ruleDeleted'],
+  [/^Not sent: the rule was turned off or paused$/, 'ruleOff'],
+  [/^Not sent: the rule was changed$/, 'ruleChanged'],
+  [/^Not sent: the owner of the rule can no longer run it$/, 'ownerCannotRun'],
+  [/^Not sent: the owner of the rule is no longer an admin$/, 'ownerNotAdmin'],
+  [/^Not sent: the item was deleted$/, 'itemDeleted'],
+  [/^Not sent: the owner of the rule can no longer read the item$/, 'itemUnreadable'],
+  [/^Not sent: the item is no longer within what the webhook may send$/, 'itemOutOfReach'],
+  [/^Not sent: the item was recorded at a level no longer within reach$/, 'itemLevel'],
+  [/^Not sent: the item changed since$/, 'itemChanged'],
+  [/^Not sent: nothing to send$/, 'nothing'],
+]
+
+/** Why a delivery failed or was dropped, in the reader's language when the reason is known. */
+export function deliveryError(text: string, t: TFunction<'automations'>): string {
+  for (const [pattern, key] of DELIVERY_ERRORS) {
+    const found = pattern.exec(text)
+    if (found) return t(`webhooks.delivery.${key}` as never, found.groups ?? {})
+  }
+  return text
+}
+
 /** What a webhook may send, said in a sentence: its level, its projects, never private content. */
 export function useWebhookReach(workspace: Workspace) {
   const { t } = useTranslation('automations')

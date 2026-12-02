@@ -35,6 +35,7 @@ import { formatRelative } from '@/lib/format'
 import { useToast } from '@/lib/toast'
 import {
   createWebhook,
+  deliveryError,
   hostOf,
   rotateWebhookSecret,
   updateWebhook,
@@ -202,7 +203,9 @@ function WebhookRow({
                       : {
                           tone: 'error',
                           title: t('webhooks.testFailed'),
-                          description: delivery.error ?? undefined,
+                          description: delivery.error
+                            ? deliveryError(delivery.error, t)
+                            : undefined,
                         },
                   ),
                 onError: fail,
@@ -440,7 +443,7 @@ function DeliveryLog({ webhook, onClose }: { webhook: Webhook; onClose: () => vo
                     {' · '}
                     {t('webhooks.attempts', { count: delivery.attempts })}
                     {delivery.response_status ? ` · ${delivery.response_status}` : ''}
-                    {delivery.error ? ` · ${delivery.error}` : ''}
+                    {delivery.error ? ` · ${deliveryError(delivery.error, t)}` : ''}
                   </span>
                 </li>
               ))}
