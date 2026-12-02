@@ -26262,7 +26262,7 @@ export interface components {
       lines?: string[]
       /**
        * Replace Ids
-       * @description Blocks of text of the page, one run of siblings, to make it from: it takes their text (a first heading or wholly bold block as the title, the others and the blocks nested in them as lines) and their place. With it, `title` and `lines` are that text as the caller sees it: 409 `synced_block.blocks_changed` when the page holds other text there.
+       * @description Blocks of text of the page, one run of siblings, to make it from: it takes their text (a first heading, wholly bold block, or paragraph of at most 200 characters leading into a list as the title, less a closing colon; the others and the blocks nested in them as lines) and their place. With it, `title` and `lines` are that text as the caller sees it: 409 `synced_block.blocks_changed` when the page holds other text there. The text as read before (a first heading or wholly bold block as the title, as it is) is still taken.
        */
       replace_ids?: string[]
       /** Title */
