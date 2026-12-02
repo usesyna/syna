@@ -372,7 +372,7 @@ function SyncedMenu({
         {!original ? (
           <DropdownMenuItem
             icon={<ArrowUpRight aria-hidden />}
-            end={<span className="max-w-24 truncate">{untitled(block.source.title)}</span>}
+            end={<span className="block max-w-24 truncate">{untitled(block.source.title)}</span>}
             onSelect={() => void navigate(`/pages/${block.source.page_id}`)}
           >
             {t('menu.goToOriginal')}
