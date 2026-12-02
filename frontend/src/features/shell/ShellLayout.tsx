@@ -27,6 +27,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { useAskShortcut } from '@/features/ask/shortcut'
 import { useInboxCounts } from '@/features/inbox/api'
+import { useContradictionCount } from '@/features/review/contradictions'
 import { InboxProvider } from '@/features/inbox/InboxProvider'
 import { useCaptureShell } from '@/features/capture/useCaptureShell'
 import { ConversationsRuntime } from '@/features/conversations/ConversationsRuntime'
@@ -328,7 +329,9 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
   const captureShell = useCaptureShell()
   const inboxCounts = useInboxCounts()
   const scopedCounts = inboxCounts.filter((row) => !solo || row.workspace_id === workspace?.id)
-  const inboxCount = scopedCounts.reduce((sum, row) => sum + row.count, 0)
+  // Open contradictions are in the inbox too, counted apart from its entries.
+  const pairCount = useContradictionCount(solo ? workspace?.id : undefined).data ?? 0
+  const inboxCount = scopedCounts.reduce((sum, row) => sum + row.count, 0) + pairCount
   const notifications = useNotificationCounts()
   // A personal preference: the column the sidebar takes can be given back to the page.
   const phone = useMediaQuery(PHONE)
