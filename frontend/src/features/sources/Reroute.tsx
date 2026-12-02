@@ -65,14 +65,14 @@ function RerouteDialog({ plan: current, onClose }: { plan: ReroutePlan; onClose:
   const notify = useToast()
   const move = useMoveImportedItems()
   const [result, setResult] = useState<{ moved: number; refused: Refused[] } | null>(null)
-  // The groups already moved, and how many items they moved: a retry after a failure
-  // goes on with the others.
-  const done = useRef({ groups: new Set<string>(), moved: 0 })
+  // The groups already moved or refused, and how many items moved: a retry after a
+  // failure goes on with the others of the plan confirmed.
+  const done = useRef({ groups: new Set<string>(), moved: 0, refused: [] as Refused[] })
   // One move per group, each with its own checks and audit entry; what moved stays moved,
   // and a group the move refuses stays where it is without stopping the others.
   const run = useMutation({
     mutationFn: async (confirmed: ReroutePlan) => {
-      const refused: Refused[] = []
+      const refused = done.current.refused
       for (const group of confirmed.groups) {
         if (done.current.groups.has(groupKey(group))) continue
         try {
@@ -88,10 +88,11 @@ function RerouteDialog({ plan: current, onClose }: { plan: ReroutePlan; onClose:
         } catch (error) {
           const reason = moveErrorKey(error)
           if (!reason) throw error
+          done.current.groups.add(groupKey(group))
           refused.push({ group, reason })
         }
       }
-      return { moved: done.current.moved, refused }
+      return { moved: done.current.moved, refused: [...refused] }
     },
     onSuccess: (outcome) => {
       if (outcome.refused.length) {
@@ -157,7 +158,7 @@ function RerouteDialog({ plan: current, onClose }: { plan: ReroutePlan; onClose:
               <DialogClose asChild>
                 <Button disabled={run.isPending}>{common('ui.cancel')}</Button>
               </DialogClose>
-              <Button variant="primary" loading={run.isPending} onClick={() => run.mutate(current)}>
+              <Button variant="primary" loading={run.isPending} onClick={() => run.mutate(plan)}>
                 {t('reroute.confirm')}
               </Button>
             </>
