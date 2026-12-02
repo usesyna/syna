@@ -33,7 +33,8 @@ const PLAN: ReroutePlan = {
   kept: 0,
 }
 
-function setup(plan: ReroutePlan, refuse?: string) {
+function setup(plan: ReroutePlan, refuse?: string, failOnce?: string) {
+  let failed = false
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(queryKeys.me, { user: { id: 'user' }, workspaces: [{ id: 'ws' }] })
   client.setQueryData(queryKeys.projects('ws'), [
@@ -41,8 +42,12 @@ function setup(plan: ReroutePlan, refuse?: string) {
     { id: 'infra', name: 'Infrastructure', role: 'editor' },
   ])
   client.setQueryData(queryKeys.levels('ws'), [{ rank: 15, name: 'Team only' }])
-  const fetch = vi.fn<(request: Request) => Promise<Response>>((request) =>
-    Promise.resolve(
+  const fetch = vi.fn<(request: Request) => Promise<Response>>((request) => {
+    if (failOnce && !failed && request.url.includes(`/${failOnce}/`)) {
+      failed = true
+      return Promise.reject(new TypeError('Failed to fetch'))
+    }
+    return Promise.resolve(
       new URL(request.url).pathname.endsWith('/reroute')
         ? Response.json(plan)
         : refuse && request.url.includes(`/${refuse}/`)
@@ -51,8 +56,8 @@ function setup(plan: ReroutePlan, refuse?: string) {
               { status: 409 },
             )
           : Response.json({ moved: request.url.includes('/general/') ? 3 : 1 }),
-    ),
-  )
+    )
+  })
   vi.stubGlobal('fetch', fetch)
   render(
     <QueryClientProvider client={client}>
@@ -123,4 +128,25 @@ it('moves what it can and says what stays and why, without offering the same mov
     .filter((button) => button.textContent === 'Close')
   await user.click(close!)
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+it('goes on with the groups left when the move is tried again after a failure', async () => {
+  const { user, fetch } = setup(PLAN, undefined, 'infra')
+  await user.click(await screen.findByRole('button', { name: 'Re-route…' }))
+  await user.click(screen.getByRole('button', { name: /^Move$/ }))
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Move$/ })).toBeEnabled())
+
+  await user.click(screen.getByRole('button', { name: /^Move$/ }))
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  const moves = fetch.mock.calls
+    .map(([request]) => request)
+    .filter((request) => request.method === 'POST')
+    .map((request) => new URL(request.url).pathname)
+  // The first group moved once; only the one that failed is tried again.
+  expect(moves).toEqual([
+    '/api/v1/projects/general/memory/items/move',
+    '/api/v1/projects/infra/memory/items/move',
+    '/api/v1/projects/infra/memory/items/move',
+  ])
 })

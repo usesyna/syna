@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { Info } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
 import { useLevels, useProjects } from '@/api/hooks'
@@ -64,43 +64,48 @@ function RerouteDialog({ plan: current, onClose }: { plan: ReroutePlan; onClose:
   const { t: common } = useTranslation()
   const notify = useToast()
   const move = useMoveImportedItems()
-  // The plan as it was confirmed: each move changes the next plan, not this dialog.
-  const [plan] = useState(current)
   const [result, setResult] = useState<{ moved: number; refused: Refused[] } | null>(null)
-  const count = moving(plan)
+  // The groups already moved, and how many items they moved: a retry after a failure
+  // goes on with the others.
+  const done = useRef({ groups: new Set<string>(), moved: 0 })
   // One move per group, each with its own checks and audit entry; what moved stays moved,
   // and a group the move refuses stays where it is without stopping the others.
   const run = useMutation({
-    mutationFn: async () => {
-      let moved = 0
+    mutationFn: async (confirmed: ReroutePlan) => {
       const refused: Refused[] = []
-      for (const group of plan.groups) {
+      for (const group of confirmed.groups) {
+        if (done.current.groups.has(groupKey(group))) continue
         try {
-          const done = await move.mutateAsync({
+          const moved = await move.mutateAsync({
             scope: {
               projectId: group.source_project_id,
               selection: { item_ids: group.item_ids, level_rank: group.level_rank },
             },
             targetId: group.target_project_id,
           })
-          moved += done.moved
+          done.current.groups.add(groupKey(group))
+          done.current.moved += moved.moved
         } catch (error) {
           const reason = moveErrorKey(error)
           if (!reason) throw error
           refused.push({ group, reason })
         }
       }
-      return { moved, refused }
+      return { moved: done.current.moved, refused }
     },
-    onSuccess: (done) => {
-      if (done.refused.length) {
-        setResult(done)
+    onSuccess: (outcome) => {
+      if (outcome.refused.length) {
+        setResult(outcome)
         return
       }
-      notify({ title: t('reroute.done', { count: done.moved }) })
+      notify({ title: t('reroute.done', { count: outcome.moved }) })
       onClose()
     },
   })
+  // The plan as it is until confirmed, then as it was confirmed: each move changes the
+  // next plan, not this dialog.
+  const plan = run.variables ?? current
+  const count = moving(plan)
   return (
     <Dialog
       open
@@ -117,7 +122,7 @@ function RerouteDialog({ plan: current, onClose }: { plan: ReroutePlan; onClose:
               <ul className="mt-3 border-t border-border">
                 {result.refused.map(({ group, reason }) => (
                   <GroupRow
-                    key={`${group.source_project_id}:${group.target_project_id}:${group.level_rank}`}
+                    key={groupKey(group)}
                     group={group}
                     reason={tMemories(`move.errors.${reason}`)}
                   />
@@ -129,10 +134,7 @@ function RerouteDialog({ plan: current, onClose }: { plan: ReroutePlan; onClose:
               <DialogDescription>{t('reroute.lead')}</DialogDescription>
               <ul className="mt-3 border-t border-border">
                 {plan.groups.map((group) => (
-                  <GroupRow
-                    key={`${group.source_project_id}:${group.target_project_id}:${group.level_rank}`}
-                    group={group}
-                  />
+                  <GroupRow key={groupKey(group)} group={group} />
                 ))}
               </ul>
               <div className="mt-3 grid gap-1 text-xs text-fg-subtle">
@@ -155,7 +157,7 @@ function RerouteDialog({ plan: current, onClose }: { plan: ReroutePlan; onClose:
               <DialogClose asChild>
                 <Button disabled={run.isPending}>{common('ui.cancel')}</Button>
               </DialogClose>
-              <Button variant="primary" loading={run.isPending} onClick={() => run.mutate()}>
+              <Button variant="primary" loading={run.isPending} onClick={() => run.mutate(current)}>
                 {t('reroute.confirm')}
               </Button>
             </>
@@ -165,6 +167,9 @@ function RerouteDialog({ plan: current, onClose }: { plan: ReroutePlan; onClose:
     </Dialog>
   )
 }
+
+const groupKey = (group: RerouteGroup) =>
+  `${group.source_project_id}:${group.target_project_id}:${group.level_rank}`
 
 function GroupRow({ group, reason }: { group: RerouteGroup; reason?: string }) {
   const { t } = useTranslation('sources')
