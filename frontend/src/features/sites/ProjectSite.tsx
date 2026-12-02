@@ -9,6 +9,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { CopyField } from '@/components/CopyField'
 import { FormAlert } from '@/components/FormAlert'
 import { ListLoading } from '@/components/ListLoading'
+import { levelName } from '@/components/LevelTag'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
 import { Input, Select } from '@/components/ui/Input'
@@ -84,7 +85,7 @@ function SiteForm({
   rootRank?: number
 }) {
   const { t } = useTranslation('sites')
-  const { i18n } = useTranslation()
+  const { t: tCommon, i18n } = useTranslation()
   const describeError = useSiteError()
   const [settings, setSettings] = useState<SiteSettings>(() => ({
     ...(state.settings ?? {
@@ -216,7 +217,7 @@ function SiteForm({
               >
                 {levels.map((entry) => (
                   <option key={entry.rank} value={entry.rank}>
-                    {entry.name}
+                    {levelName(entry, tCommon)}
                   </option>
                 ))}
               </Select>
