@@ -91,6 +91,7 @@ export function ConnectStep({
     ...(variantField ? [variantField] : []),
   ]
   const shown = fields.filter((field) => !hidden.includes(field.path))
+  const secretFields = connector.secret_fields.filter((field) => !irrelevant.includes(field.name))
   const payload = toPayload(fields, config)
   const typedSecrets = secretPayload(secrets)
   // What the check is about: a change after it calls for a new one.
@@ -207,14 +208,14 @@ export function ConnectStep({
           errors={errors}
         />
       ) : null}
-      {connector.secret_fields.length > 0 ? (
+      {secretFields.length > 0 ? (
         <section aria-labelledby="connect-credentials" className="grid gap-4">
           <h3 id="connect-credentials" className="text-sm font-semibold text-fg-subtle">
             {t('connect.credentials')}
           </h3>
           <SecretForm
             connector={connector.key}
-            fields={connector.secret_fields.filter((field) => !irrelevant.includes(field.name))}
+            fields={secretFields}
             saved={draft?.secrets ?? {}}
             values={secrets}
             onChange={(values) => {
