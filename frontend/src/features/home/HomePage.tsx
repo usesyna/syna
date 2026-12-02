@@ -17,6 +17,7 @@ import { useConnections } from '@/features/sources/api'
 import { audienceOf } from './checklist'
 import { useChecklistDismissed } from './dismissal'
 import { FirstRun } from './FirstRun'
+import { partOfDay } from './greeting'
 import { HomeFeed } from './HomeFeed'
 import { WorkspaceMark } from './WorkspaceMark'
 import { SampleBanner } from './SampleBanner'
@@ -82,7 +83,7 @@ function Home() {
   return (
     <Page
       className="max-w-190 sm:px-12"
-      title={t('welcome', { name: me.user.name.split(/\s+/)[0] })}
+      title={t(`welcome.${partOfDay(new Date())}`, { name: me.user.name.split(/\s+/)[0] })}
       eyebrow={new Intl.DateTimeFormat(i18n.language, {
         weekday: 'long',
         month: 'long',

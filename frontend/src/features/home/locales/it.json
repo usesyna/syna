@@ -1,6 +1,10 @@
 {
   "title": "Home",
-  "welcome": "Buongiorno, {{name}}",
+  "welcome": {
+    "morning": "Buongiorno, {{name}}",
+    "afternoon": "Buon pomeriggio, {{name}}",
+    "evening": "Buonasera, {{name}}"
+  },
   "leadPersonal": "Questo è il tuo spazio personale: un secondo cervello che vedi solo tu.",
   "leadCompany": "Questo è {{workspace}}, condiviso con le persone che inviti.",
   "leadMember": "Questo è {{workspace}}. Ecco da dove cominciare.",
