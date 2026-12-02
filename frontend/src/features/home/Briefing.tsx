@@ -91,7 +91,7 @@ function Row({ item, today, actions }: { item: HomeItem; today: string; actions:
   const place = item.place ?? (item.kind === 'reply' ? t('briefing.direct') : undefined)
   const action = primary(item)
   return (
-    <li className="flex flex-wrap items-center gap-x-1 border-border not-first:border-t">
+    <li className="group relative flex flex-wrap items-center gap-x-1 border-border not-first:border-t">
       <Link
         data-navigation-intent
         to={item.href}
@@ -123,7 +123,15 @@ function Row({ item, today, actions }: { item: HomeItem; today: string; actions:
         <ArrowUpRight aria-hidden className="size-3.5 text-fg-subtle" />
       </Link>
       {QUEUED.has(item.kind) && (
-        <span className="flex gap-1 pb-1.5 sm:pb-0">
+        // As the mockup: a row at rest is its link alone. With a mouse its actions come over
+        // its end on hover or focus; on touch they stay in view.
+        <span
+          className={cn(
+            'flex gap-1 pb-1.5 sm:pb-0',
+            'pointer-fine:absolute pointer-fine:inset-y-0 pointer-fine:right-0 pointer-fine:items-center pointer-fine:bg-subtle pointer-fine:pr-1 pointer-fine:pl-2 pointer-fine:opacity-0',
+            'pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100',
+          )}
+        >
           {action && (
             <Button
               size="xs"
