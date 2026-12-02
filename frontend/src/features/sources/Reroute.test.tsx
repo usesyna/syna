@@ -33,7 +33,7 @@ const PLAN: ReroutePlan = {
   kept: 0,
 }
 
-function setup(plan: ReroutePlan) {
+function setup(plan: ReroutePlan, refuse?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(queryKeys.me, { user: { id: 'user' }, workspaces: [{ id: 'ws' }] })
   client.setQueryData(queryKeys.projects('ws'), [
@@ -45,7 +45,12 @@ function setup(plan: ReroutePlan) {
     Promise.resolve(
       new URL(request.url).pathname.endsWith('/reroute')
         ? Response.json(plan)
-        : Response.json({ moved: request.url.includes('/general/') ? 3 : 1 }),
+        : refuse && request.url.includes(`/${refuse}/`)
+          ? Response.json(
+              { detail: 'Refused', code: 'memory.move_evidence', params: {} },
+              { status: 409 },
+            )
+          : Response.json({ moved: request.url.includes('/general/') ? 3 : 1 }),
     ),
   )
   vi.stubGlobal('fetch', fetch)
@@ -81,7 +86,7 @@ it('moves each group with the move of imports once confirmed', async () => {
   expect(
     screen.getByText('1 stays where it is: the rules now send it to another workspace.'),
   ).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Continue' }))
+  // The plan is the confirmation: one step.
   expect(screen.getByText(/^Move 4 items\?/)).toBeVisible()
   expect(fetch).toHaveBeenCalledTimes(1)
 
@@ -98,5 +103,24 @@ it('moves each group with the move of imports once confirmed', async () => {
     { item_ids: ['one', 'two', 'three'], level_rank: 15, target_project_id: 'infra' },
     { item_ids: ['four'], level_rank: 15, target_project_id: 'general' },
   ])
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+it('moves what it can and says what stays and why, without offering the same move again', async () => {
+  const { user, fetch } = setup(PLAN, 'infra')
+  await user.click(await screen.findByRole('button', { name: 'Re-route…' }))
+  await user.click(screen.getByRole('button', { name: /^Move$/ }))
+
+  expect(await screen.findByText('3 items moved. These stay where they are:')).toBeVisible()
+  expect(screen.getByText('1 item from Infrastructure to General, at Team only')).toBeVisible()
+  expect(screen.getByText(/must stay with their evidence/)).toBeVisible()
+  expect(screen.queryByText(/from General to Infrastructure/)).toBeNull()
+  expect(screen.queryByRole('button', { name: /^Move$/ })).toBeNull()
+  const posts = fetch.mock.calls.filter(([request]) => request.method === 'POST')
+  expect(posts).toHaveLength(2)
+  const [close] = screen
+    .getAllByRole('button', { name: 'Close' })
+    .filter((button) => button.textContent === 'Close')
+  await user.click(close!)
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })

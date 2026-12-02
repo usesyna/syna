@@ -932,13 +932,14 @@
     "elsewhere_other": "{{count}} restano dove sono: le regole ora li manderebbero in un altro spazio.",
     "kept_one": "{{count}} resta dov'è: quello che ora lo prende non può metterlo da nessuna parte, oppure tu non puoi spostarlo lì.",
     "kept_other": "{{count}} restano dove sono: quello che ora li prende non può metterli da nessuna parte, oppure tu non puoi spostarli lì.",
-    "continue": "Continua",
-    "confirmTitle": "Spostare questi elementi?",
     "confirmBody_one": "Spostare {{count}} elemento? Chi può leggerlo segue il nuovo progetto, il suo livello non scende mai e lo spostamento resta nel registro delle attività.",
     "confirmBody_other": "Spostare {{count}} elementi? Chi può leggerli segue il nuovo progetto, nessun livello scende e ogni spostamento resta nel registro delle attività.",
     "confirm": "Sposta",
     "done_one": "{{count}} elemento spostato",
-    "done_other": "{{count}} elementi spostati"
+    "done_other": "{{count}} elementi spostati",
+    "partial_zero": "Non si è spostato niente. Questi restano dove sono:",
+    "partial_one": "{{count}} elemento spostato. Questi restano dove sono:",
+    "partial_other": "{{count}} elementi spostati. Questi restano dove sono:"
   },
   "makeInstance": {
     "title": "Usala per tutto il server",

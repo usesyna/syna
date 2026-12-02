@@ -53,36 +53,54 @@ export function RerouteNote({ connection }: { connection: Connection }) {
   )
 }
 
-function RerouteDialog({ plan, onClose }: { plan: ReroutePlan; onClose: () => void }) {
+interface Refused {
+  group: RerouteGroup
+  reason: NonNullable<ReturnType<typeof moveErrorKey>>
+}
+
+function RerouteDialog({ plan: current, onClose }: { plan: ReroutePlan; onClose: () => void }) {
   const { t } = useTranslation('sources')
   const { t: tMemories } = useTranslation('memories')
   const { t: common } = useTranslation()
   const notify = useToast()
   const move = useMoveImportedItems()
-  const [confirming, setConfirming] = useState(false)
+  // The plan as it was confirmed: each move changes the next plan, not this dialog.
+  const [plan] = useState(current)
+  const [result, setResult] = useState<{ moved: number; refused: Refused[] } | null>(null)
   const count = moving(plan)
-  // One move per group, each with its own checks and audit entry; what moved stays moved.
+  // One move per group, each with its own checks and audit entry; what moved stays moved,
+  // and a group the move refuses stays where it is without stopping the others.
   const run = useMutation({
     mutationFn: async () => {
       let moved = 0
+      const refused: Refused[] = []
       for (const group of plan.groups) {
-        const done = await move.mutateAsync({
-          scope: {
-            projectId: group.source_project_id,
-            selection: { item_ids: group.item_ids, level_rank: group.level_rank },
-          },
-          targetId: group.target_project_id,
-        })
-        moved += done.moved
+        try {
+          const done = await move.mutateAsync({
+            scope: {
+              projectId: group.source_project_id,
+              selection: { item_ids: group.item_ids, level_rank: group.level_rank },
+            },
+            targetId: group.target_project_id,
+          })
+          moved += done.moved
+        } catch (error) {
+          const reason = moveErrorKey(error)
+          if (!reason) throw error
+          refused.push({ group, reason })
+        }
       }
-      return moved
+      return { moved, refused }
     },
-    onSuccess: (moved) => {
-      notify({ title: t('reroute.done', { count: moved }) })
+    onSuccess: (done) => {
+      if (done.refused.length) {
+        setResult(done)
+        return
+      }
+      notify({ title: t('reroute.done', { count: done.moved }) })
       onClose()
     },
   })
-  const code = moveErrorKey(run.error)
   return (
     <Dialog
       open
@@ -91,10 +109,21 @@ function RerouteDialog({ plan, onClose }: { plan: ReroutePlan; onClose: () => vo
       }}
     >
       <DialogContent className="w-120">
-        <DialogHeader title={confirming ? t('reroute.confirmTitle') : t('reroute.title')} />
+        <DialogHeader title={t('reroute.title')} />
         <DialogBody>
-          {confirming ? (
-            <DialogDescription>{t('reroute.confirmBody', { count })}</DialogDescription>
+          {result ? (
+            <>
+              <DialogDescription>{t('reroute.partial', { count: result.moved })}</DialogDescription>
+              <ul className="mt-3 border-t border-border">
+                {result.refused.map(({ group, reason }) => (
+                  <GroupRow
+                    key={`${group.source_project_id}:${group.target_project_id}:${group.level_rank}`}
+                    group={group}
+                    reason={tMemories(`move.errors.${reason}`)}
+                  />
+                ))}
+              </ul>
+            </>
           ) : (
             <>
               <DialogDescription>{t('reroute.lead')}</DialogDescription>
@@ -111,32 +140,33 @@ function RerouteDialog({ plan, onClose }: { plan: ReroutePlan; onClose: () => vo
                 {plan.elsewhere ? <p>{t('reroute.elsewhere', { count: plan.elsewhere })}</p> : null}
                 {plan.kept ? <p>{t('reroute.kept', { count: plan.kept })}</p> : null}
               </div>
+              <p className="mt-3 text-sm text-fg-muted">{t('reroute.confirmBody', { count })}</p>
             </>
           )}
-          {run.error ? (
-            <FormAlert>
-              {code ? tMemories(`move.errors.${code}`) : errorMessage(run.error)}
-            </FormAlert>
-          ) : null}
+          {run.error ? <FormAlert>{errorMessage(run.error)}</FormAlert> : null}
         </DialogBody>
         <DialogFooter>
-          <DialogClose asChild>
-            <Button disabled={run.isPending}>{common('ui.cancel')}</Button>
-          </DialogClose>
-          <Button
-            variant="primary"
-            loading={run.isPending}
-            onClick={() => (confirming ? run.mutate() : setConfirming(true))}
-          >
-            {confirming ? t('reroute.confirm') : t('reroute.continue')}
-          </Button>
+          {result ? (
+            <DialogClose asChild>
+              <Button variant="primary">{common('ui.close')}</Button>
+            </DialogClose>
+          ) : (
+            <>
+              <DialogClose asChild>
+                <Button disabled={run.isPending}>{common('ui.cancel')}</Button>
+              </DialogClose>
+              <Button variant="primary" loading={run.isPending} onClick={() => run.mutate()}>
+                {t('reroute.confirm')}
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
   )
 }
 
-function GroupRow({ group }: { group: RerouteGroup }) {
+function GroupRow({ group, reason }: { group: RerouteGroup; reason?: string }) {
   const { t } = useTranslation('sources')
   const { t: tCommon } = useTranslation()
   const projects = useProjects(group.workspace_id).data ?? []
@@ -155,6 +185,7 @@ function GroupRow({ group }: { group: RerouteGroup }) {
       {group.examples.length ? (
         <span className="truncate text-xs text-fg-subtle">{group.examples.join(', ')}</span>
       ) : null}
+      {reason ? <span className="text-xs text-danger-text">{reason}</span> : null}
     </li>
   )
 }

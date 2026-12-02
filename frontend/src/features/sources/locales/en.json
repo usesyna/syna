@@ -932,13 +932,14 @@
     "elsewhere_other": "{{count}} stay where they are: the rules now send them to another workspace.",
     "kept_one": "{{count}} stays where it is: nothing that takes it now can file it, or you cannot move it there.",
     "kept_other": "{{count}} stay where they are: nothing that takes them now can file them, or you cannot move them there.",
-    "continue": "Continue",
-    "confirmTitle": "Move these imports?",
     "confirmBody_one": "Move {{count}} item? Who can read it follows its new project, its level never goes down, and the move is recorded in the audit log.",
     "confirmBody_other": "Move {{count}} items? Who can read them follows their new project, no level goes down, and each move is recorded in the audit log.",
     "confirm": "Move",
     "done_one": "{{count}} item moved",
-    "done_other": "{{count}} items moved"
+    "done_other": "{{count}} items moved",
+    "partial_zero": "Nothing moved. These stay where they are:",
+    "partial_one": "{{count}} item moved. These stay where they are:",
+    "partial_other": "{{count}} items moved. These stay where they are:"
   },
   "makeInstance": {
     "title": "Use it for the whole instance",
