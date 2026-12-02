@@ -260,9 +260,10 @@ function Wizard({ workspace, connector, initialDraft, projects, levels, preferre
     initialValues(fields, initialDraft?.config ?? stored?.config ?? {}),
   )
   // Without Google sign-in on the server, a new connection starts on its own sign-in
-  // method: once the server says so, and never over a choice already saved.
+  // method, once the server says so: the account in Syna cannot work there, even when a
+  // setup left halfway kept it. A saved connection keeps what it holds.
   const instance = useInstance().data
-  const [signInChecked, setSignInChecked] = useState(Boolean(initialDraft || stored?.config))
+  const [signInChecked, setSignInChecked] = useState(Boolean(initialDraft))
   if (!signInChecked && instance) {
     setSignInChecked(true)
     const field = guideOf(connector.key)?.variantField
