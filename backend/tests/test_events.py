@@ -385,6 +385,28 @@ async def test_actions_through_a_token_record_the_token(api: Api, world: World) 
     assert own["actor"]["token_id"] is None
     assert own["actor"]["token_name"] is None
 
+    # An account-wide token is the personal label of its owner: not told to the workspace.
+    wide, _ = await api.token(world.admin, name="Admin laptop")
+    assert (
+        await wide.post(
+            f"/workspaces/{world.acme}/levels",
+            json={"name": "Vault", "rank": 50, "color": "#000000"},
+        )
+    ).status_code == 201
+    [vault] = [
+        event
+        for event in await api.audit(world.owner, world.acme, action="level.create")
+        if event["metadata"].get("name") == "Vault"
+    ]
+    assert vault["actor"]["token_id"] is not None
+    assert vault["actor"]["token_name"] is None
+    [mine] = [
+        event
+        for event in await api.audit(world.admin, world.acme, action="level.create")
+        if event["metadata"].get("name") == "Vault"
+    ]
+    assert mine["actor"]["token_name"] == "Admin laptop"
+
 
 # --- Reading the log --------------------------------------------------------
 

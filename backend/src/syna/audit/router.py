@@ -164,10 +164,20 @@ async def _event_page(
     workspace_id: uuid.UUID | None = None,
 ) -> AuditPage:
     order = tuple_(AuditEvent.created_at, AuditEvent.id)
+    # A token's name is told where it was made for (an account-wide one in the instance
+    # log), and to its owner: in a workspace it is the personal label of an account.
+    named = or_(
+        PersonalAccessToken.workspace_id == AuditEvent.workspace_id,
+        and_(PersonalAccessToken.workspace_id.is_(None), AuditEvent.workspace_id.is_(None)),
+        *([PersonalAccessToken.user_id == reader.user_id] if reader is not None else []),
+    )
     stmt = (
         select(AuditEvent, User.name, User.email, PersonalAccessToken.name)
         .outerjoin(User, User.id == AuditEvent.actor_user_id)
-        .outerjoin(PersonalAccessToken, PersonalAccessToken.id == AuditEvent.actor_token_id)
+        .outerjoin(
+            PersonalAccessToken,
+            and_(PersonalAccessToken.id == AuditEvent.actor_token_id, named),
+        )
     )
     stmt = stmt.where(in_log)
     if filters.action is not None:
