@@ -318,7 +318,7 @@ function Queue({
             />
           </header>
           <div
-            className="mt-3 flex gap-3 overflow-x-auto border-b border-border"
+            className="mt-3 flex flex-wrap gap-x-3 border-b border-border"
             role="group"
             aria-label={t('filter')}
           >
