@@ -22,6 +22,7 @@ import { Kbd } from '@/components/ui/Kbd'
 import '@/features/pages/editor/editor.css'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { editorTheme } from '@/features/pages/editor/theme'
+import { EditorColorScheme } from '@/features/pages/editor/EditorColorScheme'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/cn'
 import type { Attachment, Conversation } from '../api'
@@ -568,42 +569,44 @@ function ComposerEditor({
         />
       ) : null}
       <div className="max-h-[40dvh] overflow-y-auto px-3 pt-3">
-        <BlockNoteView
-          editor={editor}
-          editable={!locked}
-          theme={editorTheme}
-          className="syna-editor syna-composer-editor"
-          slashMenu={false}
-          sideMenu={false}
-          formattingToolbar={false}
-          filePanel={false}
-          tableHandles={false}
-          emojiPicker={false}
-          onChange={onChange}
-        >
-          <FormattingToolbarController
-            formattingToolbar={() => (
-              <FormattingToolbar>
-                <BasicTextStyleButton basicTextStyle="bold" key="bold" />
-                <BasicTextStyleButton basicTextStyle="italic" key="italic" />
-                <BasicTextStyleButton basicTextStyle="strike" key="strike" />
-                <BasicTextStyleButton basicTextStyle="code" key="code" />
-                <CreateLinkButton key="link" />
-              </FormattingToolbar>
-            )}
-          />
-          <ComposerMenus
+        <EditorColorScheme>
+          <BlockNoteView
             editor={editor}
-            people={people}
-            conversation={conversation}
-            channels={channels}
-            commands={editing ? [] : slash.commands}
-            assistant={askable}
-            onCount={(count) => {
-              menuCount.current = count
-            }}
-          />
-        </BlockNoteView>
+            editable={!locked}
+            theme={editorTheme}
+            className="syna-editor syna-composer-editor"
+            slashMenu={false}
+            sideMenu={false}
+            formattingToolbar={false}
+            filePanel={false}
+            tableHandles={false}
+            emojiPicker={false}
+            onChange={onChange}
+          >
+            <FormattingToolbarController
+              formattingToolbar={() => (
+                <FormattingToolbar>
+                  <BasicTextStyleButton basicTextStyle="bold" key="bold" />
+                  <BasicTextStyleButton basicTextStyle="italic" key="italic" />
+                  <BasicTextStyleButton basicTextStyle="strike" key="strike" />
+                  <BasicTextStyleButton basicTextStyle="code" key="code" />
+                  <CreateLinkButton key="link" />
+                </FormattingToolbar>
+              )}
+            />
+            <ComposerMenus
+              editor={editor}
+              people={people}
+              conversation={conversation}
+              channels={channels}
+              commands={editing ? [] : slash.commands}
+              assistant={askable}
+              onCount={(count) => {
+                menuCount.current = count
+              }}
+            />
+          </BlockNoteView>
+        </EditorColorScheme>
       </div>
       <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
         {editing ? null : (
