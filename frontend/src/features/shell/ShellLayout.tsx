@@ -329,8 +329,10 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
   const captureShell = useCaptureShell()
   const inboxCounts = useInboxCounts()
   const scopedCounts = inboxCounts.filter((row) => !solo || row.workspace_id === workspace?.id)
-  // Open contradictions are in the inbox too, counted apart from its entries.
-  const pairCount = useContradictionCount(solo ? workspace?.id : undefined).data ?? 0
+  // Open contradictions are in the inbox too, counted apart from its entries: for members,
+  // a guest does not review facts.
+  const pairCount =
+    useContradictionCount(solo && workspace?.role !== 'guest' ? workspace?.id : undefined).data ?? 0
   const inboxCount = scopedCounts.reduce((sum, row) => sum + row.count, 0) + pairCount
   const notifications = useNotificationCounts()
   // A personal preference: the column the sidebar takes can be given back to the page.
