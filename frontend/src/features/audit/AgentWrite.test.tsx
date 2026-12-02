@@ -13,7 +13,7 @@ const write: AuditEvent = {
   workspace_id: 'w1',
   action: 'mcp.write',
   outcome: 'success',
-  actor: { user_id: 'u1', name: 'Ada', email: null, token_id: 'token-1' },
+  actor: { user_id: 'u1', name: 'Ada', email: null, token_id: 'token-1', token_name: null },
   target_type: 'page',
   target_id: 'page-1',
   metadata: { tool: 'create_page', client_name: 'Cursor' },

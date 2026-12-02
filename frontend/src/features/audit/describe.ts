@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next'
 import type { Schemas } from '@/api/client'
+import type { Writer } from './groupWrites'
 import labels from './locales/en.json'
 
 export type AuditEvent = Schemas['AuditEventOut']
@@ -47,14 +48,22 @@ export function actorName(event: AuditEvent, t: TFunction<'audit'>): string {
   return event.actor.name ?? event.actor.email ?? t('actor.deleted')
 }
 
-export function auditWriter(event: AuditEvent) {
-  if (event.action !== 'mcp.write') return null
+export function auditWriter(event: AuditEvent): Writer | null {
+  if (event.action !== 'mcp.write') {
+    // What a token's write did along the way (a version, the memory of a page), and what
+    // Syna did meanwhile, go inside the burst of writes they belong to.
+    if (!event.actor) return { joins: true }
+    return event.actor.token_id
+      ? { joins: true, tokenId: event.actor.token_id, userId: event.actor.user_id }
+      : null
+  }
   return {
     tokenId:
       event.actor?.token_id ??
       (typeof event.metadata.token_id === 'string' ? event.metadata.token_id : null),
     userId: event.actor?.user_id,
     name: typeof event.metadata.client_name === 'string' ? event.metadata.client_name : null,
+    label: event.actor?.token_name,
   }
 }
 

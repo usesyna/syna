@@ -46,3 +46,45 @@ it('uses a name only without a token and leaves unknown writers separate', () =>
   ])
   expect(groupWrites([], () => null)).toEqual([])
 })
+
+it('keeps what a write did along the way inside its burst, and Syna only between writes', () => {
+  const write = { tokenId: 'one', name: 'Import', userId: 'ada' }
+  const own = { joins: true, tokenId: 'one', userId: 'ada' }
+  const other = { joins: true, tokenId: 'two', userId: 'ada' }
+  const syna = { joins: true }
+  const writers: (Writer | null)[] = [
+    syna,
+    write,
+    own,
+    syna,
+    write,
+    own,
+    syna,
+    null,
+    write,
+    other,
+    write,
+    own,
+  ]
+  const events = writers.map((writer, id) => ({ writer, id }))
+  const groups = groupWrites(events, (event) => event.writer)
+  expect(groups.map((group) => group.items.map((event) => event.id))).toEqual([
+    [0],
+    [1, 2, 3, 4, 5],
+    [6],
+    [7],
+    [8],
+    [9],
+    [10, 11],
+  ])
+  expect(groups.map((group) => group.writes.map((event) => event.id))).toEqual([
+    [],
+    [1, 4],
+    [],
+    [],
+    [8],
+    [],
+    [10],
+  ])
+  expect(groups.flatMap((group) => group.items)).toEqual(events)
+})

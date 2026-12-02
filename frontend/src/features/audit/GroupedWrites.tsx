@@ -28,7 +28,7 @@ export function GroupedWrites<T extends { id: string }>({
   // Held here, by write: a refresh that adds a write to an open burst keeps it open.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const groups = groupWrites(items, writerOf)
-  const bursts = groups.filter((group) => group.items.length > 1 && group.writer)
+  const bursts = groups.filter((group) => group.writes.length > 1 && group.writer)
   // A burst keeps its key while any of its writes stays listed, whichever end it gains or
   // loses writes at: it is not mounted again, and keeps the focus inside it.
   const [keys, setKeys] = useState<ReadonlyMap<string, string>>(new Map())
@@ -41,17 +41,18 @@ export function GroupedWrites<T extends { id: string }>({
     for (const id of ids) keyed.set(id, key)
   }
   if ([...keyed].some(([id, key]) => keys.get(id) !== key)) setKeys(keyed)
-  return groups.map((group) => {
-    const first = group.items[0]
-    if (group.items.length === 1 || !group.writer) return children(first)
+  return groups.flatMap((group): ReactNode[] => {
+    if (group.writes.length < 2 || !group.writer) return group.items.map(children)
     const agent =
-      group.writer.name || t(group.writer.assistant ? 'groups.assistant' : 'mcp.unknownClient')
+      group.writer.label ||
+      group.writer.name ||
+      t(group.writer.assistant ? 'groups.assistant' : 'mcp.unknownClient')
     const ids = group.items.map(eventKey)
     const open = ids.some((id) => expanded.has(id))
-    return (
+    return [
       <WriteDisclosure
         key={keyed.get(ids[0]!)}
-        label={t(`groups.${summary(group.items)}`, { agent, count: group.items.length })}
+        label={t(`groups.${summary(group.writes)}`, { agent, count: group.writes.length })}
         expanded={open}
         onToggle={() =>
           setExpanded((current) => {
@@ -65,8 +66,8 @@ export function GroupedWrites<T extends { id: string }>({
         }
       >
         {group.items.map(children)}
-      </WriteDisclosure>
-    )
+      </WriteDisclosure>,
+    ]
   })
 }
 

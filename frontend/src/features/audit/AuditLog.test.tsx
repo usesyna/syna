@@ -12,7 +12,7 @@ function write(id: string, tool: string, type = 'page'): AuditEvent {
   return {
     id,
     action: 'mcp.write',
-    actor: { user_id: 'ada', name: 'Ada', email: null, token_id: 'one' },
+    actor: { user_id: 'ada', name: 'Ada', email: null, token_id: 'one', token_name: null },
     occurred_at: '2026-11-17T10:00:00Z',
     outcome: 'success',
     workspace_id: null,
@@ -43,7 +43,17 @@ it.each<AuditScope>([{ kind: 'workspace', workspaceId: 'w1' }, { kind: 'instance
               items: [
                 write('first', 'create_page'),
                 write('second', 'update_page'),
-                { ...write('manual', ''), action: 'auth.sign_out' },
+                {
+                  ...write('manual', ''),
+                  action: 'auth.sign_out',
+                  actor: {
+                    user_id: 'ada',
+                    name: 'Ada',
+                    email: null,
+                    token_id: null,
+                    token_name: null,
+                  },
+                },
                 write('third', 'create_page'),
                 write('fourth', 'update_database', 'database'),
               ],
@@ -86,3 +96,51 @@ it.each<AuditScope>([{ kind: 'workspace', workspaceId: 'w1' }, { kind: 'instance
     expect(cursors).toEqual([null, 'older-events'])
   },
 )
+
+it('keeps what the writes did along the way inside their burst, named after the token', async () => {
+  await i18n.changeLanguage('it')
+  const named = (event: AuditEvent): AuditEvent => ({
+    ...event,
+    actor: { ...event.actor!, token_name: 'Importatore' },
+  })
+  vi.stubGlobal('fetch', async () =>
+    Response.json({
+      items: [
+        named(write('first', 'update_page')),
+        {
+          ...named(write('version', '')),
+          action: 'page_revision.create',
+          target_type: 'page_revision',
+          metadata: { kind: 'manual' },
+        },
+        {
+          ...write('mirror', ''),
+          action: 'memory_item.update',
+          actor: null,
+          target_type: 'memory_item',
+          metadata: {},
+        },
+        named(write('second', 'update_page')),
+      ],
+      next_cursor: null,
+    }),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(queryKeys.me, { user: { name: 'Ada' }, workspaces: [] })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <AuditLog
+          scope={{ kind: 'workspace', workspaceId: 'w1' }}
+          actions={[]}
+          people={[]}
+          context={{ levelName: String, projectName: () => undefined }}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  const burst = await screen.findByRole('button', { name: /^Importatore .* 2 pagine$/ })
+  fireEvent.click(burst)
+  expect(within(burst.closest('li')!).getAllByRole('listitem')).toHaveLength(4)
+  await i18n.changeLanguage('en')
+})
