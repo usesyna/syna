@@ -36,7 +36,7 @@
   "destination": "Se lo approvi, il fatto sarà disponibile in {{place}}, livello {{level}}, e Chiedi potrà usarlo nelle risposte.",
   "approval": {
     "heading": "Bozza da approvare",
-    "lead": "Preparata dalla regola “{{rule}}”. Non viene pubblicata finché non la approvi.",
+    "lead": "Preparata dalla regola «{{rule}}». Non viene pubblicata finché non la approvi.",
     "draft": "La bozza",
     "withheld": "Non puoi più leggere tutto ciò da cui è stata preparata, quindi non viene mostrata. Rifiutala o lasciala scadere.",
     "destination": "Destinazione",

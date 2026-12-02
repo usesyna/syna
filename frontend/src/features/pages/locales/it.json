@@ -530,7 +530,7 @@
     "action": "Duplica",
     "withSubpages": "Duplica con le sottopagine",
     "withRows": "Duplica con le righe",
-    "done": "“{{title}}” creata",
+    "done": "«{{title}}» creata",
     "open": "Apri",
     "failed": "Non è stato possibile duplicare la pagina",
     "skipped_one": "1 elemento non è stato copiato: le lavagne, e i database collegati ad altri database, non vengono copiati.",
