@@ -22,6 +22,7 @@ import type { Draft, Problem } from './draft'
 import { behaviourChanged, checkDraft, draftBody, problemOf } from './draft'
 import { ItemPicker } from './pickers'
 import type { PickedItem } from './pickers'
+import { runError } from './runErrors'
 
 /**
  * "Try it": what the rule would write on one item (or on its page), without
@@ -173,7 +174,7 @@ export function TestPanel({
               role="alert"
               className="rounded-md bg-danger-soft px-3 py-2.5 text-sm text-danger-text"
             >
-              {problemOf(test.error).detail ?? errorMessage(test.error)}
+              {runError(problemOf(test.error).detail ?? errorMessage(test.error), t)}
             </p>
           )
         ) : test.data ? (

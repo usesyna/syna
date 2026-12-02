@@ -37,6 +37,7 @@ import { automationPaths } from './paths'
 import { describeRule, ruleName } from './sentence'
 import { formatRun } from './schedule'
 import { useSentenceContext } from './useSentence'
+import { runError } from './runErrors'
 
 const PAGE = 25
 type Outcome = 'all' | 'succeeded' | 'skipped' | 'failed'
@@ -502,7 +503,7 @@ function RunRow({ run, now, delivers }: { run: Run; now: number; delivers: boole
         ) : null}
         {run.error ? (
           <p className="rounded-sm bg-danger-soft px-2 py-1.5 text-xs text-danger-text">
-            {run.error}
+            {runError(run.error, t)}
           </p>
         ) : null}
       </div>

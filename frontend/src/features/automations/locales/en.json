@@ -362,7 +362,8 @@
     "modelCalls_other": "{{count}} model calls",
     "unchanged": "Unchanged",
     "modelUsage": "Model usage",
-    "tokenUsage": "{{input}} input tokens · {{output}} output tokens"
+    "tokenUsage": "{{input}} input tokens · {{output}} output tokens",
+    "sourcesChanged": "What this rule read may not be shown where it writes: a source is above the level of the destination, or changed while the rule ran. Nothing was written."
   },
   "skipped": {
     "confidentiality_one": "{{count}} item is above what may be sent to a model provider",

@@ -362,7 +362,8 @@
     "modelCalls_other": "{{count}} chiamate al modello",
     "unchanged": "Invariata",
     "modelUsage": "Uso del modello",
-    "tokenUsage": "{{input}} token in ingresso · {{output}} token in uscita"
+    "tokenUsage": "{{input}} token in ingresso · {{output}} token in uscita",
+    "sourcesChanged": "Quello che la regola ha letto non può essere mostrato dove scrive: una fonte è sopra il livello della destinazione, oppure è cambiata mentre la regola girava. Non è stato scritto nulla."
   },
   "skipped": {
     "confidentiality_one": "{{count}} elemento è sopra il livello che si può inviare a un fornitore di modelli",
