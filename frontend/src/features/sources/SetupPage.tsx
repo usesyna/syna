@@ -256,16 +256,25 @@ function Wizard({ workspace, connector, initialDraft, projects, levels, preferre
       ? { ...saved, target: { ...fresh.target, private: saved.target.private } }
       : saved
   })
-  const googleSignIn = hasInstanceCapability(useInstance().data, 'google_sign_in')
-  const [config, setConfig] = useState<FormValues>(() => {
-    const values = initialValues(fields, initialDraft?.config ?? stored?.config ?? {})
-    // Without Google sign-in on the server, a new connection starts on its own sign-in method.
-    const guide = guideOf(connector.key)
-    if (initialDraft || stored?.config || googleSignIn || !guide?.variantField) return values
-    if (values[guide.variantField] !== 'account') return values
-    const other = guide.variants.find((variant) => variant !== 'account')
-    return other ? { ...values, [guide.variantField]: other } : values
-  })
+  const [config, setConfig] = useState<FormValues>(() =>
+    initialValues(fields, initialDraft?.config ?? stored?.config ?? {}),
+  )
+  // Without Google sign-in on the server, a new connection starts on its own sign-in
+  // method: once the server says so, and never over a choice already saved.
+  const instance = useInstance().data
+  const [signInChecked, setSignInChecked] = useState(Boolean(initialDraft || stored?.config))
+  if (!signInChecked && instance) {
+    setSignInChecked(true)
+    const field = guideOf(connector.key)?.variantField
+    const other = guideOf(connector.key)?.variants.find((variant) => variant !== 'account')
+    if (
+      field &&
+      other &&
+      !hasInstanceCapability(instance, 'google_sign_in') &&
+      config[field] === 'account'
+    )
+      setConfig({ ...config, [field]: other })
+  }
   const [step, setStep] = useState<StepId>(() => {
     const saved = stored?.step
     if (initialDraft)
