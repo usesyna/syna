@@ -1,5 +1,6 @@
 import { ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isApiError } from '@/api/client'
 import type { ApiError } from '@/api/client'
@@ -98,11 +99,14 @@ function Shell({
   )
 }
 
-function Notice({ title, body }: { title: string; body: string }) {
+function Notice({ title, body, icon }: { title: string; body: string; icon?: ReactNode }) {
   return (
-    <div className="rounded-md border border-border bg-subtle p-3 text-sm leading-snug">
-      <b className="block font-semibold text-fg">{title}</b>
-      <span>{body}</span>
+    <div className="flex items-start gap-2 rounded-md border border-border bg-subtle p-3 text-sm leading-snug">
+      {icon}
+      <div className="min-w-0 flex-1">
+        <b className="block font-semibold text-fg">{title}</b>
+        <span>{body}</span>
+      </div>
     </div>
   )
 }
@@ -195,12 +199,11 @@ function DetachDialog({
           </p>
         ) : null}
         <DialogDescription className="m-0 text-fg">{t('detach.body')}</DialogDescription>
-        <div className="flex items-start gap-2">
-          <ShieldCheck aria-hidden className="mt-3 size-4 shrink-0 text-secondary-text" />
-          <div className="flex-1">
-            <Notice title={t('detach.verified')} body={t('detach.verifiedBody')} />
-          </div>
-        </div>
+        <Notice
+          icon={<ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-secondary-text" />}
+          title={t('detach.verified')}
+          body={t('detach.verifiedBody')}
+        />
       </Shell>
     )
   }
