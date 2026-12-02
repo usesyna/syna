@@ -36,7 +36,7 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
-from syna.auth.models import User
+from syna.auth.models import PersonalAccessToken, User
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
@@ -71,6 +71,9 @@ class AuditActor(BaseModel):
     name: str | None = Field(description="Null when the account no longer exists.")
     email: str | None
     token_id: uuid.UUID | None = Field(description="Set when a personal access token was used.")
+    token_name: str | None = Field(
+        default=None, description="The name of that token, while it still exists."
+    )
 
 
 class AuditEventOut(BaseModel):
@@ -161,8 +164,10 @@ async def _event_page(
     workspace_id: uuid.UUID | None = None,
 ) -> AuditPage:
     order = tuple_(AuditEvent.created_at, AuditEvent.id)
-    stmt = select(AuditEvent, User.name, User.email).outerjoin(
-        User, User.id == AuditEvent.actor_user_id
+    stmt = (
+        select(AuditEvent, User.name, User.email, PersonalAccessToken.name)
+        .outerjoin(User, User.id == AuditEvent.actor_user_id)
+        .outerjoin(PersonalAccessToken, PersonalAccessToken.id == AuditEvent.actor_token_id)
     )
     stmt = stmt.where(in_log)
     if filters.action is not None:
@@ -189,7 +194,7 @@ async def _event_page(
     if (
         reader is not None
         and workspace_id is not None
-        and any(event.target_type == "project" for event, _, _ in page)
+        and any(event.target_type == "project" for event, *_ in page)
     ):
         scope = access_scope(reader, workspace_id=workspace_id).subquery()
         visible_projects = set(await session.scalars(select(cast(scope.c.project_id, String))))
@@ -201,7 +206,11 @@ async def _event_page(
             action=event.action,
             outcome=event.outcome,
             actor=AuditActor(
-                user_id=event.actor_user_id, name=name, email=email, token_id=event.actor_token_id
+                user_id=event.actor_user_id,
+                name=name,
+                email=email,
+                token_id=event.actor_token_id,
+                token_name=token_name if event.actor_token_id else None,
             )
             if event.actor_user_id
             else None,
@@ -220,7 +229,7 @@ async def _event_page(
             ),
             ip=event.ip,
         )
-        for event, name, email in page
+        for event, name, email, token_name in page
     ]
     has_more = len(rows) > filters.limit
     return AuditPage(items=items, next_cursor=_cursor(page[-1][0]) if has_more else None)

@@ -175,6 +175,7 @@ async def test_account_events_are_recorded_at_instance_level(
         "name": "Olivia Owner",
         "email": owner.email,
         "token_id": None,
+        "token_name": None,
     }
     assert setup["ip"] == "127.0.0.1"
     assert all(event["workspace_id"] is None for event in log)
@@ -378,6 +379,11 @@ async def test_actions_through_a_token_record_the_token(api: Api, world: World) 
     [event] = await api.audit(world.owner, world.acme, action="level.create")
     assert event["actor"]["user_id"] == str(world.admin.id)
     assert event["actor"]["token_id"] == token["id"]
+    assert event["actor"]["token_name"] == token["name"]
+
+    [own] = await api.audit(world.owner, world.acme, action="workspace.create")
+    assert own["actor"]["token_id"] is None
+    assert own["actor"]["token_name"] is None
 
 
 # --- Reading the log --------------------------------------------------------
