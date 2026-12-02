@@ -304,7 +304,8 @@
     "blockUnavailable": "This block is unavailable for restore.",
     "agentLabel": "Written by an agent through MCP ({{name}})",
     "agentLabelNameless": "Written by an agent through MCP",
-    "assistantLabel": "Written by Ask Syna, as confirmed by the person"
+    "assistantLabel": "Written by Ask Syna, as confirmed by the person",
+    "claudeCodeLabel": "Claude Code session note"
   },
   "trash": {
     "title": "Trash",

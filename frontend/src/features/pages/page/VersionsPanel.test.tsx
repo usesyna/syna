@@ -72,6 +72,22 @@ describe('who a version is attributed to', () => {
     expect(
       screen.getByText('Scritta da Chiedi a Syna, con la conferma della persona'),
     ).toBeInTheDocument()
+    cleanup()
+    row({ agent: 'mcp', label: 'Claude Code session note' })
+    expect(screen.getByText('Nota di sessione di Claude Code')).toBeInTheDocument()
+    cleanup()
+    // Cut at 120 characters by the server: the client recorded with it gives the name.
+    const long = 'A'.repeat(100)
+    row({
+      agent: 'mcp',
+      agent_client: long,
+      label: `Written by an agent through MCP (${long})`.slice(0, 120),
+    })
+    expect(screen.getByText(`Scritta da un agente tramite MCP (${long})`)).toBeInTheDocument()
+    cleanup()
+    // A name a person gave stays as it is.
+    row({ agent: null, label: 'Written by Ask Syna, as confirmed by the person' })
+    expect(screen.getByText('Written by Ask Syna, as confirmed by the person')).toBeInTheDocument()
     await i18n.changeLanguage('en')
   })
 })
