@@ -46,6 +46,7 @@ import { hasCapability, sourceKeys, useConnections } from '@/features/sources/ap
 import { cn } from '@/lib/cn'
 import type { Action, ActionType, Conditions, Trigger, TriggerType } from './api'
 import { ADMIN_ACTIONS, EVENT_ONLY_ACTIONS, isItemAction } from './api'
+import { choicesOf } from './choices'
 import type { Draft } from './draft'
 import { EDITABLE_ACTIONS, defaultAction, defaultTrigger } from './draft'
 import { ChannelPicker, PagePicker, usePostableChannels } from './pickers'
@@ -1150,9 +1151,7 @@ function DigestApproval({
   const { t } = useTranslation('automations')
   const me = useMe().data
   const members = useMembers(workspace.id, workspace.kind !== 'personal').data
-  const people =
-    members?.map((member) => ({ value: member.user_id, label: member.name })) ??
-    (me ? [{ value: me.user.id, label: me.user.name }] : [])
+  const people = choicesOf(members, me)
   const approval = action.approval
   const hours = approval
     ? [...new Set([...VALIDITY_HOURS, approval.valid_hours])].sort((a, b) => a - b)
@@ -1222,12 +1221,7 @@ function NotifySettings({ draft, onChange, workspace }: PartEditorProps) {
   const members = useMembers(workspace.id, workspace.kind !== 'personal').data
   const [filter, setFilter] = useState('')
   const action = draft.action as Extract<Action, { type: 'notify' }>
-  const people =
-    members?.map((member) => ({
-      value: member.user_id,
-      label: member.name,
-      email: member.email,
-    })) ?? (me ? [{ value: me.user.id, label: me.user.name, email: me.user.email }] : [])
+  const people = choicesOf(members, me)
   const shown = people.filter((person) =>
     `${person.label} ${person.email}`
       .toLocaleLowerCase()
