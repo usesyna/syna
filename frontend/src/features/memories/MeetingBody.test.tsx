@@ -150,6 +150,24 @@ it('shows the issue a proposal became, and offers nothing for it', async () => {
   const link = await screen.findByRole('link', { name: 'SYN-142' })
   await waitFor(() => expect(link).toHaveAttribute('href', '/w/acme/p/team/pages/row'))
   expect(screen.queryByRole('button', { name: 'Create issue' })).not.toBeInTheDocument()
+  // Taken care of: ticked, as the mockup shows it.
+  expect(screen.getByRole('img', { name: 'Issue created' })).toBeInTheDocument()
+})
+
+it('names a row without a key by its title, cut to fit the row', async () => {
+  await i18n.changeLanguage('en')
+  const title = 'Send the rollout plan to Harbourline before the pilot starts next week'
+  show([
+    {
+      ...proposal,
+      created: true,
+      row: { id: 'row', database_id: 'tracker', project_id: 'project', title, key: null },
+    },
+  ])
+  const link = await screen.findByRole('link', { name: title })
+  expect(link).not.toHaveClass('font-mono')
+  expect(link).not.toHaveClass('shrink-0')
+  expect(within(link).getByText(title)).toHaveClass('truncate')
 })
 
 it('offers no way to create without a tracker the person can edit', async () => {

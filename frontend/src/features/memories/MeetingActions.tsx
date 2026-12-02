@@ -60,6 +60,8 @@ export function MeetingActions({
       <ul className="mt-2 border-t border-border">
         {proposals.items.map((item) => {
           const project = projects?.find((entry) => entry.id === item.row?.project_id)
+          // An action with its row in a tracker is taken care of, as if it were ticked.
+          const done = item.done || item.row != null || item.created
           return (
             <li
               key={item.id}
@@ -67,22 +69,21 @@ export function MeetingActions({
             >
               <span
                 role="img"
-                aria-label={item.done ? t('actions.done') : t('actions.open')}
+                aria-label={t(
+                  item.done ? 'actions.done' : done ? 'actions.created' : 'actions.open',
+                )}
                 className={cn(
                   'grid size-4 shrink-0 place-items-center rounded-xs border',
-                  item.done
+                  done
                     ? 'border-secondary bg-secondary text-on-secondary'
                     : 'border-border-control',
                 )}
               >
-                {item.done ? <Check aria-hidden className="size-3 stroke-[2.4]" /> : null}
+                {done ? <Check aria-hidden className="size-3 stroke-[2.4]" /> : null}
               </span>
               <span className="min-w-0 flex-1">
                 <span
-                  className={cn(
-                    'block font-medium break-words text-fg',
-                    item.done && 'text-fg-muted',
-                  )}
+                  className={cn('block font-medium break-words text-fg', done && 'text-fg-muted')}
                 >
                   {item.text}
                 </span>
@@ -99,14 +100,17 @@ export function MeetingActions({
                 <Link
                   to={pagePaths.page(workspace.slug, project?.slug ?? '-', item.row.id)}
                   title={item.row.title}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xs font-mono text-xs font-semibold text-secondary-text hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+                  className={cn(
+                    'inline-flex max-w-2/5 min-w-0 items-center gap-1.5 rounded-xs text-xs font-semibold text-secondary-text hover:underline focus-visible:shadow-focus focus-visible:outline-none',
+                    item.row.key && 'shrink-0 font-mono',
+                  )}
                 >
-                  <Link2 aria-hidden className={iconSm} />
-                  {item.row.key ?? item.row.title}
+                  <Link2 aria-hidden className={cn(iconSm, 'shrink-0')} />
+                  <span className="truncate">{item.row.key ?? item.row.title}</span>
                 </Link>
               ) : item.created ? (
                 <span className="shrink-0 text-xs text-fg-subtle">{t('actions.created')}</span>
-              ) : canCreate && !item.done ? (
+              ) : canCreate && !done ? (
                 <Button size="sm" className="shrink-0" onClick={() => setCreating(item)}>
                   <Plus aria-hidden />
                   {t('actions.create')}
