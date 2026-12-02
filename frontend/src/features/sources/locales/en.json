@@ -281,7 +281,9 @@
     "starttls": "STARTTLS",
     "none": "No encryption",
     "refuse": "Refuse it",
-    "hold": "Hold it for review"
+    "hold": "Hold it for review",
+    "connection_level": "At the level of the connection",
+    "restricted": "Restricted"
   },
   "choose": {
     "title": "Choose what to import",

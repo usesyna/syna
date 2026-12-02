@@ -281,7 +281,9 @@
     "starttls": "STARTTLS",
     "none": "Nessuna cifratura",
     "refuse": "Rifiutala",
-    "hold": "Tienila da rivedere"
+    "hold": "Tienila da rivedere",
+    "connection_level": "Al livello della connessione",
+    "restricted": "Riservata"
   },
   "choose": {
     "title": "Scegli cosa importare",

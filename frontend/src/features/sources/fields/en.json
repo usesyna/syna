@@ -98,6 +98,10 @@
       "url": {
         "title": "Repository address (HTTPS or SSH)",
         "help": "Use https://host/owner/repo.git, ssh://git@host/owner/repo.git or git@host:owner/repo.git. Keep HTTPS credentials in the connection secrets. SSH needs a deploy key secret and trusts the server host key on first use."
+      },
+      "visibility": {
+        "title": "Visibility",
+        "help": "At the level of the connection, the files are stored at its level. Choose Restricted for a repository only a few people may read: its files are then stored at the highest confidentiality level of the workspace."
       }
     },
     "secrets": {
