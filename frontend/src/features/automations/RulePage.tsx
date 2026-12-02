@@ -124,17 +124,23 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
           <Link to={automationPaths.home(workspace.slug)} className="hover:text-fg hover:underline">
             {t('title')}
           </Link>
-          <span aria-hidden> / </span>
           {project ? (
-            // Back to the project's own Automations tab.
-            <Link
-              to={paths.projectTab(workspace.slug, project.slug, 'automations')}
-              className="hover:text-fg hover:underline"
-            >
-              {project.name}
-            </Link>
-          ) : (
-            <span>{t('scope.workspace')}</span>
+            <>
+              <span aria-hidden> / </span>
+              {/* Back to the project's own Automations tab. */}
+              <Link
+                to={paths.projectTab(workspace.slug, project.slug, 'automations')}
+                className="hover:text-fg hover:underline"
+              >
+                {project.name}
+              </Link>
+            </>
+          ) : rule.project_id ? null : (
+            // A rule of one project never says every project, even before its project loads.
+            <>
+              <span aria-hidden> / </span>
+              <span>{t('scope.workspace')}</span>
+            </>
           )}
         </>
       }
