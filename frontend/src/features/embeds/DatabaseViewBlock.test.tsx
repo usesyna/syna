@@ -286,25 +286,14 @@ it.each(['Andrea Rossi', 'Rossi, Andrea'])(
   },
 )
 
-it('labels the embed with the view name and the full-page link with the database title', () => {
-  setup(true, 'list', false)
-  expect(screen.getByRole('region', { name: 'Items' })).toBeVisible()
-  expect(screen.getByRole('link', { name: 'Items' })).toBeVisible()
-  expect(screen.getByRole('link', { name: 'Open Database as a full page' })).toBeVisible()
-})
-
-it('renames the active view from the embed heading', async () => {
+it('heads a view of the database with its title, and names the view in its tab', async () => {
   setup(true, 'list', false, false, { role: 'editor', canEditPage: true })
-  patch.mockResolvedValue({ data: { id: 'view', name: 'Backlog' }, response: { ok: true } })
-  const heading = screen.getByRole('textbox', { name: 'View name' })
-  expect(heading).toHaveValue('Items')
-  const user = userEvent.setup()
-  await user.clear(heading)
-  await user.type(heading, 'Backlog{Enter}')
-  expect(patch).toHaveBeenCalledExactlyOnceWith('/api/v1/database-views/{view_id}', {
-    params: { path: { view_id: 'view' } },
-    body: { name: 'Backlog' },
-  })
+  expect(screen.getByRole('region', { name: 'Database' })).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Database' })).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Open Database as a full page' })).toBeVisible()
+  expect(screen.getByRole('tab', { name: 'Items' })).toBeVisible()
+  // A view of the database is renamed from its tab, as on the database's page.
+  expect(screen.queryByRole('textbox', { name: 'View name' })).toBeNull()
 })
 
 it('keeps the changes of an editor of the database who only reads the page to themselves', async () => {

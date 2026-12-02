@@ -628,13 +628,15 @@ export function EmbeddedView({
       <ViewControlsContext.Provider value={controls}>
         <Announcer>
           <section
-            aria-label={view.name}
+            aria-label={own ? view.name : title}
             data-undo-scope={databaseUndoScope(database.id)}
             className="group/embed grid min-w-0"
           >
             <div className="flex min-h-8 items-center gap-2">
               <PageIcon kind="database" icon={database.icon} className="text-fg-subtle" />
-              {canEditView ? (
+              {/* The block's own view is named here, its only tab; one of the database's
+                  views is named in its tab, under the title of the database. */}
+              {own && canEditView ? (
                 <EmbedTitle
                   key={view.id}
                   name={view.name}
@@ -645,7 +647,7 @@ export function EmbeddedView({
                   to={href}
                   className="min-w-0 truncate rounded-xs text-lg font-semibold text-fg decoration-border-strong underline-offset-4 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
                 >
-                  {view.name}
+                  {own ? view.name : title}
                 </Link>
               )}
               <span className="flex-1" />
