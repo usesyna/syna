@@ -16,11 +16,19 @@ export function SelectableMemoryList({
   projectId,
   filters,
   userId,
+  selecting,
+  onSelectingChange: setSelecting,
   ...list
-}: MemoryListProps & { projectId: string; filters: MemoryFilters; userId?: string }) {
+}: MemoryListProps & {
+  projectId: string
+  filters: MemoryFilters
+  userId?: string
+  /** Held by the page: a change of filters keeps selecting, with a new selection. */
+  selecting: boolean
+  onSelectingChange: (selecting: boolean) => void
+}) {
   const { t } = useTranslation('memories')
   const workspace = useCurrentWorkspace()
-  const [selecting, setSelecting] = useState(false)
   const [mode, setMode] = useState('individual')
   const [ids, setIds] = useState<string[]>([])
   const connections = useConnections(selecting ? workspace.id : undefined).data ?? []

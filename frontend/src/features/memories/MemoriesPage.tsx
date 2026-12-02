@@ -60,6 +60,8 @@ export function MemoriesPage() {
   const [arrival, setArrival] = useState<Arrival | null>(null)
   const arrivals = useRef(0)
   const [showKeys, setShowKeys] = useState(false)
+  // Selecting imports to move outlasts a change of filters.
+  const [selecting, setSelecting] = useState(false)
   const [undo, setUndo] = useState<UndoMessage | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   useScopedTitle(t('title'))
@@ -293,6 +295,8 @@ export function MemoriesPage() {
                 key={JSON.stringify([scope.id, filters])}
                 projectId={scope.id}
                 filters={filters}
+                selecting={selecting}
+                onSelectingChange={setSelecting}
                 userId={me?.user.id}
                 {...listProps}
               />

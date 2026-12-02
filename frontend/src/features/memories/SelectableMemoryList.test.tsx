@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { queryKeys } from '@/api/hooks'
 import type { MemoryItem } from './api'
@@ -20,6 +21,25 @@ vi.mock('./MemoryList', () => ({
 }))
 
 afterEach(() => vi.unstubAllGlobals())
+
+/** The page holds whether imports are being selected, across changes of its filters. */
+function Page({ filters, items }: { filters: MemoryFilters; items: MemoryItem[] }) {
+  const [selecting, setSelecting] = useState(false)
+  return (
+    <SelectableMemoryList
+      key={JSON.stringify(filters)}
+      projectId="source"
+      userId="user"
+      filters={filters}
+      items={items}
+      selectedId={null}
+      hrefFor={() => '#'}
+      scrollElement={null}
+      selecting={selecting}
+      onSelectingChange={setSelecting}
+    />
+  )
+}
 
 function setup(settings = false, filters: MemoryFilters = { mine: true, source: 'github' }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -49,7 +69,7 @@ function setup(settings = false, filters: MemoryFilters = { mine: true, source: 
           : { source_type: 'github', connection_id: 'connection' }),
       }) as MemoryItem,
   )
-  render(
+  const view = render(
     <QueryClientProvider client={client}>
       {settings ? (
         <MoveImportsAction
@@ -58,19 +78,17 @@ function setup(settings = false, filters: MemoryFilters = { mine: true, source: 
           summary="Tracker"
         />
       ) : (
-        <SelectableMemoryList
-          projectId="source"
-          userId="user"
-          filters={filters}
-          items={items}
-          selectedId={null}
-          hrefFor={() => '#'}
-          scrollElement={null}
-        />
+        <Page filters={filters} items={items} />
       )}
     </QueryClientProvider>,
   )
-  return { user: userEvent.setup(), fetch }
+  const refilter = (next: MemoryFilters) =>
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <Page filters={next} items={items} />
+      </QueryClientProvider>,
+    )
+  return { user: userEvent.setup(), fetch, refilter }
 }
 
 it.each(['individual', 'matching', 'connection', 'settings'])(
@@ -126,4 +144,14 @@ it('does not offer every search match as a selection', async () => {
   const modes = screen.getByRole('combobox', { name: 'Select imports' })
   expect(within(modes).queryByRole('option', { name: /matching the current filters/ })).toBeNull()
   expect(within(modes).getByRole('option', { name: 'All imports from Tracker' })).toBeVisible()
+})
+
+it('keeps selecting when the filters change, with a new selection', async () => {
+  const { user, refilter } = setup()
+  await user.click(screen.getByRole('button', { name: 'Select imports' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Select one' }))
+  expect(screen.getByRole('option', { name: '1 item selected' })).toBeInTheDocument()
+  refilter({ source: 'github' })
+  expect(screen.getByRole('combobox', { name: 'Select imports' })).toBeVisible()
+  expect(screen.getByRole('checkbox', { name: 'Select one' })).not.toBeChecked()
 })
