@@ -332,7 +332,8 @@ function CaseView({
         </Callout>
       ) : null}
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      {/* One block, the two facts side by side, as the mockup compares them. */}
+      <div className="grid divide-y divide-border overflow-hidden rounded-lg border border-border-strong bg-surface shadow-control lg:grid-cols-2 lg:divide-x lg:divide-y-0">
         {pair.facts.map((fact, index) => (
           <FactColumn key={fact.item.id} pair={pair} index={index} />
         ))}
@@ -411,7 +412,7 @@ function FactColumn({ pair, index }: { pair: Contradiction; index: number }) {
   return (
     <section
       aria-label={t('contradictions.fact', { number: index + 1 })}
-      className="rounded-lg border border-border-strong bg-surface shadow-control"
+      className="flex min-w-0 flex-col"
     >
       <div className="px-5 pt-4 pb-5">
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-fg-subtle">
@@ -437,7 +438,7 @@ function FactColumn({ pair, index }: { pair: Contradiction; index: number }) {
           {[author, formatDate(item.created_at, i18n.language)].filter(Boolean).join(' · ')}
         </p>
       </div>
-      <div className="grid gap-2 border-t border-border px-5 py-4">
+      <div className="grid flex-1 content-start gap-2 border-t border-border bg-subtle px-5 py-4">
         <h4 className="text-xs font-semibold text-fg-subtle">{t('evidence')}</h4>
         {fact.evidence.length ? (
           <ul className="grid gap-2">
