@@ -119,12 +119,12 @@ export function TopBar({
               {crumb.href ? (
                 <Link
                   to={crumb.href}
-                  className="inline-flex h-6.5 items-center rounded-sm px-1.5 transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover hover:text-fg"
+                  className="inline-flex h-6.5 min-w-0 items-center rounded-sm px-1.5 transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover hover:text-fg"
                 >
-                  {crumb.label}
+                  <span className="truncate">{crumb.label}</span>
                 </Link>
               ) : (
-                <span className="px-1.5">{crumb.label}</span>
+                <span className="min-w-0 truncate px-1.5">{crumb.label}</span>
               )}
               <span aria-hidden className="shrink-0 text-fg-disabled">
                 /
