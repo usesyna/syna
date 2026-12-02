@@ -308,7 +308,10 @@ async def test_what_a_digest_imports_mentions_nobody_and_refers_to_nothing(
 
 # --- Sources that change while a rule runs ------------------------------------------------
 
-CHANGED = "What this rule read changed while it ran, so nothing was written."
+CHANGED = (
+    "What this rule read may not be shown where it writes: a source is above the level of the "
+    "destination, or changed while the rule ran. Nothing was written."
+)
 
 
 def raise_after(

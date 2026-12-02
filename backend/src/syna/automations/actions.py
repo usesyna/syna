@@ -102,11 +102,15 @@ class ActionFailed(Exception):
 
 
 class SourcesChanged(ActionFailed):
-    """What the run read changed while it ran (level, project, audience, trash): nothing is
+    """What the run read may not go where it writes: a source is above what the readers there
+    may read, or it changed while the run ran (level, project, audience, trash). Nothing is
     sent or written. The message says nothing about which source or how."""
 
     def __init__(self) -> None:
-        super().__init__("What this rule read changed while it ran, so nothing was written.")
+        super().__init__(
+            "What this rule read may not be shown where it writes: a source is above the "
+            "level of the destination, or changed while the rule ran. Nothing was written."
+        )
 
 
 logger = logging.getLogger(__name__)

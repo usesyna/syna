@@ -59,7 +59,7 @@
       "rule_changed": "La regola è stata modificata o messa in pausa dopo averla preparata.",
       "owner_lost_access": "Chi possiede la regola non può più eseguirla.",
       "destination_unavailable": "La destinazione non esiste più o non è raggiungibile.",
-      "sources_changed": "Una fonte è cambiata e potrebbe non poter più essere mostrata lì.",
+      "sources_changed": "Una fonte è sopra il livello di dove va, oppure è cambiata da quando è stata preparata.",
       "block_removed": "Il blocco della regola è stato rimosso dalla pagina.",
       "failed": "Qualcosa è andato storto. I dettagli sono nel log del server.",
       "approver_lost_access": "Non puoi più modificare la destinazione di questa bozza."
