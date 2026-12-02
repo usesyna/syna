@@ -885,7 +885,8 @@
     "catchAll": "Nessuna condizione: prende tutto quello che le arriva.",
     "private": "Solo il proprietario legge quello che mette",
     "privateHelp": "Disattivala per condividere quello che mette con chi legge il progetto a questo livello.",
-    "examples": "Tra quelli che prenderebbe"
+    "examples": "Tra quelli che prenderebbe",
+    "contains": "contiene"
   },
   "routed": {
     "title": "Dove sono finiti",

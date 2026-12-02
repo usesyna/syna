@@ -333,7 +333,7 @@ function ClauseRow({
           </FormField>
         ) : null}
         <FormField
-          label={t('routing.values')}
+          label={t(kind === 'text' ? 'routing.contains' : 'routing.values')}
           help={kind === 'text' ? t('routing.textHelp') : t('routing.valuesHelp')}
           className={kind === 'field' ? undefined : 'sm:col-span-2'}
         >

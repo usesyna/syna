@@ -885,7 +885,8 @@
     "catchAll": "No condition: it takes everything that reaches it.",
     "private": "Only the owner reads what it files",
     "privateHelp": "Turn it off to share what it files with everyone who can read the project at this level.",
-    "examples": "Among what it would take"
+    "examples": "Among what it would take",
+    "contains": "contains"
   },
   "routed": {
     "title": "Where items went",
