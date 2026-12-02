@@ -11654,6 +11654,11 @@ export interface components {
        */
       token_id: string | null
       /**
+       * Token Name
+       * @description The name of that token, while it still exists.
+       */
+      token_name: string | null
+      /**
        * User Id
        * Format: uuid
        */

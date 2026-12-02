@@ -2827,6 +2827,18 @@
             "description": "Set when a personal access token was used.",
             "title": "Token Id"
           },
+          "token_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of that token, while it still exists.",
+            "title": "Token Name"
+          },
           "user_id": {
             "format": "uuid",
             "title": "User Id",
@@ -2837,7 +2849,8 @@
           "user_id",
           "name",
           "email",
-          "token_id"
+          "token_id",
+          "token_name"
         ],
         "title": "AuditActor",
         "type": "object"
