@@ -71,6 +71,7 @@
     "notEditor": "Only an editor of where this draft goes can approve it."
   },
   "personalCapture": "Capture in your personal workspace",
+  "captureSender": "By e-mail from {{sender}}",
   "reply": "Reply",
   "replyTo": "Reply to {{name}}…",
   "replyIn": "Replies in {{workspace}}",

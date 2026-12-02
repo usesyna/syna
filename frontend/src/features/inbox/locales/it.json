@@ -71,6 +71,7 @@
     "notEditor": "Solo chi modifica la destinazione di questa bozza può approvarla."
   },
   "personalCapture": "Cattura nel tuo spazio personale",
+  "captureSender": "Via e-mail da {{sender}}",
   "reply": "Rispondi",
   "replyTo": "Rispondi a {{name}}…",
   "replyIn": "Risponde in {{workspace}}",

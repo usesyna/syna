@@ -1,5 +1,5 @@
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, FileText, Hash, Send } from 'lucide-react'
+import { ArrowUpRight, FileText, Hash, Mail, Send } from 'lucide-react'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -268,6 +268,14 @@ export function Detail({
       {entry.kind === 'file' && (
         <div className="mt-5 space-y-2 rounded-md bg-subtle p-4 text-sm">
           <p className="font-semibold">{t('personalCapture')}</p>
+          {entry.capture.sender && (
+            <p className="flex min-w-0 items-center gap-1 text-fg-muted">
+              <Mail aria-hidden className="size-3.5 shrink-0" />
+              <span className="truncate">
+                {t('captureSender', { sender: entry.capture.sender })}
+              </span>
+            </p>
+          )}
           <p className="whitespace-pre-wrap">{entry.capture.excerpt}</p>
           <p className="whitespace-pre-wrap">{entry.capture.note}</p>
           {entry.capture.url && (
