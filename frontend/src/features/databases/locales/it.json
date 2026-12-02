@@ -1031,5 +1031,8 @@
   },
   "projectList": {
     "title": "Database"
+  },
+  "pageType": {
+    "description": "Pagine autonome di questo progetto, scelte in ogni riga."
   }
 }

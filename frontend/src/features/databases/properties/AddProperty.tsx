@@ -105,9 +105,9 @@ export function AddProperty({
             <TypeIcon type={type} />
             <span>
               {t(`types.${type}`)}
-              {type === 'sub_pages' ? (
+              {type === 'sub_pages' || type === 'page' ? (
                 <span className="block text-xs font-normal text-fg-subtle">
-                  {t('subpages.description')}
+                  {t(type === 'page' ? 'pageType.description' : 'subpages.description')}
                 </span>
               ) : null}
             </span>
