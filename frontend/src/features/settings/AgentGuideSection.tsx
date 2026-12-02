@@ -104,7 +104,7 @@ export function AgentGuideSection({
       ) : !editable && !guide.data.markdown ? (
         <p className="text-sm text-fg-subtle">{t('agentGuide.empty')}</p>
       ) : (
-        <div className="min-h-32 rounded-md bg-surface py-3 shadow-[inset_0_0_0_1px_var(--color-border)]">
+        <div className="min-h-32 rounded-md bg-surface px-4 py-3 shadow-[inset_0_0_0_1px_var(--color-border)]">
           <Suspense fallback={<ListLoading rows={3} />}>
             <GuideEditor
               content={guide.data.content}
