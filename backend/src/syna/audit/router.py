@@ -236,6 +236,9 @@ async def list_events(
     if workspace_id is None:
         in_log = AuditEvent.workspace_id.is_(None)
     elif reader is not None:
+        # As for the agent activity: compiling the permission predicates with PostgreSQL JIT
+        # takes seconds, reading the events a few milliseconds.
+        await session.execute(text("SET LOCAL jit = off"))
         in_log = await _workspace_log(session, reader, workspace_id, include_deleted=True)
     else:
         in_log = AuditEvent.workspace_id == workspace_id
