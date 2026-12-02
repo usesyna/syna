@@ -52,7 +52,8 @@ export function auditWriter(event: AuditEvent): Writer | null {
   if (event.action !== 'mcp.write') {
     // What a token's write did along the way (a version, the memory of a page), and what
     // Syna did meanwhile, go inside the burst of writes they belong to.
-    if (!event.actor) return { joins: true }
+    // Of Syna's own events, only the memory of a page follows what an agent wrote.
+    if (!event.actor) return { joins: true, target: mirrorOf(event) }
     return event.actor.token_id
       ? { joins: true, tokenId: event.actor.token_id, userId: event.actor.user_id }
       : null
@@ -64,8 +65,12 @@ export function auditWriter(event: AuditEvent): Writer | null {
     userId: event.actor?.user_id,
     name: typeof event.metadata.client_name === 'string' ? event.metadata.client_name : null,
     label: event.actor?.token_name,
+    target: event.target_type,
   }
 }
+
+const mirrorOf = (event: AuditEvent) =>
+  event.target_type === 'memory_item' && event.metadata.kind === 'page' ? 'page' : null
 
 export function auditWriteSummary(events: AuditEvent[]) {
   const target = events[0]?.target_type

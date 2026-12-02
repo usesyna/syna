@@ -8,6 +8,9 @@ export interface Writer {
   /** Not a write of its own: what a token's write did along the way (with its token), or
    * what Syna did meanwhile (with no token and no person). */
   joins?: boolean
+  /** The kind of thing written, or that Syna's own event follows: such an event joins a
+   * burst only when the burst wrote that kind of thing. */
+  target?: string | null
 }
 
 function sameWriter(previous: Writer, current: Writer) {
@@ -24,7 +27,7 @@ function sameWriter(previous: Writer, current: Writer) {
 /**
  * Consecutive writes of one agent, in the order given. An event marked ``joins`` (what a
  * write did along the way) never starts a burst: it stays inside one when it is the same
- * token's, and Syna's own events only between two of its writes.
+ * token's, and Syna's own events only between two of its writes and about what they wrote.
  */
 export function groupWrites<T>(items: readonly T[], writerOf: (item: T) => Writer | null) {
   const groups: { writer: Writer | null; items: [T, ...T[]]; writes: T[] }[] = []
@@ -46,7 +49,14 @@ export function groupWrites<T>(items: readonly T[], writerOf: (item: T) => Write
       if (previous && sameToken) {
         previous.items.push(...pending, item)
         pending = []
-      } else if (!writer.tokenId && !writer.userId && burst) {
+      } else if (
+        !writer.tokenId &&
+        !writer.userId &&
+        previous &&
+        burst &&
+        writer.target &&
+        previous.writes.some((write) => writerOf(write)?.target === writer.target)
+      ) {
         pending.push(item)
       } else {
         flush()

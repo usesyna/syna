@@ -48,10 +48,12 @@ it('uses a name only without a token and leaves unknown writers separate', () =>
 })
 
 it('keeps what a write did along the way inside its burst, and Syna only between writes', () => {
-  const write = { tokenId: 'one', name: 'Import', userId: 'ada' }
+  const write = { tokenId: 'one', name: 'Import', userId: 'ada', target: 'page' }
   const own = { joins: true, tokenId: 'one', userId: 'ada' }
   const other = { joins: true, tokenId: 'two', userId: 'ada' }
-  const syna = { joins: true }
+  const syna = { joins: true, target: 'page' }
+  // Syna's own event about something else, such as a paused webhook, stays its own row.
+  const unrelated = { joins: true }
   const writers: (Writer | null)[] = [
     syna,
     write,
@@ -65,6 +67,8 @@ it('keeps what a write did along the way inside its burst, and Syna only between
     other,
     write,
     own,
+    unrelated,
+    write,
   ]
   const events = writers.map((writer, id) => ({ writer, id }))
   const groups = groupWrites(events, (event) => event.writer)
@@ -76,6 +80,8 @@ it('keeps what a write did along the way inside its burst, and Syna only between
     [8],
     [9],
     [10, 11],
+    [12],
+    [13],
   ])
   expect(groups.map((group) => group.writes.map((event) => event.id))).toEqual([
     [],
@@ -85,6 +91,8 @@ it('keeps what a write did along the way inside its burst, and Syna only between
     [8],
     [],
     [10],
+    [],
+    [13],
   ])
   expect(groups.flatMap((group) => group.items)).toEqual(events)
 })
