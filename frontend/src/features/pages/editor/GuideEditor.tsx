@@ -6,6 +6,7 @@ import { SuggestionMenuController, useCreateBlockNote } from '@blocknote/react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import './editor.css'
+import { EditorColorScheme } from './EditorColorScheme'
 import { BlockSideMenu } from './BlockMenu'
 import { ColumnsInEditor, pageDropCursor } from './columns'
 import { dictionaryFor } from './dictionary'
@@ -112,23 +113,25 @@ export default function GuideEditor({
   }, [editor, labelledBy])
 
   return (
-    <BlockNoteView
-      editor={editor}
-      editable={editable}
-      theme={editorTheme}
-      slashMenu={false}
-      sideMenu={false}
-      className="syna-editor"
-    >
-      {editable && <BlockSideMenu />}
-      <ColumnsInEditor />
-      <SuggestionMenuController
-        triggerCharacter="/"
-        getItems={async (query) =>
-          filterSuggestionItems(textSlashMenuItems(editor as unknown as PageEditor, t), query)
-        }
-        suggestionMenuComponent={SlashMenu}
-      />
-    </BlockNoteView>
+    <EditorColorScheme>
+      <BlockNoteView
+        editor={editor}
+        editable={editable}
+        theme={editorTheme}
+        slashMenu={false}
+        sideMenu={false}
+        className="syna-editor"
+      >
+        {editable && <BlockSideMenu />}
+        <ColumnsInEditor />
+        <SuggestionMenuController
+          triggerCharacter="/"
+          getItems={async (query) =>
+            filterSuggestionItems(textSlashMenuItems(editor as unknown as PageEditor, t), query)
+          }
+          suggestionMenuComponent={SlashMenu}
+        />
+      </BlockNoteView>
+    </EditorColorScheme>
   )
 }

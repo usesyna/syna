@@ -6,6 +6,7 @@ import '@blocknote/mantine/style.css'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import './editor.css'
+import { EditorColorScheme } from './EditorColorScheme'
 import { withPlainAnchors } from '@/features/comments/anchor'
 import { SyncedBlockPreview } from '@/features/syncedBlocks/preview'
 import { hasPageContent } from './blocks'
@@ -59,14 +60,16 @@ export default function RevisionDocument({
 
   return (
     <SyncedBlockPreview.Provider value>
-      <BlockNoteView
-        editor={editor}
-        editable={false}
-        theme={editorTheme}
-        sideMenu={false}
-        formattingToolbar={false}
-        className="syna-editor"
-      />
+      <EditorColorScheme>
+        <BlockNoteView
+          editor={editor}
+          editable={false}
+          theme={editorTheme}
+          sideMenu={false}
+          formattingToolbar={false}
+          className="syna-editor"
+        />
+      </EditorColorScheme>
     </SyncedBlockPreview.Provider>
   )
 }

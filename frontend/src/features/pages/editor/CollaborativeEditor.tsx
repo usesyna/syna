@@ -25,6 +25,7 @@ import { pageKeys } from '../api'
 import type { PageOut } from '../api'
 import { watchSync } from '../page/watchSync'
 import './editor.css'
+import { EditorColorScheme } from './EditorColorScheme'
 import { BlockSideMenu } from './BlockMenu'
 import { hasPageContent } from './blocks'
 import { getSession, holdSession } from './realtimeSession'
@@ -280,47 +281,49 @@ function BoundEditor({
     <>
       {!ready && fallback}
       <div hidden={!ready}>
-        <BlockNoteView
-          editor={editor}
-          editable={editable && canEdit}
-          theme={editorTheme}
-          slashMenu={false}
-          sideMenu={false}
-          portalElements={FLOATING_ON_BODY}
-          formattingToolbar={false}
-          className="syna-editor"
-        >
-          <BlockSideMenu />
-          <ColumnsInEditor />
-          <PortalElementOverride target={document.body}>
-            {writing ? (
-              <WritingTools
-                {...writing}
-                editor={editor}
-                provider={provider}
-                pageId={pageId}
-                editable={editable}
-                language={language}
-              >
-                {toolbars}
-              </WritingTools>
-            ) : (
-              toolbars
-            )}
-            <ReferenceMenu />
-            <LivingBlockHost />
-            <EmbedHost />
-            <SyncedBlockHost />
-            <WhiteboardOverlay />
-            {suggestionMenus.map((menu) => (
-              <SuggestionMenuController
-                key={menu.triggerCharacter}
-                triggerCharacter={menu.triggerCharacter}
-                getItems={(query) => menu.getItems(editor, query)}
-              />
-            ))}
-          </PortalElementOverride>
-        </BlockNoteView>
+        <EditorColorScheme>
+          <BlockNoteView
+            editor={editor}
+            editable={editable && canEdit}
+            theme={editorTheme}
+            slashMenu={false}
+            sideMenu={false}
+            portalElements={FLOATING_ON_BODY}
+            formattingToolbar={false}
+            className="syna-editor"
+          >
+            <BlockSideMenu />
+            <ColumnsInEditor />
+            <PortalElementOverride target={document.body}>
+              {writing ? (
+                <WritingTools
+                  {...writing}
+                  editor={editor}
+                  provider={provider}
+                  pageId={pageId}
+                  editable={editable}
+                  language={language}
+                >
+                  {toolbars}
+                </WritingTools>
+              ) : (
+                toolbars
+              )}
+              <ReferenceMenu />
+              <LivingBlockHost />
+              <EmbedHost />
+              <SyncedBlockHost />
+              <WhiteboardOverlay />
+              {suggestionMenus.map((menu) => (
+                <SuggestionMenuController
+                  key={menu.triggerCharacter}
+                  triggerCharacter={menu.triggerCharacter}
+                  getItems={(query) => menu.getItems(editor, query)}
+                />
+              ))}
+            </PortalElementOverride>
+          </BlockNoteView>
+        </EditorColorScheme>
       </div>
     </>
   )

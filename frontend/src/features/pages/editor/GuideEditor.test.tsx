@@ -50,6 +50,26 @@ const NEWER = {
 }
 
 describe('GuideEditor', () => {
+  it('takes the light or dark look of the app, not of the system', async () => {
+    const system = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: query.includes('dark'),
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          addListener: () => {},
+          removeListener: () => {},
+        }) as unknown as MediaQueryList,
+    )
+    const { container } = render(<GuideEditor content={GUIDE} editable={false} />)
+    expect(await screen.findByText('Kitchen')).toBeInTheDocument()
+    const view = container.querySelector('.bn-container')!
+    expect(view).toHaveClass('light')
+    expect(view).not.toHaveClass('dark')
+    system.mockRestore()
+  })
+
   it('lays out the guide the server returns, with the blocks of a page', async () => {
     const { container } = render(<GuideEditor content={GUIDE} editable={false} />)
     expect(await screen.findByText('Kitchen')).toBeInTheDocument()
