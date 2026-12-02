@@ -67,6 +67,7 @@
     "note": "Memory note",
     "page": "Page",
     "noteHelp": "Joins what Syna remembers about the project, with the link as its source.",
+    "noteHelpText": "Joins what Syna remembers about the project.",
     "pageHelp": "A page of the project that you can keep writing in.",
     "projectDefault": "(project default)",
     "who": "People in {{project}} who can read this level will be able to read it.",

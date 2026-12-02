@@ -67,6 +67,7 @@
     "note": "Nota di memoria",
     "page": "Pagina",
     "noteHelp": "Entra in ciò che Syna ricorda del progetto, con il link come fonte.",
+    "noteHelpText": "Entra in ciò che Syna ricorda del progetto.",
     "pageHelp": "Una pagina del progetto in cui puoi continuare a scrivere.",
     "projectDefault": "(predefinito del progetto)",
     "who": "Chi in {{project}} può leggere questo livello potrà leggerla.",

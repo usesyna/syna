@@ -165,7 +165,9 @@ function FileForm({ capture, onClose }: { capture: Capture; onClose: () => void 
             ]}
           />
           <p className="text-xs text-fg-subtle">
-            {fileAs === 'note' ? t('file.noteHelp') : t('file.pageHelp')}
+            {fileAs === 'note'
+              ? t(capture.url ? 'file.noteHelp' : 'file.noteHelpText')
+              : t('file.pageHelp')}
           </p>
         </div>
 
