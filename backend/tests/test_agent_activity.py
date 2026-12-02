@@ -47,6 +47,8 @@ async def test_member_sees_own_writes_reports_and_revoked_token(api: Api, world:
     assert write["metadata"]["tool"] == "create_page"
     assert write["metadata"]["client_name"]
     assert write["actor"]["token_id"] == token["id"]
+    # An account-wide token of theirs is named to them, in their activity.
+    assert write["actor"]["token_name"] == "Coding tools"
     assert second.json()["next_cursor"] is None
 
     matching = await api.audit(world.owner, world.acme, action="mcp.write")

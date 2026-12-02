@@ -303,7 +303,10 @@ async def list_agent_activity(
         revokes = and_(revokes, AuditEvent.target_id == str(token_id))
     conditions = {"write": writes, "feedback": feedback, "revoke": revokes}
     in_log = conditions[kind] if kind else or_(*conditions.values())
-    page = await _event_page(session, in_log, AuditFilters(cursor=cursor, limit=limit))
+    # Their own tokens are named to them, wherever they wrote with one.
+    page = await _event_page(
+        session, in_log, AuditFilters(cursor=cursor, limit=limit), reader=principal
+    )
 
     weekly_writes = {}
     revoked_tokens = []
