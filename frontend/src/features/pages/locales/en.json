@@ -301,7 +301,10 @@
     "refresh": "Refresh comparison",
     "restoreLevel": "Raise the page’s confidentiality to restore this content.",
     "alreadyCurrent": "This content is already current.",
-    "blockUnavailable": "This block is unavailable for restore."
+    "blockUnavailable": "This block is unavailable for restore.",
+    "agentLabel": "Written by an agent through MCP ({{name}})",
+    "agentLabelNameless": "Written by an agent through MCP",
+    "assistantLabel": "Written by Ask Syna, as confirmed by the person"
   },
   "trash": {
     "title": "Trash",

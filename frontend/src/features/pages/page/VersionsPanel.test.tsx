@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import i18n from '@/i18n'
 import { pageKeys } from '../api'
@@ -59,6 +59,19 @@ describe('who a version is attributed to', () => {
     await i18n.changeLanguage('it')
     row({ agent: 'assistant' })
     expect(screen.getByText(/dall'assistente per conto di Giulia/)).toBeInTheDocument()
+    await i18n.changeLanguage('en')
+  })
+
+  it('says the name the server gives an agent version in the reader language', async () => {
+    await i18n.changeLanguage('it')
+    row({ agent: 'mcp', label: 'Written by an agent through MCP (Import agent)' })
+    expect(screen.getByText('Scritta da un agente tramite MCP (Import agent)')).toBeInTheDocument()
+    expect(screen.queryByText(/Written by/)).not.toBeInTheDocument()
+    cleanup()
+    row({ agent: 'assistant', label: 'Written by Ask Syna, as confirmed by the person' })
+    expect(
+      screen.getByText('Scritta da Chiedi a Syna, con la conferma della persona'),
+    ).toBeInTheDocument()
     await i18n.changeLanguage('en')
   })
 })
