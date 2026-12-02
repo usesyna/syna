@@ -1158,7 +1158,7 @@ def take_synced_text(
         first.tag == "paragraph"
         and following is not None
         and following.tag in LIST_BLOCKS
-        and len(lines[0].strip()) <= max_title
+        and len(lines[0].strip().removesuffix(":").rstrip()) <= max_title
     )
     before: SyncedText = (lines[0], lines[1:]) if _is_title(first) else ("", lines)
     # "Before the release:" leading a list is its title, without the colon.

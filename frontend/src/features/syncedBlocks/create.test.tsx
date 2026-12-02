@@ -62,6 +62,11 @@ it('reads the text of the blocks as the server takes it', () => {
   const lead = text('l', [], [run('Before the release:')])
   const item = { ...text('i', [], [run('Build signed')]), type: 'bulletListItem' }
   expect(syncedText([lead, item])).toEqual({ title: 'Before the release', lines: ['Build signed'] })
+  // At most 200 characters without the colon; an emoji is one character.
+  const full = text('f', [], [run('x'.repeat(200) + ':')])
+  expect(syncedText([full, item]).title).toBe('x'.repeat(200))
+  const emoji = text('e', [], [run('🚀'.repeat(150))])
+  expect(syncedText([emoji, item]).title).toBe('🚀'.repeat(150))
   const long = text('x', [], [run('x'.repeat(201))])
   expect(syncedText([long, item])).toEqual({ title: '', lines: ['x'.repeat(201), 'Build signed'] })
   expect(syncedText([lead, owner])).toEqual({

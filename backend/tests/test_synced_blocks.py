@@ -712,6 +712,25 @@ async def test_blocks_of_text_become_a_synced_block_in_their_place(
         "",
         ["Before the release:", "Build signed"],
     )
+    # A lead of 200 characters and its colon is a title, over 100 lines below it too.
+    lead = "x" * 200
+    nested = [text_block(f"n{n}", "paragraph", f"Item {n}") for n in range(1, 100)]
+    await store(
+        page["id"],
+        text_block("lead", "paragraph", f"{lead}:"),
+        text_block("list", "bulletListItem", "Item 0", {"type": "blockGroup", "content": nested}),
+    )
+    full = await world.editor.client.post(
+        url,
+        json={
+            "title": lead,
+            "lines": [f"Item {n}" for n in range(100)],
+            "replace_ids": ["lead", "list"],
+        },
+    )
+    assert full.status_code == 201, full.text
+    assert full.json()["block"]["title"] == lead
+
     # Too long for a title, it stays a line.
     long = "x" * 201
     await store(

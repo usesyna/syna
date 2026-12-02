@@ -78,16 +78,16 @@ const LIST_BLOCKS = new Set([
 export function syncedText(blocks: SelectedBlock[]): { title: string; lines: string[] } {
   const lines = blocks.flatMap(linesOf)
   const [first, following] = blocks
+  const titled = (lines[0] ?? '').trim().replace(/:$/, '').trimEnd()
   const title =
     first?.type === 'heading' ||
     (first?.type === 'paragraph' &&
       ((following !== undefined &&
         LIST_BLOCKS.has(following.type) &&
-        (lines[0] ?? '').trim().length <= MAX_TITLE) ||
+        // Counted as the server counts: in characters, not UTF-16 units.
+        [...titled].length <= MAX_TITLE) ||
         (runs(first).length > 0 && runs(first).every((run) => run.styles?.bold === true))))
-  return title
-    ? { title: (lines[0] ?? '').trim().replace(/:$/, '').trimEnd(), lines: lines.slice(1) }
-    : { title: '', lines }
+  return title ? { title: titled, lines: lines.slice(1) } : { title: '', lines }
 }
 
 /** "Sync these blocks": the selected text becomes the original of a synced block, in place. */

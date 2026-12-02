@@ -72,6 +72,14 @@ def clean_lines(lines: list[str]) -> list[str]:
     return kept
 
 
+def _reads(seen: tuple[str, list[str]], text: tuple[str, list[str]]) -> bool:
+    """Whether the caller saw ``text``: one it could not have made (too long) is not it."""
+    try:
+        return seen == (text[0].strip(), clean_lines(text[1]))
+    except ApiError:
+        return False
+
+
 async def find(
     session: AsyncSession, principal: Principal, block_id: uuid.UUID, *, lock: bool = False
 ) -> Found:
@@ -231,12 +239,9 @@ async def create(
                 # A caller reading the blocks as before a paragraph leading into a list was
                 # a title gets what it saw.
                 seen = (title.strip(), clean_lines(lines))
-                made_title, made_lines = (
-                    before
-                    if seen == (before[0].strip(), clean_lines(before[1]))
-                    and seen != (taken[0].strip(), clean_lines(taken[1]))
-                    else taken
-                )
+                made_title, made_lines = taken
+                if not _reads(seen, taken) and _reads(seen, before):
+                    made_title, made_lines = before
             else:
                 document.place_block(draft, container, anchor_id)
         except document.AnchorError as exc:
