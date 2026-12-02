@@ -1111,21 +1111,28 @@ def _block_lines(container: XmlElement) -> list[str]:
     return lines
 
 
-def _is_title(block: XmlElement) -> bool:
+LIST_BLOCKS = frozenset({"bulletListItem", "numberedListItem", "checkListItem", "toggleListItem"})
+
+
+def _is_title(block: XmlElement, following: XmlElement | None) -> bool:
+    """A heading, a wholly bold paragraph, or a paragraph that leads into a list."""
     if block.tag == "heading":
         return True
+    if block.tag != "paragraph":
+        return False
+    if following is not None and following.tag in LIST_BLOCKS:
+        return True
     texts = [node for node in node_json(block).get("content", []) if node.get("type") == "text"]
-    return (
-        block.tag == "paragraph"
-        and bool(texts)
-        and all(any(mark.get("type") == "bold" for mark in node.get("marks", [])) for node in texts)
+    return bool(texts) and all(
+        any(mark.get("type") == "bold" for mark in node.get("marks", [])) for node in texts
     )
 
 
 def take_synced_text(doc: Doc, container_ids: list[str], node: Json) -> tuple[str, list[str]]:
     """Put ``node`` in place of blocks of the page that sit side by side, as one change,
     and return their text as the title and the lines of a synced block: the first block is
-    the title when it is a heading or wholly bold; every other block, nested ones included,
+    the title when it is a heading, wholly bold or a paragraph leading into a list, less a
+    closing colon; every other block, nested ones included,
     is a line. `AnchorError` when a block is not in the page or the blocks are not one run
     of siblings, `NotText` when one holds anything but text."""
     parent, _, _ = _container_of(doc, container_ids[0])
@@ -1141,7 +1148,9 @@ def take_synced_text(doc: Doc, container_ids: list[str], node: Json) -> tuple[st
         raise AnchorError("The blocks are not side by side in the page")
     lines = [line for _, container in chosen for line in _block_lines(container)]
     first = _elements_of(chosen[0][1])[0]
-    title = lines.pop(0) if _is_title(first) else ""
+    following = _elements_of(chosen[1][1])[0] if len(chosen) > 1 else None
+    # "Before the release:" leading a list is its title, without the colon.
+    title = lines.pop(0).strip().removesuffix(":").rstrip() if _is_title(first, following) else ""
     with doc.transaction():
         for index, _ in reversed(chosen):
             del parent.children[index]

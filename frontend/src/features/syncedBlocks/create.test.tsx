@@ -59,6 +59,13 @@ it('reads the text of the blocks as the server takes it', () => {
   expect(syncedText([owner])).toEqual({ title: '', lines: ['Owner: Sara', 'Nested'] })
   const heading = { ...text('h', [], [run('Plan')]), type: 'heading' }
   expect(syncedText([heading])).toEqual({ title: 'Plan', lines: [] })
+  const lead = text('l', [], [run('Before the release:')])
+  const item = { ...text('i', [], [run('Build signed')]), type: 'bulletListItem' }
+  expect(syncedText([lead, item])).toEqual({ title: 'Before the release', lines: ['Build signed'] })
+  expect(syncedText([lead, owner])).toEqual({
+    title: '',
+    lines: ['Before the release:', 'Owner: Sara', 'Nested'],
+  })
 })
 
 it('makes and places the block in one request, asking again once for a block not yet there', async () => {

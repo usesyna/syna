@@ -62,18 +62,28 @@ const linesOf = (block: SelectedBlock): string[] => [
   ...block.children.flatMap(linesOf),
 ]
 
+const LIST_BLOCKS = new Set([
+  'bulletListItem',
+  'numberedListItem',
+  'checkListItem',
+  'toggleListItem',
+])
+
 /** The text the blocks make a synced block of, as the server takes it
- * (`document.take_synced_text`): a first heading or wholly bold paragraph is the title,
- * every other block a line, nested ones included. */
+ * (`document.take_synced_text`): a first heading, wholly bold paragraph or paragraph
+ * leading into a list is the title, less a closing colon; every other block a line,
+ * nested ones included. */
 export function syncedText(blocks: SelectedBlock[]): { title: string; lines: string[] } {
   const lines = blocks.flatMap(linesOf)
-  const [first] = blocks
+  const [first, following] = blocks
   const title =
     first?.type === 'heading' ||
     (first?.type === 'paragraph' &&
-      runs(first).length > 0 &&
-      runs(first).every((run) => run.styles?.bold === true))
-  return title ? { title: lines[0] ?? '', lines: lines.slice(1) } : { title: '', lines }
+      ((following !== undefined && LIST_BLOCKS.has(following.type)) ||
+        (runs(first).length > 0 && runs(first).every((run) => run.styles?.bold === true))))
+  return title
+    ? { title: (lines[0] ?? '').trim().replace(/:$/, '').trimEnd(), lines: lines.slice(1) }
+    : { title: '', lines }
 }
 
 /** "Sync these blocks": the selected text becomes the original of a synced block, in place. */

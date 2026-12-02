@@ -678,6 +678,26 @@ async def test_blocks_of_text_become_a_synced_block_in_their_place(
     revisions = await world.editor.client.get(f"/synced-blocks/{created['block']['id']}/revisions")
     assert [revision["version"] for revision in revisions.json()["revisions"]] == [1]
 
+    # A paragraph leading into a list is its title, without the colon.
+    await store(
+        page["id"],
+        text_block("lead", "paragraph", "Before the release:"),
+        text_block("item", "bulletListItem", "Build signed"),
+    )
+    led = await world.editor.client.post(
+        url,
+        json={
+            "title": "Before the release",
+            "lines": ["Build signed"],
+            "replace_ids": ["lead", "item"],
+        },
+    )
+    assert led.status_code == 201, led.text
+    assert (led.json()["block"]["title"], led.json()["block"]["lines"]) == (
+        "Before the release",
+        ["Build signed"],
+    )
+
     # Anything but text stays a block of the page.
     image = {
         "type": "blockContainer",
