@@ -35,7 +35,8 @@
     "failed": "The blocks couldn't be synced",
     "moved": "The selected blocks changed meanwhile. Select them again and retry.",
     "notText": "Only text can be synced: leave images, tables and embeds out of the selection.",
-    "tooLong": "Too much text for one synced block: select fewer blocks."
+    "tooLong": "Too much text for one synced block: select fewer blocks.",
+    "derived": "Text unsynced from another page can't become a synced block: leave it out of the selection."
   },
   "picker": {
     "title": "Insert synced block",

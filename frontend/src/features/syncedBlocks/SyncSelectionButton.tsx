@@ -111,11 +111,13 @@ export function SyncSelectionButton() {
     isApiError(error, 409) &&
     (error.code === 'synced_block.blocks_missing' || error.code === 'synced_block.blocks_changed')
       ? t('selection.moved')
-      : isApiError(error, 422) && error.code === 'synced_block.not_text'
-        ? t('selection.notText')
-        : isApiError(error, 422) && error.code === 'synced_block.too_long'
-          ? t('selection.tooLong')
-          : errorMessage(error)
+      : isApiError(error, 409) && error.code === 'synced_block.derived_text'
+        ? t('selection.derived')
+        : isApiError(error, 422) && error.code === 'synced_block.not_text'
+          ? t('selection.notText')
+          : isApiError(error, 422) && error.code === 'synced_block.too_long'
+            ? t('selection.tooLong')
+            : errorMessage(error)
   return (
     <Components.FormattingToolbar.Button
       className="bn-button"

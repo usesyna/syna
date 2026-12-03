@@ -13,7 +13,13 @@ from syna.errors import ApiError
 from syna.files.library import _credential_holds
 from syna.pages import dependencies, document
 from syna.pages import service as pages
-from syna.pages.models import DOCUMENT_KINDS, Page, PageReference, ReferenceTarget
+from syna.pages.models import (
+    DOCUMENT_KINDS,
+    ContentDependency,
+    Page,
+    PageReference,
+    ReferenceTarget,
+)
 from syna.pages.realtime import DocumentTooLarge, PageGone, document_guards, rooms
 from syna.permissions import Principal
 from syna.sharing.service import has_public_link, lock_audience
@@ -194,6 +200,27 @@ def _document(found: pages.PageAccess) -> None:
         )
 
 
+async def _derived(
+    session: AsyncSession, page_id: uuid.UUID, doc: Any, replace_ids: list[str]
+) -> bool:
+    """Whether some of the blocks, or of those nested in them, are text unsynced from another
+    page (:func:`detach`): a withdrawal of that page takes them out of this one, which it
+    could no longer do once they became a synced block, read wherever it is shown."""
+    taken = document.nested_block_ids(doc, replace_ids)
+    if not taken:
+        return False
+    found = await session.scalar(
+        select(ContentDependency.id)
+        .where(
+            ContentDependency.target_id == page_id,
+            ContentDependency.target_kind == "page_blocks",
+            ContentDependency.element_ids.overlap(sorted(taken)),
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
 async def create(
     session: AsyncSession,
     principal: Principal,
@@ -231,6 +258,12 @@ async def create(
             raise _moved()
         _document(fresh)
         made_title, made_lines = title, lines
+        if replace_ids and await _derived(locked, fresh.page.id, draft, replace_ids):
+            raise ApiError(
+                409,
+                "synced_block.derived_text",
+                "Text unsynced from another page cannot become a synced block",
+            )
         try:
             if replace_ids:
                 taken, before = document.take_synced_text(

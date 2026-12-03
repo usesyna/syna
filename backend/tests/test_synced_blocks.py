@@ -961,3 +961,50 @@ async def test_withdrawing_the_original_takes_out_only_the_text_unsynced_from_it
         select(ContentDependency.id).where(ContentDependency.target_id == host["id"])
     )
     assert sources.all() == []
+
+
+async def test_text_unsynced_from_another_page_never_becomes_a_synced_block(
+    world: World, db: AsyncSession, enabled: None
+) -> None:
+    origin = await create(world.editor, world.general, "Launch status", level_rank=10)
+    block = await make(world.editor, origin["id"])
+    host = await create(world.editor, world.general, "Plan", level_rank=10)
+    await store(
+        host["id"],
+        text_block("intro", "paragraph", "Intro"),
+        shown(block["id"]),
+        text_block("outro", "paragraph", "Outro"),
+    )
+    await run_job(host["id"])
+    done = await world.editor.client.post(
+        f"/synced-blocks/{block['id']}/detach",
+        json={"page_id": host["id"], "container_id": "synced", "base_version": 1},
+    )
+    assert done.status_code == 200, done.text
+    ids = [
+        node["attrs"]["id"] for node in document.top_level_nodes(await stored_json(db, host["id"]))
+    ]
+    unsynced = [node for node in ids if node not in ("intro", "outro")]
+    assert len(unsynced) == 2
+    before = await count_blocks(db)
+
+    # Withdrawing the original takes that text out of the page: as a synced block it would
+    # stay, read wherever it is shown. Nor does it go in with text of the page itself.
+    url = f"/pages/{host['id']}/synced-blocks"
+    for replace, seen in (
+        (unsynced, {"title": "Status", "lines": [SECRET]}),
+        (["intro", *unsynced], {"title": "", "lines": ["Intro", "Status", SECRET]}),
+    ):
+        refused = await world.editor.client.post(url, json={**seen, "replace_ids": replace})
+        assert (refused.status_code, refused.json()["code"]) == (
+            409,
+            "synced_block.derived_text",
+        ), refused.text
+    assert await count_blocks(db) == before
+    assert SECRET in str(await stored_json(db, host["id"]))
+
+    # The page's own text still can.
+    made = await world.editor.client.post(
+        url, json={"title": "", "lines": ["Outro"], "replace_ids": ["outro"]}
+    )
+    assert made.status_code == 201, made.text

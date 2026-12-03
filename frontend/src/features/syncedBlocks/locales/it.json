@@ -35,7 +35,8 @@
     "failed": "Impossibile sincronizzare i blocchi",
     "moved": "I blocchi selezionati sono cambiati nel frattempo. Selezionali di nuovo e riprova.",
     "notText": "Si può sincronizzare solo il testo: lascia fuori dalla selezione immagini, tabelle e contenuti incorporati.",
-    "tooLong": "Troppo testo per un solo blocco sincronizzato: seleziona meno blocchi."
+    "tooLong": "Troppo testo per un solo blocco sincronizzato: seleziona meno blocchi.",
+    "derived": "Il testo scollegato da un’altra pagina non può diventare un blocco sincronizzato: lascialo fuori dalla selezione."
   },
   "picker": {
     "title": "Inserisci blocco sincronizzato",

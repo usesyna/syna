@@ -1126,6 +1126,19 @@ def _is_title(block: XmlElement) -> bool:
     )
 
 
+def nested_block_ids(doc: Doc, container_ids: list[str]) -> set[str]:
+    """The ids of the blocks ``container_ids`` of the page and of every block nested in them."""
+    wanted = set(container_ids)
+    found: set[str] = set()
+    for _, _, container in block_containers(_fragment(doc)):
+        if container.attributes.get("id") in wanted:
+            found.add(container.attributes["id"])
+            found.update(
+                str(nested.attributes.get("id")) for _, _, nested in block_containers(container)
+            )
+    return found
+
+
 SyncedText = tuple[str, list[str]]
 
 
