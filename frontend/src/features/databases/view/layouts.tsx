@@ -10,7 +10,13 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Database, Layout, Property, ViewConfig } from '../model/types'
-import { CHART_DIMENSIONS, DATE_TYPES, DEFAULT_CHART, GROUPABLE_TYPES } from '../model/types'
+import {
+  CHART_DIMENSIONS,
+  DATE_TYPES,
+  DEFAULT_CHART,
+  GROUPABLE_TYPES,
+  PAGE_COVER,
+} from '../model/types'
 
 export const LAYOUTS: Layout[] = [
   'table',
@@ -79,7 +85,7 @@ export function initialConfig(layout: Layout, database: Database): Partial<ViewC
   if (layout === 'gallery') {
     const files = database.properties.find((prop) => prop.type === 'files')
     return {
-      cover: files?.id ?? null,
+      cover: files?.id ?? PAGE_COVER,
       visible_properties: cardProperties(database.properties, null),
     }
   }

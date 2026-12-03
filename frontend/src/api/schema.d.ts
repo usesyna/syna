@@ -15408,6 +15408,8 @@ export interface components {
       automation_suggestions: {
         [key: string]: unknown
       }
+      /** @description The cover of the row's page, null when it has none: an image is read from /attachments/{id}/content like the page's. */
+      cover: components['schemas']['PageCover'] | null
       /**
        * Created At
        * Format: date-time
@@ -15508,6 +15510,8 @@ export interface components {
       automation_suggestions: {
         [key: string]: unknown
       }
+      /** @description The cover of the row's page, null when it has none: an image is read from /attachments/{id}/content like the page's. */
+      cover: components['schemas']['PageCover'] | null
       /**
        * Created At
        * Format: date-time
@@ -15613,6 +15617,8 @@ export interface components {
       automation_suggestions: {
         [key: string]: unknown
       }
+      /** @description The cover of the row's page, null when it has none: an image is read from /attachments/{id}/content like the page's. */
+      cover: components['schemas']['PageCover'] | null
       /**
        * Created At
        * Format: date-time

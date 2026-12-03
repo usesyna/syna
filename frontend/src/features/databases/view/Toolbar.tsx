@@ -36,6 +36,7 @@ import {
   DATE_TYPES,
   GROUPABLE_TYPES,
   NOT_SORTABLE,
+  PAGE_COVER,
   ROW_LIMITS,
   ROW_OPEN_MODES,
 } from '../model/types'
@@ -616,6 +617,7 @@ function SettingsMenu() {
               className="[&_select]:h-(--control-sm) [&_select]:text-sm"
             >
               <option value="">{t('settings.noCover')}</option>
+              <option value={PAGE_COVER}>{t('settings.pageCover')}</option>
               {files.map((prop) => (
                 <option key={prop.id} value={prop.id}>
                   {prop.name}

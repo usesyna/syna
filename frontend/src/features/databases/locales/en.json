@@ -217,6 +217,7 @@
     "chooseDate": "Choose a date property",
     "cover": "Card cover",
     "noCover": "No cover",
+    "pageCover": "Page cover",
     "cardSize": "Card size",
     "size": {
       "small": "Small",

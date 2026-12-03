@@ -12322,6 +12322,17 @@
             "title": "Automation Suggestions",
             "type": "object"
           },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageCover"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The cover of the row's page, null when it has none: an image is read from /attachments/{id}/content like the page's."
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -12471,6 +12482,7 @@
           "updated_by_id",
           "trashed_at",
           "public_form_submission",
+          "cover",
           "automation_suggestions",
           "values",
           "history_revision",
@@ -12551,6 +12563,17 @@
             "additionalProperties": true,
             "title": "Automation Suggestions",
             "type": "object"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageCover"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The cover of the row's page, null when it has none: an image is read from /attachments/{id}/content like the page's."
           },
           "created_at": {
             "format": "date-time",
@@ -12686,6 +12709,7 @@
           "updated_by_id",
           "trashed_at",
           "public_form_submission",
+          "cover",
           "automation_suggestions",
           "values"
         ],
@@ -12804,6 +12828,17 @@
             "additionalProperties": true,
             "title": "Automation Suggestions",
             "type": "object"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageCover"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The cover of the row's page, null when it has none: an image is read from /attachments/{id}/content like the page's."
           },
           "created_at": {
             "format": "date-time",
@@ -12957,6 +12992,7 @@
           "updated_by_id",
           "trashed_at",
           "public_form_submission",
+          "cover",
           "automation_suggestions",
           "values",
           "history_revision",

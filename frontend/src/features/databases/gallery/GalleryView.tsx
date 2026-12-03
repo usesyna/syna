@@ -1,10 +1,12 @@
 import { memo } from 'react'
-import type { CSSProperties, KeyboardEvent } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { coverBackground } from '@/features/pages/coverTokens'
 import { attachmentUrl } from '@/features/pages/page/upload'
 import { RowCard } from '../components/RowCard'
 import { Sections } from '../components/Sections'
 import { useDatabaseContext } from '../context'
+import { PAGE_COVER } from '../model/types'
 import type { FileValue, Property, Row } from '../model/types'
 import { useViewControls } from '../viewContext'
 
@@ -27,7 +29,10 @@ function onGridKey(event: KeyboardEvent<HTMLElement>) {
   }
 }
 
-/** The gallery layout: cards with a cover from a files property, or a typographic face. */
+/**
+ * The gallery layout: cards with a cover from a files property or the cover of the row's
+ * page, or a typographic face.
+ */
 export function GalleryView() {
   const { config, visible } = useViewControls()
   const size = SIZES[config.card_size] ?? SIZES.medium
@@ -67,9 +72,7 @@ const GalleryCard = memo(function GalleryCard({
   cover: string | null
 }) {
   const { openRow } = useDatabaseContext()
-  const files =
-    cover && cover !== 'body' ? (row.values[cover] as FileValue[] | undefined) : undefined
-  const image = files?.find((file) => file.content_type.startsWith('image/'))
+  const face = cardCover(row, cover)
   return (
     <RowCard
       row={row}
@@ -88,16 +91,47 @@ const GalleryCard = memo(function GalleryCard({
         }
       }}
       className="cursor-pointer hover:shadow-pop"
-      cover={image ? <Cover src={attachmentUrl(image.id)} /> : undefined}
-      display={!image}
+      cover={face}
+      display={!face}
     />
   )
 })
 
-function Cover({ src }: { src: string }) {
+/** What the card shows above its title, or nothing for a typographic face. */
+function cardCover(row: Row, cover: string | null): ReactNode {
+  if (cover === PAGE_COVER) {
+    const page = row.cover
+    if (page?.attachment_id) {
+      return <Cover src={attachmentUrl(page.attachment_id)} offset={page.offset} />
+    }
+    if (page?.token) {
+      return (
+        <div
+          data-cover-token={page.token}
+          className="aspect-[16/9] border-b border-border"
+          style={{ background: coverBackground(page.token) }}
+        />
+      )
+    }
+    return undefined
+  }
+  const files =
+    cover && cover !== 'body' ? (row.values[cover] as FileValue[] | undefined) : undefined
+  const image = files?.find((file) => file.content_type.startsWith('image/'))
+  return image ? <Cover src={attachmentUrl(image.id)} /> : undefined
+}
+
+function Cover({ src, offset = 50 }: { src: string; offset?: number }) {
   return (
     <div className="aspect-[16/9] overflow-hidden border-b border-border bg-muted">
-      <img src={src} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+      <img
+        src={src}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        className="size-full object-cover"
+        style={{ objectPosition: `50% ${offset}%` }}
+      />
     </div>
   )
 }

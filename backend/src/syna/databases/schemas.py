@@ -8,7 +8,7 @@ from syna.databases.charts import ChartBucketKey, ChartResult
 from syna.databases.models import DatabaseViewLayout
 from syna.databases.properties import MAX_LIST, MAX_OPTIONS, PropertyType
 from syna.errors import ErrorResponse
-from syna.pages.schemas import PageBreadcrumb
+from syna.pages.schemas import PageBreadcrumb, PageCover
 from syna.workspaces.models import Role
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
@@ -254,6 +254,11 @@ class DatabaseRowOut(BaseModel):
     updated_by_id: uuid.UUID | None
     trashed_at: datetime | None
     public_form_submission: bool = False
+    cover: PageCover | None = Field(
+        default=None,
+        description="The cover of the row's page, null when it has none: an image is read "
+        "from /attachments/{id}/content like the page's.",
+    )
     automation_suggestions: dict[str, Any] = Field(default_factory=dict)
     values: dict[str, Any]
 

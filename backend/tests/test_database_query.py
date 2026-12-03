@@ -388,6 +388,22 @@ async def test_views_of_each_layout(world: World, catalog: dict, layout: str) ->
     ]
 
 
+async def test_a_gallery_shows_the_cover_of_each_row_page(world: World, catalog: dict) -> None:
+    database = catalog["database"]
+    response = await world.editor.client.post(
+        f"/databases/{database['id']}/views",
+        json={"name": "Covers", "layout": "gallery", "config": {"cover": "page_cover"}},
+    )
+    assert response.status_code == 201, response.text
+    view = response.json()
+    assert view["config"]["cover"] == "page_cover"
+    assert view["has_missing_properties"] is False
+    changed = await world.editor.client.patch(
+        f"/database-views/{view['id']}", json={"config": {"cover": "page_covers"}}
+    )
+    assert changed.status_code == 422
+
+
 async def test_board_columns_follow_the_view(world: World, catalog: dict) -> None:
     database, kind = catalog["database"], catalog["props"]["Kind"]
     film, book = option_id(kind, "Film"), option_id(kind, "Book")

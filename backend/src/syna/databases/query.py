@@ -75,6 +75,7 @@ from syna.databases.properties import (
 )
 from syna.errors import ApiError
 from syna.pages.models import Page, PageKind
+from syna.pages.schemas import cover_of
 from syna.permissions import Principal
 from syna.storage.models import Attachment
 
@@ -1038,6 +1039,7 @@ def row_json(row: RowData, cells: dict[str, Any]) -> dict[str, Any]:
         "updated_by_id": row.updated_by_id,
         "trashed_at": row.trashed_at,
         "public_form_submission": row.public_form_submission,
+        "cover": cover_of(row.cover_attachment_id, row.cover_token, row.cover_offset),
         "values": cells,
     }
 

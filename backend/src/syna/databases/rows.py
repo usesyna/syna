@@ -802,6 +802,15 @@ async def _announce_page_rename(session: AsyncSession, event: events.Event) -> N
 events.subscribe(_announce_page_rename, actions=["page.rename"])
 
 
+async def _announce_page_cover(session: AsyncSession, event: events.Event) -> None:
+    # Gallery cards can show the cover of a row's page.
+    if event.target_id is not None:
+        await _announce(session, "database_row.cover_changed", [uuid.UUID(event.target_id)])
+
+
+events.subscribe(_announce_page_cover, actions=["page.change_cover"])
+
+
 async def announce_batch(
     session: AsyncSession, found: DatabaseAccess, row_ids: Sequence[uuid.UUID]
 ) -> None:

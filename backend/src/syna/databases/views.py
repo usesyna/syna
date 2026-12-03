@@ -15,7 +15,8 @@ an update replaces only the keys it names:
   ``hide_empty_groups``: leave out named groups without rows;
   ``show_empty_no_value``: include the empty group without a value.
 * ``date_property``: the date shown by calendars and timelines.
-* ``cover``: what a gallery card shows: ``"body"``, a files property, or null.
+* ``cover``: what a gallery card shows: ``"page_cover"`` (the cover of the row's page),
+  ``"body"``, a files property, or null.
 * ``card_size``: ``small``, ``medium`` or ``large``; ``wrap_cells``: a boolean.
 * ``row_limit``: rows shown at a time in tables and lists (10, 25, 50 or 100), or null for all.
 * ``chart``: the chart type, axis, split, aggregation and appearance.
@@ -93,6 +94,8 @@ _DEFAULTS: dict[str, Any] = {
     "chart": None,
 }
 _DATE_TYPES = frozenset({T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME})
+# What a gallery card can show besides the images of a files property.
+COVER_SOURCES = frozenset({"body", "page_cover"})
 _GROUP_KEY_OPTIONS = ("group_order", "hidden_groups")
 # A new view of a page waits this long for its block to be stored with the page.
 _UNSHOWN_GRACE = timedelta(minutes=10)
@@ -203,7 +206,7 @@ def _prune_config(config: dict[str, Any], missing: Callable[[str], bool]) -> dic
     for key in ("group_by", "date_property", "cover"):
         if (
             (property_id := config.get(key))
-            and (key != "cover" or property_id != "body")
+            and (key != "cover" or property_id not in COVER_SOURCES)
             and missing(property_id)
         ):
             clean[key] = None
@@ -622,7 +625,7 @@ def clean_config(
         elif key == "date_property":
             value = _property(schema, value, _DATE_TYPES, "date_property")
         elif key == "cover":
-            if value != "body":
+            if value not in COVER_SOURCES:
                 value = _property(schema, value, frozenset({T.FILES}), "cover")
         elif key == "chart":
             value = clean_chart(value, schema) if value is not None else None

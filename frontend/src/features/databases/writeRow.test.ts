@@ -27,6 +27,7 @@ const row = (id: string, title: string): Row => ({
   updated_by_id: null,
   trashed_at: null,
   public_form_submission: false,
+  cover: null,
   automation_suggestions: {},
   values: {},
 })

@@ -90,6 +90,10 @@ class RowData:
     updated_by_id: uuid.UUID | None
     trashed_at: datetime | None
     public_form_submission: bool = False
+    # The cover of the row's page (``syna.pages.schemas.cover_of``).
+    cover_attachment_id: uuid.UUID | None = None
+    cover_token: str | None = None
+    cover_offset: int = 50
 
 
 def rows_select(property_id: str | None = None) -> Select:
@@ -119,6 +123,9 @@ def rows_select(property_id: str | None = None) -> Select:
             func.coalesce(DatabaseRow.public_form_submission, False).label(
                 "public_form_submission"
             ),
+            Page.cover_attachment_id,
+            Page.cover_token,
+            Page.cover_offset,
         )
         .select_from(Page)
         .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
@@ -144,6 +151,9 @@ def row_from(record: Any) -> RowData:
         updated_by_id=record.updated_by_id,
         trashed_at=record.trashed_at,
         public_form_submission=record.public_form_submission,
+        cover_attachment_id=record.cover_attachment_id,
+        cover_token=record.cover_token,
+        cover_offset=record.cover_offset,
     )
 
 

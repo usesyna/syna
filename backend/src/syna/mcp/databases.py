@@ -1923,9 +1923,10 @@ VIEW_CONFIG_HELP = (
     "show_empty_no_value: true or false (default false); "
     "row_limit: 10, 25 (default), 50, 100 or null for all rows in tables and lists; "
     "date_property: the date of calendars and timelines; cover: what a gallery card shows "
-    '("body" or a files property); card_size: small, medium or large; wrap_cells: true or '
-    "false; property_widths: {property: pixels}; calculations: {property: function} as in "
-    "calculate_database (replaces them all); chart: settings for the chart layout. "
+    '("page_cover" for the cover of each row, "body" or a files property); card_size: small, '
+    "medium or large; wrap_cells: true or false; property_widths: {property: pixels}; "
+    "calculations: {property: function} as in calculate_database (replaces them all); "
+    "chart: settings for the chart layout. "
     "Chart keys are type (bar, stacked, line, area, donut, number), axis, split (stacked), "
     "date_bucket (day, week, month), aggregation (count, sum, average, min, max), value "
     "(required except for count), show_values and show_legend. Properties by id or name."
@@ -1936,7 +1937,7 @@ def _view_config(config: Mapping[str, Any], schema: Schema) -> dict[str, Any]:
     """A view configuration with its properties named by id; the service checks it."""
     out = dict(config)
     for key in ("group_by", "date_property", "cover"):
-        if isinstance(out.get(key), str) and out[key] != "body":
+        if isinstance(out.get(key), str) and out[key] not in views.COVER_SOURCES:
             out[key] = _property_id(schema, out[key])
     if isinstance(out.get("visible_properties"), list):
         out["visible_properties"] = [_property_id(schema, p) for p in out["visible_properties"]]

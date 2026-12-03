@@ -177,6 +177,7 @@ export interface ViewConfig {
   hide_empty_groups: boolean
   show_empty_no_value: boolean
   date_property: string | null
+  /** What a gallery card shows: a files property, `PAGE_COVER`, `'body'` or nothing (null). */
   cover: string | null
   card_size: 'small' | 'medium' | 'large'
   wrap_cells: boolean
@@ -186,6 +187,9 @@ export interface ViewConfig {
   calculations: Record<string, string>
   chart?: ChartConfig | null
 }
+
+/** The `cover` of a gallery that shows the cover of each row's page on its card. */
+export const PAGE_COVER = 'page_cover'
 
 export const DEFAULT_CONFIG: ViewConfig = {
   visible_properties: null,

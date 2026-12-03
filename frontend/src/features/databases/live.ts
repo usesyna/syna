@@ -159,6 +159,8 @@ export function useLiveRows(databaseId: string) {
   useRealtime<RowEvent>('database_row.created', (event) => touched(event, true))
   useRealtime<RowEvent>('database_row.updated', (event) => touched(event, true))
   useRealtime<RowEvent>('database_row.automation_changed', (event) => touched(event, false))
+  // The cover of a row's page shows on gallery cards; it has no version of its own.
+  useRealtime<RowEvent>('database_row.cover_changed', (event) => touched(event, false))
   // A reorder changes the lists even when the row's values have the same version.
   useRealtime<RowEvent>('database_row.moved', (event) => touched(event, false))
   useRealtime<RowEvent>('database_row.trashed', (event) => touched(event, false))

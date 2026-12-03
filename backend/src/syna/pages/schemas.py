@@ -87,6 +87,15 @@ class PageCover(BaseModel):
     )
 
 
+def cover_of(attachment_id: uuid.UUID | None, token: str | None, offset: int) -> PageCover | None:
+    """The cover of a page from its stored fields: an image, a built-in colour or none."""
+    if attachment_id is not None:
+        return PageCover(kind="image", attachment_id=attachment_id, token=None, offset=offset)
+    if token is not None:
+        return PageCover(kind="token", attachment_id=None, token=token, offset=offset)
+    return None
+
+
 class PageDisplayDefault(BaseModel):
     value: bool
     source: Literal["project", "workspace"]

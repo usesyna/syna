@@ -86,6 +86,7 @@ from syna.pages.schemas import (
     RevisionChangeAuthor,
     TrashedPage,
     WhiteboardNode,
+    cover_of,
 )
 from syna.permissions import Principal, ProjectAccess
 from syna.sites.models import PublicSite
@@ -376,21 +377,7 @@ async def paths_to(
 
 def cover_out(page: Page) -> PageCover | None:
     """The cover of a page as the API shows it."""
-    if page.cover_attachment_id is not None:
-        return PageCover(
-            kind="image",
-            attachment_id=page.cover_attachment_id,
-            token=None,
-            offset=page.cover_offset,
-        )
-    if page.cover_token is not None:
-        return PageCover(
-            kind="token",
-            attachment_id=None,
-            token=page.cover_token,
-            offset=page.cover_offset,
-        )
-    return None
+    return cover_of(page.cover_attachment_id, page.cover_token, page.cover_offset)
 
 
 async def page_out(session: AsyncSession, principal: Principal, page_id: uuid.UUID) -> PageOut:

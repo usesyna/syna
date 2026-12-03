@@ -27,6 +27,7 @@ from syna.storage import service as storage
 from syna.storage.models import Attachment
 
 from .conftest import Actor, Api, World, wait_for_waiters
+from .database_support import create_database, create_row, get_row, run_query
 from .test_pages import create
 from .test_sharing import allow, publish, read
 
@@ -110,6 +111,46 @@ async def test_the_cover_is_validated(world: World) -> None:
         )
         # Nothing to remove there.
         assert (await patch(world.editor, other["id"], cover=None))["cover"] is None
+
+
+async def test_a_database_row_has_a_cover_that_its_readers_see_in_the_rows(
+    world: World,
+) -> None:
+    database = await create_database(world.editor, world.general, level_rank=0)
+    row = await create_row(world.editor, database, "Launch", level_rank=0)
+    assert row["cover"] is None
+    picked = await patch(world.editor, row["id"], cover={"token": "pine"})
+    assert picked["cover"]["token"] == "pine"
+    cover = (await set_image(world.editor, row["id"]))["cover"]
+    attachment = (await world.viewer.client.get(f"/attachments/{cover['attachment_id']}")).json()
+    assert (attachment["project_id"], attachment["level_rank"]) == (world.general, 0)
+    await patch(world.editor, row["id"], cover={"offset": 30})
+
+    expected = {"kind": "image", "attachment_id": cover["attachment_id"], "token": None}
+    [listed] = (await run_query(world.viewer, database))["rows"]
+    assert listed["cover"] == {**expected, "offset": 30}
+    assert (await get_row(world.viewer, row))["cover"] == listed["cover"]
+    assert await attachment_status(world.viewer, cover["attachment_id"]) == 200
+
+    # A row above a reader: neither the row nor the image of its cover reach them.
+    secret = await create_row(world.editor, database, "Secret", level_rank=10)
+    hidden = (await set_image(world.editor, secret["id"]))["cover"]["attachment_id"]
+    rows = (await run_query(world.viewer, database))["rows"]
+    assert [shown["title"] for shown in rows] == ["Launch"]
+    assert await attachment_status(world.viewer, hidden) == 404
+    assert await attachment_status(world.editor, hidden) == 200
+
+    # A copy of the row has its own copy of the image.
+    copied = await world.editor.client.post(f"/database-rows/{row['id']}/duplicate")
+    assert copied.status_code == 201, copied.text
+    copy = copied.json()["cover"]
+    assert (copy["kind"], copy["offset"]) == ("image", 30)
+    assert copy["attachment_id"] != cover["attachment_id"]
+    assert await attachment_status(world.viewer, copy["attachment_id"]) == 200
+
+    assert (await patch(world.editor, row["id"], cover=None))["cover"] is None
+    assert await attachment_status(world.editor, cover["attachment_id"]) == 404
+    assert (await get_row(world.viewer, row))["cover"] is None
 
 
 async def test_an_image_cover_is_an_attachment_of_the_page_that_readers_open(

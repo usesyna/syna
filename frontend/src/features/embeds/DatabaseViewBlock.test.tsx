@@ -47,6 +47,7 @@ const rows: Row[] = Array.from({ length: 76 }, (_, index) => ({
   created_by_id: null,
   updated_by_id: null,
   public_form_submission: false,
+  cover: null,
   automation_suggestions: {},
   values: { stage: index < 35 ? 'planned' : 'done' },
 }))
