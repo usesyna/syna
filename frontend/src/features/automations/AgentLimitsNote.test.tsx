@@ -46,7 +46,7 @@ it('says nothing about a rule a person wrote', () => {
 it('names the token whose limits the rule works within, and only the owner removes them', () => {
   const { rerender } = render(<AgentLimitsNote rule={rule()} isOwner={false} />)
   expect(screen.getByRole('note')).toHaveTextContent(
-    'Created by an agent: it works only within the limits of the token “Planner”.',
+    'Written or changed by an agent: it works only within the limits of the token “Planner”.',
   )
   expect(screen.queryByRole('button')).toBeNull()
 
@@ -73,7 +73,7 @@ it('speaks Italian', async () => {
   await i18n.changeLanguage('it')
   render(<AgentLimitsNote rule={rule()} isOwner />)
   expect(screen.getByRole('note')).toHaveTextContent(
-    'Creata da un agente: lavora solo entro i limiti del token «Planner».',
+    'Scritta o modificata da un agente: lavora solo entro i limiti del token «Planner».',
   )
   expect(screen.getByRole('button', { name: "Togli i limiti dell'agente" })).toBeVisible()
 })

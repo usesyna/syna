@@ -313,8 +313,8 @@
     "blockRemoved": "Aggiungi un nuovo blocco vivo alla pagina, poi elimina questa regola."
   },
   "agentLimits": {
-    "note": "Creata da un agente: lavora solo entro i limiti del token «{{name}}».",
-    "noteUnnamed": "Creata da un agente: lavora solo entro i limiti del suo token di accesso.",
+    "note": "Scritta o modificata da un agente: lavora solo entro i limiti del token «{{name}}».",
+    "noteUnnamed": "Scritta o modificata da un agente: lavora solo entro i limiti del suo token di accesso.",
     "revoked": "Quel token è stato revocato o è scaduto, quindi la regola è in pausa.",
     "remove": "Togli i limiti dell'agente",
     "confirmTitle": "Togliere i limiti dell'agente?",

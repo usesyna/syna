@@ -313,8 +313,8 @@
     "blockRemoved": "Add a new living block to the page, then delete this rule."
   },
   "agentLimits": {
-    "note": "Created by an agent: it works only within the limits of the token “{{name}}”.",
-    "noteUnnamed": "Created by an agent: it works only within the limits of its access token.",
+    "note": "Written or changed by an agent: it works only within the limits of the token “{{name}}”.",
+    "noteUnnamed": "Written or changed by an agent: it works only within the limits of its access token.",
     "revoked": "That token was revoked or expired, so the rule is paused.",
     "remove": "Remove the agent's limits",
     "confirmTitle": "Remove the agent's limits?",

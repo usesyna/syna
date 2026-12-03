@@ -81,8 +81,8 @@ def _limits_line(out: AutomationRuleOut) -> str:
     projects = "every project" if limits.project_ids is None else f"projects {limits.project_ids}"
     level = "any level" if limits.max_level_rank is None else f"level rank {limits.max_level_rank}"
     return (
-        f"Written by an agent: runs only within the limits of the token “{limits.token_name}” "
-        f"({projects}, up to {level})."
+        "Written or changed by an agent: runs only within the limits of the token "
+        f"“{limits.token_name}” ({projects}, up to {level})."
     )
 
 
