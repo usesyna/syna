@@ -14,6 +14,7 @@ external system (a connection action) is set up, changed and resumed by a person
 external systems are never modified through MCP.
 """
 
+import uuid
 from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
@@ -214,23 +215,56 @@ def _valid[M: BaseModel](model: type[M], values: dict[str, Any]) -> M:
             "update_automation changes it.",
         )
     if action is not None:
-        _no_write_back(action.type)
+        _no_write_back(action.model_dump(mode="json"))
     return parsed
 
 
-def _no_write_back(action_type: str | None) -> None:
-    if action_type == "connection_action":
+def _writes_back(action: dict[str, Any]) -> bool:
+    """Whether the action, or one of the steps of a database rule, writes to an external
+    system."""
+    steps = action.get("steps") or []
+    return action.get("type") == "connection_action" or any(
+        isinstance(step, dict) and step.get("type") == "connection_action" for step in steps
+    )
+
+
+def _no_write_back(action: dict[str, Any]) -> None:
+    if _writes_back(action):
         raise ToolError(
             "automation_rule.connection_action",
-            "A rule that writes back to an external system is set up and changed by a person "
-            "in Syna: external systems are never modified through MCP.",
+            "A rule that writes back to an external system (a connection action, also as a "
+            "step of a database rule) is set up, changed and run by a person in Syna: "
+            "external systems are never modified through MCP.",
         )
 
 
-async def _changeable(call: Call, rule_id: Any) -> None:
+async def _changeable(call: Call, rule_id: Any) -> service.RuleAccess:
     """Refuse a rule that writes back to an external system before changing it."""
     found = await service.get_rule(call.session, call.principal, rule_id, edit=True)
-    _no_write_back(found.rule.action.get("type"))
+    _no_write_back(found.rule.action)
+    return found
+
+
+def _within_token(call: Call, rule: AutomationRule) -> None:
+    """A token runs a rule only when the rule reaches no more than the token does: its
+    projects among the token's, its level at most the token's. A rule without an agent's
+    limits reaches everything its owner does, so only a token without limits runs it."""
+    token = call.principal
+    limits = rule.envelope or {}
+    projects = limits.get("project_ids")
+    level = limits.get("max_level_rank")
+    projects_within = token.project_ids is None or (
+        projects is not None and {uuid.UUID(p) for p in projects} <= token.project_ids
+    )
+    level_within = token.max_level_rank is None or (
+        level is not None and level <= token.max_level_rank
+    )
+    if not (projects_within and level_within):
+        raise ToolError(
+            "automation_rule.beyond_token",
+            "This rule reaches more than this token does (more projects or a higher level): "
+            "it runs from a token whose limits include the rule's, or in Syna.",
+        )
 
 
 @tool(
@@ -328,17 +362,20 @@ async def resume_automation(call: Call, args: AutomationTarget) -> Outcome:
         "Run one of your own rules now, as Run now in Syna does: an item rule takes what "
         "changed since its last run, a page rule refreshes. It counts against the daily "
         "budget of the workspace; rules that send on their event only (webhooks, row "
-        "steps) are refused. A rule written by an agent runs within its "
-        "token's limits. See the outcome with get_automation."
+        "steps) and rules that write back to an external system are refused, and so is a "
+        "rule that reaches more than this token (projects or level): a rule without an "
+        "agent's limits runs only from a token without limits. A rule written by an agent "
+        "runs within its token's limits. See the outcome with get_automation."
     ),
 )
 async def run_automation(call: Call, args: AutomationTarget) -> Outcome:
-    found = await service.get_rule(call.session, call.principal, args.id, edit=True)
+    found = await _changeable(call, args.id)
     if found.rule.owner_id != call.principal.user_id:
         raise ToolError(
             "automation_rule.owner_required",
             "Only your own rules run from here: its owner runs it in Syna.",
         )
+    _within_token(call, found.rule)
     if found.rule.envelope is not None and not await envelope.holds(
         call.session, found.rule.envelope
     ):

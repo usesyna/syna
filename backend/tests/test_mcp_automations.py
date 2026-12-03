@@ -24,10 +24,15 @@ from .automation_support import (
     runs_of,
 )
 from .conftest import Actor, Api, World
+from .connection_fakes import Scenario, install
+from .database_support import add_property, create_database, create_row
 from .mcp_support import call, connect, ok
 from .search_support import note
+from .test_automations_database_rows import action as row_action
 from .test_automations_living import add_block
 from .test_automations_webhooks import Receiver, create_webhook, public_dns, receiver  # noqa: F401
+from .test_connections_api import activate
+from .test_connections_api import create as create_connection
 from .test_mcp_conversations import revoke
 from .test_pages import create
 
@@ -198,9 +203,65 @@ async def test_rules_writing_back_to_an_external_system_stay_with_a_person(
         )
         changed = await call(client, "update_automation", id=rule["id"], name="Renamed")
         resumed = await call(client, "resume_automation", id=rule["id"])
-    for refused in (created, changed, resumed):
+        ran = await call(client, "run_automation", id=rule["id"])
+    for refused in (created, changed, resumed, ran):
         assert refused.error["code"] == "automation_rule.connection_action"
     assert (await load_rule(rule["id"])).envelope is None
+    assert await runs_of(rule["id"]) == []
+
+
+async def test_a_database_rule_writing_back_in_a_step_stays_with_a_person(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    scenario = install(monkeypatch, Scenario())
+    connection = await activate(
+        world.owner, await create_connection(world.owner, world.acme, level_rank=10)
+    )
+    database = await create_database(world.owner, world.general)
+    title = (await add_property(world.owner, database, "External title", "text"))["id"]
+    write_back = row_action(
+        database,
+        {
+            "type": "connection_action",
+            "connection_id": connection["id"],
+            "action": "create_note",
+            "inputs": {},
+            "property_inputs": {"title": title},
+        },
+    )
+    # The same rule a person sets up in Syna.
+    person_rule = await create_rule(
+        world.owner,
+        world.acme,
+        project_id=database["project_id"],
+        name="By hand",
+        enabled=False,
+        trigger={"type": "row_created"},
+        action=write_back,
+    )
+    async with connect((await token(api, world.owner))["token"]) as client:
+        created = await call(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=database["project_id"],
+            name="Write back",
+            trigger={"type": "row_created"},
+            action=write_back,
+        )
+        changed = await call(client, "update_automation", id=person_rule["id"], enabled=True)
+        resumed = await call(client, "resume_automation", id=person_rule["id"])
+        ran = await call(client, "run_automation", id=person_rule["id"])
+    for refused in (created, changed, resumed, ran):
+        assert refused.error["code"] == "automation_rule.connection_action", refused.error
+    stored = await load_rule(person_rule["id"])
+    assert stored.envelope is None
+    assert stored.enabled is False
+    await create_row(world.owner, database, "Internal", values={title: "Sent outside"})
+    await run_due()
+    await run_due()
+    assert scenario.actions_run == []
 
 
 async def test_targets_beyond_the_token_are_refused(api: Api, world: World) -> None:
@@ -284,6 +345,51 @@ async def test_only_the_tokens_person_runs_a_rule(api: Api, world: World) -> Non
         read = await ok(client, "get_automation", id=rule["id"])
     assert refused.error["code"] == "automation_rule.owner_required"
     assert read.data["automation"]["id"] == rule["id"]
+
+
+async def test_a_token_runs_only_rules_within_its_own_limits(api: Api, world: World) -> None:
+    ops = await api.create_project(world.owner, world.acme, "Ops")
+    page = await create(world.owner, world.general, "Weekly", level_rank=0)
+    # A person's rule reaches everything its owner does.
+    person_rule = await create_rule(
+        world.owner, world.acme, project_id=world.general, **digest(page)
+    )
+    narrow = await token(api, world.owner, project_ids=[world.general], max_level_rank=10)
+    async with connect(narrow["token"]) as client:
+        created = await ok(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            **digest(page),
+        )
+    agent_rule = created.data["automation"]["id"]
+    unlimited = await token(api, world.owner)
+    async with connect(unlimited["token"]) as client:
+        created = await ok(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            **digest(page),
+        )
+    every_project_rule = created.data["automation"]["id"]
+
+    async def run(rule_id: str, **limits) -> str | None:
+        async with connect((await token(api, world.owner, **limits))["token"]) as client:
+            answer = await call(client, "run_automation", id=rule_id)
+        return answer.error["code"] if answer.is_error else None
+
+    beyond = "automation_rule.beyond_token"
+    assert await run(person_rule["id"], project_ids=[world.general]) == beyond
+    assert await run(person_rule["id"], max_level_rank=10) == beyond
+    assert await run(person_rule["id"]) is None
+    assert await run(agent_rule, project_ids=[world.general], max_level_rank=10) is None
+    assert await run(agent_rule, project_ids=[world.general, ops["id"]]) is None
+    assert await run(agent_rule, project_ids=[world.general], max_level_rank=0) == beyond
+    assert await run(every_project_rule, project_ids=[world.general]) == beyond
+    assert await run(every_project_rule, max_level_rank=0) == beyond
+    assert "reaches more than this token" in tool_description("run_automation")
 
 
 async def test_the_signing_secret_of_a_webhook_never_comes_through(
