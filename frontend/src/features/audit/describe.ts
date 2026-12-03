@@ -70,7 +70,11 @@ export function auditWriter(event: AuditEvent): Writer | null {
 }
 
 const mirrorOf = (event: AuditEvent) =>
-  event.target_type === 'memory_item' && event.metadata.kind === 'page' ? 'page' : null
+  event.target_type === 'memory_item' &&
+  event.metadata.kind === 'page' &&
+  event.metadata.source_type === 'page'
+    ? 'page'
+    : null
 
 export function auditWriteSummary(events: AuditEvent[]) {
   const target = events[0]?.target_type

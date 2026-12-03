@@ -37,6 +37,13 @@ export function groupWrites<T>(items: readonly T[], writerOf: (item: T) => Write
     for (const item of pending) groups.push({ writer: null, items: [item], writes: [] })
     pending = []
   }
+  // Whether Syna's events held back are about what the burst wrote, or what its next
+  // write writes: in either order of the log, the writes on both sides count.
+  const related = (writes: readonly T[], next?: Writer) =>
+    pending.every((held) => {
+      const target = writerOf(held)?.target
+      return target === next?.target || writes.some((write) => writerOf(write)?.target === target)
+    })
   for (const item of items) {
     const writer = writerOf(item)
     const previous = groups.at(-1)
@@ -46,17 +53,10 @@ export function groupWrites<T>(items: readonly T[], writerOf: (item: T) => Write
         Boolean(writer.tokenId) &&
         writer.tokenId === burst?.tokenId &&
         writer.userId === burst?.userId
-      if (previous && sameToken) {
+      if (previous && sameToken && related(previous.writes)) {
         previous.items.push(...pending, item)
         pending = []
-      } else if (
-        !writer.tokenId &&
-        !writer.userId &&
-        previous &&
-        burst &&
-        writer.target &&
-        previous.writes.some((write) => writerOf(write)?.target === writer.target)
-      ) {
+      } else if (!writer.tokenId && !writer.userId && previous && burst && writer.target) {
         pending.push(item)
       } else {
         flush()
@@ -64,7 +64,13 @@ export function groupWrites<T>(items: readonly T[], writerOf: (item: T) => Write
       }
       continue
     }
-    if (writer && previous && burst && sameWriter(burst, writer)) {
+    if (
+      writer &&
+      previous &&
+      burst &&
+      sameWriter(burst, writer) &&
+      related(previous.writes, writer)
+    ) {
       previous.items.push(...pending, item)
       previous.writes.push(item)
       pending = []

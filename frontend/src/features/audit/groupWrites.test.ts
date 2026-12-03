@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import { groupWrites } from './groupWrites'
 import type { Writer } from './groupWrites'
+import type { AuditEvent } from './describe'
+import { auditWriter } from './describe'
 
 it('groups adjacent writes without sorting, dropping, or crossing an actor boundary', () => {
   const agent = { tokenId: 'one', name: 'Import', userId: 'ada' }
@@ -95,4 +97,26 @@ it('keeps what a write did along the way inside its burst, and Syna only between
     [13],
   ])
   expect(groups.flatMap((group) => group.items)).toEqual(events)
+})
+
+it("keeps Syna's event in a burst when the write after it is about the same thing", () => {
+  const project = { tokenId: 'one', name: 'Import', userId: 'ada', target: 'project' }
+  const page = { ...project, target: 'page' }
+  const mirror = { joins: true, target: 'page' }
+  const events = [project, mirror, page].map((writer, id) => ({ writer, id }))
+  const groups = groupWrites(events, (event) => event.writer)
+  expect(groups.map((group) => group.items.map((event) => event.id))).toEqual([[0, 1, 2]])
+})
+
+it('follows agent writes with the memory of pages only, not of whiteboards', () => {
+  const mirror = (source_type: string) =>
+    ({
+      action: 'memory_item.update',
+      actor: null,
+      target_type: 'memory_item',
+      target_id: 'm',
+      metadata: { kind: 'page', source_type },
+    }) as unknown as AuditEvent
+  expect(auditWriter(mirror('page'))?.target).toBe('page')
+  expect(auditWriter(mirror('whiteboard'))?.target).toBeNull()
 })

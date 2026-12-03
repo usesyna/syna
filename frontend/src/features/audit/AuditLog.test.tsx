@@ -118,7 +118,7 @@ it('keeps what the writes did along the way inside their burst, named after the 
           action: 'memory_item.update',
           actor: null,
           target_type: 'memory_item',
-          metadata: { kind: 'page' },
+          metadata: { kind: 'page', source_type: 'page' },
         },
         named(write('second', 'update_page')),
       ],
