@@ -981,15 +981,13 @@ async def create_rule(
     session.add(rule)
     await session.flush()
     await _schedule(session, rule, definition)
-    await _emit(session, "create", rule, **_agent(rule))
+    await _emit(session, "create", rule, agent_token_id=_agent_token(rule))
     return rule
 
 
-def _agent(rule: AutomationRule) -> dict[str, Any]:
-    """What an audit entry of a change records of the agent's limits the rule keeps."""
-    if rule.envelope is None:
-        return {}
-    return {"agent_token_id": rule.envelope["token_id"]}
+def _agent_token(rule: AutomationRule) -> str | None:
+    """The token whose limits the rule keeps, for the audit entry of a change."""
+    return None if rule.envelope is None else rule.envelope["token_id"]
 
 
 async def draft_rule(
@@ -1112,7 +1110,7 @@ async def update_rule(
     await session.flush()
     if behaviour or agent:
         await publications.withdraw(session, rule.id)
-    await _emit(session, "update", rule, changed=changed, **_agent(rule))
+    await _emit(session, "update", rule, changed=changed, agent_token_id=_agent_token(rule))
     return rule
 
 
@@ -1228,7 +1226,7 @@ async def resume(
     _unpause(rule)
     await _schedule(session, rule, engine.definition_of(rule))
     await session.flush()
-    await _emit(session, "resume", rule, **_agent(rule))
+    await _emit(session, "resume", rule, agent_token_id=_agent_token(rule))
     return rule
 
 

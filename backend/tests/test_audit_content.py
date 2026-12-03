@@ -357,8 +357,8 @@ async def test_entries_naming_a_page_purged_since_say_nothing_to_who_could_not_r
 # Keys that name no content: people, projects, levels, audiences, settings, counts... (the
 # conversation and proposal of an ``assistant.write`` are the asker's own Ask Syna ones).
 NAMES_NO_CONTENT = {
-    "action", "added", "allowed_domains", "api_key", "approver_id", "archive", "attachments",
-    "attempts",
+    "action", "added", "agent_token_id", "allowed_domains", "api_key", "approver_id", "archive",
+    "attachments", "attempts",
     "audience_after", "audience_before", "audience_id", "auth", "bot_id", "bot_user_id",
     "cause", "changed", "changes", "decision", "channels", "clearance_rank", "client_name", "code",
     "columns", "connection_id", "connector", "conversation_id", "count", "counts", "created_at",
@@ -376,7 +376,7 @@ NAMES_NO_CONTENT = {
     "preset",
     "passkey_id", "presented_sign_count", "previous", "previous_host", "previous_owner_id",
     "private", "project_id", "project_ids", "projects", "proposal_id", "provider",
-    "public", "purged", "raised_descendants", "rank", "reach", "read", "read_only",
+    "public", "purged", "queued", "raised_descendants", "rank", "reach", "read", "read_only",
     "reason", "recovery_codes_left", "removed", "resolution", "review_status", "revision",
     "revocation", "revoked", "revoked_tokens", "role", "rows", "run_id", "scope", "scopes",
     "secrets",
