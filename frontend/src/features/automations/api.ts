@@ -199,9 +199,10 @@ export function useDeleteRule() {
   })
 }
 
-type RuleCommand = 'restore-default' | 'take-ownership' | 'resume'
+type RuleCommand = 'restore-default' | 'take-ownership' | 'resume' | 'remove-agent-limits'
 
-/** Restore a default, take a rule over, or resume a paused one: each answers the rule. */
+/** Restore a default, take a rule over, resume a paused one or remove the limits an agent's
+ * token put on it: each answers the rule. */
 export function useRuleCommand(command: RuleCommand) {
   const invalidate = useInvalidateRules()
   const put = usePutRule()
@@ -213,6 +214,9 @@ export function useRuleCommand(command: RuleCommand) {
       }
       if (command === 'take-ownership') {
         return unwrap(api.POST('/api/v1/automation-rules/{rule_id}/take-ownership', options))
+      }
+      if (command === 'remove-agent-limits') {
+        return unwrap(api.POST('/api/v1/automation-rules/{rule_id}/remove-agent-limits', options))
       }
       return unwrap(api.POST('/api/v1/automation-rules/{rule_id}/resume', options))
     },

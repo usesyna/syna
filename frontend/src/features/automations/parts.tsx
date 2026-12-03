@@ -1,10 +1,12 @@
-import { PlugZap, RotateCcw, Settings2, TriangleAlert, UserCheck, Wrench } from 'lucide-react'
+import { Bot, PlugZap, RotateCcw, Settings2, TriangleAlert, UserCheck, Wrench } from 'lucide-react'
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { isAdminRole } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { errorMessage } from '@/api/errors'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { iconSm, iconXs } from '@/components/ui/icon'
@@ -169,6 +171,7 @@ export function StateNote({
   }
   const detail =
     rule.state === 'paused' &&
+    rule.pause_code !== 'agent_token_revoked' &&
     rule.pause_code !== 'database_moved' &&
     rule.pause_code !== 'project_merged' &&
     rule.pause_code !== 'project_workspace_moved'
@@ -201,6 +204,63 @@ export function StateNote({
         </span>
       </p>
       {fix ? <div className="flex shrink-0 items-center">{fix}</div> : null}
+    </div>
+  )
+}
+
+/** A rule an agent created or changed works within the limits of the agent's token: says so,
+ * and lets the owner remove them after confirming. */
+export function AgentLimitsNote({ rule, isOwner }: { rule: Rule; isOwner: boolean }) {
+  const { t } = useTranslation('automations')
+  const notify = useToast()
+  const [confirming, setConfirming] = useState(false)
+  const remove = useRuleCommand('remove-agent-limits')
+  const limits = rule.agent_limits
+  if (!limits) return null
+  return (
+    <div
+      role="note"
+      className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-md bg-subtle px-3 py-2 text-sm leading-snug"
+    >
+      <p className="flex min-w-0 flex-1 basis-60 items-start gap-2 text-fg-muted">
+        <Bot aria-hidden className={cn(iconSm, 'mt-0.5 shrink-0')} />
+        <span>
+          {limits.token_name
+            ? t('agentLimits.note', { name: limits.token_name })
+            : t('agentLimits.noteUnnamed')}
+          {rule.pause_code === 'agent_token_revoked' ? (
+            <span className="mt-0.5 block">{t('agentLimits.revoked')}</span>
+          ) : null}
+        </span>
+      </p>
+      {isOwner ? (
+        <div className="flex shrink-0 items-center">
+          <Button size="xs" variant="secondary" onClick={() => setConfirming(true)}>
+            {t('agentLimits.remove')}
+          </Button>
+        </div>
+      ) : null}
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={(open) => {
+          setConfirming(open)
+          if (!open) remove.reset()
+        }}
+        title={t('agentLimits.confirmTitle')}
+        confirmLabel={t('agentLimits.confirm')}
+        pending={remove.isPending}
+        error={remove.error}
+        onConfirm={() =>
+          remove.mutate(rule.id, {
+            onSuccess: () => {
+              setConfirming(false)
+              notify({ title: t('agentLimits.removed') })
+            },
+          })
+        }
+      >
+        <p>{t('agentLimits.confirmBody')}</p>
+      </ConfirmDialog>
     </div>
   )
 }

@@ -31,7 +31,7 @@ import { useToast } from '@/lib/toast'
 import type { Rule, Run } from './api'
 import { useDeleteRule, useRule, useRuns, useRunNow, useRuleCommand } from './api'
 import { DeleteDialog, RestoreDialog } from './AutomationsPage'
-import { RuleMarkers, SentenceView, StateLabel, StateNote } from './parts'
+import { AgentLimitsNote, RuleMarkers, SentenceView, StateLabel, StateNote } from './parts'
 import { paths } from '@/lib/paths'
 import { automationPaths } from './paths'
 import { describeRule, ruleName } from './sentence'
@@ -194,6 +194,7 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
         </p>
 
         <StateNote rule={rule} />
+        <AgentLimitsNote rule={rule} isOwner={rule.owner_id === me?.user.id} />
 
         <dl className="grid gap-x-8 gap-y-4 text-sm sm:grid-cols-[max-content_1fr]">
           <dt className="font-semibold text-fg-subtle">{t('detail.state')}</dt>
