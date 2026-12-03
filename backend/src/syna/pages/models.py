@@ -65,6 +65,8 @@ class PageKind(enum.StrEnum):
 
 # Kinds whose document is a BlockNote doc: the body of a database row is one too.
 DOCUMENT_KINDS = frozenset({PageKind.DOC, PageKind.ROW})
+# Kinds that may have a cover above their title: a doc page and the page of a database row.
+COVER_KINDS = frozenset({PageKind.DOC, PageKind.ROW})
 PRIVATE_PAGE_KINDS = frozenset({PageKind.DOC, PageKind.HTML})
 
 
@@ -180,9 +182,10 @@ class Page(ChangeSequence, Base):
     full_width: Mapped[bool | None] = mapped_column()
     show_subpages: Mapped[bool | None] = mapped_column()
     show_backlinks: Mapped[bool | None] = mapped_column()
-    # The cover of a doc page: an image (an attachment owned by the page, which follows it into
-    # the trash, to another project, to another level and out of existence) or the name of a
-    # built-in colour (``CoverToken`` in the schemas, drawn by the client). Neither: no cover.
+    # The cover of a doc page or a row (``COVER_KINDS``): an image (an attachment owned by the
+    # page, which follows it into the trash, to another project, to another level and out of
+    # existence) or the name of a built-in colour (``CoverToken`` in the schemas, drawn by the
+    # client). Neither: no cover.
     cover_attachment_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("attachments.id", ondelete="SET NULL")
     )

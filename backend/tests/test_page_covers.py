@@ -1,4 +1,4 @@
-"""The cover of a doc page: a built-in colour or an image kept as an attachment of the page.
+"""The cover of a doc page or a row: a built-in colour or an image, an attachment of the page.
 
 Acme's General project has the default level 10: owner (everything), admin (20), editor (10),
 viewer (0).
@@ -103,8 +103,11 @@ async def test_the_cover_is_validated(world: World) -> None:
 
     for kind in ("database", "whiteboard"):
         other = await create(world.editor, world.general, kind, kind=kind, level_rank=0)
-        await patch(world.editor, other["id"], 409, cover={"token": "pine"})
-        await set_image(world.editor, other["id"], expect=409)
+        refused = await patch(world.editor, other["id"], 409, cover={"token": "pine"})
+        assert refused["code"] == "page.cover_unsupported"
+        assert (await set_image(world.editor, other["id"], expect=409))["code"] == (
+            "page.cover_unsupported"
+        )
         # Nothing to remove there.
         assert (await patch(world.editor, other["id"], cover=None))["cover"] is None
 

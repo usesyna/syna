@@ -258,6 +258,8 @@ function PageView({
 
   const isRow = page.kind === 'row'
   const isHtml = page.kind === 'html'
+  // Documents and database rows have a cover above their title.
+  const takesCover = page.kind === 'doc' || isRow
   const wide = isHtml || (page.full_width ?? true)
   const isPersonal = workspace.kind === 'personal'
   const trashed = page.trashed_at !== null
@@ -485,7 +487,7 @@ function PageView({
                       {page.icon ? t('icon.change') : t('icon.add')}
                     </DropdownMenuItem>
                   )}
-                  {closed || page.kind !== 'doc' ? null : (
+                  {closed || !takesCover ? null : (
                     <DropdownMenuItem
                       icon={<ImagePlus aria-hidden />}
                       onSelect={() => {
@@ -557,7 +559,7 @@ function PageView({
           onOpenChange={setCoverOpen}
         />
         <div className="group/header relative">
-          {canEdit && !closed && (!page.icon || (page.kind === 'doc' && !page.cover)) ? (
+          {canEdit && !closed && (!page.icon || (takesCover && !page.cover)) ? (
             <div
               className={cn(
                 'flex flex-wrap items-center gap-0.5',
@@ -577,7 +579,7 @@ function PageView({
                   </Button>
                 </IconPicker>
               )}
-              {page.kind === 'doc' && !page.cover ? (
+              {takesCover && !page.cover ? (
                 <CoverPicker page={page} open={coverOpen} onOpenChange={setCoverOpen}>
                   <Button size="xs" variant="ghost" className={headerAction}>
                     <ImagePlus aria-hidden className={iconSm} />

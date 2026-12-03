@@ -69,6 +69,19 @@ describe('errorMessage', () => {
     expect(errorMessage(error, i18n.getFixedT('it'))).toContain('Torna indietro')
   })
 
+  it('says in the reader language which pages can have a cover', async () => {
+    await i18n.loadLanguages('it')
+    const error = new ApiError(409, {
+      code: 'page.cover_unsupported',
+      detail: 'Only a doc page or a database row has a cover',
+    })
+    expect(errorKey(error)).toBe('pageCoverUnsupported')
+    expect(errorMessage(error, t)).toBe('Only documents and database rows can have a cover.')
+    expect(errorMessage(error, i18n.getFixedT('it'))).toBe(
+      'Solo i documenti e le righe dei database possono avere una copertina.',
+    )
+  })
+
   it('shows the detail of an unknown code', () => {
     const error = new ApiError(409, { code: 'thing.new_rule', detail: 'A new rule applies' })
     expect(errorMessage(error, t)).toBe('The server refused this: A new rule applies')

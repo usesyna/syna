@@ -3460,7 +3460,7 @@ export interface paths {
     put?: never
     /**
      * Duplicate Database Row
-     * @description Copy the row, as the caller sees it, right after it: title, values and body.
+     * @description Copy the row, as the caller sees it, right after it: title, values, cover and body.
      */
     post: operations['duplicate_database_row']
     delete?: never
@@ -6750,7 +6750,8 @@ export interface paths {
      * @description Rename the page, change its icon, whether it uses the full width of the window, whether
      *     it shows its sub-pages and its backlinks under the text, or its cover: a built-in colour
      *     (`cover.token`), a new position for its image (`cover.offset`), or none (`cover` null).
-     *     Only a doc page has a cover; an image is uploaded with `POST /pages/{page_id}/cover`.
+     *     Only a doc page or a database row has a cover (`page.cover_unsupported` otherwise); an
+     *     image is uploaded with `POST /pages/{page_id}/cover`.
      */
     patch: operations['update_page']
     trace?: never
@@ -6837,7 +6838,7 @@ export interface paths {
     put?: never
     /**
      * Upload Page Cover
-     * @description Make an uploaded PNG, JPEG, GIF or WebP image the cover of a doc page.
+     * @description Make an uploaded PNG, JPEG, GIF or WebP image the cover of a doc page or a database row.
      *
      *     The image is stored with the attachments of the project, at the level of the page: it
      *     is served to the readers of the page only, follows it into the trash and out of it, to
@@ -20727,7 +20728,7 @@ export interface components {
     }
     /**
      * PageCover
-     * @description The cover of a doc page, shown above its title.
+     * @description The cover of a doc page or a database row, shown above its title.
      */
     PageCover: {
       /**
@@ -20853,7 +20854,7 @@ export interface components {
        * @description Rows of databases copied with it.
        */
       copied_rows: number
-      /** @description The cover of the page, null when it has none. Only doc pages have one. */
+      /** @description The cover of the page, null when it has none. Only doc pages and database rows have one. */
       cover: components['schemas']['PageCover'] | null
       /**
        * Created At
@@ -21079,7 +21080,7 @@ export interface components {
        * @description Ancestors, from the root down.
        */
       breadcrumbs: components['schemas']['PageBreadcrumb'][]
-      /** @description The cover of the page, null when it has none. Only doc pages have one. */
+      /** @description The cover of the page, null when it has none. Only doc pages and database rows have one. */
       cover: components['schemas']['PageCover'] | null
       /**
        * Created At
@@ -21235,7 +21236,7 @@ export interface components {
        * @description Ancestors, from the root down.
        */
       breadcrumbs: components['schemas']['PageBreadcrumb'][]
-      /** @description The cover of the page, null when it has none. Only doc pages have one. */
+      /** @description The cover of the page, null when it has none. Only doc pages and database rows have one. */
       cover: components['schemas']['PageCover'] | null
       /**
        * Created At

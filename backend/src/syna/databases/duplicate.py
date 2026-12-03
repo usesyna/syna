@@ -129,8 +129,10 @@ async def copy_database(
 async def _copy_rows(
     session: AsyncSession, principal: Principal, source: DatabaseAccess, target: DatabaseAccess
 ) -> dict[uuid.UUID, uuid.UUID]:
-    """Copy the rows of a database one after the other, in their order: title, icon, values
-    and level, without the body. Returns the new id of each row by the id of the original."""
+    """Copy the rows of a database one after the other, in their order: title, icon, cover,
+    values and level, without the body. Returns the new id of each row by the id of the original."""
+    from syna.pages.duplicate import copy_cover
+
     schema = Schema(target.database.properties)
     found = await session.execute(
         pages.visible_pages(principal)
@@ -158,6 +160,7 @@ async def _copy_rows(
         copy = await session.get_one(Page, row_id)
         copy.show_subpages = row_page.show_subpages
         copy.show_backlinks = row_page.show_backlinks
+        await copy_cover(session, target.access, row_page, copy)
         copied[row_page.id] = row_id
     return copied
 

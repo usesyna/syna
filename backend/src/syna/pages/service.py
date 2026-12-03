@@ -63,6 +63,7 @@ from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryKind, ReviewStatus
 from syna.pages import dependencies, display, document, verification
 from syna.pages.models import (
+    COVER_KINDS,
     PRIVATE_PAGE_KINDS,
     Page,
     PageKind,
@@ -901,6 +902,14 @@ async def create_pages(
 DEFAULT_COVER_OFFSET = 50
 
 
+def _cover_unsupported() -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "page.cover_unsupported",
+        "Only a doc page or a database row has a cover",
+    )
+
+
 def _cover_kind(page: Page) -> str | None:
     if page.cover_attachment_id is not None:
         return "image"
@@ -1167,10 +1176,10 @@ async def _change_cover(
             raise _conflict("Only the image of a cover can be moved")
         page.cover_offset = change["offset"]
     else:
-        if page.kind is not PageKind.DOC:
+        if page.kind not in COVER_KINDS:
             if change is None:
                 return None
-            raise _conflict("Only a doc page has a cover")
+            raise _cover_unsupported()
         await _drop_cover_image(session, page)
         page.cover_token = change["token"] if change is not None else None
         page.cover_offset = DEFAULT_COVER_OFFSET
@@ -1188,7 +1197,7 @@ async def set_cover_image(
     file_name: str | None,
     content_type: str | None,
 ) -> Page:
-    """Make an uploaded image the cover of a doc page, in its project and at its level.
+    """Make an uploaded image the cover of a doc page or a row, in its project and at its level.
 
     The image is stored through the attachments of the project, with the type check of
     the images a page shows; the previous image of the cover goes away.
@@ -1196,8 +1205,8 @@ async def set_cover_image(
     found = await lock_for_content(session, found)
     page = found.page
     await _lock_cover(session, page)
-    if page.kind is not PageKind.DOC:
-        raise _conflict("Only a doc page has a cover")
+    if page.kind not in COVER_KINDS:
+        raise _cover_unsupported()
     level_rank = project_attachment_level(page, None)
     kind = storage.safe_content_type(content_type)
     if kind not in INLINE_TYPES:

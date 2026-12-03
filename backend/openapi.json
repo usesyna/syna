@@ -25210,7 +25210,7 @@
         "type": "object"
       },
       "PageCover": {
-        "description": "The cover of a doc page, shown above its title.",
+        "description": "The cover of a doc page or a database row, shown above its title.",
         "properties": {
           "attachment_id": {
             "anyOf": [
@@ -25511,7 +25511,7 @@
                 "type": "null"
               }
             ],
-            "description": "The cover of the page, null when it has none. Only doc pages have one."
+            "description": "The cover of the page, null when it has none. Only doc pages and database rows have one."
           },
           "created_at": {
             "format": "date-time",
@@ -25996,7 +25996,7 @@
                 "type": "null"
               }
             ],
-            "description": "The cover of the page, null when it has none. Only doc pages have one."
+            "description": "The cover of the page, null when it has none. Only doc pages and database rows have one."
           },
           "created_at": {
             "format": "date-time",
@@ -26342,7 +26342,7 @@
                 "type": "null"
               }
             ],
-            "description": "The cover of the page, null when it has none. Only doc pages have one."
+            "description": "The cover of the page, null when it has none. Only doc pages and database rows have one."
           },
           "created_at": {
             "format": "date-time",
@@ -59624,7 +59624,7 @@
     },
     "/api/v1/database-rows/{row_id}/duplicate": {
       "post": {
-        "description": "Copy the row, as the caller sees it, right after it: title, values and body.",
+        "description": "Copy the row, as the caller sees it, right after it: title, values, cover and body.",
         "operationId": "duplicate_database_row",
         "parameters": [
           {
@@ -76736,7 +76736,7 @@
         ]
       },
       "patch": {
-        "description": "Rename the page, change its icon, whether it uses the full width of the window, whether\nit shows its sub-pages and its backlinks under the text, or its cover: a built-in colour\n(`cover.token`), a new position for its image (`cover.offset`), or none (`cover` null).\nOnly a doc page has a cover; an image is uploaded with `POST /pages/{page_id}/cover`.",
+        "description": "Rename the page, change its icon, whether it uses the full width of the window, whether\nit shows its sub-pages and its backlinks under the text, or its cover: a built-in colour\n(`cover.token`), a new position for its image (`cover.offset`), or none (`cover` null).\nOnly a doc page or a database row has a cover (`page.cover_unsupported` otherwise); an\nimage is uploaded with `POST /pages/{page_id}/cover`.",
         "operationId": "update_page",
         "parameters": [
           {
@@ -77126,7 +77126,7 @@
     },
     "/api/v1/pages/{page_id}/cover": {
       "post": {
-        "description": "Make an uploaded PNG, JPEG, GIF or WebP image the cover of a doc page.\n\nThe image is stored with the attachments of the project, at the level of the page: it\nis served to the readers of the page only, follows it into the trash and out of it, to\nanother project and to another level, and is deleted with it or when the cover is\nreplaced or removed. Position it with `PATCH /pages/{page_id}` (`cover.offset`).",
+        "description": "Make an uploaded PNG, JPEG, GIF or WebP image the cover of a doc page or a database row.\n\nThe image is stored with the attachments of the project, at the level of the page: it\nis served to the readers of the page only, follows it into the trash and out of it, to\nanother project and to another level, and is deleted with it or when the cover is\nreplaced or removed. Position it with `PATCH /pages/{page_id}` (`cover.offset`).",
         "operationId": "upload_page_cover",
         "parameters": [
           {

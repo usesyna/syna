@@ -70,7 +70,7 @@ class PageBreadcrumb(BaseModel):
 
 
 class PageCover(BaseModel):
-    """The cover of a doc page, shown above its title."""
+    """The cover of a doc page or a database row, shown above its title."""
 
     kind: Literal["image", "token"]
     attachment_id: uuid.UUID | None = Field(
@@ -149,7 +149,8 @@ class PageOut(PageNode):
         description="Values set on this page. Null inherits a default."
     )
     cover: PageCover | None = Field(
-        description="The cover of the page, null when it has none. Only doc pages have one."
+        description="The cover of the page, null when it has none. Only doc pages and database "
+        "rows have one."
     )
 
 

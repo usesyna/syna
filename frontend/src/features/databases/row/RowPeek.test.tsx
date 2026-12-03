@@ -268,6 +268,43 @@ it('refreshes the peek and open row lists on a remote page rename', async () => 
   })
 })
 
+it('lets an editor pick a cover for the page of the row', async () => {
+  const user = userEvent.setup()
+  const cover = { kind: 'token', attachment_id: null, token: 'pine', offset: 50 } as const
+  patch.mockResolvedValue(ok(rowPage({ cover })))
+  setup(rowPage({ cover: null }), [])
+  await user.click(await screen.findByRole('button', { name: 'Add cover' }))
+  await user.click(await screen.findByRole('button', { name: 'Pine' }))
+  await waitFor(() =>
+    expect(patch).toHaveBeenCalledWith('/api/v1/pages/{page_id}', {
+      params: { path: { page_id: 'row1' } },
+      body: { cover: { token: 'pine' } },
+    }),
+  )
+})
+
+it('says in Italian why a cover was refused, not the words of the server', async () => {
+  await i18n.changeLanguage('it')
+  const user = userEvent.setup()
+  patch.mockResolvedValue({
+    error: {
+      code: 'page.cover_unsupported',
+      detail: 'Only a doc page or a database row has a cover',
+      params: {},
+    },
+    response: { ok: false, status: 409, headers: new Headers() },
+  })
+  setup(rowPage({ cover: null }), [])
+  await user.click(await screen.findByRole('button', { name: 'Aggiungi copertina' }))
+  await user.click(await screen.findByRole('button', { name: 'Pino' }))
+  expect(
+    await screen.findByText(
+      'Solo i documenti e le righe dei database possono avere una copertina.',
+    ),
+  ).toBeInTheDocument()
+  expect(screen.queryByText(/Only a doc page/)).toBeNull()
+})
+
 it('keeps an unfinished local rename visible in the row lists', async () => {
   const write = deferred<ReturnType<typeof ok<PageOut>>>()
   const title = 'Fix account access'

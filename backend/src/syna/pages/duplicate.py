@@ -37,7 +37,7 @@ from syna.databases import duplicate as databases
 from syna.databases.access import get_database
 from syna.errors import ApiError
 from syna.pages import service
-from syna.pages.models import Page, PageKind
+from syna.pages.models import COVER_KINDS, Page, PageKind
 from syna.pages.realtime import rooms
 from syna.pages.service import PageAccess
 from syna.permissions import Principal, ProjectAccess
@@ -85,7 +85,7 @@ class _Bytes:
         return self._data.read(size)
 
 
-async def _copy_cover(
+async def copy_cover(
     session: AsyncSession, access: ProjectAccess, source: Page, copy: Page
 ) -> None:
     """The copy has the cover of the original: the same colour, or its own copy of the image
@@ -140,8 +140,8 @@ async def _new_page(
     )
     page.show_subpages = source.show_subpages
     page.show_backlinks = source.show_backlinks
-    if source.kind is PageKind.DOC:
-        await _copy_cover(session, access, source, page)
+    if source.kind in COVER_KINDS:
+        await copy_cover(session, access, source, page)
         await session.flush()
     return page
 

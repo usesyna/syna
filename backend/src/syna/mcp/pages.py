@@ -125,8 +125,8 @@ class SetPageCover(Arguments):
     target="page",
     writes=True,
     description=(
-        "Set a doc page's cover to a built-in colour with token, or move its existing image "
-        "cover with offset. Omit both to remove the cover."
+        "Set the cover of a doc page or a database row to a built-in colour with token, or "
+        "move its existing image cover with offset. Omit both to remove the cover."
     ),
 )
 async def set_page_cover(call: Call, args: SetPageCover) -> Outcome:

@@ -1368,11 +1368,14 @@ async def copyable_values(
 async def duplicate_row(
     session: AsyncSession, principal: Principal, found: RowAccess, database: DatabaseAccess
 ) -> uuid.UUID:
-    """Copy a row, as the caller sees it, right after the original: values, title and body.
+    """Copy a row, as the caller sees it, right after the original: values, title, cover and
+    body.
 
     References the caller cannot read are not copied. Flush the realtime room
     of the source first so that its body is current.
     """
+    from syna.pages.duplicate import copy_cover
+
     await pages.lock_tree(session, found.page.project_id)
     await session.execute(select(Page.id).where(Page.id == found.id).with_for_update(read=True))
     found = await get_row(session, principal, found.id, Role.EDITOR)
@@ -1401,6 +1404,7 @@ async def duplicate_row(
     copy.full_width = now.page.full_width
     copy.show_subpages = now.page.show_subpages
     copy.show_backlinks = now.page.show_backlinks
+    await copy_cover(session, database.access, now.page, copy)
     await pages.copy_content(session, found.id, row_id, editor_id=found.access.user_id)
     copy.has_inserted_answer = bool(
         await session.scalar(select(Page.has_inserted_answer).where(Page.id == found.id))

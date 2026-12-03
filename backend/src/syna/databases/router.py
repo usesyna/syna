@@ -1063,7 +1063,7 @@ async def move_database_row(
 async def duplicate_database_row(
     found: EditableRow, principal: PrincipalDep, session: SessionDep
 ) -> DatabaseRowDetail:
-    """Copy the row, as the caller sees it, right after it: title, values and body."""
+    """Copy the row, as the caller sees it, right after it: title, values, cover and body."""
     await rooms.flush(found.id)
     database = await get_database(session, principal, found.database_id, Role.EDITOR)
     row_id = await rows.duplicate_row(session, principal, found, database)

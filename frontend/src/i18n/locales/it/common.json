@@ -260,6 +260,7 @@
     "withDetail": "Il server ha rifiutato la richiesta: {{detail}}",
     "pagePrivate": "Le pagine private non possono essere pubblicate tramite link.",
     "pagePrivateFiles": "I file appartengono al progetto. Per una pagina privata usa un documento senza file del progetto.",
+    "pageCoverUnsupported": "Solo i documenti e le righe dei database possono avere una copertina.",
     "pagePrivateOwner": "Solo chi possiede la pagina privata può modificarne la condivisione.",
     "pagePrivateAuthor": "Solo chi ha scritto la pagina o amministra il progetto può renderla privata.",
     "pagePrivateParent": "Le sottopagine ereditano il pubblico della pagina privata superiore. Modifica la condivisione sulla pagina superiore o sposta prima la pagina.",
