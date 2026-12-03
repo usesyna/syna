@@ -1,0 +1,361 @@
+"""The automation tools of the MCP server: read a rule with its last runs, write rules, run one.
+
+Each tool goes through ``syna.automations.service`` with the token's principal, as the
+automations API does for a person: who may see a rule, change it or run it is decided
+there. A rule an agent creates or changes here keeps the limits of the token that wrote it
+(``syna.automations.envelope``): every run reads and writes only within the token's
+workspace, projects and level, and only while the token authenticates; revoked or expired,
+the rule pauses. A rule a person wrote and an agent changes here gets the limits of the
+agent's token too, so an agent never leaves a rule running beyond its own reach. Only the
+owner removes the limits, in Syna. A run started here counts against the daily budget of
+the workspace like a run started in Syna, and only the token's person's own rules run.
+The signing secret of a webhook never comes through here, and a rule that writes back to an
+external system (a connection action) is set up, changed and resumed by a person only:
+external systems are never modified through MCP.
+"""
+
+from typing import Any
+
+from pydantic import BaseModel, Field, ValidationError
+
+from syna.automations import envelope, service, webhooks
+from syna.automations.models import AutomationRule, AutomationRun
+from syna.automations.schemas import (
+    AutomationRuleCreate,
+    AutomationRuleOut,
+    AutomationRuleUpdate,
+    Name,
+)
+from syna.mcp.tools import (
+    Arguments,
+    Call,
+    Id,
+    Names,
+    Outcome,
+    ToolError,
+    _audit_write,
+    tool,
+)
+
+RUNS_SHOWN = 10
+
+SHAPES = (
+    "Shapes, as in the automations API: trigger.type memory_item {events: [created, "
+    "updated]}, page {page_id}, schedule {every: daily|weekly|interval, time 'HH:MM', "
+    "weekday, interval_minutes}, manual, and for a database_action property_changed "
+    "{property, to}, row_created, date_reached {property, offset_days}, button_clicked "
+    "{property}. conditions: project_ids, kinds, source_types, labels, text_contains, "
+    "min_level_rank, max_level_rank. action.type summarise, extract_facts, classify "
+    "{labels}, notify {user_ids, conversation_id}, webhook {webhook_id, fields} (on a "
+    "memory_item or page event only), digest {target: page|channel, page_id, "
+    "conversation_id, per_project, rows, approval}, database_action {database_id, "
+    "operation: steps, steps: [{type: set_properties, values: [{property, value}]}, ...]}. "
+    "Example: {trigger: {type: schedule, every: weekly, weekday: monday, time: '08:00'}, "
+    "action: {type: digest, target: page, page_id: ...}}. A living block is added to its "
+    "page by a person in Syna."
+)
+LIMITS = (
+    "The rule then runs only within the limits of this token (its workspace, projects, level "
+    "and conversations), and only while the token is valid: revoked or expired, the rule "
+    "pauses. Its owner can remove the limits in Syna."
+)
+
+
+def _webhook_note(rule: AutomationRule) -> str:
+    if not webhooks.uses_webhook(rule.action):
+        return ""
+    return (
+        "\nIt sends to a webhook: the signing secret is never shown here, a person reveals "
+        "or rotates it in Syna (Automations, Webhooks)."
+    )
+
+
+def _limits_line(out: AutomationRuleOut) -> str:
+    limits = out.agent_limits
+    if limits is None:
+        return "Runs with its owner's access."
+    projects = "every project" if limits.project_ids is None else f"projects {limits.project_ids}"
+    level = "any level" if limits.max_level_rank is None else f"level rank {limits.max_level_rank}"
+    return (
+        f"Written by an agent: runs only within the limits of the token “{limits.token_name}” "
+        f"({projects}, up to {level})."
+    )
+
+
+def _run(run: AutomationRun) -> dict[str, Any]:
+    return {
+        "id": run.id,
+        "trigger": run.trigger,
+        "status": run.status.value,
+        "read": run.read_count,
+        "written": run.written_count,
+        "skipped": dict(run.skipped),
+        "model_calls": run.model_calls,
+        "error": run.error,
+        "started_at": run.created_at,
+        "finished_at": run.finished_at,
+    }
+
+
+def _run_line(run: AutomationRun) -> str:
+    skipped = ", ".join(f"{reason} x{count}" for reason, count in run.skipped.items())
+    return (
+        f"- {run.created_at:%Y-%m-%d %H:%M} UTC {run.status.value} ({run.trigger}): "
+        f"read {run.read_count}, wrote {run.written_count}"
+        + (f", skipped {skipped}" if skipped else "")
+        + (f"\n  {run.error}" if run.error else "")
+    )
+
+
+async def _answer(
+    call: Call, found: service.RuleAccess, verb: str, *, runs: list[AutomationRun] | None = None
+) -> Outcome:
+    rule = found.rule
+    out = service.rule_out(found, await service.model_configured(call.session, rule.workspace_id))
+    names = await Names.load(
+        call.session, [rule.workspace_id], [rule.project_id] if rule.project_id else []
+    )
+    where = (
+        names.place(rule.workspace_id, rule.project_id)
+        if rule.project_id
+        else f"{names.workspaces.get(rule.workspace_id, '?')} (whole workspace)"
+    )
+    lines = [
+        f"{verb}: {out.name} [{out.trigger.type} -> {out.action.type}, {out.state}] id={out.id}",
+        f"Where: {where}",
+        f"Trigger: {out.trigger.model_dump_json(exclude_defaults=True)}",
+        f"Conditions: {out.conditions.model_dump_json(exclude_defaults=True)}",
+        f"Action: {out.action.model_dump_json(exclude_defaults=True)}",
+        _limits_line(out),
+    ]
+    if out.pause_reason:
+        lines.append(f"Paused ({out.pause_code}): {out.pause_reason}")
+    if out.next_run_at:
+        lines.append(f"Next run: {out.next_run_at:%Y-%m-%d %H:%M} UTC")
+    data: dict[str, Any] = {"automation": out.model_dump(mode="json")}
+    if runs is not None:
+        data["runs"] = [_run(run) for run in runs]
+        lines.append("Last runs:" if runs else "No run yet that you may see.")
+        lines.extend(_run_line(run) for run in runs)
+    elif verb == "Automation":
+        data["runs"] = None
+        lines.append("Its runs are shown to the people who can change it.")
+    return Outcome(data, "\n".join(lines) + _webhook_note(rule))
+
+
+# --- Reading ------------------------------------------------------------------------
+
+
+class GetAutomation(Arguments):
+    id: Id = Field(description="The id of a rule listed by list_automations.")
+    runs: int = Field(default=RUNS_SHOWN, ge=0, le=50, description="How many recent runs.")
+
+
+@tool(
+    "get_automation",
+    GetAutomation,
+    target="automation_rule",
+    description=(
+        "Read an automation rule you can see: its trigger, conditions and action as JSON, its "
+        "state and pause reason, whether it runs within an agent's token limits, and, when "
+        "you can change it, its latest runs (status, counts, skipped reasons, error in plain "
+        "language). Skipped reasons: no_access, confidentiality, conditions, unchanged, "
+        "duplicate, budget, page_unavailable, channel_unavailable and the like."
+    ),
+)
+async def get_automation(call: Call, args: GetAutomation) -> Outcome:
+    found = await service.get_rule(call.session, call.principal, args.id)
+    runs = None
+    if found.can_edit:
+        runs, _ = (
+            await service.list_runs(call.session, call.principal, args.id, limit=args.runs)
+            if args.runs
+            else ([], False)
+        )
+    return await _answer(call, found, "Automation", runs=runs)
+
+
+# --- Writing ------------------------------------------------------------------------
+
+
+Shape = dict[str, Any]
+
+
+class CreateAutomation(Arguments):
+    workspace_id: Id
+    name: Name
+    project_id: Id | None = Field(
+        default=None,
+        description="The project the rule belongs to. Omit for a workspace-wide rule (admins).",
+    )
+    enabled: bool = True
+    trigger: Shape = Field(description="The trigger, with its type (see the shapes).")
+    conditions: Shape = Field(default_factory=dict, description="Filters; empty: everything.")
+    action: Shape = Field(description="The action, with its type (see the shapes).")
+
+
+def _valid[M: BaseModel](model: type[M], values: dict[str, Any]) -> M:
+    """The rule as the automations API takes it, or why it is not valid."""
+    try:
+        parsed = model.model_validate(values)
+    except ValidationError as exc:
+        reasons = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc']) or 'rule'}: {error['msg']}"
+            for error in exc.errors()
+        )
+        raise ToolError(
+            "automation_rule.invalid", f"The rule is not valid ({reasons}). " + SHAPES
+        ) from None
+    action = getattr(parsed, "action", None)
+    if action is not None and action.type == "living_block":
+        raise ToolError(
+            "automation_rule.living_block_page",
+            "A living block is added to its page by a person in Syna; once it is there, "
+            "update_automation changes it.",
+        )
+    if action is not None:
+        _no_write_back(action.type)
+    return parsed
+
+
+def _no_write_back(action_type: str | None) -> None:
+    if action_type == "connection_action":
+        raise ToolError(
+            "automation_rule.connection_action",
+            "A rule that writes back to an external system is set up and changed by a person "
+            "in Syna: external systems are never modified through MCP.",
+        )
+
+
+async def _changeable(call: Call, rule_id: Any) -> None:
+    """Refuse a rule that writes back to an external system before changing it."""
+    found = await service.get_rule(call.session, call.principal, rule_id, edit=True)
+    _no_write_back(found.rule.action.get("type"))
+
+
+@tool(
+    "create_automation",
+    CreateAutomation,
+    target="automation_rule",
+    writes=True,
+    description=(
+        "Create an automation rule in a project where you can edit (workspace-wide: admins). "
+        "Everything it names (projects, pages, databases, channels, webhooks) must be within "
+        "this token's reach, or it is refused. A rule that writes back to an external system "
+        "(a connection action) is set up by a person in Syna. " + LIMITS + " " + SHAPES
+    ),
+)
+async def create_automation(call: Call, args: CreateAutomation) -> Outcome:
+    payload = _valid(
+        AutomationRuleCreate, args.model_dump(exclude={"workspace_id"}, exclude_unset=True)
+    )
+    rule = await service.create_rule(
+        call.session, call.principal, args.workspace_id, payload, agent=True
+    )
+    await _audit_write(
+        call, workspace_id=rule.workspace_id, target_type="automation_rule", target_id=rule.id
+    )
+    found = await service.get_rule(call.session, call.principal, rule.id)
+    return await _answer(call, found, "Created the automation")
+
+
+class UpdateAutomation(Arguments):
+    id: Id = Field(description="The id of a rule you can change.")
+    name: Name | None = None
+    enabled: bool | None = Field(default=None, description="False pauses it, true turns it on.")
+    trigger: Shape | None = Field(default=None, description="A whole new trigger.")
+    conditions: Shape | None = Field(default=None, description="All the new filters.")
+    action: Shape | None = Field(default=None, description="A whole new action.")
+
+
+@tool(
+    "update_automation",
+    UpdateAutomation,
+    target="automation_rule",
+    writes=True,
+    description=(
+        "Change an automation rule you can change: give only what changes (name, enabled, "
+        "trigger, conditions, action, each whole). Whatever you change, also on a rule a "
+        "person created, the rule afterwards runs only within this token's limits, and it "
+        "must be one you could create as it is. " + LIMITS + " Shapes: see create_automation."
+    ),
+)
+async def update_automation(call: Call, args: UpdateAutomation) -> Outcome:
+    payload = _valid(AutomationRuleUpdate, args.model_dump(exclude={"id"}, exclude_unset=True))
+    await _changeable(call, args.id)
+    rule = await service.update_rule(call.session, call.principal, args.id, payload, agent=True)
+    await _audit_write(
+        call,
+        workspace_id=rule.workspace_id,
+        target_type="automation_rule",
+        target_id=rule.id,
+        changed=sorted(payload.model_dump(exclude_unset=True)),
+    )
+    found = await service.get_rule(call.session, call.principal, rule.id)
+    return await _answer(call, found, "Updated the automation")
+
+
+class AutomationTarget(Arguments):
+    id: Id = Field(description="The id of a rule you can change.")
+
+
+@tool(
+    "resume_automation",
+    AutomationTarget,
+    target="automation_rule",
+    writes=True,
+    description=(
+        "Resume a rule that paused by itself (repeated failures, an owner or a token that lost "
+        "access). It is refused while the reason holds. " + LIMITS
+    ),
+)
+async def resume_automation(call: Call, args: AutomationTarget) -> Outcome:
+    await _changeable(call, args.id)
+    rule = await service.resume(call.session, call.principal, args.id, agent=True)
+    await _audit_write(
+        call, workspace_id=rule.workspace_id, target_type="automation_rule", target_id=rule.id
+    )
+    found = await service.get_rule(call.session, call.principal, rule.id)
+    return await _answer(call, found, "Resumed the automation")
+
+
+@tool(
+    "run_automation",
+    AutomationTarget,
+    target="automation_rule",
+    writes=True,
+    description=(
+        "Run one of your own rules now, as Run now in Syna does: an item rule takes what "
+        "changed since its last run, a page rule refreshes. It counts against the daily "
+        "budget of the workspace; rules that send on their event only (webhooks, row "
+        "steps) are refused. A rule written by an agent runs within its "
+        "token's limits. See the outcome with get_automation."
+    ),
+)
+async def run_automation(call: Call, args: AutomationTarget) -> Outcome:
+    found = await service.get_rule(call.session, call.principal, args.id, edit=True)
+    if found.rule.owner_id != call.principal.user_id:
+        raise ToolError(
+            "automation_rule.owner_required",
+            "Only your own rules run from here: its owner runs it in Syna.",
+        )
+    if found.rule.envelope is not None and not await envelope.holds(
+        call.session, found.rule.envelope
+    ):
+        raise ToolError(
+            "automation_rule.agent_token_revoked", envelope.revoked_reason(found.rule.envelope)
+        )
+    queued = await service.run_now(call.session, call.principal, args.id)
+    await _audit_write(
+        call,
+        workspace_id=found.rule.workspace_id,
+        target_type="automation_rule",
+        target_id=found.rule.id,
+        queued=queued,
+    )
+    answer = await _answer(call, found, "Queued a run of the automation")
+    if not queued:
+        answer = Outcome(
+            answer.data, answer.text.replace("Queued a run", "A run is already waiting for", 1)
+        )
+    return Outcome({**answer.data, "queued": queued}, answer.text)

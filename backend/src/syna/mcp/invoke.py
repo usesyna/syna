@@ -22,10 +22,11 @@ from syna.auth.principal import Principal
 from syna.auth.token_usage import record_mcp_call
 from syna.db import SessionLocal
 from syna.errors import LOCK_NOT_AVAILABLE
-from syna.mcp import content, idempotency, tools
 
 # The tools, registered when their modules are imported: the knowledge tools of
 # ``syna.mcp.tools`` first (every area imports it), then one module per area.
+from syna.mcp import automations as _automations  # noqa: F401
+from syna.mcp import content, idempotency, tools
 from syna.mcp import conversations as _conversations  # noqa: F401
 from syna.mcp import databases as _databases  # noqa: F401
 from syna.mcp import feedback as _feedback  # noqa: F401

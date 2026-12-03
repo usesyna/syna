@@ -1,0 +1,524 @@
+"""Automation rules through the MCP server: read with their runs, written and run by agents
+within the limits of the token that wrote them, and those limits on every run."""
+
+import json
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.auth.models import PersonalAccessToken
+from syna.automations.models import AutomationRule, AutomationWebhookDelivery, RunStatus
+from syna.db import SessionLocal
+from syna.mcp.server import rate_limit
+
+from .automation_support import (
+    FakeModel,
+    create_rule,
+    install_model,
+    load_rule,
+    only_defaults,
+    run_due,
+    runs_of,
+)
+from .conftest import Actor, Api, World
+from .mcp_support import call, connect, ok
+from .search_support import note
+from .test_automations_living import add_block
+from .test_automations_webhooks import Receiver, create_webhook, public_dns, receiver  # noqa: F401
+from .test_mcp_conversations import revoke
+from .test_pages import create
+
+WRITE_TOOLS = {"create_automation", "update_automation", "resume_automation", "run_automation"}
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit() -> None:
+    rate_limit.clear()
+
+
+@pytest.fixture
+def model(monkeypatch: pytest.MonkeyPatch) -> FakeModel:
+    return install_model(monkeypatch)
+
+
+async def token(api: Api, actor: Actor, **fields) -> dict:
+    _, created = await api.token(actor, **fields)
+    return created
+
+
+def digest(page: dict, **fields) -> dict:
+    return {
+        "name": "Weekly",
+        "trigger": {"type": "manual"},
+        "action": {"type": "digest", "page_id": page["id"]},
+        **fields,
+    }
+
+
+async def rule_out(actor: Actor, rule_id: str) -> dict:
+    response = await actor.client.get(f"/automation-rules/{rule_id}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+# --- The catalogue --------------------------------------------------------------------
+
+
+async def test_read_only_tokens_read_rules_and_write_none(api: Api, world: World) -> None:
+    page = await create(world.editor, world.general, "Weekly")
+    async with connect((await token(api, world.editor, read_only=True))["token"]) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        refused = await call(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            **digest(page),
+        )
+    assert "get_automation" in names
+    assert not names & WRITE_TOOLS
+    assert refused.error["code"] == "tool.not_found"
+    async with connect((await token(api, world.editor))["token"]) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+    assert names >= WRITE_TOOLS | {"get_automation"}
+    # Removing the limits of an agent stays with a person.
+    assert not any("limit" in name for name in names)
+
+
+# --- Writing, reading, running ---------------------------------------------------------
+
+
+async def test_an_agent_creates_reads_changes_and_runs_a_rule(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Weekly")
+    await note(db, world.editor, world.general, "Roadmap", "Q3 roadmap.")
+    created_token = await token(api, world.editor, name="Planner")
+    async with connect(created_token["token"]) as client:
+        created = await ok(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            **digest(page),
+        )
+        rule_id = created.data["automation"]["id"]
+        renamed = await ok(client, "update_automation", id=rule_id, name="Monday digest")
+        ran = await ok(client, "run_automation", id=rule_id)
+        await run_due()
+        read = await ok(client, "get_automation", id=rule_id)
+
+    automation = created.data["automation"]
+    assert automation["owner_id"] == str(world.editor.id)
+    assert automation["agent_limits"] == {
+        "token_name": "Planner",
+        "project_ids": None,
+        "max_level_rank": None,
+        "include_conversations": False,
+    }
+    assert "within the limits of the token “Planner”" in created.text
+    assert renamed.data["automation"]["name"] == "Monday digest"
+    assert ran.data["queued"] is True
+    [run] = read.data["runs"]
+    assert run["status"] == "succeeded"
+    assert run["written"] == 1
+    assert "Last runs:" in read.text
+    stored = await load_rule(rule_id)
+    assert stored.envelope is not None
+    assert stored.envelope["token_id"] == created_token["id"]
+    # The REST answer shows the limits too, for the note of the interface.
+    assert (await rule_out(world.editor, rule_id))["agent_limits"]["token_name"] == "Planner"
+    events = await api.audit(world.owner, world.acme, action="mcp.write")
+    assert sorted(e["metadata"]["tool"] for e in events) == [
+        "create_automation",
+        "run_automation",
+        "update_automation",
+    ]
+    assert {e["target_id"] for e in events} == {rule_id}
+
+
+async def test_an_invalid_rule_and_a_living_block_are_refused(api: Api, world: World) -> None:
+    page = await create(world.editor, world.general, "Weekly")
+    async with connect((await token(api, world.editor))["token"]) as client:
+        invalid = await call(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            name="Broken",
+            trigger={"type": "schedule", "every": "daily"},
+            action={"type": "digest", "page_id": page["id"]},
+        )
+        living = await call(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            name="Block",
+            trigger={"type": "manual"},
+            action={"type": "living_block", "page_id": page["id"], "instruction": "risks"},
+        )
+    assert invalid.error["code"] == "automation_rule.invalid"
+    assert "HH:MM" in invalid.error["message"]
+    assert living.error["code"] == "automation_rule.living_block_page"
+
+
+async def test_rules_writing_back_to_an_external_system_stay_with_a_person(
+    api: Api, world: World
+) -> None:
+    page = await create(world.editor, world.general, "Weekly")
+    rule = await create_rule(world.editor, world.acme, project_id=world.general, **digest(page))
+    write_back = {
+        "type": "connection_action",
+        "connection_id": str(uuid.uuid4()),
+        "action": "create_issue",
+        "inputs": {"title": "{{item.title}}"},
+    }
+    # A rule a person set up to write back, as far as the agent can tell.
+    async with SessionLocal() as session:
+        await session.execute(
+            update(AutomationRule)
+            .where(AutomationRule.id == uuid.UUID(rule["id"]))
+            .values(action=write_back)
+        )
+        await session.commit()
+    async with connect((await token(api, world.editor))["token"]) as client:
+        created = await call(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            name="To the tracker",
+            trigger={"type": "memory_item"},
+            action=write_back,
+        )
+        changed = await call(client, "update_automation", id=rule["id"], name="Renamed")
+        resumed = await call(client, "resume_automation", id=rule["id"])
+    for refused in (created, changed, resumed):
+        assert refused.error["code"] == "automation_rule.connection_action"
+    assert (await load_rule(rule["id"])).envelope is None
+
+
+async def test_targets_beyond_the_token_are_refused(api: Api, world: World) -> None:
+    ops = await api.create_project(world.owner, world.acme, "Ops")
+    general_page = await create(world.owner, world.general, "Weekly", level_rank=0)
+    internal = await create(world.owner, world.general, "Internal", level_rank=10)
+    ops_page = await create(world.owner, ops["id"], "Ops weekly", level_rank=0)
+    limited = await token(api, world.owner, project_ids=[world.general], max_level_rank=0)
+    async with connect(limited["token"]) as client:
+        other_project = await call(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=ops["id"],
+            **digest(ops_page),
+        )
+        filtered = await call(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            **digest(general_page, conditions={"project_ids": [ops["id"]]}),
+        )
+        above = await call(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            **digest(internal),
+        )
+        workspace_wide = await call(
+            client, "create_automation", workspace_id=world.acme, **digest(general_page)
+        )
+        fine = await ok(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            **digest(general_page),
+        )
+    assert other_project.error["code"] == "project.not_found"
+    assert filtered.error["code"] == "automation_rule.unknown_project"
+    # Nothing says whether a page above the token's level exists.
+    assert above.error["code"] == "automation_rule.not_found"
+    assert workspace_wide.error["code"] == "permission.role_required"
+    assert fine.data["automation"]["agent_limits"]["project_ids"] == [world.general]
+    assert fine.data["automation"]["agent_limits"]["max_level_rank"] == 0
+
+
+async def test_an_agent_changing_a_persons_rule_limits_it_to_its_token(
+    api: Api, world: World
+) -> None:
+    ops = await api.create_project(world.owner, world.acme, "Ops")
+    page = await create(world.owner, world.general, "Weekly")
+    ops_page = await create(world.owner, ops["id"], "Ops weekly")
+    rule = await create_rule(world.owner, world.acme, project_id=world.general, **digest(page))
+    elsewhere = await create_rule(world.owner, world.acme, project_id=ops["id"], **digest(ops_page))
+    assert rule["agent_limits"] is None
+    limited = await token(api, world.owner, project_ids=[world.general], name="Scoped")
+    async with connect(limited["token"]) as client:
+        renamed = await ok(client, "update_automation", id=rule["id"], name="Renamed")
+        hidden = await call(client, "update_automation", id=elsewhere["id"], name="Renamed")
+    assert renamed.data["automation"]["agent_limits"]["project_ids"] == [world.general]
+    assert "only within this token's limits" in tool_description("update_automation")
+    assert hidden.error["code"] == "automation_rule.not_found"
+    assert (await load_rule(rule["id"])).envelope["token_name"] == "Scoped"
+    assert (await load_rule(elsewhere["id"])).envelope is None
+
+
+def tool_description(name: str) -> str:
+    from syna.mcp import tools
+
+    return tools.TOOLS[name].description
+
+
+async def test_only_the_tokens_person_runs_a_rule(api: Api, world: World) -> None:
+    page = await create(world.admin, world.general, "Weekly")
+    rule = await create_rule(world.admin, world.acme, project_id=world.general, **digest(page))
+    async with connect((await token(api, world.owner))["token"]) as client:
+        refused = await call(client, "run_automation", id=rule["id"])
+        read = await ok(client, "get_automation", id=rule["id"])
+    assert refused.error["code"] == "automation_rule.owner_required"
+    assert read.data["automation"]["id"] == rule["id"]
+
+
+async def test_the_signing_secret_of_a_webhook_never_comes_through(
+    api: Api,
+    world: World,
+    receiver: Receiver,  # noqa: F811
+) -> None:
+    webhook = await create_webhook(world)
+    async with connect((await token(api, world.admin))["token"]) as client:
+        created = await ok(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            name="To n8n",
+            trigger={"type": "memory_item", "debounce_seconds": 0},
+            action={"type": "webhook", "webhook_id": webhook["id"], "fields": ["title"]},
+        )
+        read = await ok(client, "get_automation", id=created.data["automation"]["id"])
+    for answer in (created, read):
+        assert webhook["secret"] not in answer.dump()
+        assert "secret" not in json.dumps(answer.data)
+        assert "reveals or rotates it in Syna" in answer.text
+
+
+# --- The limits on every run --------------------------------------------------------------
+
+
+async def test_a_rule_an_agent_wrote_reads_only_within_its_token_projects(
+    api: Api, world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    ops = await api.create_project(world.owner, world.acme, "Ops")
+    page = await create(world.owner, world.general, "Risks", level_rank=0)
+    inside = await note(
+        db, world.owner, world.general, "Contract", "vendor risk: ends", level_rank=0
+    )
+    outside = await note(db, world.owner, ops["id"], "Supplier", "vendor risk: one", level_rank=0)
+    # The owner's own block reads both projects: Ops is open to the whole workspace.
+    rule = await add_block(world.owner, page, "vendor risk")
+    await run_due()
+    assert set(FakeModel.source_ids(model.bodies[-1])) == {str(inside.id), str(outside.id)}
+
+    limited = await token(api, world.owner, project_ids=[world.general])
+    async with connect(limited["token"]) as client:
+        await ok(client, "update_automation", id=rule["id"], name="Vendor risk")
+        await ok(client, "run_automation", id=rule["id"])
+    await run_due()
+
+    sent = model.prompts[-1]
+    assert FakeModel.source_ids(model.bodies[-1]) == [str(inside.id)]
+    assert str(outside.id) not in sent
+    assert "Supplier" not in sent
+    assert (await runs_of(rule["id"]))[-1].status is RunStatus.SUCCEEDED
+
+
+async def test_a_webhook_rule_an_agent_wrote_sends_nothing_above_its_token_level(
+    api: Api,
+    world: World,
+    receiver: Receiver,  # noqa: F811
+    db: AsyncSession,
+) -> None:
+    await only_defaults(world.acme)
+    webhook = await create_webhook(world)
+    capped = await token(api, world.admin, max_level_rank=0)
+    async with connect(capped["token"]) as client:
+        created = await ok(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            name="To n8n",
+            trigger={"type": "memory_item", "debounce_seconds": 0},
+            conditions={"text_contains": "deploy"},
+            action={"type": "webhook", "webhook_id": webhook["id"], "fields": ["title"]},
+        )
+    rule_id = created.data["automation"]["id"]
+    public = await note(db, world.editor, world.general, "Release", "We deploy.", level_rank=0)
+    # The admin reads it and the webhook may carry it: the token may not.
+    internal = await note(db, world.admin, world.general, "Plan", "Deploy plan.", level_rank=10)
+    await run_due()
+
+    delivered = await deliveries_of(webhook["id"])
+    assert [delivery.item_id for delivery in delivered] == [public.id]
+    runs = {run.target_id: run for run in await runs_of(rule_id)}
+    assert runs[public.id].written_count == 1
+    assert internal.id not in runs or runs[internal.id].written_count == 0
+
+
+async def deliveries_of(webhook_id: str) -> list[AutomationWebhookDelivery]:
+    async with SessionLocal() as session:
+        return list(
+            await session.scalars(
+                select(AutomationWebhookDelivery).where(
+                    AutomationWebhookDelivery.webhook_id == uuid.UUID(webhook_id)
+                )
+            )
+        )
+
+
+# --- Tokens, people and the limits ------------------------------------------------------
+
+
+async def test_revoking_the_token_pauses_its_rules_until_the_owner_removes_the_limits(
+    api: Api, world: World
+) -> None:
+    page = await create(world.editor, world.general, "Weekly")
+    created_token = await token(api, world.editor, name="Planner")
+    async with connect(created_token["token"]) as client:
+        created = await ok(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            **digest(page),
+        )
+    rule_id = created.data["automation"]["id"]
+    revoked = await world.editor.client.delete(f"/auth/tokens/{created_token['id']}")
+    assert revoked.status_code == 204, revoked.text
+
+    paused = await rule_out(world.editor, rule_id)
+    assert paused["state"] == "paused"
+    assert paused["pause_code"] == "agent_token_revoked"
+    assert "“Planner”" in paused["pause_reason"]
+    resumed = await world.editor.client.post(f"/automation-rules/{rule_id}/resume")
+    assert resumed.status_code == 409
+    assert resumed.json()["code"] == "automation_rule.agent_token_revoked"
+
+    removed = await world.editor.client.post(f"/automation-rules/{rule_id}/remove-agent-limits")
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["agent_limits"] is None
+    assert removed.json()["state"] == "active"
+    assert (await load_rule(rule_id)).envelope is None
+
+
+async def test_a_token_gone_or_expired_pauses_the_rule_on_its_next_run(
+    api: Api, world: World
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Weekly")
+    rules = []
+    for _ in range(2):
+        created_token = await token(api, world.editor)
+        async with connect(created_token["token"]) as client:
+            created = await ok(
+                client,
+                "create_automation",
+                workspace_id=world.acme,
+                project_id=world.general,
+                **digest(page),
+            )
+        rules.append((created.data["automation"]["id"], created_token["id"]))
+    (gone_rule, gone_token), (expired_rule, expired_token) = rules
+    # Deleted behind the revocation's back, and expired: nothing announces either.
+    await revoke(gone_token)
+    async with SessionLocal() as session:
+        await session.execute(
+            update(PersonalAccessToken)
+            .where(PersonalAccessToken.id == uuid.UUID(expired_token))
+            .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+        )
+        await session.commit()
+    for rule_id in (gone_rule, expired_rule):
+        assert (await rule_out(world.editor, rule_id))["state"] == "active"
+        queued = await world.editor.client.post(f"/automation-rules/{rule_id}/run")
+        assert queued.status_code == 202, queued.text
+    await run_due()
+
+    for rule_id in (gone_rule, expired_rule):
+        stored = await load_rule(rule_id)
+        assert stored.pause_code == "agent_token_revoked"
+        assert await runs_of(rule_id) == []
+
+
+async def test_a_person_editing_the_rule_keeps_the_limits(api: Api, world: World) -> None:
+    page = await create(world.editor, world.general, "Weekly")
+    other = await create(world.editor, world.general, "Other")
+    limited = await token(api, world.editor, project_ids=[world.general])
+    async with connect(limited["token"]) as client:
+        created = await ok(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            **digest(page),
+        )
+    rule_id = created.data["automation"]["id"]
+    before = (await load_rule(rule_id)).envelope
+    changed = await world.editor.client.patch(
+        f"/automation-rules/{rule_id}",
+        json={"name": "By hand", "action": {"type": "digest", "page_id": other["id"]}},
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["agent_limits"]["project_ids"] == [world.general]
+    assert (await load_rule(rule_id)).envelope == before
+
+
+async def test_only_the_owner_at_a_browser_removes_the_limits(api: Api, world: World) -> None:
+    page = await create(world.editor, world.general, "Weekly")
+    created_token = await token(api, world.editor)
+    async with connect(created_token["token"]) as client:
+        created = await ok(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            **digest(page),
+        )
+    rule_id = created.data["automation"]["id"]
+    path = f"/automation-rules/{rule_id}/remove-agent-limits"
+    rest, _ = await api.token(world.editor)
+    with_token = await rest.post(path)
+    assert with_token.status_code == 403
+    assert with_token.json()["code"] == "auth.session_required"
+    not_owner = await world.admin.client.post(path)
+    assert not_owner.status_code == 403
+    assert not_owner.json()["code"] == "automation_rule.owner_required"
+    assert (await load_rule(rule_id)).envelope is not None
+
+    removed = await world.editor.client.post(path)
+    assert removed.status_code == 200, removed.text
+    assert (await load_rule(rule_id)).envelope is None
+    events = await api.audit(world.owner, world.acme, action="automation_rule.remove_agent_limits")
+    assert [event["target_id"] for event in events] == [rule_id]
+
+
+async def test_changing_who_a_rule_runs_as_moves_its_revision_on(api: Api, world: World) -> None:
+    page = await create(world.editor, world.general, "Weekly")
+    rule = await create_rule(world.editor, world.acme, project_id=world.general, **digest(page))
+    before = (await load_rule(rule["id"])).definition_revision
+    async with connect((await token(api, world.editor))["token"]) as client:
+        await ok(client, "update_automation", id=rule["id"], name="Same rule")
+    after = await load_rule(rule["id"])
+    assert after.definition_revision == before + 1
+    async with SessionLocal() as session:
+        stored = await session.get(AutomationRule, uuid.UUID(rule["id"]))
+        assert stored is not None
+        assert stored.envelope is not None

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { useProjects, useWorkspaces } from '@/api/hooks'
+import { automationPaths } from '@/features/automations/paths'
 import { fetchConversation } from '@/features/conversations/api'
 import { pagePaths } from '@/features/pages/paths'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
@@ -43,6 +44,12 @@ async function loadTarget(type: string, id: string, workspace: string) {
         api.GET('/api/v1/memory/items/{item_id}', { params: { path: { item_id: id } } }),
       )
       return { name: item.title, href: item.trashed_at ? null : paths.memory(workspace, id) }
+    }
+    case 'automation_rule': {
+      const rule = await unwrap(
+        api.GET('/api/v1/automation-rules/{rule_id}', { params: { path: { rule_id: id } } }),
+      )
+      return { name: rule.name, href: automationPaths.rule(workspace, id) }
     }
     default:
       return null
