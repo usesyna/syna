@@ -9,15 +9,18 @@ page or its sub-pages is refused with the API's ``page.widening_confirmation_req
 the workspace.
 """
 
+import io
 import uuid
 from typing import Any
 
+from fastapi import UploadFile
 from pydantic import Field
 from sqlalchemy import select
+from starlette.datastructures import Headers
 
 from syna import permissions
 from syna.db import after_outer_commit
-from syna.mcp import content
+from syna.mcp import content, files
 from syna.mcp.tools import (
     PAGE_IDS,
     Arguments,
@@ -42,6 +45,8 @@ from syna.pages.models import DOCUMENT_KINDS, Page
 from syna.pages.realtime import rooms
 from syna.pages.schemas import CoverToken, PageRevisionOut
 from syna.permissions import Role
+from syna.storage import service as storage
+from syna.storage.backend import BlobNotFound, get_storage
 from syna.whiteboards import cards
 from syna.whiteboards.models import Whiteboard
 
@@ -117,6 +122,45 @@ class SetPageCover(Arguments):
     offset: int | None = Field(
         default=None, ge=0, le=100, description="Image position from top (0) to bottom (100)."
     )
+    attachment_id: Id | None = Field(
+        default=None,
+        description=(
+            "An image already uploaded to the page's project (upload_file, create_upload_link) "
+            "and not more confidential than the page: the cover gets its own copy of it."
+        ),
+    )
+    image_url: str | None = Field(
+        default=None, min_length=1, description="A public HTTP or HTTPS URL of an image."
+    )
+
+
+async def _attachment_image(call: Call, page: Page, attachment_id: uuid.UUID) -> UploadFile:
+    """An image of the project the page is in, read with the token's access, to copy as the
+    cover: the copy takes the page's project and level, so the image may not come from
+    another project nor be more confidential than the page."""
+    attachment, _ = await storage.get_visible(call.session, call.principal, attachment_id)
+    if attachment.project_id != page.project_id:
+        raise ToolError(
+            "page.cover_other_project",
+            "The image is a file of another project: upload it to the page's project first.",
+        )
+    assert attachment.level_rank is not None
+    if attachment.level_rank > service.project_attachment_level(page, None):
+        raise ToolError(
+            "page.cover_above_level",
+            "The image is more confidential than the page: its readers could not see it.",
+        )
+    try:
+        chunks = await get_storage().open(attachment.storage_key)
+        data = b"".join([chunk async for chunk in chunks])
+    except BlobNotFound:
+        raise ToolError("attachment.not_found", "Attachment not found") from None
+    return UploadFile(
+        io.BytesIO(data),
+        size=len(data),
+        filename=attachment.file_name,
+        headers=Headers({"content-type": attachment.content_type}),
+    )
 
 
 @tool(
@@ -125,18 +169,45 @@ class SetPageCover(Arguments):
     target="page",
     writes=True,
     description=(
-        "Set the cover of a doc page or a database row to a built-in colour with token, or "
-        "move its existing image cover with offset. Omit both to remove the cover."
+        "Set the cover of a doc page or a database row: a built-in colour (token), an image "
+        "(attachment_id of an image in the page's project, or a public image_url Syna "
+        "downloads), or move its existing image cover (offset). Give at most one of them; "
+        "omit all to remove the cover. Images are PNG, JPEG, GIF or WebP; an attachment "
+        "from another project (page.cover_other_project) or more confidential than the page "
+        "(page.cover_above_level) is refused."
     ),
 )
 async def set_page_cover(call: Call, args: SetPageCover) -> Outcome:
-    if args.token is not None and args.offset is not None:
-        raise ToolError("request.invalid", "Give either a token or an offset")
+    given = [
+        name
+        for name in ("token", "offset", "attachment_id", "image_url")
+        if getattr(args, name) is not None
+    ]
+    if len(given) > 1:
+        raise ToolError("request.invalid", "Give one of token, offset, attachment_id or image_url")
     found = await service.get_page(
         call.session, call.principal, args.id, Role.EDITOR, in_trash=False
     )
-    cover = args.model_dump(include={"token", "offset"}, exclude_none=True) or None
-    await service.update_page(call.session, found, {"cover": cover}, agent=agent_revision(call))
+    if args.attachment_id is not None or args.image_url is not None:
+        if args.attachment_id is not None:
+            upload = await _attachment_image(call, found.page, args.attachment_id)
+        else:
+            assert args.image_url is not None
+            upload = await files._download(args.image_url, storage.upload_limit_bytes())
+        try:
+            await service.set_cover_image(
+                call.session,
+                found,
+                upload,
+                file_name=upload.filename,
+                content_type=upload.content_type,
+                agent=agent_revision(call),
+            )
+        finally:
+            await upload.close()
+    else:
+        cover = args.model_dump(include={"token", "offset"}, exclude_none=True) or None
+        await service.update_page(call.session, found, {"cover": cover}, agent=agent_revision(call))
     await _audit_write(
         call, workspace_id=found.page.workspace_id, target_type="page", target_id=args.id
     )
@@ -146,6 +217,8 @@ async def set_page_cover(call: Call, args: SetPageCover) -> Outcome:
         action = f"Set the cover to {args.token}"
     elif args.offset is not None:
         action = f"Moved the image cover to {args.offset}%"
+    elif args.attachment_id is not None or args.image_url is not None:
+        action = "Set an image as the cover"
     else:
         action = "Removed the cover"
     return Outcome(

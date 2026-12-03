@@ -2,12 +2,17 @@
 pages API lets the same token go."""
 
 import asyncio
+import base64
+import io
 import re
 import uuid
 from pathlib import Path
 
 import pytest
+from fastapi import UploadFile
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import Headers
 
 from syna.config import get_settings
 from syna.db import SessionLocal
@@ -15,13 +20,14 @@ from syna.mcp import pages as pages_tools
 from syna.mcp.server import rate_limit
 from syna.pages import mirror
 from syna.pages import service as pages_service
+from syna.pages.models import Page
 from syna.permissions import Role
 
 from .conftest import Actor, Api, World, wait_for_waiters
 from .mcp_support import call, connect, ok
 from .search_support import run_jobs
 from .test_mcp_conversations import revoke
-from .test_page_covers import PNG, set_image
+from .test_page_covers import PNG, attachment_status, set_image
 from .test_pages import write
 from .test_whiteboard_cards import board, card, draw
 from .test_whiteboards_nesting import page
@@ -277,6 +283,98 @@ async def test_a_cover_is_set_read_and_removed(api: Api, world: World) -> None:
         ("set_page_cover", page_id),
         ("set_page_cover", page_id),
     ]
+
+
+async def _uploaded(client, page_id: str, data: bytes = PNG, **fields) -> str:
+    upload = {
+        "content_base64": base64.b64encode(data).decode(),
+        "filename": "cover.png",
+        "mime_type": "image/png",
+        **fields,
+    }
+    return (await ok(client, "upload_file", page_id=page_id, **upload)).data["attachment_id"]
+
+
+async def test_an_uploaded_image_becomes_the_cover_as_a_copy(api: Api, world: World) -> None:
+    handbook = await page(world.editor, world.general, "Handbook", level_rank=0)
+    page_id = handbook["id"]
+    async with connect(await token(api, world.editor)) as client:
+        source = await _uploaded(client, page_id)
+        picked = await ok(client, "set_page_cover", id=page_id, attachment_id=source)
+        async with SessionLocal() as session:
+            # Marked as written by an agent, like the other changes of a page through MCP.
+            agent = await session.scalar(
+                select(Page.updated_by_agent).where(Page.id == uuid.UUID(page_id))
+            )
+        read = await ok(client, "get_page", id=page_id)
+        removed = await ok(client, "set_page_cover", id=page_id)
+    cover = picked.data["page"]["cover"]
+    assert cover["kind"] == "image"
+    assert cover == read.data["page"]["cover"]
+    # The page owns its own copy: removing the cover leaves the uploaded file alone.
+    assert cover["attachment_id"] != source
+    assert removed.data["page"]["cover"] is None
+    assert await attachment_status(world.editor, source) == 200
+    assert await attachment_status(world.editor, cover["attachment_id"]) == 404
+    assert agent is not None
+    assert agent["agent"] == "mcp"
+    events = await api.audit(world.owner, world.acme, action="mcp.write")
+    assert [e["metadata"]["tool"] for e in events].count("set_page_cover") == 2
+
+
+async def test_an_image_cover_stays_within_the_project_and_level_of_the_page(
+    api: Api, world: World
+) -> None:
+    public = await page(world.editor, world.general, "Public", level_rank=0)
+    internal = await page(world.editor, world.general, "Internal", level_rank=10)
+    elsewhere = await page(world.owner, world.secret, "Elsewhere", level_rank=0)
+    async with connect(await token(api, world.owner)) as client:
+        secret_image = await _uploaded(client, elsewhere["id"])
+        higher = await _uploaded(client, internal["id"])
+        text = await _uploaded(client, public["id"], b"plain text", mime_type="text/plain")
+        other_project = await call(
+            client, "set_page_cover", id=public["id"], attachment_id=secret_image
+        )
+        above = await call(client, "set_page_cover", id=public["id"], attachment_id=higher)
+        not_image = await call(client, "set_page_cover", id=public["id"], attachment_id=text)
+        both = await call(
+            client, "set_page_cover", id=public["id"], attachment_id=higher, token="pine"
+        )
+        # The same level or a lower one is fine.
+        lower = await ok(client, "set_page_cover", id=internal["id"], attachment_id=higher)
+    assert other_project.error["code"] == "page.cover_other_project"
+    assert above.error["code"] == "page.cover_above_level"
+    assert not_image.error["code"] == "page.cover_not_image"
+    assert both.error["code"] == "request.invalid"
+    assert lower.data["page"]["cover"]["kind"] == "image"
+    # A token that cannot read the image does not learn it exists.
+    async with connect(await token(api, world.owner, max_level_rank=0)) as client:
+        hidden = await call(client, "set_page_cover", id=public["id"], attachment_id=higher)
+    assert hidden.error["code"] == "attachment.not_found"
+
+
+async def test_an_image_cover_is_downloaded_from_a_public_url(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    handbook = await page(world.editor, world.general, "Handbook", level_rank=0)
+    asked: list[str] = []
+
+    async def download(url: str, limit: int) -> UploadFile:
+        asked.append(url)
+        return UploadFile(
+            io.BytesIO(PNG),
+            size=len(PNG),
+            filename="photo.png",
+            headers=Headers({"content-type": "image/png"}),
+        )
+
+    monkeypatch.setattr(pages_tools.files, "_download", download)
+    async with connect(await token(api, world.editor)) as client:
+        picked = await ok(
+            client, "set_page_cover", id=handbook["id"], image_url="https://example.com/a.png"
+        )
+    assert asked == ["https://example.com/a.png"]
+    assert picked.data["page"]["cover"]["kind"] == "image"
 
 
 async def test_an_image_cover_moves_without_replacing_the_image(api: Api, world: World) -> None:

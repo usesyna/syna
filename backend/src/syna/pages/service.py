@@ -1183,11 +1183,13 @@ async def set_cover_image(
     *,
     file_name: str | None,
     content_type: str | None,
+    agent: "AgentRevision | None" = None,
 ) -> Page:
     """Make an uploaded image the cover of a doc page or a row, in its project and at its level.
 
     The image is stored through the attachments of the project, with the type check of
-    the images a page shows; the previous image of the cover goes away.
+    the images a page shows; the previous image of the cover goes away. ``agent`` marks
+    the change as made by an agent, as :func:`update_page` does.
     """
     found = await lock_for_content(session, found)
     page = found.page
@@ -1218,7 +1220,7 @@ async def set_cover_image(
     page.cover_offset = DEFAULT_COVER_OFFSET
     page.updated_at = datetime.now(UTC)
     page.updated_by_id = found.access.user_id
-    page.updated_by_agent = None
+    page.updated_by_agent = agent.writer(found.access.user_id, page.level_rank) if agent else None
     await session.flush()
     await _record_cover(session, page, {"from": before, "to": "image"})
     return page
