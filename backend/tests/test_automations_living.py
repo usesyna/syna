@@ -31,7 +31,7 @@ from syna.exports.models import Export
 from syna.llm import middleware
 from syna.llm.types import LlmCall
 from syna.memory import service as memory_service
-from syna.memory.models import MemoryItem
+from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages import document, realtime
 from syna.pages import mirror as page_mirror
 from syna.pages.models import Page
@@ -488,6 +488,120 @@ async def test_living_block_uses_workspace_time_to_answer_an_upcoming_event_ques
     stored = await content(world.owner, page)
     assert "Il prossimo evento è il 5 gennaio." in stored["text"]
     assert citations(stored["content"]) == {str(upcoming.id)}
+
+
+async def test_a_living_block_also_reads_what_the_searches_written_for_it_find(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 3, 10, 0, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(actions, "datetime", FixedClock)
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Eventi")
+    site = await note(
+        db, world.owner, world.general, "Sito", "Aggiornare il sito per il prossimo evento."
+    )
+    event = await note(
+        db, world.owner, world.general, "Claude Conversation", "Claude Conversation, 5 dicembre."
+    )
+    model.searches.append(
+        {"queries": ["Claude Conversation dicembre", "TLDR sul prossimo evento", " "]}
+    )
+    rule = await add_block(world.owner, page, "TLDR sul prossimo evento")
+    await run_due()
+
+    [search_prompt] = [body["messages"][-1]["content"] for body in model.search_bodies]
+    assert "Instruction: TLDR sul prossimo evento" in search_prompt
+    assert "2026-12-03 10:00 +0000 (Thursday, UTC)" in search_prompt
+    assert "<source" not in search_prompt
+    [body] = model.bodies
+    assert set(model.source_ids(body)) == {str(site.id), str(event.id)}
+    [run] = await runs_of(rule["id"])
+    assert run.status is RunStatus.SUCCEEDED, run.error
+    assert run.model_calls == 2
+
+
+@pytest.mark.parametrize("reply", ["not json", {"queries": "Claude"}, {"queries": []}])
+async def test_a_living_block_searches_its_instruction_alone_when_no_search_is_written(
+    world: World, model: FakeModel, db: AsyncSession, reply: object
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Eventi")
+    site = await note(
+        db, world.owner, world.general, "Sito", "Aggiornare il sito per il prossimo evento."
+    )
+    await note(
+        db, world.owner, world.general, "Claude Conversation", "Claude Conversation, 5 dicembre."
+    )
+    model.searches.append(reply)
+    rule = await add_block(world.owner, page, "TLDR sul prossimo evento")
+    await run_due()
+
+    assert len(model.search_bodies) == 1
+    [body] = model.bodies
+    assert model.source_ids(body) == [str(site.id)]
+    [run] = await runs_of(rule["id"])
+    assert run.status is RunStatus.SUCCEEDED, run.error
+    stored = await content(world.owner, page)
+    assert citations(stored["content"]) == {str(site.id)}
+
+
+async def test_a_living_block_answers_when_its_searches_cannot_be_written(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    known = await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    original = actions.ask
+
+    async def ask(ctx, **kwargs):
+        if kwargs["feature"] == "automation.living_block_search":
+            raise llm_module.LlmError("unavailable")
+        return await original(ctx, **kwargs)
+
+    monkeypatch.setattr(actions, "ask", ask)
+    rule = await add_block(world.owner, page)
+    await run_due()
+
+    [body] = model.bodies
+    assert model.source_ids(body) == [str(known.id)]
+    [run] = await runs_of(rule["id"])
+    assert run.status is RunStatus.SUCCEEDED, run.error
+    assert "Everything is on track." in (await content(world.owner, page))["text"]
+
+
+def test_the_passages_of_several_searches_are_merged_at_their_best_rank() -> None:
+    def passage(chunk: uuid.UUID, item: uuid.UUID) -> search_service.RetrievedChunk:
+        return search_service.RetrievedChunk(
+            chunk_id=chunk,
+            item_id=item,
+            workspace_id=item,
+            project_id=item,
+            kind=MemoryKind.SOURCE,
+            title=None,
+            text="",
+            url=None,
+            page_id=None,
+            whiteboard_id=None,
+            source_type="note",
+            item_type="note",
+            level_rank=0,
+            origin=None,
+            verified=False,
+            occurred_at=datetime.now(UTC),
+            score=0.0,
+        )
+
+    items = [uuid.uuid4() for _ in range(3)]
+    a, b, c, d = (passage(uuid.uuid4(), items[i % 3]) for i in range(4))
+    merged = actions._merged_passages([[a, b, c], [d, c], []])
+    assert [p.chunk_id for p in merged] == [a.chunk_id, d.chunk_id, b.chunk_id, c.chunk_id]
+    many = [passage(uuid.uuid4(), items[0]) for _ in range(actions.LIVING_PASSAGES)]
+    assert len(actions._merged_passages([many, [a]])) == actions.LIVING_PASSAGES
+    assert actions._merged_passages([many, [a]])[1] is a
 
 
 async def test_living_block_cites_each_source_once_per_statement(

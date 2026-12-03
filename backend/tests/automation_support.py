@@ -30,11 +30,17 @@ class FakeModel:
     By default it answers every kind of request sensibly, citing the sources it
     was given; ``replies`` queues specific answers (text, JSON, or a function of
     the request body). Every request body is kept for inspection.
+
+    The searches a living block asks for before it answers are kept apart: their
+    bodies in ``search_bodies``, their answers queued in ``searches`` (none by
+    default), so ``bodies`` and ``replies`` are the calls that read sources.
     """
 
     def __init__(self) -> None:
         self.bodies: list[dict] = []
         self.replies: list[Reply] = []
+        self.search_bodies: list[dict] = []
+        self.searches: list[Reply] = []
         self.status = 200
 
     @property
@@ -49,10 +55,15 @@ class FakeModel:
         if not request.url.path.endswith("/chat/completions"):
             return httpx2.Response(404, json={"error": {"message": "unknown"}})
         body = json.loads(request.content)
-        self.bodies.append(body)
+        schema = body.get("response_format", {}).get("json_schema", {}).get("schema", {})
+        searching = "queries" in schema.get("properties", {})
+        (self.search_bodies if searching else self.bodies).append(body)
         if self.status != 200:
             return httpx2.Response(self.status, json={"error": {"message": "unavailable"}})
-        reply = self.replies.pop(0) if self.replies else self.default
+        if searching:
+            reply = self.searches.pop(0) if self.searches else {"queries": []}
+        else:
+            reply = self.replies.pop(0) if self.replies else self.default
         content = reply(body) if callable(reply) else reply
         if not isinstance(content, str):
             content = json.dumps(content)

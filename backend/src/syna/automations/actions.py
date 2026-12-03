@@ -88,6 +88,8 @@ MAX_SOURCES_CHARS = 60_000
 MAX_STATEMENT_CHARS = 600
 MAX_FACT_CHARS = 500
 LIVING_PASSAGES = 24
+LIVING_QUERIES = 3
+MAX_QUERY_CHARS = 200
 DIGEST_WINDOW = timedelta(days=7)
 NOTHING_FOUND = "Nothing in the sources this block may use answers this yet."
 NOTHING_CHANGED = "Nothing changed in this scope since the last digest."
@@ -232,6 +234,7 @@ FACTS_SCHEMA = _object(
         }
     }
 )
+QUERIES_SCHEMA = _object({"queries": _STRINGS})
 STATEMENTS_SCHEMA = _object(
     {
         "statements": {
@@ -1458,12 +1461,69 @@ def _preview_write(
         ctx.written += 1
 
 
+async def _living_queries(ctx: RunContext, instruction: str, now: datetime) -> list[str]:
+    """Keyword searches for ``instruction``, written by the model; none when it cannot.
+
+    An instruction rarely shares its words with what answers it ("the next event" is
+    found in pages named after the event and its date): the model turns it into short
+    searches made of the words such content contains. They run as the same reader as the
+    instruction, so they find nothing it could not reach. A failed call only leaves the
+    instruction as the one search.
+    """
+    task = (
+        f"Write up to {LIVING_QUERIES} short keyword searches that find, in a company "
+        "knowledge base, the documents answering the instruction below. Use the words such "
+        "documents contain, in the language of the instruction: names, topics and concrete "
+        "terms. Leave out words about the answer's form (summary, TLDR, list, brief). For "
+        "a relative time (next, upcoming, this week, last month), write the concrete dates "
+        "it covers, such as month names and years.\n\n"
+        f"Current date and time: {now:%Y-%m-%d %H:%M %z} ({now:%A}, {now.tzinfo}).\n\n"
+        f"Instruction: {instruction}"
+    )
+    try:
+        data = await ask(
+            ctx,
+            feature="automation.living_block_search",
+            task=task,
+            sources=[],
+            schema=QUERIES_SCHEMA,
+        )
+    except (BudgetExhausted, llm.LlmError):
+        return []
+    found = data.get("queries") if data else None
+    if not isinstance(found, list):
+        return []
+    queries: list[str] = []
+    for value in found:
+        query = _line(value, MAX_QUERY_CHARS)
+        if query and query.casefold() not in {
+            known.casefold() for known in [instruction, *queries]
+        }:
+            queries.append(query)
+    return queries[:LIVING_QUERIES]
+
+
+def _merged_passages(
+    results: list[list[search.RetrievedChunk]],
+) -> list[search.RetrievedChunk]:
+    """The passages of several searches, each once at its best rank, the first search first
+    among equals, up to ``LIVING_PASSAGES``."""
+    best: dict[uuid.UUID, tuple[int, int, search.RetrievedChunk]] = {}
+    for order, passages in enumerate(results):
+        for rank, passage in enumerate(passages):
+            if passage.chunk_id not in best or (rank, order) < best[passage.chunk_id][:2]:
+                best[passage.chunk_id] = (rank, order, passage)
+    ranked = sorted(best.values(), key=lambda entry: entry[:2])
+    return [passage for _, _, passage in ranked[:LIVING_PASSAGES]]
+
+
 async def living_block(ctx: RunContext) -> None:
     """Write the block of a page from the passages that answer the rule's instruction.
 
     The instruction is a question in plain language, so retrieval matches any
     meaningful word of it and ranks by coverage (``match="any"``), like an answer;
-    every-word matching is for exact look-ups in the search box.
+    every-word matching is for exact look-ups in the search box. The searches the
+    model writes for it (:func:`_living_queries`) run beside it, with the same reader.
     """
     from syna.ask.provenance import Provenance, marked, private_projects, source_of
 
@@ -1497,16 +1557,24 @@ async def living_block(ctx: RunContext) -> None:
     )
     private = await private_projects(ctx.session, ctx.principal.user_id)
     read = Provenance()
-    passages = await search.retrieve(
-        ctx.session,
-        reader,
-        action.instruction,
-        workspace_ids=[ctx.workspace.id],
-        project_ids=list(projects),
-        k=LIVING_PASSAGES,
-        # Only what may reach the model: content above the ceiling takes no place.
-        within_ceiling=True,
-        match="any",
+    zone = ZoneInfo(get_settings(ctx.workspace).time_zone)
+    now = datetime.now(UTC).astimezone(zone)
+    queries = [action.instruction, *await _living_queries(ctx, action.instruction, now)]
+    passages = _merged_passages(
+        [
+            await search.retrieve(
+                ctx.session,
+                reader,
+                query,
+                workspace_ids=[ctx.workspace.id],
+                project_ids=list(projects),
+                k=LIVING_PASSAGES,
+                # Only what may reach the model: content above the ceiling takes no place.
+                within_ceiling=True,
+                match="any",
+            )
+            for query in queries
+        ]
     )
     ctx.inputs.update(passage.item_id for passage in passages)
     found = await ctx.session.scalars(
@@ -1543,8 +1611,6 @@ async def living_block(ctx: RunContext) -> None:
     if sources and binding is not None and not ctx.dry_run:
         await _record_pending(ctx, binding, inputs, provenance)
     if sources:
-        zone = ZoneInfo(get_settings(ctx.workspace).time_zone)
-        now = datetime.now(UTC).astimezone(zone)
         task = (
             "Answer the instruction below for the readers of a page, using only the sources. "
             f"Write at most {action.max_statements} short, plain statements; each one cites in "
