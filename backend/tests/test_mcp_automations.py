@@ -331,6 +331,105 @@ async def test_an_agent_changing_a_persons_rule_limits_it_to_its_token(
     assert (await load_rule(elsewhere["id"])).envelope is None
 
 
+async def test_another_persons_agent_changing_a_rule_makes_it_theirs(
+    api: Api, world: World
+) -> None:
+    page = await create(world.owner, world.general, "Weekly", level_rank=0)
+    narrow = await token(api, world.owner, project_ids=[world.general], max_level_rank=0)
+    async with connect(narrow["token"]) as client:
+        created = await ok(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            **digest(page),
+        )
+    rule_id = created.data["automation"]["id"]
+    wide = await token(api, world.admin, name="Admin agent")
+    async with connect(wide["token"]) as client:
+        renamed = await ok(client, "update_automation", id=rule_id, name="Renamed")
+    stored = await load_rule(rule_id)
+    # The wider limits of the admin's token now go with the admin's own access, never the
+    # owner's: the rule runs as the person whose agent changed it.
+    assert stored.owner_id == world.admin.id
+    assert renamed.data["automation"]["owner_id"] == str(world.admin.id)
+    assert stored.envelope is not None
+    assert stored.envelope["token_id"] == wide["id"]
+    assert stored.envelope["project_ids"] is None
+    [event] = await api.audit(world.owner, world.acme, action="automation_rule.update")
+    assert event["metadata"]["previous_owner_id"] == str(world.owner.id)
+    assert "becomes your own" in tool_description("update_automation")
+
+
+async def test_an_agent_whose_person_could_not_own_the_rule_changes_nothing(
+    api: Api, world: World
+) -> None:
+    page = await create(world.owner, world.general, "Weekly", level_rank=0)
+    rule = await create_rule(
+        world.owner,
+        world.acme,
+        project_id=world.general,
+        **digest(page, conditions={"project_ids": [world.general, world.secret]}),
+    )
+    # The editor changes the project's rules, but does not reach the private project the
+    # rule also reads: the rule cannot become theirs.
+    async with connect((await token(api, world.editor))["token"]) as client:
+        refused = await call(client, "update_automation", id=rule["id"], name="Mine now")
+    assert refused.error["code"] == "automation_rule.unknown_project"
+    stored = await load_rule(rule["id"])
+    assert stored.owner_id == world.owner.id
+    assert stored.name == "Weekly"
+    assert stored.envelope is None
+
+
+async def test_no_agent_resumes_a_rule_paused_for_a_revoked_token_nor_anothers_rule(
+    api: Api, world: World
+) -> None:
+    page = await create(world.owner, world.general, "Weekly", level_rank=0)
+    own = await token(api, world.owner, project_ids=[world.general])
+    async with connect(own["token"]) as client:
+        created = await ok(
+            client,
+            "create_automation",
+            workspace_id=world.acme,
+            project_id=world.general,
+            **digest(page),
+        )
+    rule_id = created.data["automation"]["id"]
+    revoked = await world.owner.client.delete(f"/auth/tokens/{own['id']}")
+    assert revoked.status_code == 204, revoked.text
+    assert (await load_rule(rule_id)).pause_code == "agent_token_revoked"
+    answers = []
+    for actor in (world.admin, world.owner):
+        async with connect((await token(api, actor))["token"]) as client:
+            answers.append(await call(client, "resume_automation", id=rule_id))
+            answers.append(await call(client, "update_automation", id=rule_id, name="Back"))
+    for refused in answers:
+        assert refused.error["code"] == "automation_rule.agent_token_revoked", refused.error
+    stored = await load_rule(rule_id)
+    assert stored.paused_at is not None
+    assert stored.owner_id == world.owner.id
+    assert stored.envelope["token_id"] == own["id"]
+    assert "remove the limits in Syna" in stored.pause_reason
+
+    # Paused for another reason, a rule resumes from its owner's agent only.
+    async with SessionLocal() as session:
+        await session.execute(
+            update(AutomationRule)
+            .where(AutomationRule.id == uuid.UUID(rule_id))
+            .values(envelope=None, pause_code="repeated_failures", pause_reason="Failed")
+        )
+        await session.commit()
+    async with connect((await token(api, world.admin))["token"]) as client:
+        other = await call(client, "resume_automation", id=rule_id)
+    assert other.error["code"] == "automation_rule.owner_required"
+    assert (await load_rule(rule_id)).paused_at is not None
+    async with connect((await token(api, world.owner))["token"]) as client:
+        resumed = await ok(client, "resume_automation", id=rule_id)
+    assert resumed.data["automation"]["state"] == "active"
+    assert (await load_rule(rule_id)).owner_id == world.owner.id
+
+
 def tool_description(name: str) -> str:
     from syna.mcp import tools
 

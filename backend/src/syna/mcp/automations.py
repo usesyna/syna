@@ -6,12 +6,15 @@ there. A rule an agent creates or changes here keeps the limits of the token tha
 (``syna.automations.envelope``): every run reads and writes only within the token's
 workspace, projects and level, and only while the token authenticates; revoked or expired,
 the rule pauses. A rule a person wrote and an agent changes here gets the limits of the
-agent's token too, so an agent never leaves a rule running beyond its own reach. Only the
-owner removes the limits, in Syna. A run started here counts against the daily budget of
-the workspace like a run started in Syna, and only the token's person's own rules run.
-The signing secret of a webhook never comes through here, and a rule that writes back to an
-external system (a connection action) is set up, changed and resumed by a person only:
-external systems are never modified through MCP.
+agent's token too, and becomes the rule of the token's person, so an agent never leaves a
+rule running beyond its own reach nor as someone else. Only the owner removes the limits,
+in Syna, and only a person resumes a rule paused because the token it worked within was
+revoked. A run started here counts against the daily budget of the workspace like a run
+started in Syna; only the token's person's own rules run, and only those whose limits are
+within the token's. The signing secret of a webhook never comes through here, and a rule
+that writes back to an external system (a connection action, as its action or as a step of
+a database rule) is set up, changed, resumed and run by a person only: external systems are
+never modified through MCP.
 """
 
 import uuid
@@ -310,8 +313,10 @@ class UpdateAutomation(Arguments):
     description=(
         "Change an automation rule you can change: give only what changes (name, enabled, "
         "trigger, conditions, action, each whole). Whatever you change, also on a rule a "
-        "person created, the rule afterwards runs only within this token's limits, and it "
-        "must be one you could create as it is. " + LIMITS + " Shapes: see create_automation."
+        "person created, the rule afterwards runs only within this token's limits and "
+        "becomes your own (it runs with your access), so it must be one you could create as "
+        "it is. A rule paused because the token it worked within was revoked is left to a "
+        "person in Syna. " + LIMITS + " Shapes: see create_automation."
     ),
 )
 async def update_automation(call: Call, args: UpdateAutomation) -> Outcome:
@@ -339,8 +344,9 @@ class AutomationTarget(Arguments):
     target="automation_rule",
     writes=True,
     description=(
-        "Resume a rule that paused by itself (repeated failures, an owner or a token that lost "
-        "access). It is refused while the reason holds. " + LIMITS
+        "Resume one of your own rules that paused by itself (repeated failures, an owner that "
+        "lost access). It is refused while the reason holds. A rule paused because the token "
+        "it worked within was revoked is resumed by a person in Syna. " + LIMITS
     ),
 )
 async def resume_automation(call: Call, args: AutomationTarget) -> Outcome:

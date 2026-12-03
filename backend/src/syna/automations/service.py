@@ -1050,10 +1050,13 @@ async def update_rule(
     agent: bool = False,
 ) -> AutomationRule:
     """Change a rule. A person keeps the limits of an agent's token the rule has; an agent
-    (``agent``) sets those of its own token, whatever it changes, and may change only a rule
-    it could create as it is after the change."""
+    (``agent``) sets those of its own token, whatever it changes, makes the token's person
+    the owner, and may change only a rule that person could create as it is after the
+    change. A rule paused because its agent's token was revoked is left to a person."""
     limits = await envelope.of(session, principal) if agent else None
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
+    if agent:
+        _refuse_revoked_to_agents(rule)
     changes = payload.model_dump(exclude_unset=True)
     current = engine.definition_of(rule)
     definition = _definition(
@@ -1098,19 +1101,28 @@ async def update_rule(
         values["conditions"],
         values["action"],
     )
-    if behaviour:
-        # The rule now does what this person configured: it runs with their access.
+    previous_owner = rule.owner_id
+    if behaviour or agent:
+        # The rule now does what this person configured, or what their agent left it doing
+        # within its token: it runs with their access.
         rule.owner_id = principal.user_id
     if agent:
         await _require_could_create(session, principal, rule)
         rule.envelope = limits
-    if behaviour or payload.enabled:
+    if behaviour or payload.enabled or rule.owner_id != previous_owner:
         await _check_enabled_owner(session, rule, definition)
     await _schedule(session, rule, definition)
     await session.flush()
     if behaviour or agent:
         await publications.withdraw(session, rule.id)
-    await _emit(session, "update", rule, changed=changed, agent_token_id=_agent_token(rule))
+    await _emit(
+        session,
+        "update",
+        rule,
+        changed=changed,
+        agent_token_id=_agent_token(rule),
+        previous_owner_id=previous_owner if rule.owner_id != previous_owner else None,
+    )
     return rule
 
 
@@ -1192,6 +1204,17 @@ async def _require_could_create(
     await _check_references(session, principal, rule.workspace_id, rule.project_id, definition)
 
 
+def _refuse_revoked_to_agents(rule: AutomationRule) -> None:
+    """A rule paused because the token it worked within was revoked is handled by a person:
+    no agent changes or resumes it, whatever its token."""
+    if rule.paused_at is not None and rule.pause_code == envelope.PAUSE_TOKEN:
+        raise _conflict(
+            envelope.PAUSE_TOKEN,
+            "This rule paused because the access token it worked within was revoked or "
+            "expired: a person resumes it in Syna, by removing the agent's limits",
+        )
+
+
 def _unpause(rule: AutomationRule) -> None:
     rule.paused_at = None
     rule.pause_code = None
@@ -1202,10 +1225,19 @@ def _unpause(rule: AutomationRule) -> None:
 async def resume(
     session: AsyncSession, principal: Principal, rule_id: uuid.UUID, *, agent: bool = False
 ) -> AutomationRule:
-    """Resume a paused rule. An agent (``agent``) resumes it within the limits of its token,
-    as when it changes the rule."""
+    """Resume a paused rule. An agent (``agent``) resumes only a rule of its token's person,
+    within the limits of its token as when it changes the rule, and never one paused because
+    its agent's token was revoked: a person removes those limits in Syna."""
     limits = await envelope.of(session, principal) if agent else None
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
+    if agent:
+        _refuse_revoked_to_agents(rule)
+        if rule.owner_id != principal.user_id:
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN,
+                "automation_rule.owner_required",
+                "Only your own rules resume from here: its owner resumes it in Syna",
+            )
     if rule.paused_at is None:
         return rule
     if agent:

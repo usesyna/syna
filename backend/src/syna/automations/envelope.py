@@ -121,5 +121,5 @@ def revoked_reason(envelope: dict[str, Any]) -> str:
     token = f"the access token “{name}”" if name else "the access token of an agent"
     return (
         f"This rule works within the limits of {token}, which was revoked or expired: its "
-        "owner can remove the limits, or an agent with a valid token can change the rule."
+        "owner can remove the limits in Syna."
     )
