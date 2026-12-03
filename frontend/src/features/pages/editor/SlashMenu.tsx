@@ -6,6 +6,8 @@ import { Kbd } from '@/components/ui/Kbd'
 import { cn } from '@/lib/cn'
 import { useWritingControls, WritingSlashNotice } from './WritingTools'
 
+const HELP_ID = 'bn-suggestion-menu-help'
+
 const APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent)
 
 /** "⌘-Alt-1" as the palette writes it: "⌘⌥1" on Apple devices, "Ctrl+Alt+1" elsewhere. */
@@ -19,7 +21,10 @@ export function shortcutLabel(badge: string, apple = APPLE): string {
     .replaceAll('-', '')
 }
 
-/** The "/" menu of blocks, in the same box as the "@" menu: one compact row per block. */
+/**
+ * The "/" menu of blocks, in the same box as the "@" menu: one compact row per block, and
+ * under the list the help of the highlighted block, when it has one.
+ */
 export function SlashMenu({
   items,
   selectedIndex,
@@ -29,6 +34,7 @@ export function SlashMenu({
   const dictionary = useDictionary()
   const writing = useWritingControls()
   const listRef = useRef<HTMLDivElement>(null)
+  const help = selectedIndex === undefined ? undefined : items[selectedIndex]?.subtext
 
   // The chosen row stays in view as the arrows move, scrolling the list alone, never the page.
   useEffect(() => {
@@ -63,6 +69,7 @@ export function SlashMenu({
               id={`bn-suggestion-menu-item-${index}`}
               role="option"
               aria-selected={index === selectedIndex}
+              aria-describedby={index === selectedIndex && help ? HELP_ID : undefined}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => onItemClick?.(item)}
               className={cn(
@@ -87,6 +94,14 @@ export function SlashMenu({
           </div>
         ) : null}
       </div>
+      {help ? (
+        <p
+          id={HELP_ID}
+          className="border-t border-glass-divider px-3 py-1.5 text-xs text-fg-subtle"
+        >
+          {help}
+        </p>
+      ) : null}
       {writing?.noModel ? <WritingSlashNotice workspaceSlug={writing.workspaceSlug} /> : null}
     </div>
   )
