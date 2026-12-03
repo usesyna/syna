@@ -137,8 +137,12 @@ class SetPageCover(Arguments):
 async def _attachment_image(call: Call, page: Page, attachment_id: uuid.UUID) -> UploadFile:
     """An image of the project the page is in, read with the token's access, to copy as the
     cover: the copy takes the page's project and level, so the image may not come from
-    another project nor be more confidential than the page."""
-    attachment, _ = await storage.get_visible(call.session, call.principal, attachment_id)
+    another project nor be more confidential than the page. The page is locked for its
+    content and the attachment row for update until the cover is stored, so neither moves
+    nor changes level between these checks and the copy."""
+    attachment, _ = await storage.get_visible(
+        call.session, call.principal, attachment_id, lock=True
+    )
     if attachment.project_id != page.project_id:
         raise ToolError(
             "page.cover_other_project",
@@ -190,6 +194,7 @@ async def set_page_cover(call: Call, args: SetPageCover) -> Outcome:
     )
     if args.attachment_id is not None or args.image_url is not None:
         if args.attachment_id is not None:
+            found = await service.lock_for_content(call.session, found)
             upload = await _attachment_image(call, found.page, args.attachment_id)
         else:
             assert args.image_url is not None

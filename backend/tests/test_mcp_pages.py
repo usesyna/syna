@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from fastapi import UploadFile
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import Headers
 
@@ -22,6 +23,8 @@ from syna.pages import mirror
 from syna.pages import service as pages_service
 from syna.pages.models import Page
 from syna.permissions import Role
+from syna.storage.models import Attachment
+from syna.workspaces.models import Project
 
 from .conftest import Actor, Api, World, wait_for_waiters
 from .mcp_support import call, connect, ok
@@ -351,6 +354,41 @@ async def test_an_image_cover_stays_within_the_project_and_level_of_the_page(
     async with connect(await token(api, world.owner, max_level_rank=0)) as client:
         hidden = await call(client, "set_page_cover", id=public["id"], attachment_id=higher)
     assert hidden.error["code"] == "attachment.not_found"
+
+
+async def test_an_image_cover_is_checked_while_the_page_and_the_image_are_locked(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The project and level checks of the image hold until its copy is the cover: a move
+    or a level change of the page or of the image waits for the write."""
+    handbook = await page(world.editor, world.general, "Handbook", level_rank=0)
+    probed: list[str] = []
+    set_cover_image = pages_service.set_cover_image
+
+    async def probe(table, row_id: str) -> str:
+        async with SessionLocal() as session:
+            try:
+                await session.execute(
+                    select(table.id)
+                    .where(table.id == uuid.UUID(row_id))
+                    .with_for_update(nowait=True)
+                )
+                return "free"
+            except OperationalError:
+                return "locked"
+            finally:
+                await session.rollback()
+
+    async def probing(session, found, upload, **fields):
+        probed.append(await probe(Attachment, source))
+        probed.append(await probe(Project, world.general))
+        return await set_cover_image(session, found, upload, **fields)
+
+    async with connect(await token(api, world.editor)) as client:
+        source = await _uploaded(client, handbook["id"])
+        monkeypatch.setattr(pages_service, "set_cover_image", probing)
+        await ok(client, "set_page_cover", id=handbook["id"], attachment_id=source)
+    assert probed == ["locked", "locked"]
 
 
 async def test_an_image_cover_is_downloaded_from_a_public_url(
