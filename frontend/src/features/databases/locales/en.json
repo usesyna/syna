@@ -199,8 +199,6 @@
     "properties": "Properties",
     "hiddenCount_one": "{{count}} hidden",
     "hiddenCount_other": "{{count}} hidden",
-    "shown": "Shown in this view",
-    "hidden": "Hidden",
     "showProperty": "Show {{name}}",
     "settings": "View settings"
   },

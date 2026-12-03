@@ -199,8 +199,6 @@
     "properties": "Proprietà",
     "hiddenCount_one": "{{count}} nascosta",
     "hiddenCount_other": "{{count}} nascoste",
-    "shown": "Visibili in questa vista",
-    "hidden": "Nascoste",
     "showProperty": "Mostra {{name}}",
     "settings": "Impostazioni della vista"
   },

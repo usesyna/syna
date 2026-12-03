@@ -406,100 +406,110 @@ function PropertiesMenu() {
   const canEdit = useCanEditView()
   const controls = useViewControls()
   const { visible } = controls
+  // The list keeps the order it had when the panel opened, so a toggle never moves a row.
+  const [order, setOrder] = useState<string[]>([])
   if (!canEdit) return null
   const shownIds = new Set(visible.map((prop) => prop.id))
-  const others = database.properties.filter((prop) => prop.type !== 'title')
-  const hidden = others.filter((prop) => !shownIds.has(prop.id))
-  const move = (prop: Property, beforeId: string | null) =>
+  const byId = new Map(database.properties.map((prop) => [prop.id, prop]))
+  const hiddenCount = database.properties.filter(
+    (prop) => prop.type !== 'title' && !shownIds.has(prop.id),
+  ).length
+  const baseOrder = [
+    ...visible.map((prop) => prop.id),
+    ...database.properties
+      .filter((prop) => prop.type !== 'title' && !shownIds.has(prop.id))
+      .map((prop) => prop.id),
+  ]
+  const kept = order.filter((id) => byId.has(id))
+  const list = [...kept, ...baseOrder.filter((id) => !kept.includes(id))]
+    .map((id) => byId.get(id))
+    .filter((prop): prop is Property => Boolean(prop))
+  const shownInList = list.filter((prop) => shownIds.has(prop.id))
+  const move = (prop: Property, beforeId: string | null) => {
+    const rest = list.filter((item) => item.id !== prop.id).map((item) => item.id)
+    const at = beforeId === null ? rest.length : rest.indexOf(beforeId)
+    setOrder([...rest.slice(0, at), prop.id, ...rest.slice(at)])
     void actions.updateView(controls.view.id, {
       move_visible_property: { property_id: prop.id, before_id: beforeId },
     })
+  }
+  function toggle(prop: Property, show: boolean) {
+    // Shown where it sits in the list, relative to the other shown properties.
+    const after = list.slice(list.findIndex((item) => item.id === prop.id) + 1)
+    const beforeId = show ? (after.find((item) => shownIds.has(item.id))?.id ?? null) : null
+    void actions.updateView(controls.view.id, {
+      set_property_visibility: {
+        property_id: prop.id,
+        visible: show,
+        ...(show ? { before_id: beforeId } : {}),
+      },
+    })
+  }
   return (
-    <Popover>
+    <Popover onOpenChange={(open) => open && setOrder(baseOrder)}>
       <PopoverTrigger asChild>
         <Button size="sm" variant="ghost" className={toolClasses}>
-          {hidden.length ? (
+          {hiddenCount ? (
             <EyeOff aria-hidden className="size-3.5" />
           ) : (
             <Eye aria-hidden className="size-3.5" />
           )}
           <span className="hidden sm:inline">{t('toolbar.properties')}</span>
-          {hidden.length ? (
-            <span className="tabular-nums">
-              {t('toolbar.hiddenCount', { count: hidden.length })}
-            </span>
+          {hiddenCount ? (
+            <span className="tabular-nums">{t('toolbar.hiddenCount', { count: hiddenCount })}</span>
           ) : null}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-1">
-        <p className="px-2 pt-1 pb-1.5 text-xs font-semibold text-fg-subtle">
-          {t('toolbar.shown')}
-        </p>
         <ul>
-          {visible.map((prop, index) => (
-            <li
-              key={prop.id}
-              className="flex h-(--row-height) items-center gap-2 rounded-md px-2 hover:bg-glass-hover"
-            >
-              <TypeIcon type={prop.type} className="text-fg-subtle" />
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{prop.name}</span>
-              {prop.type !== 'title' ? (
-                <>
-                  <IconButton
-                    size="xs"
-                    label={t('property.moveUp')}
-                    icon={<ArrowUp aria-hidden className="size-3" />}
-                    disabled={index <= 1}
-                    onClick={() => move(prop, visible[index - 1]!.id)}
-                  />
-                  <IconButton
-                    size="xs"
-                    label={t('property.moveDown')}
-                    icon={<ArrowDown aria-hidden className="size-3" />}
-                    disabled={index >= visible.length - 1}
-                    onClick={() => move(prop, visible[index + 2]?.id ?? null)}
-                  />
-                  <Switch
-                    aria-label={t('toolbar.showProperty', { name: prop.name })}
-                    checked
-                    onCheckedChange={() =>
-                      void actions.updateView(controls.view.id, {
-                        set_property_visibility: { property_id: prop.id, visible: false },
-                      })
-                    }
-                  />
-                </>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-        {hidden.length ? (
-          <>
-            <p className="px-2 pt-2 pb-1.5 text-xs font-semibold text-fg-subtle">
-              {t('toolbar.hidden')}
-            </p>
-            <ul>
-              {hidden.map((prop) => (
-                <li
-                  key={prop.id}
-                  className="flex h-(--row-height) items-center gap-2 rounded-md px-2 hover:bg-glass-hover"
+          {list.map((prop) => {
+            const shown = shownIds.has(prop.id)
+            const position = shownInList.indexOf(prop)
+            return (
+              <li
+                key={prop.id}
+                className="flex h-(--row-height) items-center gap-2 rounded-md px-2 hover:bg-glass-hover"
+              >
+                <TypeIcon
+                  type={prop.type}
+                  className={shown ? 'text-fg-subtle' : 'text-fg-disabled'}
+                />
+                <span
+                  className={cn(
+                    'min-w-0 flex-1 truncate text-sm',
+                    shown ? 'font-medium' : 'text-fg-muted',
+                  )}
                 >
-                  <TypeIcon type={prop.type} className="text-fg-disabled" />
-                  <span className="min-w-0 flex-1 truncate text-sm text-fg-muted">{prop.name}</span>
-                  <Switch
-                    aria-label={t('toolbar.showProperty', { name: prop.name })}
-                    checked={false}
-                    onCheckedChange={() =>
-                      void actions.updateView(controls.view.id, {
-                        set_property_visibility: { property_id: prop.id, visible: true },
-                      })
-                    }
-                  />
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : null}
+                  {prop.name}
+                </span>
+                {prop.type !== 'title' ? (
+                  <>
+                    <IconButton
+                      size="xs"
+                      label={t('property.moveUp')}
+                      icon={<ArrowUp aria-hidden className="size-3" />}
+                      disabled={!shown || position <= 1}
+                      onClick={() => move(prop, shownInList[position - 1]!.id)}
+                    />
+                    <IconButton
+                      size="xs"
+                      label={t('property.moveDown')}
+                      icon={<ArrowDown aria-hidden className="size-3" />}
+                      disabled={!shown || position >= shownInList.length - 1}
+                      onClick={() => move(prop, shownInList[position + 2]?.id ?? null)}
+                    />
+                  </>
+                ) : null}
+                <Switch
+                  aria-label={t('toolbar.showProperty', { name: prop.name })}
+                  checked={shown}
+                  disabled={prop.type === 'title'}
+                  onCheckedChange={(checked) => toggle(prop, checked)}
+                />
+              </li>
+            )
+          })}
+        </ul>
       </PopoverContent>
     </Popover>
   )
