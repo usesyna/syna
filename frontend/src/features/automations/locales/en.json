@@ -363,7 +363,23 @@
     "unchanged": "Unchanged",
     "modelUsage": "Model usage",
     "tokenUsage": "{{input}} input tokens · {{output}} output tokens",
-    "sourcesChanged": "What this rule read may not be shown where it writes: a source is above the level of the destination, or changed while the rule ran. Nothing was written."
+    "errors": {
+      "sourcesChanged": "What this rule read may not be shown where it writes: a source is above the level of the destination, or changed while the rule ran. Nothing was written.",
+      "providerFailed": "The model provider failed. Details are in the server log.",
+      "aboveProvider": "The content is above what may be sent to the model provider.",
+      "noModel": "No model is configured for automations.",
+      "unexpected": "The rule failed unexpectedly; the details are in the server log.",
+      "abandoned": "The run stopped before it finished (its worker ended): it is run again.",
+      "connectionGone": "The connection this rule calls no longer exists.",
+      "maybeDelivered": "An earlier attempt sent this action and stopped before the source answered: it may have been delivered, so it is not sent again. Check the source.",
+      "sourceTimeout": "The connection refused the action: the source did not answer in time. Check in the source whether the change was made before trying again.",
+      "connectionRefused": "The connection refused the action. Details are in the server log.",
+      "actionNotRun": "The connection action could not run. Details are in the server log.",
+      "rowAction": "A row action could not be applied.",
+      "unavailable": "A database, property or action used by the rule is unavailable.",
+      "webhookGone": "The webhook this rule sends to no longer exists.",
+      "notPosted": "The message could not be posted: {{detail}}"
+    }
   },
   "skipped": {
     "confidentiality_one": "{{count}} item is above what may be sent to a model provider",

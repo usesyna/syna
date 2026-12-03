@@ -363,7 +363,23 @@
     "unchanged": "Invariata",
     "modelUsage": "Uso del modello",
     "tokenUsage": "{{input}} token in ingresso · {{output}} token in uscita",
-    "sourcesChanged": "Quello che la regola ha letto non può essere mostrato dove scrive: una fonte è sopra il livello della destinazione, oppure è cambiata mentre la regola girava. Non è stato scritto nulla."
+    "errors": {
+      "sourcesChanged": "Quello che la regola ha letto non può essere mostrato dove scrive: una fonte è sopra il livello della destinazione, oppure è cambiata mentre la regola girava. Non è stato scritto nulla.",
+      "providerFailed": "Il fornitore del modello non ha risposto. I dettagli sono nel log del server.",
+      "aboveProvider": "Il contenuto è sopra quello che si può inviare al fornitore del modello.",
+      "noModel": "Nessun modello è configurato per le automazioni.",
+      "unexpected": "La regola non è andata a buon fine per un errore imprevisto; i dettagli sono nel log del server.",
+      "abandoned": "L’esecuzione si è fermata prima di finire (il suo worker si è chiuso): viene ripetuta.",
+      "connectionGone": "La connessione che questa regola usa non esiste più.",
+      "maybeDelivered": "Un tentativo precedente ha inviato questa azione e si è fermato prima della risposta della fonte: potrebbe essere arrivata, quindi non viene inviata di nuovo. Controlla nella fonte.",
+      "sourceTimeout": "La connessione ha rifiutato l’azione: la fonte non ha risposto in tempo. Controlla nella fonte se la modifica è stata fatta prima di riprovare.",
+      "connectionRefused": "La connessione ha rifiutato l’azione. I dettagli sono nel log del server.",
+      "actionNotRun": "L’azione della connessione non è potuta partire. I dettagli sono nel log del server.",
+      "rowAction": "Non è stato possibile applicare un’azione sulla riga.",
+      "unavailable": "Un database, una proprietà o un’azione usati dalla regola non sono disponibili.",
+      "webhookGone": "Il webhook a cui questa regola invia non esiste più.",
+      "notPosted": "Non è stato possibile pubblicare il messaggio: {{detail}}"
+    }
   },
   "skipped": {
     "confidentiality_one": "{{count}} elemento è sopra il livello che si può inviare a un fornitore di modelli",
