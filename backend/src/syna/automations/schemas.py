@@ -691,6 +691,22 @@ class AutomationRuleUpdate(BaseModel):
     action: RuleAction | None = None
 
 
+class AutomationAgentLimits(BaseModel):
+    """The limits of the access token of the agent that created or last changed the rule:
+    every run reads and writes only within them."""
+
+    token_name: str = Field(description="The name of the token, as it was when it wrote.")
+    project_ids: list[uuid.UUID] | None = Field(
+        description="The only projects the rule reaches; null: every project of the owner."
+    )
+    max_level_rank: int | None = Field(
+        description="The most confidential level the rule reaches; null: the owner's."
+    )
+    include_conversations: bool = Field(
+        description="Whether the rule reaches content restricted to a conversation's people."
+    )
+
+
 class AutomationRuleOut(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
@@ -711,8 +727,9 @@ class AutomationRuleOut(BaseModel):
     pause_code: str | None = Field(
         description=(
             "`owner_lost_access`, `two_step_required` (the workspace requires two-step "
-            "verification and the owner has not turned it on), `repeated_failures` or "
-            "`block_removed`."
+            "verification and the owner has not turned it on), `repeated_failures`, "
+            "`block_removed` or `agent_token_revoked` (the token of `agent_limits` was "
+            "revoked or expired)."
         )
     )
     pause_reason: str | None
@@ -720,6 +737,13 @@ class AutomationRuleOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     can_edit: bool = Field(description="Whether the caller may change this rule.")
+    agent_limits: AutomationAgentLimits | None = Field(
+        default=None,
+        description=(
+            "Set for a rule an agent created or last changed through the agent server: it "
+            "runs within the limits of the agent's token until its owner removes them."
+        ),
+    )
 
 
 class AutomationRunOut(BaseModel):

@@ -29,7 +29,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, llm, permissions
-from syna.automations import living
+from syna.automations import envelope, living
 from syna.automations.models import (
     AutomationModelUsage,
     AutomationOutboundWrite,
@@ -123,7 +123,8 @@ class RunContext:
     session: AsyncSession
     rule: AutomationRule
     definition: RuleDefinition
-    # The owner's access, checked when the run started.
+    # The owner's access, checked when the run started: narrowed to the limits of the agent's
+    # token for a rule an agent wrote (``envelope``).
     principal: Principal
     workspace: Workspace
     ceiling: int | None
@@ -1548,12 +1549,16 @@ async def living_block(ctx: RunContext) -> None:
     projects = (
         scope.project_ids & set(action.project_ids) if action.project_ids else scope.project_ids
     )
-    # The owner's access, narrowed to what the page's readers can read.
-    reader = Principal(
-        user_id=ctx.principal.user_id,
-        workspace_id=ctx.workspace.id,
-        project_ids=frozenset(projects),
-        max_level_rank=page.level_rank,
+    # The owner's access, narrowed to what the page's readers can read, and to the limits of
+    # the agent's token for a rule an agent wrote.
+    reader = envelope.within(
+        ctx.principal,
+        Principal(
+            user_id=ctx.principal.user_id,
+            workspace_id=ctx.workspace.id,
+            project_ids=frozenset(projects),
+            max_level_rank=page.level_rank,
+        ),
     )
     private = await private_projects(ctx.session, ctx.principal.user_id)
     read = Provenance()

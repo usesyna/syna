@@ -6,7 +6,9 @@ A run
 2. The owner's access is checked now (:func:`owner_access`). An owner removed,
    suspended or without the role the rule needs pauses the rule with a reason;
    so does a workspace that requires two-step verification when the owner has
-   not turned it on (``two_step_required``).
+   not turned it on (``two_step_required``). A rule an agent wrote runs with that
+   access narrowed to the limits of the agent's token, while the token still
+   authenticates (``envelope``).
 3. A rule whose action needs a model waits while none is configured: nothing
    is recorded, the rule shows ``waiting_for_model``.
 4. Rate limits (per rule and per workspace) put the job back for later; the
@@ -35,7 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, jobs, limits, llm, permissions
 from syna.auth.principal import principal_of_user
-from syna.automations import actions, living
+from syna.automations import actions, envelope, living
 from syna.automations.actions import ActionFailed, BlockRemoved, BudgetExhausted, RunContext
 from syna.automations.living import human_hash
 from syna.automations.models import (
@@ -119,7 +121,9 @@ async def owner_access(
 
     The run counts as verified for a workspace that requires two-step verification
     only when the owner turned it on or signs in only through single sign-on, like
-    their tokens (``principal_of_user``).
+    their tokens (``principal_of_user``). For a rule an agent wrote, the principal is
+    narrowed to the limits of its token (``envelope``), and the role checks below are
+    made with it: the rule does nothing its token could not do.
     """
     if rule.owner_id is None:
         return (
@@ -130,6 +134,10 @@ async def owner_access(
     principal = dataclasses.replace(
         await principal_of_user(session, rule.owner_id), workspace_id=rule.workspace_id
     )
+    if rule.envelope is not None:
+        if not await envelope.holds(session, rule.envelope):
+            return None, envelope.PAUSE_TOKEN, envelope.revoked_reason(rule.envelope)
+        principal = envelope.limited(principal, rule.envelope)
     workspace = await permissions.get_workspace_access(session, principal, rule.workspace_id)
     if workspace is None:
         if rule.workspace_id in await permissions.workspaces_requiring_two_step(session, principal):

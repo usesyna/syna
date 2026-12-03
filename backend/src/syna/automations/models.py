@@ -36,7 +36,8 @@ class AutomationRule(UpdatedAtMixin, Base):
     ``syna.automations.schemas``. ``default_key`` marks a rule shipped by default:
     it can be edited, disabled and restored, not deleted. A paused rule
     (``paused_at``) does nothing until a person resumes it; ``pause_reason``
-    says why in plain language.
+    says why in plain language. A rule written through the agent server keeps the
+    limits of the token that wrote it in ``envelope`` (``syna.automations.envelope``).
     """
 
     __tablename__ = "automation_rules"
@@ -71,6 +72,9 @@ class AutomationRule(UpdatedAtMixin, Base):
     )
     # Whose access the rule runs with, checked again on every run.
     owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # The limits of the access token that created or last changed the rule through the agent
+    # server, which narrow the owner's access on every run; None for a rule of a person.
+    envelope: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     default_key: Mapped[str | None] = mapped_column(String(64))
     paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     pause_code: Mapped[str | None] = mapped_column(String(32))

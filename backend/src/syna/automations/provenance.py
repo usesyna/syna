@@ -71,10 +71,11 @@ async def _place_allowed(session: AsyncSession, binding: AutomationPageBlock, pa
     if session.info.get("legacy_page_sources"):
         return True
     from syna.auth.principal import principal_of_user
+    from syna.automations import envelope
     from syna.errors import ApiError
 
     rule = await session.get_one(AutomationRule, binding.rule_id)
-    principal = await principal_of_user(session, rule.owner_id)
+    principal = envelope.limited(await principal_of_user(session, rule.owner_id), rule.envelope)
     try:
         await dependencies.check_place(
             session, principal, binding.id, page.workspace_id, page.project_id, page.level_rank

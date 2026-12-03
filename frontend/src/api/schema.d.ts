@@ -1105,6 +1105,30 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/automation-rules/{rule_id}/remove-agent-limits': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Remove Automation Rule Agent Limits
+     * @description The owner of a rule an agent wrote lets it run with their full access, beyond the
+     *     limits of the agent's token (`agent_limits`); a rule paused because that token was
+     *     revoked resumes. From a browser session only: an access token is refused (403
+     *     `auth.session_required`), and so is anyone but the owner (403
+     *     `automation_rule.owner_required`).
+     */
+    post: operations['remove_automation_rule_agent_limits']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/automation-rules/{rule_id}/restore-default': {
     parameters: {
       query?: never
@@ -11757,6 +11781,33 @@ export interface components {
       user_id: string | null
     }
     /**
+     * AutomationAgentLimits
+     * @description The limits of the access token of the agent that created or last changed the rule:
+     *     every run reads and writes only within them.
+     */
+    AutomationAgentLimits: {
+      /**
+       * Include Conversations
+       * @description Whether the rule reaches content restricted to a conversation's people.
+       */
+      include_conversations: boolean
+      /**
+       * Max Level Rank
+       * @description The most confidential level the rule reaches; null: the owner's.
+       */
+      max_level_rank: number | null
+      /**
+       * Project Ids
+       * @description The only projects the rule reaches; null: every project of the owner.
+       */
+      project_ids: string[] | null
+      /**
+       * Token Name
+       * @description The name of the token, as it was when it wrote.
+       */
+      token_name: string
+    }
+    /**
      * AutomationBlockSource
      * @description A cited item as the reader may see it: no title when restricted or removed.
      */
@@ -12131,6 +12182,8 @@ export interface components {
         | components['schemas']['RuleLivingBlockActionOut']
         | components['schemas']['RuleDatabaseActionOut']
         | components['schemas']['RuleWebhookActionOut']
+      /** @description Set for a rule an agent created or last changed through the agent server: it runs within the limits of the agent's token until its owner removes them. */
+      agent_limits: components['schemas']['AutomationAgentLimits'] | null
       /**
        * Can Edit
        * @description Whether the caller may change this rule.
@@ -12169,7 +12222,7 @@ export interface components {
       owner_id: string | null
       /**
        * Pause Code
-       * @description `owner_lost_access`, `two_step_required` (the workspace requires two-step verification and the owner has not turned it on), `repeated_failures` or `block_removed`.
+       * @description `owner_lost_access`, `two_step_required` (the workspace requires two-step verification and the owner has not turned it on), `repeated_failures`, `block_removed` or `agent_token_revoked` (the token of `agent_limits` was revoked or expired).
        */
       pause_code: string | null
       /** Pause Reason */
@@ -31683,6 +31736,64 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  remove_automation_rule_agent_limits: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationRuleOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

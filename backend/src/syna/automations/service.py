@@ -6,6 +6,9 @@
   for admins. A rule runs with the access of its owner: whoever created it or
   last changed what it does (its trigger, conditions or action).
 * Default rules are edited, disabled and restored, never deleted.
+* An agent creates and changes rules through the agent server with its token
+  (``agent=True``): the rule then keeps the limits of that token and runs within
+  them (``syna.automations.envelope``), until its owner removes them.
 
 Functions add and flush; the caller commits. Configuration changes are audited.
 """
@@ -29,7 +32,15 @@ from syna.ask.provenance import restricted_sources
 from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.auth.principal import principal_of_user
-from syna.automations import actions, defaults, engine, living, publications, webhooks
+from syna.automations import (
+    actions,
+    defaults,
+    engine,
+    envelope,
+    living,
+    publications,
+    webhooks,
+)
 from syna.automations.models import (
     AutomationPageBlock,
     AutomationPublication,
@@ -41,6 +52,7 @@ from syna.automations.schedule import next_run_at
 from syna.automations.schemas import (
     ITEM_ACTIONS,
     MODEL_ACTIONS,
+    AutomationAgentLimits,
     AutomationBlockSource,
     AutomationLivingBlockCreate,
     AutomationLivingBlockOut,
@@ -461,6 +473,19 @@ def rule_out(found: RuleAccess, model_ready: bool) -> AutomationRuleOut:
         created_at=rule.created_at,
         updated_at=rule.updated_at,
         can_edit=found.can_edit,
+        agent_limits=agent_limits(rule),
+    )
+
+
+def agent_limits(rule: AutomationRule) -> AutomationAgentLimits | None:
+    limits = rule.envelope
+    if limits is None:
+        return None
+    return AutomationAgentLimits(
+        token_name=limits.get("token_name") or "",
+        project_ids=limits.get("project_ids"),
+        max_level_rank=limits.get("max_level_rank"),
+        include_conversations=bool(limits.get("include_conversations")),
     )
 
 
@@ -927,11 +952,18 @@ async def create_rule(
     principal: Principal,
     workspace_id: uuid.UUID,
     payload: AutomationRuleCreate,
+    *,
+    agent: bool = False,
 ) -> AutomationRule:
     """A rule runs with its owner's access as a person, beyond the limits of any token:
     making someone its owner (creating it or trying it before it is saved, changing what
-    it does, restoring a default, taking it over) needs a browser session."""
-    permissions.ensure_browser_session(principal)
+    it does, restoring a default, taking it over) needs a browser session.
+
+    An agent (``agent``) creates it with its token instead: the rule keeps the limits of
+    the token and runs only within them."""
+    limits = await envelope.of(session, principal) if agent else None
+    if not agent:
+        permissions.ensure_browser_session(principal)
     definition = await _creatable(session, principal, workspace_id, payload)
     values = _dump(definition)
     rule = AutomationRule(
@@ -943,13 +975,21 @@ async def create_rule(
         conditions=values["conditions"],
         action=values["action"],
         owner_id=principal.user_id,
+        envelope=limits,
     )
     await _check_enabled_owner(session, rule, definition)
     session.add(rule)
     await session.flush()
     await _schedule(session, rule, definition)
-    await _emit(session, "create", rule)
+    await _emit(session, "create", rule, **_agent(rule))
     return rule
+
+
+def _agent(rule: AutomationRule) -> dict[str, Any]:
+    """What an audit entry of a change records of the agent's limits the rule keeps."""
+    if rule.envelope is None:
+        return {}
+    return {"agent_token_id": rule.envelope["token_id"]}
 
 
 async def draft_rule(
@@ -1004,8 +1044,17 @@ async def draft_rule(
 
 
 async def update_rule(
-    session: AsyncSession, principal: Principal, rule_id: uuid.UUID, payload: AutomationRuleUpdate
+    session: AsyncSession,
+    principal: Principal,
+    rule_id: uuid.UUID,
+    payload: AutomationRuleUpdate,
+    *,
+    agent: bool = False,
 ) -> AutomationRule:
+    """Change a rule. A person keeps the limits of an agent's token the rule has; an agent
+    (``agent``) sets those of its own token, whatever it changes, and may change only a rule
+    it could create as it is after the change."""
+    limits = await envelope.of(session, principal) if agent else None
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     changes = payload.model_dump(exclude_unset=True)
     current = engine.definition_of(rule)
@@ -1016,7 +1065,7 @@ async def update_rule(
     )
     behaviour = _dump(definition) != _dump(current)
     # A token sends no definition at all, changed or not: renaming and pausing stay open.
-    if behaviour or changes.keys() & {"trigger", "conditions", "action"}:
+    if not agent and (behaviour or changes.keys() & {"trigger", "conditions", "action"}):
         permissions.ensure_browser_session(principal)
     if behaviour:
         before = _database_of(rule)
@@ -1054,13 +1103,16 @@ async def update_rule(
     if behaviour:
         # The rule now does what this person configured: it runs with their access.
         rule.owner_id = principal.user_id
+    if agent:
+        await _require_could_create(session, principal, rule)
+        rule.envelope = limits
     if behaviour or payload.enabled:
         await _check_enabled_owner(session, rule, definition)
     await _schedule(session, rule, definition)
     await session.flush()
-    if behaviour:
+    if behaviour or agent:
         await publications.withdraw(session, rule.id)
-    await _emit(session, "update", rule, changed=changed)
+    await _emit(session, "update", rule, changed=changed, **_agent(rule))
     return rule
 
 
@@ -1149,10 +1201,18 @@ def _unpause(rule: AutomationRule) -> None:
     rule.consecutive_failures = 0
 
 
-async def resume(session: AsyncSession, principal: Principal, rule_id: uuid.UUID) -> AutomationRule:
+async def resume(
+    session: AsyncSession, principal: Principal, rule_id: uuid.UUID, *, agent: bool = False
+) -> AutomationRule:
+    """Resume a paused rule. An agent (``agent``) resumes it within the limits of its token,
+    as when it changes the rule."""
+    limits = await envelope.of(session, principal) if agent else None
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     if rule.paused_at is None:
         return rule
+    if agent:
+        await _require_could_create(session, principal, rule)
+        rule.envelope = limits
     owner, code, reason = await engine.owner_access(session, rule)
     if owner is None:
         raise _conflict(code, reason)
@@ -1168,8 +1228,59 @@ async def resume(session: AsyncSession, principal: Principal, rule_id: uuid.UUID
     _unpause(rule)
     await _schedule(session, rule, engine.definition_of(rule))
     await session.flush()
-    await _emit(session, "resume", rule)
+    await _emit(session, "resume", rule, **_agent(rule))
     return rule
+
+
+async def remove_agent_limits(
+    session: AsyncSession, principal: Principal, rule_id: uuid.UUID
+) -> AutomationRule:
+    """The owner lets a rule an agent wrote run with their full access, from a browser
+    session: never with a token, whose agent would widen its own reach. A rule paused
+    because the agent's token no longer authenticates resumes."""
+    permissions.ensure_browser_session(principal)
+    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
+    if rule.owner_id != principal.user_id:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "automation_rule.owner_required",
+            "Only the owner of this rule can remove the limits of the agent",
+        )
+    if rule.envelope is None:
+        return rule
+    removed = rule.envelope["token_id"]
+    rule.envelope = None
+    if rule.pause_code == envelope.PAUSE_TOKEN:
+        _unpause(rule)
+        await _schedule(session, rule, engine.definition_of(rule))
+    await session.flush()
+    await publications.withdraw(session, rule.id)
+    await _emit(session, "remove_agent_limits", rule, agent_token_id=removed)
+    return rule
+
+
+async def _pause_for_revoked_token(session: AsyncSession, event: events.Event) -> None:
+    """A token is revoked: the rules limited to it would not run any more (``engine``), and
+    are paused now so that their people see why at once."""
+    if event.target_type != "token" or event.target_id is None:
+        return
+    rules = await session.scalars(
+        select(AutomationRule)
+        .where(
+            AutomationRule.envelope["token_id"].astext == event.target_id,
+            AutomationRule.paused_at.is_(None),
+        )
+        .order_by(AutomationRule.id)
+        .with_for_update()
+    )
+    for rule in rules:
+        assert rule.envelope is not None
+        await engine.pause(
+            session, rule, envelope.PAUSE_TOKEN, envelope.revoked_reason(rule.envelope)
+        )
+
+
+events.subscribe(_pause_for_revoked_token, actions=["token.revoke"])
 
 
 async def run_now(session: AsyncSession, principal: Principal, rule_id: uuid.UUID) -> bool:
