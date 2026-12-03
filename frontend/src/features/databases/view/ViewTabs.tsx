@@ -10,7 +10,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { DragEvent, KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   DropdownMenu,
@@ -53,7 +53,9 @@ export function ViewTabs({
   const [adding, setAdding] = useState(false)
   const [dragging, setDragging] = useState<string | null>(null)
   const [dropBefore, setDropBefore] = useState<string | null | undefined>(undefined)
+  const [menuFor, setMenuFor] = useState<string | null>(null)
   const list = useRef<HTMLDivElement>(null)
+  const canDrag = canEditView && !own
 
   async function create(layout: Layout) {
     setAdding(false)
@@ -83,6 +85,20 @@ export function ViewTabs({
     announce(t('view.moved', { name: source.name, position: target + 1 }))
   }
 
+  function endDrag() {
+    setDragging(null)
+    setDropBefore(undefined)
+  }
+
+  function drop(event: DragEvent) {
+    if (!dragging) return
+    event.preventDefault()
+    const index = views.findIndex((item) => item.id === dragging)
+    const unchanged = dropBefore === undefined || dropBefore === views[index + 1]?.id
+    if (!unchanged && dropBefore !== dragging) void actions.moveView(dragging, dropBefore)
+    endDrag()
+  }
+
   function onKeyDown(event: KeyboardEvent) {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     const tabs = Array.from(list.current?.querySelectorAll<HTMLElement>('[role=tab]') ?? [])
@@ -94,7 +110,20 @@ export function ViewTabs({
   }
 
   return (
-    <div className="flex min-w-0 items-end gap-1 border-b border-border">
+    <div
+      className="flex min-w-0 items-end gap-1 border-b border-border"
+      onDragOver={(event) => {
+        // Over the empty room after the tabs: the end of the row.
+        if (!dragging) return
+        event.preventDefault()
+        setDropBefore(null)
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          setDropBefore(undefined)
+      }}
+      onDrop={drop}
+    >
       <div
         ref={list}
         role="tablist"
@@ -117,48 +146,27 @@ export function ViewTabs({
               />
             )
           }
+          const index = views.findIndex((other) => other.id === item.id)
           const tab = (
             <button
               type="button"
               role="tab"
               aria-selected={active}
+              aria-haspopup={canEditView && active ? 'menu' : undefined}
               tabIndex={active ? 0 : -1}
-              draggable={canEditView && !own}
-              onDragStart={(event) => {
-                setDragging(item.id)
-                event.dataTransfer.effectAllowed = 'move'
-                event.dataTransfer.setData('text/plain', item.name)
-              }}
-              onDragOver={(event) => {
-                if (!dragging || dragging === item.id) return
-                event.preventDefault()
-                const box = event.currentTarget.getBoundingClientRect()
-                const index = views.findIndex((other) => other.id === item.id)
-                setDropBefore(
-                  event.clientX > box.left + box.width / 2
-                    ? (views[index + 1]?.id ?? null)
-                    : item.id,
-                )
-              }}
-              onDrop={() => {
-                if (dragging && dropBefore !== undefined && dropBefore !== dragging)
-                  void actions.moveView(dragging, dropBefore)
-                setDragging(null)
-                setDropBefore(undefined)
-              }}
-              onDragEnd={() => {
-                setDragging(null)
-                setDropBefore(undefined)
-              }}
-              onClick={active ? undefined : () => onSelect(item.id)}
+              onClick={
+                active
+                  ? canEditView
+                    ? () => setMenuFor(item.id)
+                    : undefined
+                  : () => onSelect(item.id)
+              }
               className={cn(
                 'relative inline-flex h-9 max-w-52 shrink-0 cursor-pointer focus-visible:outline-offset-[-2px] items-center gap-1.5 rounded-t-sm px-2 text-sm font-medium whitespace-nowrap text-fg-subtle transition-colors duration-(--duration-fast)',
                 'hover:text-fg',
                 active &&
                   'font-semibold text-fg after:absolute after:inset-x-1 after:bottom-0 after:h-0.5 after:rounded-full after:bg-fg',
                 dragging === item.id && 'opacity-50',
-                dropBefore === item.id &&
-                  'before:absolute before:inset-y-2 before:-left-0.5 before:w-0.5 before:rounded-full before:bg-secondary',
               )}
             >
               <Icon aria-hidden className="size-3.5" />
@@ -171,78 +179,114 @@ export function ViewTabs({
               ) : null}
             </button>
           )
-          if (!canEditView || !active)
-            return (
-              <span key={item.id} className="contents">
-                {tab}
-              </span>
-            )
-          if (own)
-            return (
-              <DropdownMenu key={item.id}>
-                <DropdownMenuTrigger asChild>{tab}</DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  <DropdownMenuItem
-                    icon={<PencilLine aria-hidden />}
-                    onSelect={() => setRenaming(item.id)}
-                  >
-                    {t('view.rename')}
-                  </DropdownMenuItem>
-                  {onLeaveOwnView ? (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem icon={<Layers aria-hidden />} onSelect={onLeaveOwnView}>
-                        {t('view.useDatabaseViews')}
-                      </DropdownMenuItem>
-                    </>
-                  ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )
-          const index = views.findIndex((other) => other.id === item.id)
+          // The drag lives on a wrapper: some browsers do not drag a button, and the menu opens
+          // on click, since opening it when the pointer goes down would swallow the drag.
           return (
-            <DropdownMenu key={item.id}>
-              <DropdownMenuTrigger asChild>{tab}</DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuItem
-                  icon={<PencilLine aria-hidden />}
-                  onSelect={() => setRenaming(item.id)}
+            <div
+              key={item.id}
+              className="relative flex shrink-0 items-end"
+              draggable={canDrag}
+              onDragStart={(event) => {
+                setDragging(item.id)
+                event.dataTransfer.effectAllowed = 'move'
+                event.dataTransfer.setData('text/plain', item.name)
+              }}
+              onDragOver={(event) => {
+                if (!dragging) return
+                event.preventDefault()
+                event.stopPropagation()
+                if (dragging === item.id) {
+                  setDropBefore(undefined)
+                  return
+                }
+                const box = event.currentTarget.getBoundingClientRect()
+                setDropBefore(
+                  event.clientX > box.left + box.width / 2
+                    ? (views[index + 1]?.id ?? null)
+                    : item.id,
+                )
+              }}
+              onDragEnd={endDrag}
+            >
+              {dropBefore === item.id ? <DropMark className="-left-1" /> : null}
+              {dropBefore === null && dragging && index === views.length - 1 ? (
+                <DropMark className="-right-1" />
+              ) : null}
+              {canEditView && active ? (
+                <DropdownMenu
+                  open={menuFor === item.id}
+                  onOpenChange={(open) => setMenuFor(open ? item.id : null)}
                 >
-                  {t('view.rename')}
-                </DropdownMenuItem>
-                <DropdownMenuItem icon={<Copy aria-hidden />} onSelect={() => void duplicate(item)}>
-                  {t('view.duplicate')}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  icon={<ChevronLeft aria-hidden />}
-                  disabled={index === 0}
-                  onSelect={() => shift(item, -1)}
-                >
-                  {t('view.moveLeft')}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  icon={<ChevronRight aria-hidden />}
-                  disabled={index === views.length - 1}
-                  onSelect={() => shift(item, 1)}
-                >
-                  {t('view.moveRight')}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  danger
-                  icon={<Trash2 aria-hidden />}
-                  disabled={views.length <= 1}
-                  onSelect={() => {
-                    const next = views[index + 1] ?? views[index - 1]
-                    if (next) onSelect(next.id)
-                    void actions.deleteView(item, (restored) => onSelect(restored.id))
-                  }}
-                >
-                  {t('view.delete')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <span aria-hidden className="pointer-events-none absolute inset-0" />
+                  </DropdownMenuTrigger>
+                  {tab}
+                  <DropdownMenuContent
+                    align="start"
+                    onCloseAutoFocus={(event) => {
+                      event.preventDefault()
+                      list.current?.querySelector<HTMLElement>('[role=tab][tabindex="0"]')?.focus()
+                    }}
+                  >
+                    <DropdownMenuItem
+                      icon={<PencilLine aria-hidden />}
+                      onSelect={() => setRenaming(item.id)}
+                    >
+                      {t('view.rename')}
+                    </DropdownMenuItem>
+                    {own ? (
+                      onLeaveOwnView ? (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem icon={<Layers aria-hidden />} onSelect={onLeaveOwnView}>
+                            {t('view.useDatabaseViews')}
+                          </DropdownMenuItem>
+                        </>
+                      ) : null
+                    ) : (
+                      <>
+                        <DropdownMenuItem
+                          icon={<Copy aria-hidden />}
+                          onSelect={() => void duplicate(item)}
+                        >
+                          {t('view.duplicate')}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          icon={<ChevronLeft aria-hidden />}
+                          disabled={index === 0}
+                          onSelect={() => shift(item, -1)}
+                        >
+                          {t('view.moveLeft')}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          icon={<ChevronRight aria-hidden />}
+                          disabled={index === views.length - 1}
+                          onSelect={() => shift(item, 1)}
+                        >
+                          {t('view.moveRight')}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          danger
+                          icon={<Trash2 aria-hidden />}
+                          disabled={views.length <= 1}
+                          onSelect={() => {
+                            const next = views[index + 1] ?? views[index - 1]
+                            if (next) onSelect(next.id)
+                            void actions.deleteView(item, (restored) => onSelect(restored.id))
+                          }}
+                        >
+                          {t('view.delete')}
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : (
+                tab
+              )}
+            </div>
           )
         })}
       </div>
@@ -298,6 +342,18 @@ export function ViewTabs({
         </Popover>
       ) : null}
     </div>
+  )
+}
+
+function DropMark({ className }: { className: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'pointer-events-none absolute inset-y-2 z-10 w-0.5 rounded-full bg-secondary',
+        className,
+      )}
+    />
   )
 }
 
