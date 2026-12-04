@@ -142,8 +142,12 @@ export function useSidebarContents(
 ) {
   const client = useQueryClient()
   const hasConnected = useRef(false)
-  function refreshAccess(workspaceId?: string, projectScopeChanged = true) {
-    dropIdleDocuments()
+  function refreshAccess(workspaceId?: string, projectScopeChanged = true, revoked = true) {
+    // When only content changed (trashed, deleted, edited or moved inside its project),
+    // who reads what is the same: lists stay on screen while they are read again.
+    const refresh = (queryKey: QueryKey) =>
+      void (revoked ? client.resetQueries({ queryKey }) : client.invalidateQueries({ queryKey }))
+    if (revoked) dropIdleDocuments()
     for (const queryKey of [
       ['home'],
       ['inbox'],
@@ -157,12 +161,12 @@ export function useSidebarContents(
       // Synced blocks are read through their original page: none is shown again unchecked.
       ['synced-blocks'],
     ])
-      void client.resetQueries({ queryKey })
-    forgetBriefingSummaries(client)
+      refresh(queryKey)
+    if (revoked) forgetBriefingSummaries(client)
     // Recheck open documents in place so the route can report a revocation.
     // Inactive documents must be loaded again before they are shown.
     for (const queryKey of [['pages'], ['databases'], ['whiteboards']]) {
-      client.removeQueries({ queryKey, type: 'inactive' })
+      if (revoked) client.removeQueries({ queryKey, type: 'inactive' })
       void client.invalidateQueries({ queryKey })
     }
     const scoped: QueryKey[] = [
@@ -170,12 +174,12 @@ export function useSidebarContents(
     ]
     if (projectScopeChanged)
       scoped.push(workspaceId ? queryKeys.projects(workspaceId) : ['workspaces'])
-    for (const queryKey of scoped) void client.resetQueries({ queryKey })
+    for (const queryKey of scoped) refresh(queryKey)
     void client.invalidateQueries({ queryKey: queryKeys.me })
   }
-  useRealtime<{ workspace_id: string; project_scope_changed?: boolean }>(
+  useRealtime<{ workspace_id: string; project_scope_changed?: boolean; revoked?: boolean }>(
     'access.changed',
-    (event) => refreshAccess(event.workspace_id, event.project_scope_changed),
+    (event) => refreshAccess(event.workspace_id, event.project_scope_changed, event.revoked),
   )
   // A startup cursor makes the first reads and a successful replay overlap.
   useRealtime<{ resumed: boolean }>('hello', ({ resumed }) => {

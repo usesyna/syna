@@ -209,6 +209,25 @@ it('refreshes conversations independently and drops access-dependent data before
       expect(client.getQueryData(projects)).toBeUndefined()
     }
 
+    // Content that only changed (a page trashed, a message edited) stays shown while it
+    // is read again, and documents kept for later are not dropped.
+    const content = { workspace_id: '0', project_scope_changed: false, revoked: false }
+    const kept = [...keys, projects, ['pages', 'page', 'idle'], ['sidebar', 'contents', 'x']]
+    for (const key of kept) client.setQueryData(key, { title: 'Still visible' })
+    act(() =>
+      accessChanged(content, {
+        type: 'access.changed',
+        data: content,
+        workspace_id: '0',
+        seq: null,
+        at: null,
+      }),
+    )
+    for (const key of kept) {
+      expect(client.getQueryData(key)).toEqual({ title: 'Still visible' })
+      if (key !== projects) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    }
+
     const home = keys[0]!
     client.setQueryData(home, { title: 'Still visible' })
     const removed = subscription.mock.calls.find(([name]) => name === 'membership.removed')![1]

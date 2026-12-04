@@ -361,7 +361,13 @@ export function useMessagingEvents(workspaceId: string, me: string) {
   useRealtime<{ conversation_id: string }>('preferences.updated', (data, frame) =>
     refreshGlobalThreads(frame, data.conversation_id),
   )
-  useRealtime('access.changed', () => void queryClient.resetQueries({ queryKey: globalKeys.all }))
+  useRealtime<{ revoked?: boolean }>(
+    'access.changed',
+    ({ revoked }) =>
+      void (revoked === false
+        ? queryClient.invalidateQueries({ queryKey: globalKeys.all })
+        : queryClient.resetQueries({ queryKey: globalKeys.all })),
+  )
   useRealtime('membership.added', () => void queryClient.resetQueries({ queryKey: globalKeys.all }))
   useRealtime(
     'membership.removed',
@@ -586,10 +592,17 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     void queryClient.invalidateQueries({ queryKey: conversationKeys.members(data.conversation_id) })
   })
 
-  useRealtime<{ workspace_id: string }>('access.changed', (data) => {
+  useRealtime<{ workspace_id: string; revoked?: boolean }>('access.changed', (data) => {
     // Conversations of other workspaces listed here follow the access of their own.
     void queryClient.invalidateQueries({ queryKey: listKey })
     if (data.workspace_id !== workspaceId) return
+    if (data.revoked === false) {
+      // Only content changed: what finds or cites it is read again. The sidebar
+      // refreshes the documents and lists it shows.
+      for (const queryKey of [['search'], ['ask'], ['comments'], ['files']])
+        void queryClient.invalidateQueries({ queryKey })
+      return
+    }
     // The changed access can affect open documents, lists, search results and notifications.
     void queryClient.invalidateQueries()
   })

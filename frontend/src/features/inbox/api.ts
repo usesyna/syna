@@ -78,7 +78,10 @@ export function useInbox(workspaceId: string | undefined) {
   useRealtime('notification.created', refresh)
   useRealtime('notification.read', refresh)
   useRealtime('notification.invalidated', refresh)
-  useRealtime('access.changed', () => void client.resetQueries({ queryKey: key }))
+  // Content that only changed is read again in place; a revocation drops what was shown.
+  useRealtime<{ revoked?: boolean }>('access.changed', ({ revoked }) =>
+    revoked === false ? refresh() : void client.resetQueries({ queryKey: key }),
+  )
   const items = useMemo(
     () => query.pages.flatMap((page) => entries(page, page.captures ?? [], me.workspaces)),
     [query.pages, me.workspaces],
