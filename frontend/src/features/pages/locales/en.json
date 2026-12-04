@@ -498,7 +498,10 @@
     "fewerReaders_zero": "None of the {{total}} readers of this page can see this: they see a restricted reference.",
     "fewerReaders_one": "Only 1 of the {{total}} readers of this page can see this; the others see a restricted reference.",
     "fewerReaders_other": "Only {{readers}} of the {{total}} readers of this page can see this; the others see a restricted reference.",
-    "linkedFrom": "Linked from"
+    "linkedFrom": "Linked from",
+    "deleted": "Page deleted",
+    "shortenTitle": "Shorten title",
+    "showFullTitle": "Show full title"
   },
   "subPage": {
     "created": "Sub-page created",

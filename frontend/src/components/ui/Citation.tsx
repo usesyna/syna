@@ -86,14 +86,16 @@ export function CitationChip({
 
 /**
  * A citation the reader is not cleared to open, or one whose memory was removed.
- * Says so without revealing what it is.
+ * Says so without revealing what it is, unless a `label` says what the reader may know.
  */
 export function CitationUnavailable({
   removed = false,
+  label,
   className,
-}: {
+  ...props
+}: Omit<ComponentProps<'span'>, 'children'> & {
   removed?: boolean
-  className?: string
+  label?: string
 }) {
   const { t } = useTranslation()
   return (
@@ -103,10 +105,11 @@ export function CitationUnavailable({
         'cursor-default border-dashed border-border bg-transparent text-fg-subtle',
         className,
       )}
+      {...props}
     >
       {removed ? <Trash2 aria-hidden /> : <Shield aria-hidden />}
       <span className="font-medium">
-        {removed ? t('citation.removed') : t('citation.noAccess')}
+        {label ?? (removed ? t('citation.removed') : t('citation.noAccess'))}
       </span>
     </span>
   )

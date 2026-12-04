@@ -498,7 +498,10 @@
     "fewerReaders_zero": "Nessuna delle {{total}} persone che leggono questa pagina può vederlo: vedono un riferimento riservato.",
     "fewerReaders_one": "Solo 1 delle {{total}} persone che leggono questa pagina può vederlo; le altre vedono un riferimento riservato.",
     "fewerReaders_other": "Solo {{readers}} delle {{total}} persone che leggono questa pagina possono vederlo; le altre vedono un riferimento riservato.",
-    "linkedFrom": "Collegata da"
+    "linkedFrom": "Collegata da",
+    "deleted": "Pagina eliminata",
+    "shortenTitle": "Accorcia il titolo",
+    "showFullTitle": "Mostra il titolo intero"
   },
   "subPage": {
     "created": "Sottopagina creata",

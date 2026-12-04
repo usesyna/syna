@@ -2,9 +2,11 @@ import {
   ArrowRight,
   ArrowUpRight,
   FileText,
+  FoldHorizontal,
   Lightbulb,
   Presentation,
   TriangleAlert,
+  UnfoldHorizontal,
 } from 'lucide-react'
 import { HoverCard } from 'radix-ui'
 import { useEffect } from 'react'
@@ -18,7 +20,9 @@ import {
   CitationUnavailable,
   DotSeparator,
 } from '@/components/ui/Citation'
+import { menuItemClasses } from '@/components/ui/DropdownMenu'
 import { iconSm, iconXs } from '@/components/ui/icon'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { itemIcon, itemLabel, plainText, sourceInfo } from '@/features/memories/describe'
 import {
   ItemIcon,
@@ -37,6 +41,11 @@ import type { PageCitation } from './references'
 
 // Long titles stop before they take over the line.
 const chipText = 'max-w-[min(24rem,calc(100%-1ch))] [&>span]:min-w-0 [&>span]:truncate'
+// The whole title runs with the text and wraps like it, each line drawn as part of the chip.
+const chipWrap = cn(
+  'inline h-auto py-[0.12em] whitespace-normal [overflow-wrap:anywhere] box-decoration-clone',
+  '[&>:first-child]:mr-1.25 [&>svg]:inline-block [&>svg]:align-[-0.15em]',
+)
 
 /** Opens the target in the app; with ⌘ or Ctrl held, in a new tab. Text editing keeps the click. */
 function useOpen(href: string | null) {
@@ -50,7 +59,17 @@ function useOpen(href: string | null) {
 }
 
 /** Waiting for the server to resolve a reference just written: the title if this person picked it. */
-function PendingChip({ id, title, href }: { id: string; title?: string; href: string }) {
+function PendingChip({
+  id,
+  title,
+  href,
+  className = chipText,
+}: {
+  id: string
+  title?: string
+  href: string
+  className?: string
+}) {
   const { t } = useTranslation('pages')
   const references = useReferences()
   const open = useOpen(href)
@@ -63,7 +82,7 @@ function PendingChip({ id, title, href }: { id: string; title?: string; href: st
       source="generic"
       citeKey={title ?? t('references.loading')}
       aria-busy
-      className={cn(chipText, !title && 'text-fg-subtle motion-safe:animate-pulse')}
+      className={cn(className, !title && 'text-fg-subtle motion-safe:animate-pulse')}
     />
   )
 }
@@ -215,20 +234,51 @@ function ReferencePreview({
   )
 }
 
-export function PageMentionView({ pageId }: { pageId: string }) {
+export function PageMentionView({
+  pageId,
+  compact = false,
+  onToggleCompact,
+}: {
+  pageId: string
+  compact?: boolean
+  /** Given where the person may change the link: the page editor, while it can be edited. */
+  onToggleCompact?: () => void
+}) {
   const { t } = useTranslation('pages')
   const references = useReferences()
   const mention = references?.data?.mentions.find((entry) => entry.page_id === pageId)
   const href = references ? pagePaths.page(references.workspace.slug, '-', pageId) : null
   const open = useOpen(href)
+  const text = compact ? chipText : chipWrap
   if (!references) return <CitationUnavailable />
   if (!mention) {
-    return <PendingChip id={pageId} title={references.known(pageId)?.title} href={href!} />
+    return (
+      <PendingChip
+        id={pageId}
+        title={references.known(pageId)?.title}
+        href={href!}
+        className={text}
+      />
+    )
   }
   if (mention.state === 'restricted') return <CitationUnavailable />
-  if (mention.state === 'removed') return <CitationUnavailable removed />
+  if (mention.state === 'removed') {
+    const deleted = t('references.deleted')
+    // A page purged for good, or never there: nothing to name.
+    if (!mention.title) return <CitationUnavailable removed label={deleted} />
+    return (
+      <Tooltip content={deleted}>
+        <CitationUnavailable
+          removed
+          label={mention.title}
+          aria-description={deleted}
+          className={cn(text, '[&>span]:line-through')}
+        />
+      </Tooltip>
+    )
+  }
   const title = mention.title || t('untitled')
-  return (
+  const chip = (
     <CitationChip
       href={href ?? undefined}
       onClick={open}
@@ -242,8 +292,36 @@ export function PageMentionView({ pageId }: { pageId: string }) {
         ) : undefined
       }
       citeKey={title}
-      className={chipText}
+      className={text}
     />
+  )
+  if (!onToggleCompact || !references.canEdit) return chip
+  return (
+    <HoverCard.Root openDelay={400} closeDelay={150}>
+      <HoverCard.Trigger asChild>{chip}</HoverCard.Trigger>
+      <HoverCard.Portal>
+        <HoverCard.Content
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          className="glass z-(--z-float) origin-(--radix-hover-card-content-transform-origin) rounded-lg p-1 text-sm text-fg data-[state=closed]:anim-exit data-[state=open]:anim-pop"
+        >
+          <button
+            type="button"
+            onClick={onToggleCompact}
+            className={cn(menuItemClasses, 'hover:bg-glass-accent focus-visible:bg-glass-accent')}
+          >
+            {compact ? (
+              <UnfoldHorizontal aria-hidden className={iconSm} />
+            ) : (
+              <FoldHorizontal aria-hidden className={iconSm} />
+            )}
+            {compact ? t('references.showFullTitle') : t('references.shortenTitle')}
+          </button>
+        </HoverCard.Content>
+      </HoverCard.Portal>
+    </HoverCard.Root>
   )
 }
 

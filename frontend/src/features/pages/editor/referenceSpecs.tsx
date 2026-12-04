@@ -36,11 +36,24 @@ export const pageMention = createReactInlineContentSpec(
     content: 'none',
   },
   {
-    render: ({ inlineContent, node }) => (
-      <Atom marks={node.attrs.marks}>
-        <PageMentionView pageId={inlineContent.props.pageId} />
-      </Atom>
-    ),
+    render: ({ inlineContent, node, editor, getPos }) => {
+      const { pageId } = inlineContent.props
+      const compact = node.attrs.compact === true
+      const toggleCompact = () => {
+        const pos = getPos()
+        if (pos === undefined || !editor.isEditable) return
+        editor.transact((tr) => tr.setNodeAttribute(pos, 'compact', !compact))
+      }
+      return (
+        <Atom marks={node.attrs.marks}>
+          <PageMentionView
+            pageId={pageId}
+            compact={compact}
+            onToggleCompact={editor.isEditable ? toggleCompact : undefined}
+          />
+        </Atom>
+      )
+    },
   },
 )
 
@@ -53,6 +66,13 @@ for (const { implementation } of [memoryCitation, pageMention]) {
     },
   })
 }
+// A page link may cut a long title short instead of letting it wrap with the text. Kept on
+// the node like the marks, so that inserting a link anywhere need not name it.
+pageMention.implementation.node = pageMention.implementation.node.extend({
+  addAttributes() {
+    return { ...this.parent?.(), compact: { default: false, rendered: false } }
+  },
+})
 
 export const whiteboardMention = createReactInlineContentSpec(
   {
