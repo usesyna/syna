@@ -8,6 +8,7 @@ import { useToast } from '@/lib/toast'
 import {
   fetchChildren,
   pageKeys,
+  removeTreeNode,
   useCreatePage,
   useDuplicatePage,
   useRestorePage,
@@ -80,10 +81,14 @@ export function usePageActions(workspace: Workspace, project: Project) {
   }
 
   function trashPage(page: { id: string; title: string; has_children?: boolean }) {
-    void boardsUnder(page).then((boards) => moveToTrash(page, boards))
+    // The tree drops the page at once, while the whiteboards under it are counted.
+    void queryClient.cancelQueries({ queryKey: ['pages', 'children'] }).then(() => {
+      const putBack = removeTreeNode(queryClient, page.id)
+      return boardsUnder(page).then((boards) => moveToTrash(page, boards, putBack))
+    })
   }
 
-  function moveToTrash(page: { id: string; title: string }, boards: number) {
+  function moveToTrash(page: { id: string; title: string }, boards: number, putBack: () => void) {
     const wasShowing = isShowing(page.id)
     const title = page.title || t('untitled')
     // Access refreshes after trashing can unmount the page that started the mutation.
@@ -98,7 +103,9 @@ export function usePageActions(workspace: Workspace, project: Project) {
           action: {
             label: t('trash.undo'),
             // The page that asked may be gone by now: wait on the promise, not on callbacks.
-            onClick: () =>
+            onClick: () => {
+              // Back in the tree at once; the restore's answer settles where it is.
+              putBack()
               void restore.mutateAsync(page.id).then(
                 () => {
                   notify({ title: t('trash.restored', { title }) })
@@ -110,12 +117,15 @@ export function usePageActions(workspace: Workspace, project: Project) {
                     title: t('trash.restoreFailed'),
                     description: errorMessage(error),
                   }),
-              ),
+              )
+            },
           },
         })
       },
-      (error: unknown) =>
-        notify({ tone: 'error', title: t('trash.failed'), description: errorMessage(error) }),
+      (error: unknown) => {
+        putBack()
+        notify({ tone: 'error', title: t('trash.failed'), description: errorMessage(error) })
+      },
     )
   }
 

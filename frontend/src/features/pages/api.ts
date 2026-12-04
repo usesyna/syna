@@ -161,6 +161,17 @@ function updateLists(
   }
 }
 
+/** Takes a node out of the cached lists at once; the result puts those lists back. */
+export function removeTreeNode(queryClient: QueryClient, nodeId: string): () => void {
+  const before = childLists(queryClient).filter(([, list]) =>
+    list?.some((node) => node.id === nodeId),
+  )
+  updateLists(queryClient, (list) => list.filter((node) => node.id !== nodeId))
+  return () => {
+    for (const [key, list] of before) queryClient.setQueryData(key, list)
+  }
+}
+
 /** Renames and icon changes show in the tree and the page before the server confirms. */
 function patchNode(queryClient: QueryClient, pageId: string, patch: PageMetadata): void {
   updateLists(queryClient, (list) =>
@@ -584,8 +595,9 @@ export function useTrashPage() {
       unwrap(api.DELETE('/api/v1/pages/{page_id}', { params: { path: { page_id: pageId } } })),
     onMutate: async (pageId) => {
       await queryClient.cancelQueries({ queryKey: ['pages', 'children'] })
-      updateLists(queryClient, (list) => list.filter((node) => node.id !== pageId))
+      return removeTreeNode(queryClient, pageId)
     },
+    onError: (_error, _pageId, putBack) => putBack?.(),
     onSuccess: () => void invalidateSubpageValues(queryClient),
     onSettled: () => invalidatePages(queryClient),
   })

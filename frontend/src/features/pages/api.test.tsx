@@ -61,6 +61,29 @@ describe('database caches after page changes', () => {
   })
 })
 
+it('takes a trashed page out of the tree at once and puts it back when the trash fails', async () => {
+  const response = deferred<Response>()
+  vi.stubGlobal('fetch', () => response.promise)
+  const { client, wrapper } = setup()
+  const root = pageKeys.children('project', null)
+  const nodes = [
+    { node: 'page', id: 'kept', title: 'Kept' },
+    { node: 'page', id: 'trashed', title: 'Trashed' },
+  ]
+  client.setQueryData(root, nodes)
+  const { result } = renderHook(() => useTrashPage(), { wrapper })
+
+  let trash: Promise<unknown> | undefined
+  act(() => {
+    trash = result.current.mutateAsync('trashed').catch(() => undefined)
+  })
+  await waitFor(() => expect(client.getQueryData(root)).toEqual([nodes[0]]))
+
+  response.resolve(Response.json({ detail: 'Nope', code: 'page.locked' }, { status: 409 }))
+  await act(() => trash!)
+  expect(client.getQueryData(root)).toEqual(nodes)
+})
+
 it('keeps a newer rename in the page and sidebar while the first rename resolves', async () => {
   let resolveFirst!: (response: Response) => void
   let resolveSecond!: (response: Response) => void
