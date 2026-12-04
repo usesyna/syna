@@ -453,7 +453,8 @@ class PageCitation(BaseModel):
 
 
 class PageMention(BaseModel):
-    """A page linked from a page. Only an ``available`` mention has fields."""
+    """A page linked from a page. Only an ``available`` mention has fields, but for the
+    title of a ``removed`` one in a trash the caller can read, in the references of a page."""
 
     page_id: uuid.UUID = Field(description="The id written in the document.")
     state: ReferenceState

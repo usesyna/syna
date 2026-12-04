@@ -25904,7 +25904,7 @@
         "type": "object"
       },
       "PageMention": {
-        "description": "A page linked from a page. Only an ``available`` mention has fields.",
+        "description": "A page linked from a page. Only an ``available`` mention has fields, but for the\ntitle of a ``removed`` one in a trash the caller can read, in the references of a page.",
         "properties": {
           "icon": {
             "anyOf": [

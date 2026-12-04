@@ -210,15 +210,18 @@ async def visible_snapshot(
         return snapshot
     visible = {}
     if pages:
+        # A page in the trash the reader can read, or one that no longer exists at all, stays:
+        # the editor shows it as deleted. Only a page that exists and stays out of the reader's
+        # reach, here or in another workspace, is taken out.
         ids = set(
             await session.scalars(
                 visible_pages(principal)
                 .with_only_columns(Page.id)
-                .where(
-                    Page.id.in_(pages), Page.workspace_id == workspace_id, Page.trashed_at.is_(None)
-                )
+                .where(Page.id.in_(pages), Page.workspace_id == workspace_id)
             )
         )
+        existing = set(await session.scalars(select(Page.id).where(Page.id.in_(pages))))
+        ids |= pages - existing
         visible[document.PAGE_MENTION] = (document.MENTION_ATTRIBUTE, ids)
         visible[document.DATABASE_VIEW_BLOCK] = (document.DATABASE_ATTRIBUTE, ids)
         visible[document.HTML_PAGE_BLOCK] = (document.HTML_PAGE_ATTRIBUTE, ids)
@@ -265,11 +268,14 @@ async def resolve_mentions(
     page_ids: list[uuid.UUID],
     *,
     workspace_id: uuid.UUID,
+    deleted: bool = False,
 ) -> list[PageMention]:
     """Mentioned pages as the caller may see them, in the order given.
 
     ``AVAILABLE`` with the title, ``REMOVED`` for a page in a trash the caller
-    can read. Other targets are omitted.
+    can read. Other targets are omitted. With ``deleted``, as the page editor
+    keeps them (see :func:`visible_snapshot`), a page in the trash comes with
+    its title and an id of no page at all is ``REMOVED`` too, without one.
     """
     if not page_ids:
         return []
@@ -277,6 +283,9 @@ async def resolve_mentions(
         visible_pages(principal).where(Page.id.in_(page_ids), Page.workspace_id == workspace_id)
     )
     readable = {row.Page.id: row.Page for row in rows}
+    existing: set[uuid.UUID] = set()
+    if deleted:
+        existing = set(await session.scalars(select(Page.id).where(Page.id.in_(page_ids))))
     mentions = []
     for page_id in page_ids:
         target = readable.get(page_id)
@@ -292,7 +301,10 @@ async def resolve_mentions(
                     level_rank=target.level_rank,
                 )
             )
-        elif page_id in readable:
+        elif target is not None:
+            title = target.title if deleted else None
+            mentions.append(PageMention(page_id=page_id, state=ReferenceState.REMOVED, title=title))
+        elif deleted and page_id not in existing:
             mentions.append(PageMention(page_id=page_id, state=ReferenceState.REMOVED))
     return mentions
 
@@ -402,7 +414,9 @@ async def resolve(session: AsyncSession, principal: Principal, found: PageAccess
         )
     return PageReferences(
         citations=await _citations(session, principal, found, items) if items else [],
-        mentions=await resolve_mentions(session, principal, pages, workspace_id=page.workspace_id),
+        mentions=await resolve_mentions(
+            session, principal, pages, workspace_id=page.workspace_id, deleted=True
+        ),
         whiteboards=await resolve_whiteboards(
             session, principal, boards, workspace_id=page.workspace_id
         ),

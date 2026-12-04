@@ -849,18 +849,34 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
     await memory.purge_item(db, purged_item["id"] and uuid.UUID(purged_item["id"]))
     await db.commit()
     await owner.client.delete(f"/pages/{mentioned['id']}")
+    await owner.client.delete(f"/pages/{hidden['id']}")
     result = await references_of_page(world.editor, page["id"])
-    # In a trash the reader can see: removed.
+    # In a trash the reader can see: removed. A deleted page keeps the title the reader
+    # could read, for the editor to show what the link was.
     assert by_item(result)[cited["id"]]["item"] == removed
     assert by_page(result)[mentioned["id"]]["state"] == "removed"
-    assert by_page(result)[mentioned["id"]]["title"] is None
+    assert by_page(result)[mentioned["id"]]["title"] == "Mentioned page"
+    # A page id of no page at all is a deleted page without a title: the page keeps it.
+    never_there = by_page(result)[str(never)]
+    assert (never_there["state"], never_there["title"]) == ("removed", None)
     # Purged, never there, above the reader's clearance or in another workspace: one
     # placeholder, so that a reference never tells whether something exists.
     for item_id in (purged_item["id"], str(never), hidden_item["id"], elsewhere_item["id"]):
         assert item_id not in by_item(result)
-    for page_id in (str(never), hidden["id"], elsewhere["id"]):
+    # A page above the reader's clearance stays hidden, in the trash too, as does one of
+    # another workspace.
+    for page_id in (hidden["id"], elsewhere["id"]):
         assert page_id not in by_page(result)
     assert "Soon gone" not in str(result)
+    assert "Hidden page" not in str(result)
+    # The content keeps the deleted mentions and leaves out the hidden ones.
+    content = (await world.editor.client.get(f"/pages/{page['id']}/content")).json()["content"]
+    shown = {
+        node["attrs"]["pageId"]
+        for node in document.nodes(content)
+        if node["type"] == document.PAGE_MENTION
+    }
+    assert shown == {mentioned["id"], str(never)}
     # Even for the person who can read the other workspace.
     seen_by_owner = await references_of_page(world.owner, page["id"])
     assert elsewhere["id"] not in by_page(seen_by_owner)

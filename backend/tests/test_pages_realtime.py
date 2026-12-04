@@ -1718,3 +1718,37 @@ async def test_sync_omits_a_private_page_mention(world, server):
     assert reconnected.document_identity != peer.document_identity
     assert reconnected.text == peer.text
     await reconnected.leave()
+
+
+async def test_sync_keeps_mentions_of_deleted_pages_and_stays_writable(world, server):
+    from .test_page_memory import settle
+
+    trashed = await create(world.editor, world.general, "Old plan")
+    hidden = await create(world.editor, world.general, "Old draft", private=True)
+    host = await create(world.editor, world.general, "Handbook")
+    gone = str(uuid.uuid4())
+    await settle(host["id"], ["Shared text", ("mention", trashed["id"]), ("mention", gone)])
+    assert (await world.editor.client.delete(f"/pages/{trashed['id']}")).is_success
+    endpoint = host["id"] + "?capability=1&identity=1"
+
+    # A page in the trash and an id of no page at all: the shared document, as it is.
+    peer = await Collaborator.join(server, world.admin, endpoint)
+    await peer.delivered()
+    assert peer.writable is True
+    assert peer.document_identity == "shared"
+    update = peer.doc.get_update()
+    assert trashed["id"].encode() in update
+    assert gone.encode() in update
+    await peer.leave()
+    await eventually(lambda: uuid.UUID(host["id"]) not in rooms.open_pages)
+
+    # A page the reader could never read stays hidden once in the trash.
+    await settle(host["id"], ["Shared text", ("mention", hidden["id"]), ("mention", gone)])
+    assert (await world.editor.client.delete(f"/pages/{hidden['id']}")).is_success
+    peer = await Collaborator.join(server, world.admin, endpoint)
+    await peer.delivered()
+    assert peer.writable is False
+    assert peer.document_identity != "shared"
+    assert hidden["id"].encode() not in peer.doc.get_update()
+    assert gone.encode() in peer.doc.get_update()
+    await peer.leave()

@@ -83,11 +83,14 @@ async def test_an_inline_database_is_a_child_database_resolved_for_who_may_read_
     # The page's memory mirror and text hold no rows.
     mirror = await db.scalar(select(MemoryItem).where(MemoryItem.external_id == host["id"]))
     assert "Salary" not in (mirror.body or "")
-    # Trashed, then purged: removed for who can read the trash, then restricted.
+    # Trashed, then purged: removed for who can read the trash, hidden from the others;
+    # once purged, a deleted block without a title.
     await world.owner.client.delete(f"/pages/{hidden['id']}")
     assert (await mention_of(world.admin, host["id"], hidden["id"]))["state"] == "removed"
+    assert await mention_of(world.viewer, host["id"], hidden["id"]) is None
     await world.owner.client.post(f"/pages/{hidden['id']}/purge")
-    assert await mention_of(world.admin, host["id"], hidden["id"]) is None
+    purged = await mention_of(world.admin, host["id"], hidden["id"])
+    assert (purged["state"], purged["title"]) == ("removed", None)
 
 
 async def test_a_view_of_another_database_or_none_is_refused_alike(world: World) -> None:

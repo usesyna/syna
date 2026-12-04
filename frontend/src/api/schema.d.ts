@@ -21064,7 +21064,8 @@ export interface components {
     }
     /**
      * PageMention
-     * @description A page linked from a page. Only an ``available`` mention has fields.
+     * @description A page linked from a page. Only an ``available`` mention has fields, but for the
+     *     title of a ``removed`` one in a trash the caller can read, in the references of a page.
      */
     PageMention: {
       /** Icon */
