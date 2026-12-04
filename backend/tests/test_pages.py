@@ -20,7 +20,7 @@ from syna.config import get_settings
 from syna.errors import ApiError
 from syna.events import Event
 from syna.extensions import registry
-from syna.pages import document, revisions, service, tasks
+from syna.pages import document, revisions, service, tasks, writing_edits
 from syna.pages.models import Page, PageRevision, PageRevisionAgent
 from syna.pages.schemas import RevisionChangeAuthor
 
@@ -1125,6 +1125,41 @@ def test_text_extraction_is_tolerant_of_unknown_nodes() -> None:
     document.replace_content(copy, snapshot)
     assert document.to_json(copy) == snapshot
     assert document.plain_text(copy) == document.plain_text(doc)
+
+
+def test_a_compact_page_mention_keeps_its_setting_through_a_round_trip() -> None:
+    target = str(uuid.uuid4())
+    doc = document.load(None)
+    fragment = doc.get(document.FRAGMENT, type=XmlFragment)
+    with doc.transaction():
+        paragraph = fragment.children.append(XmlElement("paragraph"))
+        paragraph.children.append(XmlText("See "))
+        compact = paragraph.children.append(XmlElement(document.PAGE_MENTION))
+        compact.attributes[document.MENTION_ATTRIBUTE] = target
+        compact.attributes["compact"] = True
+        compact.attributes["marks"] = [{"type": "bold"}]
+        paragraph.children.append(
+            XmlElement(document.PAGE_MENTION, {document.MENTION_ATTRIBUTE: target})
+        )
+
+    snapshot = document.to_json(doc)
+    shortened, plain = snapshot["content"][0]["content"][1:]
+    assert shortened == {
+        "type": document.PAGE_MENTION,
+        "marks": [{"type": "bold"}],
+        "attrs": {"compact": True, "pageId": target},
+    }
+    # A mention written before the setting existed reads as it always did.
+    assert plain == {"type": document.PAGE_MENTION, "attrs": {"pageId": target}}
+    copy = document.load(None)
+    document.replace_content(copy, snapshot)
+    assert document.to_json(copy) == snapshot
+    assert document.references(snapshot)[1] == {uuid.UUID(target)}
+    # The editor writes the default out: it is the same mention as one without it.
+    with_default = {**plain, "attrs": {**plain["attrs"], "compact": False}}
+    assert writing_edits.fingerprint(plain) == writing_edits.fingerprint(with_default)
+    with_compact = {**plain, "attrs": {**plain["attrs"], "compact": True}}
+    assert writing_edits.fingerprint(plain) != writing_edits.fingerprint(with_compact)
 
 
 def test_values_that_json_cannot_hold_never_block_storing() -> None:

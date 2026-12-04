@@ -50,7 +50,7 @@ _NODE_DEFAULTS = {
     "image": {"name": "", "url": "", "caption": "", "showPreview": True},
     "callout": {"tone": "note", "icon": "", "color": ""},
     "memoryCitation": {"itemId": ""},
-    "pageMention": {"pageId": ""},
+    "pageMention": {"pageId": "", "compact": False},
     "userMention": {"userId": ""},
     "databaseView": {"databaseId": "", "viewId": ""},
     "whiteboard": {"whiteboardId": "", "height": 320, "caption": ""},
