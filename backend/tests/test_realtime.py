@@ -1057,6 +1057,58 @@ async def test_page_clearance_change_refreshes_an_open_session(streams, world):
     assert (await editor.expect("access.changed"))["data"] == {"workspace_id": world.acme}
 
 
+async def access_resets_after(db: AsyncSession, seq: int) -> list[dict]:
+    rows = await db.scalars(
+        select(RealtimeEvent.payload)
+        .where(RealtimeEvent.type == "access.changed", RealtimeEvent.seq > seq)
+        .order_by(RealtimeEvent.seq)
+    )
+    return list(rows)
+
+
+async def last_seq(db: AsyncSession) -> int:
+    return await db.scalar(select(func.coalesce(func.max(RealtimeEvent.seq), 0)))
+
+
+async def test_trashing_moving_and_purging_a_page_refresh_content_without_revoking(world, db):
+    from .test_favourites import page
+
+    content_only = {"workspace_id": world.acme, "project_scope_changed": False, "revoked": False}
+    parent = await page(world.owner, world.general, "Parent", level_rank=0)
+    target = await page(world.owner, world.general, "Moved around", level_rank=0)
+
+    seq = await last_seq(db)
+    moved = await world.owner.client.post(
+        f"/pages/{target['id']}/move", json={"parent_id": parent["id"]}
+    )
+    assert moved.status_code == 200, moved.text
+    assert await access_resets_after(db, seq) == [content_only]
+
+    seq = await last_seq(db)
+    trashed = await world.owner.client.delete(f"/pages/{target['id']}")
+    assert trashed.status_code == 204, trashed.text
+    assert await access_resets_after(db, seq) == [content_only]
+
+    seq = await last_seq(db)
+    purged = await world.owner.client.post(f"/pages/{target['id']}/purge")
+    assert purged.status_code == 204, purged.text
+    assert await access_resets_after(db, seq) == [content_only]
+
+
+async def test_a_move_that_raises_the_level_still_revokes(world, db):
+    from .test_favourites import page
+
+    parent = await page(world.owner, world.general, "Board only", level_rank=20)
+    target = await page(world.owner, world.general, "Readable by all", level_rank=0)
+
+    seq = await last_seq(db)
+    moved = await world.owner.client.post(
+        f"/pages/{target['id']}/move", json={"parent_id": parent["id"]}
+    )
+    assert moved.status_code == 200, moved.text
+    assert await access_resets_after(db, seq) == [{"workspace_id": world.acme}]
+
+
 async def test_two_step_requirement_resets_an_already_open_unverified_session(streams, world):
     from .test_two_step_domains import require_two_step
 

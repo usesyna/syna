@@ -466,8 +466,13 @@ async def _upsert(
     if (stored.project_id, stored.audience_id) != (placement.project_id, placement.audience_id) or (
         stored.level_rank > placement.level_rank
     ):
+        # Written again where fewer may read it: not a content change only.
         await memory.delete_source_item(
-            session, connection_id=conversation.id, external_id=item.external_id, purge=True
+            session,
+            connection_id=conversation.id,
+            external_id=item.external_id,
+            purge=True,
+            reason="placement_changed",
         )
         await upsert()
     elif stored.level_rank < placement.level_rank:

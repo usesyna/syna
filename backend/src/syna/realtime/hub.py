@@ -838,8 +838,14 @@ def _stage_reset(
     recipients: Recipients,
     *,
     project_scope_changed: bool = True,
+    revoked: bool = True,
 ) -> None:
-    """Coalesce resets per transaction, including changes inside savepoints."""
+    """Coalesce resets per transaction, including changes inside savepoints.
+
+    ``revoked=False``: only content changed (it went to the trash, was deleted or
+    rewritten), not who reads what. One revoking change in the transaction makes
+    the whole reset revoking.
+    """
     sync = session.sync_session
     key = "syna_access_resets"
     if key not in session.info:
@@ -850,12 +856,14 @@ def _stage_reset(
             if current.in_nested_transaction():
                 return
             current.flush()
-            for (workspace, audience), projects in pending.pop(
+            for (workspace, audience), (projects, revoking) in pending.pop(
                 current.get_transaction(), {}
             ).items():
                 data = {"workspace_id": workspace}
                 if not projects:
                     data["project_scope_changed"] = False
+                if not revoking:
+                    data["revoked"] = False
                 await_only(publish(session, "access.changed", data, audience))
 
         @sqlalchemy_event.listens_for(sync, "after_commit")
@@ -863,8 +871,8 @@ def _stage_reset(
             nested = current.get_nested_transaction()
             if nested is not None:
                 parent = pending.setdefault(nested.parent, {})
-                for signal, projects in pending.pop(nested, {}).items():
-                    parent[signal] = projects or parent.get(signal, False)
+                for signal, flags in pending.pop(nested, {}).items():
+                    parent[signal] = _merge_flags(flags, parent.get(signal))
 
         @sqlalchemy_event.listens_for(sync, "after_transaction_end")
         def discard(current, transaction):
@@ -873,7 +881,14 @@ def _stage_reset(
     transaction = sync.get_nested_transaction() or sync.get_transaction() or sync.begin()
     signals = session.info[key].setdefault(transaction, {})
     signal = (workspace_id, recipients)
-    signals[signal] = project_scope_changed or signals.get(signal, False)
+    signals[signal] = _merge_flags((project_scope_changed, revoked), signals.get(signal))
+
+
+def _merge_flags(flags: tuple[bool, bool], other: tuple[bool, bool] | None) -> tuple[bool, bool]:
+    """Project scope changed, revoked: either change of the transaction counts."""
+    if other is None:
+        return flags
+    return flags[0] or other[0], flags[1] or other[1]
 
 
 async def _on_event(session: AsyncSession, event: events.Event) -> None:
@@ -904,12 +919,14 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
         recipients = to_users([uuid.UUID(event.metadata["user_id"])])
     else:
         recipients = to_workspace(event.workspace_id)
+    content_only = _content_only(event)
     _stage_reset(
         session,
         event.workspace_id,
         recipients,
         # Trashing content leaves project membership and visibility unchanged.
-        project_scope_changed=event.action
+        project_scope_changed=not content_only
+        and event.action
         not in {
             "page.trash",
             "database_row.bulk_trash",
@@ -917,7 +934,36 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
             # Content changes project, the projects people reach stay the same.
             "project.moved_imported_items",
         },
+        revoked=not content_only,
     )
+
+
+# Content that goes to the trash or is deleted for good: whoever read it still reads it
+# there, or nobody does. Clients refresh what they show without dropping it first.
+_CONTENT_REMOVALS = frozenset({"page.trash", "page.purge", "whiteboard.trash", "whiteboard.purge"})
+# Memory items purged because their source deleted or rewrote them (an edited or deleted
+# message, a purged page), with the facts that rested on them.
+_CONTENT_PURGES = frozenset(
+    {"source_deleted", "source_withdrawn", "page_removed", "evidence_purged"}
+)
+
+
+def _content_only(event: events.Event) -> bool:
+    """Whether the event changes content and leaves who reads what as it was.
+
+    A move inside the same project keeps the readers: raising the level under the new
+    parent is its own ``page.change_level``, which revokes.
+    """
+    if event.action in _CONTENT_REMOVALS:
+        return True
+    if event.action == "page.move":
+        return event.metadata["from"]["project_id"] == event.metadata["to"]["project_id"]
+    if event.action == "memory_item.trash":
+        # The mirror of trashed content, or an item its source deleted.
+        return event.metadata.get("reason") == "source"
+    if event.action == "memory_item.purge":
+        return event.metadata.get("reason") in _CONTENT_PURGES
+    return False
 
 
 # Changes after which frames already queued for a slow client may no longer be its own: of

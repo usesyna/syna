@@ -389,6 +389,39 @@ async def test_edits_and_deletions_reach_the_memory_promptly(
     assert "heron" not in remaining["day"].body
 
 
+async def test_editing_or_deleting_a_message_refreshes_clients_without_revoking(
+    world: World, db: AsyncSession
+) -> None:
+    from syna.realtime.models import RealtimeEvent
+
+    channel = await create_channel(world.editor, world.general, "Launch", level_rank=0)
+    first = await post(world.editor, channel, "the falcon lands on Friday")
+    second = await post(world.editor, channel, "the heron lands on Monday")
+    await mirror_now(channel)
+    assert set(await items(db, channel)) == {"day"}
+
+    async def resets_after(action) -> list[dict]:
+        seq = await db.scalar(select(func.coalesce(func.max(RealtimeEvent.seq), 0)))
+        response = await action()
+        assert response.status_code in (200, 204), response.text
+        return list(
+            await db.scalars(
+                select(RealtimeEvent.payload)
+                .where(RealtimeEvent.type == "access.changed", RealtimeEvent.seq > seq)
+                .order_by(RealtimeEvent.seq)
+            )
+        )
+
+    content_only = {"workspace_id": world.acme, "project_scope_changed": False, "revoked": False}
+    edited = await resets_after(
+        lambda: world.editor.client.patch(f"/messages/{first['id']}", json={"body": "the kestrel"})
+    )
+    assert edited == [content_only]
+    await mirror_now(channel)
+    deleted = await resets_after(lambda: world.editor.client.delete(f"/messages/{second['id']}"))
+    assert deleted == [content_only]
+
+
 async def test_deleted_or_excluded_text_leaves_the_memory_without_waiting_for_a_job(
     world: World, peer: Actor, spaces: dict[str, dict], db: AsyncSession
 ) -> None:
