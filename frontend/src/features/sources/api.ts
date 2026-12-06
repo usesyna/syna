@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useMe, useReadsWorkspace } from '@/api/hooks'
@@ -699,6 +699,32 @@ export function useRuleSuggestions(connectionId: string, enabled = true) {
   })
 }
 
+const sourceOf = (row: { workspace_id: string; connection_id: string }) =>
+  `${row.workspace_id}:${row.connection_id}`
+
+function countsBy<T extends { count: number }>(rows: T[], keyOf: (row: T) => string) {
+  return new Map(rows.map((row) => [keyOf(row), row.count]))
+}
+
+/**
+ * The sources (or workspaces) whose listed rows may all still be shown: counted now as
+ * much as when the list was read, and as it lists. One counted less may have lost any of
+ * them, which cannot be told: all of its rows wait for the list to be read again.
+ */
+function stillCounted(
+  listed: string[],
+  now: Map<string, number>,
+  then: Map<string, number> | undefined,
+): Set<string> {
+  const shown = new Map<string, number>()
+  for (const key of listed) shown.set(key, (shown.get(key) ?? 0) + 1)
+  const kept = new Set<string>()
+  for (const [key, count] of shown) {
+    if ((now.get(key) ?? 0) >= Math.max(count, then?.get(key) ?? 0)) kept.add(key)
+  }
+  return kept
+}
+
 /** How often what waits for a decision is read again while it is shown. */
 export const ROUTING_POLL = 60_000
 
@@ -707,8 +733,8 @@ export const ROUTING_POLL = 60_000
  * one given, newest first, a page at a time.
  *
  * Read again while shown, as the counts are, and at once when the counts change. Counts
- * read after the list drop at once what they no longer count (a source or rule made
- * private since, a rule decided elsewhere) instead of showing it until the list is in.
+ * read after the list drop at once what they may no longer count (a source, item or rule
+ * made private since, a rule decided elsewhere) instead of showing it until the list is in.
  */
 export function useInboxRouting(enabled: boolean, workspaceId?: string) {
   const userId = useMe().data?.user.id ?? ''
@@ -735,27 +761,33 @@ export function useInboxRouting(enabled: boolean, workspaceId?: string) {
     if (enabled && lastCounts.current && counts.data !== lastCounts.current) void refetch()
     lastCounts.current = counts.data
   }, [enabled, counts.data, refetch])
+  // The counts as they were when the list was read.
+  const [read, setRead] = useState({ at: query.dataUpdatedAt, counts: counts.data })
+  if (read.at !== query.dataUpdatedAt) setRead({ at: query.dataUpdatedAt, counts: counts.data })
   const pages = query.data?.pages
   const newer = counts.isSuccess && counts.dataUpdatedAt > query.dataUpdatedAt
   const countsData = newer ? counts.data : undefined
+  const before = read.counts
   const data = useMemo(() => {
     if (!pages) return undefined
     const items = pages.flatMap((page) => page.items)
     const rules = pages.flatMap((page) => page.rules)
     if (!countsData) return { items, rules }
-    const sources = new Set(
-      countsData.items
-        .filter((row) => row.count > 0)
-        .map((row) => `${row.workspace_id}:${row.connection_id}`),
+    const sources = stillCounted(
+      items.map(sourceOf),
+      countsBy(countsData.items, sourceOf),
+      before && countsBy(before.items, sourceOf),
     )
-    const workspaces = new Set(
-      countsData.rules.filter((row) => row.count > 0).map((row) => row.workspace_id),
+    const workspaces = stillCounted(
+      rules.map((rule) => rule.rule.workspace_id),
+      countsBy(countsData.rules, (row) => row.workspace_id),
+      before && countsBy(before.rules, (row) => row.workspace_id),
     )
     return {
-      items: items.filter((item) => sources.has(`${item.workspace_id}:${item.connection_id}`)),
+      items: items.filter((item) => sources.has(sourceOf(item))),
       rules: rules.filter((rule) => workspaces.has(rule.rule.workspace_id)),
     }
-  }, [pages, countsData])
+  }, [pages, countsData, before])
   return {
     data,
     isPending: query.isPending,
