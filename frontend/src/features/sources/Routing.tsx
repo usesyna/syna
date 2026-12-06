@@ -1097,6 +1097,13 @@ export function WaitingActions({
   const [projectId, setProjectId] = useState('')
   const project = projects.find((entry) => entry.id === projectId) ?? projects[0]
   const { suggestion } = item
+  // Never below the project's level as it is now, should it have risen since.
+  const suggestedLevel =
+    suggestion &&
+    Math.max(
+      suggestion.level_rank,
+      projects.find((entry) => entry.id === suggestion.project_id)?.default_level_rank ?? 0,
+    )
   const file = useMutation({
     mutationFn: (to: { projectId: string; levelRank?: number }) =>
       fileUnrouted(item.id, to.projectId, to.levelRank),
@@ -1118,7 +1125,10 @@ export function WaitingActions({
           variant="primary"
           disabled={file.isPending}
           onClick={() =>
-            file.mutate({ projectId: suggestion.project_id, levelRank: suggestion.level_rank })
+            file.mutate({
+              projectId: suggestion.project_id,
+              levelRank: suggestedLevel ?? undefined,
+            })
           }
         >
           {t('suggestion.put')}

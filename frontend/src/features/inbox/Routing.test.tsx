@@ -79,7 +79,7 @@ const ROUTING: InboxRouting = {
   ],
 }
 
-async function setup(index: number) {
+async function setup(index: number, routing: InboxRouting = ROUTING) {
   await i18n.changeLanguage('en')
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(queryKeys.me, { user: { id: 'ada', name: 'Ada' }, workspaces: [acme] })
@@ -98,7 +98,7 @@ async function setup(index: number) {
   )
   vi.stubGlobal('fetch', fetch)
   const done = vi.fn()
-  const entry = routeEntries(ROUTING, [acme])[index]!
+  const entry = routeEntries(routing, [acme])[index]!
   render(
     <QueryClientProvider client={client}>
       <Toaster>
@@ -144,4 +144,16 @@ it('accepts a rule into the workspace, saying who asked and what waits for it', 
   await waitFor(() => expect(done).toHaveBeenCalled())
   const request = fetch.mock.calls.map(([call]) => call).find((call) => call.method === 'POST')!
   expect(new URL(request.url).pathname).toBe('/api/v1/connections/github/routing-rules/r1/accept')
+})
+
+it('never puts an item below the level its project has now', async () => {
+  const item = { ...ROUTING.items[0]! }
+  item.suggestion = { ...item.suggestion!, project_id: 'infra', level_rank: 10 }
+  const { user, fetch, done } = await setup(0, { items: [item], rules: [] })
+
+  await user.click(screen.getByRole('button', { name: 'Put it there' }))
+
+  await waitFor(() => expect(done).toHaveBeenCalled())
+  const request = fetch.mock.calls.map(([call]) => call).find((call) => call.method === 'POST')!
+  expect(await request.json()).toEqual({ project_id: 'infra', level_rank: 20 })
 })
