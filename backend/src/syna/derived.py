@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Collection
 
-from sqlalchemy import Uuid, column, or_, select, table
+from sqlalchemy import Uuid, and_, column, or_, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
@@ -17,14 +17,21 @@ item_inputs = _ids("memory_input_dependencies", "item_id", "input_id", "project_
 block_inputs = _ids("block_input_dependencies", "page_id", "rule_id", "input_id", "project_id")
 
 
-def inactive(inputs):
+def inactive(inputs, *, own_project=None):
+    """An input of no known project, or in an inactive one.
+
+    With ``own_project``, an input in that project does not count: it is judged as if the
+    project were active, to tell what a trashed project cannot reach from what it holds."""
     project = inputs.c.project_id
-    return or_(project.is_(None), ~permissions.active_project(project))
+    elsewhere = ~permissions.active_project(project)
+    if own_project is not None:
+        elsewhere = and_(elsewhere, project != own_project)
+    return or_(project.is_(None), elsewhere)
 
 
-def active_item(item_id, *, correlate_inputs: bool = True):
+def active_item(item_id, *, correlate_inputs: bool = True, own_project=None):
     inputs = select(item_inputs.c.item_id).where(
-        item_inputs.c.item_id == item_id, inactive(item_inputs)
+        item_inputs.c.item_id == item_id, inactive(item_inputs, own_project=own_project)
     )
     # Keep the lookup tied to each candidate before the planner can expand all inputs.
     if correlate_inputs:

@@ -191,7 +191,7 @@ async def _gone(
         principal, workspace_id=workspace_id, include_trashed_projects=True
     ).cte()
     if model is MemoryItem:
-        reachable = access.referable(principal, scope)
+        reachable = access.referable(principal, scope, in_own_project=True)
     else:
         reachable = permissions.content_visible(
             principal,

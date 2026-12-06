@@ -1876,6 +1876,54 @@ async def test_sync_keeps_references_into_a_trashed_project_and_stays_writable(w
         assert (shown.get("item") or shown)["state"] == "removed"
 
 
+async def test_sync_keeps_a_fact_of_a_trashed_project_derived_from_its_own_items(
+    world, server, api, db
+):
+    from syna.memory import service as memory
+    from syna.memory.models import FactOrigin, MemoryItemInputs
+
+    from .test_page_memory import note, settle
+
+    side = (await api.create_project(world.owner, world.acme, "Side"))["id"]
+    away = (await api.create_project(world.owner, world.acme, "Away"))["id"]
+    evidence = await note(world.owner, side, "Side note")
+    elsewhere = await note(world.owner, away, "Away note")
+    own = await memory.create_fact(
+        db, None, body="Own", evidence_ids=[uuid.UUID(evidence["id"])], origin=FactOrigin.AUTO
+    )
+    lost = await memory.create_fact(
+        db, None, body="Lost", evidence_ids=[uuid.UUID(evidence["id"])], origin=FactOrigin.AUTO
+    )
+    crossing = await memory.create_fact(
+        db, None, body="Crossing", evidence_ids=[uuid.UUID(evidence["id"])], origin=FactOrigin.AUTO
+    )
+    # What a fact was derived from beyond its evidence: an item that is gone, and one of
+    # another project that is in the trash as well.
+    db.add(MemoryItemInputs(id=lost.id, input_ids=[uuid.uuid4()]))
+    db.add(MemoryItemInputs(id=crossing.id, input_ids=[uuid.UUID(elsewhere["id"])]))
+    await db.commit()
+    hosts = []
+    for fact, readable in ((own, True), (lost, False), (crossing, False)):
+        host = await create(world.editor, world.general, "Cites")
+        await settle(host["id"], ["Text", ("cite", fact.id)])
+        hosts.append((host, fact, readable))
+    for project, name in ((side, "Side"), (away, "Away")):
+        trashed = await world.owner.client.post(f"/trash/project/{project}", json={"name": name})
+        assert trashed.status_code == 200, trashed.text
+
+    for host, fact, readable in hosts:
+        peer = await Collaborator.join(server, world.admin, host["id"] + "?capability=1&identity=1")
+        await peer.delivered()
+        assert peer.writable is readable
+        assert (str(fact.id).encode() in peer.doc.get_update()) is readable
+        await peer.leave()
+        await eventually(lambda host=host: uuid.UUID(host["id"]) not in rooms.open_pages)
+        references = (await world.admin.client.get(f"/pages/{host['id']}/references")).json()
+        assert [citation["item"]["state"] for citation in references["citations"]] == (
+            ["removed"] if readable else []
+        )
+
+
 async def test_sync_takes_out_unreachable_references_in_a_trashed_project_or_workspace(
     world, server, api
 ):

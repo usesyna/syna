@@ -59,15 +59,23 @@ def reachable(
     item: type[MemoryItem] = MemoryItem,
     *,
     correlate_inputs: bool = True,
+    in_own_project: bool = False,
 ) -> ColumnElement[bool]:
     """The access check of an item: its project, its level, its audience when it has one
-    and, for a token, the conversations option."""
+    and, for a token, the conversations option.
+
+    With ``in_own_project``, what the item is derived from in its own project is judged as
+    if that project were active: for an item in a trashed project."""
     return and_(
         permissions.content_visible(
             principal, scope, item.project_id, item.level_rank, audience_id=item.audience_id
         ),
         within_conversations_option(principal, item),
-        derived.active_item(item.id, correlate_inputs=correlate_inputs),
+        derived.active_item(
+            item.id,
+            correlate_inputs=correlate_inputs,
+            own_project=item.project_id if in_own_project else None,
+        ),
     )
 
 
@@ -259,12 +267,16 @@ async def resolve_references(
 
 
 def referable(
-    principal: Principal, scope: CTE, item: type[MemoryItem] = MemoryItem
+    principal: Principal,
+    scope: CTE,
+    item: type[MemoryItem] = MemoryItem,
+    *,
+    in_own_project: bool = False,
 ) -> ColumnElement[bool]:
     """In SQL, whether :func:`resolve_references` shows an item as anything but ``RESTRICTED``:
     reachable, and not a fact that is pending or rejected, in the trash or not."""
     return and_(
-        reachable(principal, scope, item),
+        reachable(principal, scope, item, in_own_project=in_own_project),
         or_(item.kind != MemoryKind.FACT, item.review_status == ReviewStatus.APPROVED),
     )
 
