@@ -155,6 +155,39 @@ async def test_a_subtree_takes_the_files_of_its_pages_also_in_the_trash(
     assert {str((await item(db, f["item"]["id"])).project_id) for f in (one, two)} == {lab}
 
 
+async def test_a_file_shared_only_within_the_moved_subtree_goes_with_it(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [shared, deep] = await upload(
+        world.owner.client, world.general, ("shared.txt", b"s"), ("deep.txt", b"d")
+    )
+    derived = await fact(db, shared["item"]["id"], deep["item"]["id"])
+    root = await create(world.owner, world.general, "Root", level_rank=0)
+    left = await create(world.owner, world.general, "Left", parent_id=root["id"], level_rank=0)
+    right = await create(world.owner, world.general, "Right", parent_id=root["id"], level_rank=0)
+    leaf = await create(world.owner, world.general, "Leaf", parent_id=right["id"], level_rank=0)
+    await store(left["id"], shows(shared["attachment_id"]))
+    await store(right["id"], shows(shared["attachment_id"]))
+    await store(leaf["id"], shows(deep["attachment_id"]))
+
+    moved = await move(world.owner, root["id"], lab)
+
+    assert moved["move_change"]["files_staying"] == []
+    assert await listed(world.owner, lab) == {shared["attachment_id"], deep["attachment_id"]}
+    assert await listed(world.owner, world.general) == set()
+    for file in (shared, deep):
+        assert (await where(db, file["attachment_id"]))[0] == lab
+        assert str((await item(db, file["item"]["id"])).project_id) == lab
+        opened = await world.owner.client.get(f"/attachments/{file['attachment_id']}/content")
+        assert opened.status_code == 200
+    assert str((await item(db, derived)).project_id) == lab
+    assert await evidence(db, derived) == {
+        (shared["item"]["id"], lab),
+        (deep["item"]["id"], lab),
+    }
+
+
 async def test_a_file_another_page_uses_stays_and_is_named(
     api: Api, world: World, db: AsyncSession
 ) -> None:
