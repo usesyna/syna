@@ -55,7 +55,12 @@ A deleted property can be restored with its values for 30 days. Views that used 
 
 A relation links rows of one database to rows of another database in the same workspace, up to 500 related rows per cell. A two-way relation also adds the other side to the related database, so a project lists its tasks and each task shows its project. Deleting one side of a two-way relation leaves the other side as a one-way relation.
 
-A rollup reads a property of the related rows and combines it with one of these functions: `count`, `count_values`, `count_unique`, `sum`, `average`, `min`, `max`, `earliest`, `latest`, `percent_checked` or `show_original`.
+A rollup combines values from readable related rows. Choose **Aggregate…** on a relation column, choose a property and a function, and optionally filter the related rows using their own properties.
+
+- Use `count`, `count_values`, `count_unique`, `count_empty`, `count_not_empty`, `percent_empty`, or `percent_not_empty` to count rows or values.
+- Use `sum`, `average`, `median`, `range`, `min`, or `max` for numbers. Dates also support `min`, `max`, `earliest`, `latest`, and `date_range` (text formatted as `earliest -> latest`).
+- Use `count_checked`, `count_unchecked`, `percent_checked`, or `percent_unchecked` for checkboxes.
+- Use `show_original` or `show_unique` to list values in relation order.
 
 ## Formulas
 
