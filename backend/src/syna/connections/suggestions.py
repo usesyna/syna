@@ -212,6 +212,12 @@ class RuleSuggestion:
     waiting: int
 
 
+def literal(value: str) -> bool:
+    """Whether a rule can test for this value alone: ``*`` stands for any text there, and
+    the composer reads a comma as a second value."""
+    return "*" not in value and "," not in value
+
+
 def _covered(rules: list[RoutingRule], field: str, value: str) -> bool:
     """Whether a rule already tests this field for this value."""
     for rule in rules:
@@ -236,19 +242,39 @@ async def suggest_rules(
         await session.scalars(select(RoutingRule).where(RoutingRule.connection_id == connection.id))
     )
     suggester = Suggester(session, principal)
-    found: dict[tuple[str, str], tuple[Suggestion, int]] = {}
+    # Per field and value: where its items would go, at the highest level any of them
+    # needs, and how many; None once they disagree on where.
+    found: dict[tuple[str, str], tuple[Suggestion, int] | None] = {}
     for waiting in await rules.list_waiting(session, principal, connection_id=connection.id):
         if waiting.item.restricted or waiting.item.awaiting_parent:
             continue
         suggestion = await suggester.suggest(
             connection.id, waiting.item.workspace_id, waiting.item.item, waiting.minimum
         )
-        if suggestion is None or _covered(existing, suggestion.field, suggestion.value):
+        if (
+            suggestion is None
+            or not literal(suggestion.value)
+            or _covered(existing, suggestion.field, suggestion.value)
+        ):
             continue
         key = (suggestion.field, suggestion.value)
-        known = found.get(key)
-        found[key] = (known[0] if known else suggestion, (known[1] if known else 0) + 1)
-    ranked = sorted(found.values(), key=lambda pair: -pair[1])[:MAX_RULE_SUGGESTIONS]
+        if key not in found:
+            found[key] = (suggestion, 1)
+            continue
+        known = found[key]
+        if known is None:
+            continue
+        first, count = known
+        if (first.workspace_id, first.project_id) != (
+            suggestion.workspace_id,
+            suggestion.project_id,
+        ):
+            found[key] = None
+            continue
+        level = max(first.level_rank, suggestion.level_rank)
+        found[key] = (replace(first, level_rank=level), count + 1)
+    agreed = [known for known in found.values() if known is not None]
+    ranked = sorted(agreed, key=lambda pair: -pair[1])[:MAX_RULE_SUGGESTIONS]
     result = []
     for suggestion, waiting_count in ranked:
         # A rule never files below the level of the connection.

@@ -95,6 +95,20 @@ async def test_a_suggestion_never_goes_below_the_items_it_rests_on(
     assert (suggestion["count"], suggestion["level_rank"]) == (3, 20)
 
 
+async def test_no_rule_is_suggested_for_a_value_a_rule_cannot_test_alone(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[_infra(1, "a*b"), _infra(2, "a*b")]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    waiting = await _waiting(world.owner.client, connection_id)
+    await _file(world.owner.client, waiting["1"], world.general)
+
+    assert (await _waiting(world.owner.client, connection_id))["2"]["suggestion"] is not None
+    url = f"/connections/{connection_id}/routing-rules/suggestions"
+    assert (await world.owner.client.get(url)).json() == []
+
+
 async def test_rules_are_suggested_from_what_waits_until_one_takes_it(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
