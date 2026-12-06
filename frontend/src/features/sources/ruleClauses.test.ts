@@ -194,17 +194,28 @@ describe('a rule made from what waits', () => {
     })
   })
 
-  it('takes items of its type when nothing groups it, and files where it is suggested', () => {
+  it('takes items of its type when no field can be tested for its value alone', () => {
+    expect(seedOf({ ...waiting, fields: {} }).conditions).toEqual({
+      item_types: ['pull_request'],
+    })
+    expect(
+      seedOf({ ...waiting, fields: { folder: 'Legal, Finance', space: 'a*' } }).conditions,
+    ).toEqual({
+      item_types: ['pull_request'],
+    })
+  })
+
+  it('rests on the field of its suggestion and files where it is suggested', () => {
     const suggestion = {
       workspace_id: 'acme',
       project_id: 'infra',
       level_rank: 20,
-      field: 'repository',
-      value: 'acme/infra',
+      field: 'channel',
+      value: 'ops',
       count: 5,
     }
-    expect(seedOf({ ...waiting, fields: {}, suggestion })).toMatchObject({
-      conditions: { item_types: ['pull_request'] },
+    expect(seedOf({ ...waiting, suggestion })).toMatchObject({
+      conditions: { fields: { channel: ['ops'] } },
       projectId: 'infra',
       levelRank: 20,
     })
@@ -214,15 +225,15 @@ describe('a rule made from what waits', () => {
           labels: [],
           item_types: [],
           authors: [],
-          fields: { repository: ['acme/infra'] },
+          fields: { channel: ['ops'] },
           text_contains: null,
         },
         suggestion,
         waiting: 3,
       }),
     ).toMatchObject({
-      key: 'suggestion:repository:acme/infra',
-      conditions: { fields: { repository: ['acme/infra'] } },
+      key: 'suggestion:channel:ops',
+      conditions: { fields: { channel: ['ops'] } },
       workspaceId: 'acme',
       projectId: 'infra',
       levelRank: 20,

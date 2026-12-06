@@ -174,6 +174,10 @@ export function placeOf(item: {
   }
 }
 
+function literal(value: string): boolean {
+  return !value.includes('*') && !value.includes(',')
+}
+
 /** A new rule filled in beforehand: from an item that waits, or from a suggestion. */
 export interface RuleSeed {
   key: string
@@ -189,11 +193,18 @@ export interface RuleSeed {
  * suggestion says, or in the workspace where it waits.
  */
 export function seedOf(item: UnroutedItem): RuleSeed {
-  const [field, value] = Object.entries(item.fields)[0] ?? []
   const { suggestion } = item
+  // The field the suggestion rests on, else the first one a rule can test for its value
+  // alone: `*` would stand for any text, a comma for a second value.
+  const [field, value] = suggestion
+    ? [suggestion.field, suggestion.value]
+    : (Object.entries(item.fields).find(([, text]) => literal(text)) ?? [])
   return {
     key: `item:${item.id}`,
-    conditions: field && value ? { fields: { [field]: [value] } } : { item_types: [item.type] },
+    conditions:
+      field && value && literal(value)
+        ? { fields: { [field]: [value] } }
+        : { item_types: [item.type] },
     workspaceId: suggestion?.workspace_id ?? item.workspace_id,
     projectId: suggestion?.project_id,
     levelRank: suggestion?.level_rank,
