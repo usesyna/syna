@@ -29418,6 +29418,12 @@
             "title": "Depth",
             "type": "integer"
           },
+          "estimate": {
+            "default": false,
+            "description": "Some rows, and the views that name them, come only where their sources are read: `rows` is the most the database starts with.",
+            "title": "Estimate",
+            "type": "boolean"
+          },
           "fields": {
             "items": {
               "$ref": "#/components/schemas/ProjectTemplateFieldOut"
@@ -29455,6 +29461,7 @@
           "views",
           "automations",
           "rows",
+          "estimate",
           "depth",
           "position"
         ],
@@ -97389,6 +97396,92 @@
           }
         ],
         "summary": "List Project Templates",
+        "tags": [
+          "page templates"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/project-templates/saved": {
+      "get": {
+        "description": "Every template saved in the workspace, deleted ones and those whose project is gone\nincluded (workspace admins).",
+        "operationId": "list_workspace_saved_project_templates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SavedProjectTemplateOut"
+                  },
+                  "title": "Response List Workspace Saved Project Templates",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Workspace Saved Project Templates",
         "tags": [
           "page templates"
         ]

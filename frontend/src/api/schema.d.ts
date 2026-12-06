@@ -10364,6 +10364,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/project-templates/saved': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Workspace Saved Project Templates
+     * @description Every template saved in the workspace, deleted ones and those whose project is gone
+     *     included (workspace admins).
+     */
+    get: operations['list_workspace_saved_project_templates']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/projects': {
     parameters: {
       query?: never
@@ -22700,6 +22721,12 @@ export interface components {
        * @default 0
        */
       depth: number
+      /**
+       * Estimate
+       * @description Some rows, and the views that name them, come only where their sources are read: `rows` is the most the database starts with.
+       * @default false
+       */
+      estimate: boolean
       /** Fields */
       fields: components['schemas']['ProjectTemplateFieldOut'][]
       /**
@@ -63453,6 +63480,64 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['ProjectTemplateOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_workspace_saved_project_templates: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SavedProjectTemplateOut'][]
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
