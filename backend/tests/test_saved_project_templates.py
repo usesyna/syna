@@ -236,6 +236,18 @@ async def test_automations_are_kept_paused_and_can_be_left_out(
             "filter": None,
         },
     )
+    agents = await create_rule(
+        world.owner,
+        world.acme,
+        project_id=project,
+        name="Written by an agent",
+        trigger={"type": "manual"},
+        action={"type": "summarise"},
+    )
+    # The rules an agent wrote keep the limits of its token: they stay with the project.
+    written = await db.get_one(AutomationRule, uuid.UUID(agents["id"]))
+    written.envelope = {"token_id": str(uuid.uuid4()), "max_level_rank": 0}
+    await db.commit()
     template = await save(world.owner, project, "With rules", include_automations=True)
     assert template["automations"] == 1
     offered = (await gallery(world.admin, world.acme))[template["id"]]

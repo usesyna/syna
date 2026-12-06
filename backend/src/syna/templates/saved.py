@@ -8,7 +8,8 @@ template of the workspace. The snapshot keeps the tree of document pages and dat
 their properties and views) as the saver reads it. Private pages, whiteboards, HTML pages and
 what hangs under a row are left out. With ``include_content`` it also keeps the text of the
 pages, the rows and the files they show; with ``include_automations`` the rules of the project
-that refer to nothing but what the template keeps (never webhooks or connection actions).
+that refer to nothing but what the template keeps (never webhooks or connection actions, nor
+the rules an agent wrote, which run within the limits of its token).
 
 References are settled when the template is saved. What points at a part of the template is
 kept and points at its copy in each new project: mentions, relations, page values, embedded
@@ -634,7 +635,13 @@ async def _snapshot(
         known = {str(project_id), *part_ids, *view_ids}
         for rule in await session.scalars(
             select(AutomationRule)
-            .where(AutomationRule.project_id == project_id, AutomationRule.default_key.is_(None))
+            .where(
+                AutomationRule.project_id == project_id,
+                AutomationRule.default_key.is_(None),
+                # A rule an agent wrote runs within the limits of its token, which a copy
+                # made by someone else could not keep.
+                AutomationRule.envelope.is_(None),
+            )
             .order_by(AutomationRule.created_at, AutomationRule.id)
         ):
             definition = {
