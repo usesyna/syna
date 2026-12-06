@@ -841,6 +841,7 @@
     "refuse": "Rifiuta",
     "refused": "Regola rifiutata e tolta",
     "changed": "Questa regola è cambiata da quando è stata elencata: eccola com’è ora.",
+    "hidden": "Dove mette gli elementi o cosa controlla va oltre il tuo accesso, quindi qui non si vede. Puoi rifiutarla o toglierla; può accettarla chi apre il suo progetto a quel livello.",
     "failed": "Impossibile cambiare le regole",
     "restTo": "Tutto il resto va in",
     "restWaits": "Tutto il resto aspetta, da smistare, in",

@@ -71,6 +71,22 @@ async function setup(rules: RoutingRule[]) {
   return { user: userEvent.setup(), fetch, sent }
 }
 
+it('lists a rule beyond the reader’s access without what it tests, to refuse only', async () => {
+  const { user, fetch, sent } = await setup([
+    rule({ hidden: true, conditions: { ...rule({}).conditions, fields: {} } }),
+  ])
+
+  expect(screen.getByText(/beyond your access, so it is not shown here/)).toBeVisible()
+  expect(screen.queryByText(/secret-plans/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Refuse' }))
+
+  await waitFor(() => expect(fetch).toHaveBeenCalled())
+  const url = sent('DELETE')
+  expect(url.pathname).toBe('/api/v1/connections/github/routing-rules/r1')
+  expect(Object.fromEntries(url.searchParams)).toEqual({ expected_updated_at: at, pending: 'true' })
+})
+
 it('accepts a waiting rule only as it was listed', async () => {
   const { user, fetch, sent } = await setup([rule({})])
 

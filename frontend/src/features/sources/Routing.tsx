@@ -1248,11 +1248,16 @@ export function WorkspaceRulesSection({ rules }: { rules: RoutingRule[] }) {
             className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-3"
           >
             <div className="min-w-0 flex-1 basis-60">
-              <RuleSentence rule={rule} />
+              {/* Beyond the reader's access: removed unread, accepted by someone cleared. */}
+              {rule.hidden ? (
+                <p className="text-sm text-fg-muted">{t('routing.hidden')}</p>
+              ) : (
+                <RuleSentence rule={rule} />
+              )}
             </div>
             <RuleState rule={rule} />
             <span className="flex gap-1">
-              {rule.state === 'pending' ? (
+              {rule.state === 'pending' && !rule.hidden ? (
                 <Button
                   size="sm"
                   variant="primary"

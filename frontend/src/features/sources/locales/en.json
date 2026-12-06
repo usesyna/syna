@@ -841,6 +841,7 @@
     "refuse": "Refuse",
     "refused": "Rule refused and removed",
     "changed": "This rule changed since it was listed: here it is as it is now.",
+    "hidden": "Where it files or what it tests is beyond your access, so it is not shown here. You can refuse or remove it; someone who can open its project at its level can accept it.",
     "failed": "Couldn't change the rules",
     "restTo": "Everything else goes to",
     "restWaits": "Everything else waits to be sorted in",
