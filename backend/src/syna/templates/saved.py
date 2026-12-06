@@ -245,7 +245,11 @@ def _relink(
             target = ids.get(str(attrs.get(document.DATABASE_ATTRIBUTE, "")).lower())
             if target is None:
                 return _paragraph()
-            view = views.get(str(attrs.get(document.VIEW_ATTRIBUTE, "")).lower(), "")
+            shown_view = str(attrs.get(document.VIEW_ATTRIBUTE) or "").lower()
+            view = views.get(shown_view, "")
+            if shown_view and not view:
+                # Without the view it showed, the block would show the database's first one.
+                return _paragraph()
             return {
                 **node,
                 "attrs": {
@@ -1204,16 +1208,17 @@ async def apply_saved_template(
         if not part.get("restricted"):
             return None
         original = originals.get(part["id"])
-        if original is None:
+        if original is None or "inputs" not in part:
             return False
         # An input withdrawn since the save took its text out of the original: the saved
         # copy of that text stays behind with it.
         now = {
             str(item)
             for source_ids in await session.scalars(
-                select(ContentDependency.source_ids).where(
-                    ContentDependency.target_id == original.id
-                )
+                # Held until the project is made: a withdrawal waits for it, or comes first.
+                select(ContentDependency.source_ids)
+                .where(ContentDependency.target_id == original.id)
+                .with_for_update(read=True)
             )
             for item in source_ids
         }
@@ -1390,7 +1395,7 @@ async def apply_saved_template(
             view.config = _remap(view.config, ids)
             left.add(view.database_id)
     # A database keeps at least one view: the table every new database starts with.
-    for database_id in {view.database_id for _, view in created_views} - left:
+    for database_id in {uuid.UUID(ids[node_id]) for node_id in schemas} - left:
         session.add(
             DatabaseView(
                 database_id=database_id,

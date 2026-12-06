@@ -495,6 +495,7 @@ async def test_views_that_filter_on_rows_point_at_the_copies(
         select(Page.id, Page.title).where(Page.parent_id == uuid.UUID(parts["clients"]["id"]))
     )
     by_title = {title: str(row_id) for row_id, title in found}
+    made: dict[str, str] = {}
     for name, row in [("Rossi only", by_title["Rossi"]), ("Secret only", by_title["Secret deal"])]:
         response = await world.owner.client.post(
             f"/databases/{parts['deals']['id']}/views",
@@ -511,6 +512,9 @@ async def test_views_that_filter_on_rows_point_at_the_copies(
             },
         )
         assert response.status_code == 201, response.text
+        made[name] = response.json()["id"]
+    pipeline = await create(world.owner, project, "Pipeline", level_rank=0)
+    await store(pipeline["id"], view_block(parts["deals"]["id"], made["Secret only"]))
     template = await save(world.owner, project, "Studio full", include_content=True)
 
     pages = await tree(db, await start(world.admin, world.acme, template["id"]))
@@ -526,3 +530,22 @@ async def test_views_that_filter_on_rows_point_at_the_copies(
     offered = (await gallery(world.admin, world.acme))[template["id"]]
     deals = next(item for item in offered["databases"] if item["title"] == "Deals")
     assert "Secret only" not in [view["name"] for view in deals["views"]]
+    # A block that showed it is not left to show the database's first view instead.
+    assert "databaseView" not in await content(world.admin, pages["Pipeline"])
+
+    # A database whose only view is left out starts with a plain table.
+    for view_id in await db.scalars(
+        select(DatabaseView.id).where(
+            DatabaseView.database_id == uuid.UUID(parts["deals"]["id"]),
+            DatabaseView.id != uuid.UUID(made["Secret only"]),
+            DatabaseView.page_id.is_(None),
+        )
+    ):
+        removed = await world.owner.client.delete(f"/database-views/{view_id}")
+        assert removed.status_code == 204, removed.text
+    template = await save(world.owner, project, "Secret views", include_content=True)
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    names = await db.scalars(
+        select(DatabaseView.name).where(DatabaseView.database_id == pages["Deals"].id)
+    )
+    assert names.all() == ["Table"]
