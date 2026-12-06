@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { isAdminRole, projectQuery, useLevels, useProjects, useWorkspaces } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
@@ -1207,8 +1208,14 @@ export function WorkspaceRulesSection({ rules }: { rules: RoutingRule[] }) {
   const { t } = useTranslation('sources')
   const notify = useToast()
   const refresh = useRefresh()
-  const failed = (error: Error) =>
-    notify({ tone: 'error', title: t('routing.failed'), description: errorMessage(error) })
+  const failed = (error: Error) => {
+    // Changed since it was listed (edited, accepted or refused by someone else): listed
+    // again as it is now, for a new decision.
+    if (isApiError(error, 409)) notify({ title: t('routing.changed') })
+    else notify({ tone: 'error', title: t('routing.failed'), description: errorMessage(error) })
+  }
+  // Both decisions are about the rule as listed: its revision goes with them, and removing
+  // one that waits is a refusal, which holds only while it still waits.
   const accept = useMutation({
     mutationFn: (rule: RoutingRule) =>
       acceptRoutingRule(rule.connection_id, rule.id, rule.updated_at),
@@ -1217,11 +1224,17 @@ export function WorkspaceRulesSection({ rules }: { rules: RoutingRule[] }) {
     onError: failed,
   })
   const remove = useMutation({
-    mutationFn: (rule: RoutingRule) => deleteRoutingRule(rule.connection_id, rule.id),
-    onSuccess: () => notify({ title: t('routing.removed') }),
+    mutationFn: (rule: RoutingRule) =>
+      deleteRoutingRule(rule.connection_id, rule.id, {
+        revision: rule.updated_at,
+        refusing: rule.state === 'pending',
+      }),
+    onSuccess: (_, rule) =>
+      notify({ title: rule.state === 'pending' ? t('routing.refused') : t('routing.removed') }),
     onSettled: refresh,
     onError: failed,
   })
+  const busy = accept.isPending || remove.isPending
   const ordered = [...rules].sort(
     (a, b) => Number(b.state === 'pending') - Number(a.state === 'pending'),
   )
@@ -1243,18 +1256,29 @@ export function WorkspaceRulesSection({ rules }: { rules: RoutingRule[] }) {
                 <Button
                   size="sm"
                   variant="primary"
-                  disabled={accept.isPending}
+                  disabled={busy}
                   onClick={() => accept.mutate(rule)}
                 >
                   {t('routing.accept')}
                 </Button>
               ) : null}
-              <IconButton
-                label={t('routing.remove')}
-                icon={<Trash2 aria-hidden className={iconSm} />}
-                disabled={remove.isPending}
-                onClick={() => remove.mutate(rule)}
-              />
+              {rule.state === 'pending' ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => remove.mutate(rule)}
+                >
+                  {t('routing.refuse')}
+                </Button>
+              ) : (
+                <IconButton
+                  label={t('routing.remove')}
+                  icon={<Trash2 aria-hidden className={iconSm} />}
+                  disabled={busy}
+                  onClick={() => remove.mutate(rule)}
+                />
+              )}
             </span>
           </li>
         ))}

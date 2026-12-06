@@ -70,6 +70,7 @@ const ROUTING: InboxRouting = {
         accepted_at: null,
         created_at: at,
         updated_at: at,
+        hidden: false,
       },
       connection_name: 'GitHub acme-dev',
       connector: 'github',

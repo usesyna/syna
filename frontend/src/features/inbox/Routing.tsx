@@ -258,7 +258,11 @@ function RuleDecision({
     onError: failed,
   })
   const refuse = useMutation({
-    mutationFn: () => deleteRoutingRule(rule.connection_id, rule.id, rule.updated_at),
+    mutationFn: () =>
+      deleteRoutingRule(rule.connection_id, rule.id, {
+        revision: rule.updated_at,
+        refusing: true,
+      }),
     onSuccess: () => done(t('routing.refused')),
     onError: failed,
   })
