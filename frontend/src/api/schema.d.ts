@@ -8794,7 +8794,10 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    /** Get Skill Version */
+    /**
+     * Get Skill Version
+     * @description A version with its content; earlier revisions of a proposal stay readable.
+     */
     get: operations['get_skill_version']
     put?: never
     post?: never
@@ -27062,6 +27065,11 @@ export interface components {
       line?: number | null
       /** Path */
       path: string
+      /**
+       * Revision
+       * @description The revision of the proposal the comment is written on: 409 `skill.content_changed` when it was revised since.
+       */
+      revision: number
     }
     /** SkillCommentOut */
     SkillCommentOut: {
@@ -27688,6 +27696,11 @@ export interface components {
        * @description The version this one brings back.
        */
       rollback_of_number: number | null
+      /**
+       * Shown Revision
+       * @description The revision whose content is returned: the current one unless asked.
+       */
+      shown_revision: number
       /**
        * Skill Id
        * Format: uuid
@@ -59340,7 +59353,10 @@ export interface operations {
   }
   get_skill_version: {
     parameters: {
-      query?: never
+      query?: {
+        /** @description An earlier revision of a proposal. */
+        revision?: number | null
+      }
       header?: never
       path: {
         version_id: string

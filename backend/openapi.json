@@ -38517,9 +38517,15 @@
             "minLength": 1,
             "title": "Path",
             "type": "string"
+          },
+          "revision": {
+            "description": "The revision of the proposal the comment is written on: 409 `skill.content_changed` when it was revised since.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
+          "revision",
           "path",
           "body"
         ],
@@ -39972,6 +39978,11 @@
             "description": "The version this one brings back.",
             "title": "Rollback Of Number"
           },
+          "shown_revision": {
+            "description": "The revision whose content is returned: the current one unless asked.",
+            "title": "Shown Revision",
+            "type": "integer"
+          },
           "skill_id": {
             "format": "uuid",
             "title": "Skill Id",
@@ -40032,6 +40043,7 @@
           "suspended_by",
           "published",
           "skill_id",
+          "shown_revision",
           "slug",
           "name",
           "description",
@@ -90635,6 +90647,7 @@
     },
     "/api/v1/skill-versions/{version_id}": {
       "get": {
+        "description": "A version with its content; earlier revisions of a proposal stay readable.",
         "operationId": "get_skill_version",
         "parameters": [
           {
@@ -90645,6 +90658,25 @@
               "format": "uuid",
               "title": "Version Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "An earlier revision of a proposal.",
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An earlier revision of a proposal.",
+              "title": "Revision"
             }
           }
         ],
