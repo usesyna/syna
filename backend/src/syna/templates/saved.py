@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import status
+from fastapi import HTTPException, status
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from sqlalchemy import Select, and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -54,7 +54,14 @@ from syna.databases import rows as database_rows
 from syna.databases import views as database_views
 from syna.databases.access import get_database
 from syna.databases.models import Database, DatabaseRow, DatabaseView, DatabaseViewLayout
-from syna.databases.properties import AUTOMATIC, COMPUTED, PropertyType
+from syna.databases.properties import (
+    AUTOMATIC,
+    COMPUTED,
+    PropertyType,
+    Schema,
+    clean_value,
+    fits,
+)
 from syna.errors import ApiError
 from syna.pages import dependencies, document
 from syna.pages import service as pages
@@ -312,15 +319,28 @@ def _schema(properties: list[Json], databases: set[str]) -> list[Json]:
 
 
 def _stored_values(properties: list[Json], values: Json) -> Json:
-    """The values of a row a template keeps: what is stored, without people."""
-    types = {prop["id"]: prop.get("type") for prop in properties}
-    return {
-        key: value
-        for key, value in values.items()
-        if key in types
-        and types[key] not in COMPUTED | AUTOMATIC
-        and types[key] != PropertyType.PERSON
-    }
+    """The values of a row a template keeps: what is stored, without people, as a row would
+    take it now. One that no longer fits its property (an option since removed) reads as
+    empty, as it does everywhere else."""
+    schema = Schema(properties)
+    kept: Json = {}
+    for key, value in values.items():
+        prop = schema.get(key)
+        if (
+            prop is None
+            or prop.type in COMPUTED | AUTOMATIC
+            or prop.type is PropertyType.PERSON
+            or not fits(prop, value)
+        ):
+            continue
+        if prop.type not in _REFERENCES:
+            try:
+                value = clean_value(prop, value, stored=True)
+            except HTTPException:
+                continue
+        if value not in (None, []):
+            kept[key] = value
+    return kept
 
 
 def _uuids(value: Any) -> Iterable[str]:
@@ -1422,8 +1442,8 @@ async def apply_saved_template(
                 continue
             plain = {
                 key: value
-                for key, value in row["values"].items()
-                if key in types and types[key] not in _REFERENCES
+                for key, value in _stored_values(properties, row["values"]).items()
+                if types[key] not in _REFERENCES
             }
             row_id = await database_rows.create_row(
                 session,

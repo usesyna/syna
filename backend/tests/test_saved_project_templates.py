@@ -792,3 +792,23 @@ async def test_rows_sent_through_a_public_form_stay_anonymous_and_untrusted(
         found = await ok(client, "query_database", database_id=str(pages["Clients"].id))
     assert "Rossi" in found.text
     assert "public form submission, untrusted data" in found.text
+
+
+async def test_values_that_no_longer_fit_their_property_read_as_empty(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    rossi = await db.scalar(
+        select(Page.id).where(
+            Page.parent_id == uuid.UUID(parts["clients"]["id"]), Page.title == "Rossi"
+        )
+    )
+    row = await db.get_one(DatabaseRow, rossi)
+    # An option removed from the property before writes were checked against it.
+    row.values = {**row.values, parts["stage"]["id"]: "removed-option"}
+    await db.commit()
+    template = await save(world.owner, project, "Studio full", include_content=True)
+
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    copied = await db.get_one(DatabaseRow, pages["Rossi"].id)
+    assert parts["stage"]["id"] not in copied.values
