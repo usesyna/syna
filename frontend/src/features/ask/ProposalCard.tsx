@@ -9,6 +9,7 @@ import {
   Rows3,
   Trash2,
   TriangleAlert,
+  UserRound,
 } from 'lucide-react'
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode, Ref } from 'react'
@@ -73,6 +74,7 @@ const ICONS: Record<string, typeof FilePlus2> = {
   add_fact: Lightbulb,
   create_rows: Rows3,
   post_message: MessageSquare,
+  remember_about_me: UserRound,
 }
 
 const KNOWN_TOOLS = [
@@ -89,7 +91,11 @@ const KNOWN_TOOLS = [
   'trash_page',
   'trash_rows',
   'trash_whiteboard',
+  'remember_about_me',
 ]
+
+/** Kept for the person alone: what Syna remembers about them. */
+const PERSONAL_TOOL = 'remember_about_me'
 
 /**
  * A change the assistant proposed, or an answer turned into a page, a task or a fact: one
@@ -235,7 +241,8 @@ export function ProposalCard({
   const verb = KNOWN_TOOLS.includes(proposal.tool)
     ? t(`proposal.verb.${proposal.tool}` as 'proposal.verb.create_page')
     : proposal.tool
-  const title = preview.title ?? preview.target?.title ?? null
+  const personal = proposal.tool === PERSONAL_TOOL
+  const title = personal ? proposedText(proposal) : (preview.title ?? preview.target?.title ?? null)
   const emoji = proposedIcon(proposal)
   const Icon =
     ICONS[proposal.tool] ??
@@ -259,6 +266,7 @@ export function ProposalCard({
           </p>
           <Meta
             preview={preview}
+            personal={personal}
             toggle={
               <button
                 type="button"
@@ -382,20 +390,33 @@ function Row({ ref, id, icon: Icon, label, labelledBy, main, status, below, onKe
 }
 
 /** Where it goes, who will read it and at which level. */
-function Meta({ preview, toggle }: { preview: ProposalPreview; toggle: ReactNode }) {
+function Meta({
+  preview,
+  personal = false,
+  toggle,
+}: {
+  preview: ProposalPreview
+  /** Kept for the person alone: where it is used, and that nobody else reads it. */
+  personal?: boolean
+  toggle: ReactNode
+}) {
   const { t } = useTranslation('ask')
   const levels = useLevels(preview.workspace.id).data
   const level = preview.level
     ? levels?.find((item) => item.rank === preview.level!.rank)
     : undefined
-  const place = [preview.project?.name ?? preview.workspace.name, preview.parent?.name]
-    .filter(Boolean)
-    .join(' / ')
+  const place = personal
+    ? preview.workspace.name
+    : [preview.project?.name ?? preview.workspace.name, preview.parent?.name]
+        .filter(Boolean)
+        .join(' / ')
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">
       {place ? <span>{t('proposal.in', { place })}</span> : null}
-      <span>{t('proposal.readers', { count: preview.readers.total })}</span>
-      {level ? (
+      <span>
+        {personal ? t('proposal.onlyYou') : t('proposal.readers', { count: preview.readers.total })}
+      </span>
+      {personal ? null : level ? (
         <LevelTag level={level} plain className="text-xs" />
       ) : preview.level ? (
         <span>{preview.level.name}</span>
@@ -524,6 +545,9 @@ function PreviewBody({ proposal }: { proposal: AskProposal }) {
     }
   }
   const text = proposedText(proposal)
+  if (proposal.tool === PERSONAL_TOOL) {
+    return <p className="text-xs text-fg-muted">{t('proposal.personalHelp')}</p>
+  }
   const thread = preview.thread
   const evidence = preview.evidence ?? []
   if (!text) return noText

@@ -136,8 +136,9 @@
       "list_whiteboards": "Listed whiteboards",
       "list_conversations": "Listed conversations",
       "list_mentions": "Listed mentions",
-      "list_my_threads": "Listed threads",
+      "list_my_threads": "Listed your threads",
       "list_my_tasks": "Listed your tasks",
+      "list_my_pages": "Listed your pages",
       "create_page": "Proposed a page",
       "update_page": "Proposed a page edit",
       "add_fact": "Proposed a fact",
@@ -150,7 +151,8 @@
       "post_message": "Proposed a message",
       "trash_page": "Proposed moving a page to the trash",
       "trash_rows": "Proposed moving rows to the trash",
-      "trash_whiteboard": "Proposed moving a whiteboard to the trash"
+      "trash_whiteboard": "Proposed moving a whiteboard to the trash",
+      "remember_about_me": "Proposed remembering something about you"
     }
   },
   "proposal": {
@@ -169,11 +171,14 @@
       "post_message": "Post a message in",
       "trash_page": "Move to the trash:",
       "trash_rows": "Move rows to the trash in",
-      "trash_whiteboard": "Move to the trash:"
+      "trash_whiteboard": "Move to the trash:",
+      "remember_about_me": "Remember about you:"
     },
     "in": "in {{place}}",
     "readers_one": "readable by {{count}} person",
     "readers_other": "readable by {{count}} people",
+    "onlyYou": "only you read it",
+    "personalHelp": "Syna uses it only for your own questions in this workspace. You can change or delete it in Settings, under Profile.",
     "show": "Preview",
     "showAndEdit": "Preview and edit",
     "hide": "Hide preview",

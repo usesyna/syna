@@ -519,6 +519,30 @@ describe('ProposalCard', () => {
     expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument()
   })
 
+  it('says that only the asker reads what it remembers about them', () => {
+    renderCard(
+      proposal({
+        tool: 'remember_about_me',
+        arguments: { text: 'I am the contact for the B2B customers' },
+        preview: {
+          ...preview(1),
+          title: null,
+          project: { id: 'p1', name: 'General' },
+          level: { rank: 10, name: 'Internal' },
+        },
+        editable: [],
+      }),
+    )
+    const row = screen.getByRole('group', { name: /Remember about you/ })
+    expect(row).toHaveTextContent('Remember about you: I am the contact for the B2B customers')
+    expect(row).toHaveTextContent('in Acme')
+    expect(row).toHaveTextContent('only you read it')
+    expect(row).not.toHaveTextContent('readable by')
+    expect(row).not.toHaveTextContent('Internal')
+    fireEvent.click(within(row).getByRole('button', { name: 'Preview' }))
+    expect(row).toHaveTextContent('only for your own questions')
+  })
+
   it('shows only its status when the asker no longer reads what it touches', () => {
     renderCard(proposal({ restricted: true, preview: null, arguments: null, status: 'applied' }))
     const row = screen.getByRole('group', { name: 'Proposed change' })

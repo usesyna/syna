@@ -39,6 +39,7 @@ const KINDS: Record<string, StepKind> = {
   list_mentions: 'list',
   list_my_threads: 'list',
   list_my_tasks: 'list',
+  list_my_pages: 'list',
   create_page: 'propose',
   update_page: 'propose',
   add_fact: 'propose',
@@ -52,6 +53,7 @@ const KINDS: Record<string, StepKind> = {
   trash_page: 'propose',
   trash_rows: 'propose',
   trash_whiteboard: 'propose',
+  remember_about_me: 'propose',
 }
 
 /** The tools with a label of their own in the translations. */
