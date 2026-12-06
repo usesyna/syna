@@ -912,12 +912,16 @@ class AgentTurn:
         refused tools before anything was given to it."""
         yield AskStart(self.question, [])
         session = self.session
-        self.about = await asker.about(
+        found = await asker.about(
             session,
             self.principal,
             workspace_ids=[self.workspace_id],
             project_ids=[self.project_id] if self.project_id else None,
         )
+        if found is not None:
+            self.about = found.block
+            # The notes of the person are given to the model: read, like a tool result.
+            self.held.add(*found.notes)
         scope = f"The question is scoped to workspace {self.workspace_id}"
         if self.project_id is not None:
             scope += f", project {self.project_id}"

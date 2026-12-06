@@ -1197,11 +1197,14 @@ async def stream(
         # with whatever else the question was narrowed to.
         filters = dataclasses.replace(filters, written_by_user_id=principal.user_id)
 
-    about = (
+    found = (
         await asker.about(session, principal, workspace_ids=workspace_ids, project_ids=project_ids)
         if mode == "answer"
         else None
     )
+    about = None if found is None else found.block
+    noted = Provenance()
+    noted.add(*(found.notes if found is not None else ()))
 
     async def retriever(
         query: str, within_ceiling: bool, rewritten: search.Rewritten | None
@@ -1237,7 +1240,23 @@ async def stream(
         principal=principal,
         about=about,
     ):
+        # The notes of the person given to the model are read like any passage: nothing
+        # made of the answer later goes where others would read them.
+        if noted.sources and isinstance(event, (AskStart, AskResult)):
+            event = dataclasses.replace(event, provenance=_with(event.provenance, noted))
         yield event
+
+
+def _with(
+    read: tuple[dict[str, Any], ...] | None, noted: Provenance
+) -> tuple[dict[str, Any], ...] | None:
+    """``read`` with the sources of ``noted``; still None for a turn that kept none."""
+    if read is None:
+        return None
+    merged = Provenance.load(read)
+    for source in noted.sources.values():
+        merged.note(source)
+    return tuple(merged.dump())
 
 
 async def last_result(events: AsyncIterator[AskStart | str | AskResult]) -> AskResult:

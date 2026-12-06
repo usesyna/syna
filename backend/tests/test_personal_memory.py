@@ -173,3 +173,28 @@ async def test_a_memory_above_the_ceiling_is_not_given_to_the_model(
 
     assert not fake.sent(B2B)
     assert f"- {kept['text']}" in block_of(fake)
+
+
+async def save_as_page(actor: Actor, turn: dict, project_id: str):
+    return await actor.client.post(
+        f"/ask/conversations/{turn['conversation_id']}/turns/{turn['id']}/actions",
+        json={"action": "save_page", "project_id": project_id},
+    )
+
+
+async def test_an_answer_given_a_memory_is_never_saved_where_others_read_it(
+    world: World, fake: FakeChat
+) -> None:
+    fake.reply = "[ABOUT_YOU] You are Editor, an editor of Acme."
+    before = await ask(world.editor.client, "Who am I?", workspace_id=world.acme)
+    assert (await save_as_page(world.editor, before, world.general)).status_code == 200
+
+    await remember(world.editor, world.acme, B2B)
+    fake.reply = f"[ABOUT_YOU] You are Editor. {B2B}."
+    turn = await ask(world.editor.client, "Who am I?", workspace_id=world.acme)
+    assert turn["outcome"] == "answered"
+    assert B2B in turn["answer"]
+
+    refused = await save_as_page(world.editor, turn, world.general)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "ask.action_refused"

@@ -137,14 +137,15 @@ async def test_other_questions_without_sources_still_make_no_model_call(
 
 async def test_the_block_without_a_time_zone_or_language_says_so(world: World) -> None:
     async with SessionLocal() as session:
-        text = await asker.about(
+        found = await asker.about(
             session,
             world.viewer.principal,
             workspace_ids=[uuid.UUID(world.acme)],
             now=datetime(2026, 11, 20, 23, 30, tzinfo=UTC),
         )
 
-    assert text is not None
+    assert found is not None
+    text = found.block
     assert "Preferred language: not set" in text
     assert "Time zone: UTC" in text
     assert "Current date and time: 2026-11-20 23:30 (Friday)" in text

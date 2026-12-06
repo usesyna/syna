@@ -2562,6 +2562,34 @@ async def test_what_the_asker_says_about_themselves_is_remembered_once_they_conf
     assert "I am the contact for the B2B customers" in agent.requests[-1]["messages"][0]["content"]
 
 
+async def test_nothing_given_a_memory_goes_where_others_read_it(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """The model is given what the asker asked it to remember: neither a write proposed in
+    the turn nor its answer, saved later, may take it where others read it."""
+    added = await world.editor.client.post(
+        "/me/memory", json={"workspace_id": world.acme, "text": "I look after Northwind"}
+    )
+    assert added.status_code == 201, added.text
+    page = {"project_id": world.general, "title": "Me", "markdown": "I look after Northwind."}
+    agent.script = [
+        ("", [("create_page", page)]),
+        "[ABOUT_YOU] You look after Northwind.",
+    ]
+
+    events = await ask_stream(
+        world.editor.client, "Who am I? Write it on a page", workspace_id=world.acme
+    )
+
+    assert _events(events, "proposal") == []
+    assert list(await db.scalars(select(AskProposal))) == []
+    result = _result(events)
+    assert result["outcome"] == "answered"
+    response = await _act(world.editor, result, action="save_page", project_id=world.general)
+    assert response.status_code == 422, response.text
+    assert response.json()["params"]["reason"] == "private_audience"
+
+
 async def test_nothing_read_above_the_memory_level_is_remembered(
     db: AsyncSession, world: World, agent: ScriptedAgent
 ) -> None:
