@@ -87,6 +87,15 @@ function noPairs(url: URL): Response {
   )
 }
 
+/** Nothing to sort and no rule to accept. */
+function noRouting(url: URL): Response {
+  return Response.json(
+    url.pathname.endsWith('/counts')
+      ? { items: [], rules: [] }
+      : { items: [], rules: [], next_cursor: null },
+  )
+}
+
 async function show(
   queue: Entry[],
   loadFact?: () => Response | Promise<Response>,
@@ -363,6 +372,7 @@ it('restores each reply draft after the reconnect clears the Inbox feed', async 
   vi.stubGlobal('fetch', async (request: Request) => {
     const pathname = new URL(request.url).pathname
     if (pathname.includes('/memory/contradictions')) return noPairs(new URL(request.url))
+    if (pathname.includes('/me/inbox/routing')) return noRouting(new URL(request.url))
     if (pathname.endsWith('/me/inbox')) return deferred ?? response()
     if (pathname.endsWith('/me/inbox/counts')) return Response.json([])
     if (pathname.endsWith('/auth/me')) return Response.json(me)
@@ -749,6 +759,9 @@ it('keeps Inbox entries visible and retries a failed count without showing a zer
   vi.stubGlobal('fetch', async (request: Request) => {
     if (new URL(request.url).pathname.includes('/memory/contradictions')) {
       return noPairs(new URL(request.url))
+    }
+    if (new URL(request.url).pathname.includes('/me/inbox/routing')) {
+      return noRouting(new URL(request.url))
     }
     if (new URL(request.url).pathname.endsWith('/counts')) {
       countRequests += 1

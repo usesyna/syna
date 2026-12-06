@@ -15,8 +15,14 @@ import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
 import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
-import { useConnections, useOverview, useWorkspaceRoutingRules, useWorkspaceUnrouted } from './api'
-import type { Connection, Overview, UnroutedItem } from './api'
+import {
+  useConnections,
+  useOverview,
+  useRoutingCounts,
+  useWorkspaceRoutingRules,
+  useWorkspaceUnrouted,
+} from './api'
+import type { Connection, InboxRoutingCounts, Overview } from './api'
 import { canManage } from './access'
 import { Catalogue } from './CatalogPage'
 import { ConnectionActions } from './ConnectionActions'
@@ -50,6 +56,7 @@ export function SourcesPage() {
   const overview = useOverview(workspace.id, isAdmin && !scope)
   const incoming = useWorkspaceRoutingRules(workspace.id, isAdmin && !scope)
   const unrouted = useWorkspaceUnrouted(workspace.id, isAdmin && !scope)
+  const waitingCounts = useRoutingCounts(isAdmin && !scope)
   const canCreate = sourcesTab(workspace, [], projects, scope ?? undefined).canAdd
   const createPath = sourcePaths.catalogue(workspace.slug, scope?.slug)
   useScopedTitle(t('title'))
@@ -101,7 +108,7 @@ export function SourcesPage() {
             <ConnectionGroups
               connections={list}
               scoped={Boolean(scope)}
-              waiting={waitingBy(unrouted.data)}
+              waiting={waitingBy(waitingCounts.data, workspace.id)}
             />
           </>
         )}
@@ -215,13 +222,16 @@ const columns =
   'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 @3xl:grid-cols-[minmax(0,1fr)_7.5rem_10rem_7.5rem_auto]'
 const row = 'col-span-full grid grid-cols-subgrid'
 
-/** How many items of each source wait to be sorted here. */
-function waitingBy(items: UnroutedItem[] | undefined): Map<string, number> {
-  const counts = new Map<string, number>()
-  for (const item of items ?? []) {
-    counts.set(item.connection_id, (counts.get(item.connection_id) ?? 0) + 1)
-  }
-  return counts
+/** How many items of each source wait to be sorted in this workspace, in full. */
+function waitingBy(
+  counts: InboxRoutingCounts | undefined,
+  workspaceId: string,
+): Map<string, number> {
+  return new Map(
+    (counts?.items ?? [])
+      .filter((row) => row.workspace_id === workspaceId)
+      .map((row) => [row.connection_id, row.count]),
+  )
 }
 
 function ConnectionGroups({

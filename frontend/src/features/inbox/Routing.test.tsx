@@ -8,7 +8,7 @@ import type { Workspace } from '@/api/hooks'
 import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
 import type { InboxRouting } from '@/features/sources/api'
-import { RoutingDetail, routeEntries } from './Routing'
+import { RoutingDetail, routeEntries, routingTotals } from './Routing'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -116,6 +116,20 @@ async function setup(index: number, routing: InboxRouting = ROUTING) {
 it('lists rules to accept before items to sort, within the workspace asked for', () => {
   expect(routeEntries(ROUTING, [acme]).map((entry) => entry.kind)).toEqual(['rule', 'item'])
   expect(routeEntries(ROUTING, [acme], 'other')).toEqual([])
+})
+
+it('counts what waits in full, in the workspace asked for or in all of them', () => {
+  const counts = {
+    items: [
+      { workspace_id: 'acme', connection_id: 'github', count: 240 },
+      { workspace_id: 'acme', connection_id: 'slack', count: 3 },
+      { workspace_id: 'other', connection_id: 'github', count: 7 },
+    ],
+    rules: [{ workspace_id: 'other', count: 2 }],
+  }
+  expect(routingTotals(counts)).toEqual({ items: 250, rules: 2 })
+  expect(routingTotals(counts, 'acme')).toEqual({ items: 243, rules: 0 })
+  expect(routingTotals(undefined)).toEqual({ items: 0, rules: 0 })
 })
 
 it('puts an item where it is suggested, at the suggested level, with the reason shown', async () => {

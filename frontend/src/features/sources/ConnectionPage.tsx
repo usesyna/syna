@@ -16,7 +16,14 @@ import { useShortcuts } from '@/features/memories/keys'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
-import { hasCapability, useConnection, useConnector, useUnrestricted, useUnrouted } from './api'
+import {
+  hasCapability,
+  useConnection,
+  useConnector,
+  useRoutingCounts,
+  useUnrestricted,
+  useUnrouted,
+} from './api'
 import type { Connection, Connector } from './api'
 import { canManage } from './access'
 import { CAPTURE_CONNECTOR, CaptureAddressSection } from './CaptureAddress'
@@ -184,7 +191,13 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
   // "Make a rule from this": the new rule starts from an item that waits.
   const from = search.get('from')
   const fromItem = from ? unrouted.data?.find((item) => item.id === from) : undefined
-  const waiting = unrouted.data?.length ?? 0
+  // Counted in full: the list shows the newest only.
+  const counts = useRoutingCounts(manage)
+  const waiting = counts.data
+    ? counts.data.items
+        .filter((row) => row.connection_id === connection.id)
+        .reduce((total, row) => total + row.count, 0)
+    : (unrouted.data?.length ?? 0)
 
   return (
     <SourcesFrame
@@ -290,9 +303,7 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
                 {item === 'review' && unrestricted.data?.length ? (
                   <Count value={unrestricted.data.length} tone="accent" />
                 ) : null}
-                {item === 'unrouted' && unrouted.data?.length ? (
-                  <Count value={unrouted.data.length} tone="accent" />
-                ) : null}
+                {item === 'unrouted' && waiting ? <Count value={waiting} tone="accent" /> : null}
               </TabsTrigger>
             ))}
           </TabsList>

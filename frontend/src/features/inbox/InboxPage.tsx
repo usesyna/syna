@@ -40,7 +40,7 @@ import {
   usePageTitle,
 } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
-import { useInboxRouting } from '@/features/sources/api'
+import { useInboxRouting, useRoutingCounts } from '@/features/sources/api'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { formatDate, formatRelative } from '@/lib/format'
@@ -50,7 +50,7 @@ import { InboxContext } from './api'
 import { Detail } from './Detail'
 import { kinds } from './feed'
 import type { Entry } from './feed'
-import { RoutingDetail, RoutingSection, routeEntries } from './Routing'
+import { RoutingDetail, RoutingSection, routeEntries, routingTotals } from './Routing'
 
 const icons = {
   people: AtSign,
@@ -138,17 +138,20 @@ function Queue({
   const [pairId, setPairId] = useState<string | null>(null)
   const [routeId, setRouteId] = useState<string | null>(null)
   const workspaces = useWorkspaces()
-  // Items to sort and rules to accept: counted in every tab, listed in "All" and "To sort".
-  const routing = useInboxRouting(true)
+  // Items to sort and rules to accept: counted in full in every tab, listed a page at a
+  // time in "All" and "To sort".
   const showsRouting = tab === 'all' || tab === 'sort'
   const routeScope = shell.allWorkspaces ? undefined : workspace.id
+  const routing = useInboxRouting(showsRouting, routeScope)
+  const routingCounts = useRoutingCounts(true)
+  const routeTotals = routingTotals(routingCounts.data, routeScope)
   const allRoutes = useMemo(
     () => routeEntries(routing.data, workspaces, routeScope),
     [routing.data, workspaces, routeScope],
   )
   const routes = showsRouting ? allRoutes : []
-  totals.sort = allRoutes.length
-  totals.all += allRoutes.length
+  totals.sort = routeTotals.items + routeTotals.rules
+  totals.all += totals.sort
   const showsPairs = tab === 'all' || tab === 'review'
   const pairScope = shell.allWorkspaces ? undefined : workspace.id
   // The count of every tab, whichever is shown; the list only where pairs belong. Until
@@ -170,10 +173,10 @@ function Queue({
   }
   const counted = (kind: keyof typeof totals) =>
     kind === 'sort'
-      ? !routing.isPending
+      ? !routingCounts.isPending
       : Boolean(counts) &&
         ((kind !== 'all' && kind !== 'review') || pairCount !== undefined) &&
-        (kind !== 'all' || !routing.isPending)
+        (kind !== 'all' || !routingCounts.isPending)
   const list = useRef<HTMLDivElement>(null)
   const actions = useInboxActions(hide)
   const { grouped, ordered } = useMemo(() => {
@@ -437,12 +440,25 @@ function Queue({
           {routes.length > 0 && (
             <RoutingSection
               entries={routes}
+              totals={routeTotals}
               selected={route?.id}
               onSelect={(id) => {
                 setPairId(null)
                 setRouteId(id)
               }}
               detail={phone ? routeDetail : undefined}
+              more={
+                routing.hasNextPage ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    loading={routing.isFetchingNextPage}
+                    onClick={() => void routing.fetchNextPage()}
+                  >
+                    {t('memories:list.loadMore')}
+                  </Button>
+                ) : undefined
+              }
             />
           )}
           {grouped.map((group) => {

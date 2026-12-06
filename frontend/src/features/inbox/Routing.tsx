@@ -9,8 +9,13 @@ import { Count } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { WorkspaceMark } from '@/features/home/WorkspaceMark'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
-import { acceptRoutingRule, deleteRoutingRule, useInboxRouting } from '@/features/sources/api'
-import type { InboxRouting, InboxRoutingRule, UnroutedItem } from '@/features/sources/api'
+import { acceptRoutingRule, deleteRoutingRule, useRoutingCounts } from '@/features/sources/api'
+import type {
+  InboxRouting,
+  InboxRoutingCounts,
+  InboxRoutingRule,
+  UnroutedItem,
+} from '@/features/sources/api'
 import { sourcePaths } from '@/features/sources/paths'
 import {
   RuleSentence,
@@ -29,7 +34,7 @@ export type RouteEntry =
 
 /** The decisions in the workspaces given (all when none is): rules first, then items. */
 export function routeEntries(
-  data: InboxRouting | undefined,
+  data: Pick<InboxRouting, 'items' | 'rules'> | undefined,
   spaces: Workspace[],
   scope?: string,
 ): RouteEntry[] {
@@ -48,38 +53,56 @@ export function routeEntries(
   return entries
 }
 
+/** How many items to sort and rules to accept wait, in a workspace or in all of them. */
+export function routingTotals(
+  counts: InboxRoutingCounts | undefined,
+  scope?: string,
+): { items: number; rules: number } {
+  const sum = (rows: { workspace_id: string; count: number }[]) =>
+    rows.reduce((total, row) => total + (!scope || row.workspace_id === scope ? row.count : 0), 0)
+  return { items: sum(counts?.items ?? []), rules: sum(counts?.rules ?? []) }
+}
+
 /** How many decisions wait in the workspaces given, for the counts of the shell. */
 export function useRoutingCount(enabled: boolean, scope?: string): number {
-  const { data } = useInboxRouting(enabled, 60_000)
-  if (!data) return 0
-  return (
-    data.rules.filter((rule) => !scope || rule.rule.workspace_id === scope).length +
-    data.items.filter((item) => !scope || item.workspace_id === scope).length
-  )
+  const { data } = useRoutingCounts(enabled, 60_000)
+  const totals = routingTotals(data, scope)
+  return totals.items + totals.rules
 }
 
 /** The decisions in the list of the Inbox: rules to accept, then items to sort. */
 export function RoutingSection({
   entries,
+  totals,
   selected,
   onSelect,
   detail,
+  more,
 }: {
   entries: RouteEntry[]
+  /** How many of each wait in full, beyond the pages shown. */
+  totals?: { items: number; rules: number }
   selected: string | undefined
   onSelect: (id: string) => void
   /** On a phone, the detail of the selected entry under its row. */
   detail?: ReactNode
+  /** Loads the next page. */
+  more?: ReactNode
 }) {
   const { t } = useTranslation('inbox')
   const rules = entries.filter((entry) => entry.kind === 'rule')
   const items = entries.filter((entry) => entry.kind === 'item')
-  const group = (list: RouteEntry[], title: string, Icon: typeof Split) =>
+  const group = (
+    list: RouteEntry[],
+    total: number | undefined,
+    title: string,
+    Icon: typeof Split,
+  ) =>
     list.length ? (
       <section className="mt-4">
         <h2 className="mb-1 flex items-center gap-2 px-2 text-xs font-semibold text-fg-muted">
           <Icon aria-hidden className="size-4" />
-          {title} <Count value={list.length} />
+          {title} <Count value={Math.max(total ?? 0, list.length)} />
         </h2>
         <ul>
           {list.map((entry) => (
@@ -93,8 +116,9 @@ export function RoutingSection({
     ) : null
   return (
     <>
-      {group(rules, t('routing.decide'), Waypoints)}
-      {group(items, t('routing.sort'), Split)}
+      {group(rules, totals?.rules, t('routing.decide'), Waypoints)}
+      {group(items, totals?.items, t('routing.sort'), Split)}
+      {more ? <div className="px-2 pt-2">{more}</div> : null}
     </>
   )
 }

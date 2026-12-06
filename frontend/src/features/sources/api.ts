@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { useRef } from 'react'
+import { useMemo, useRef } from 'react'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useReadsWorkspace } from '@/api/hooks'
@@ -28,6 +28,7 @@ export type UnroutedItem = Schemas['UnroutedItemOut']
 export type RuleSuggestion = Schemas['RuleSuggestionOut']
 export type InboxRouting = Schemas['InboxRoutingOut']
 export type InboxRoutingRule = Schemas['InboxRoutingRuleOut']
+export type InboxRoutingCounts = Schemas['InboxRoutingCountsOut']
 export type RoutedItem = Schemas['RoutedItemOut']
 export type ReroutePlan = Schemas['ReroutePlanOut']
 export type RerouteGroup = Schemas['RerouteGroupOut']
@@ -60,7 +61,9 @@ export const sourceKeys = {
   workspaceRules: (workspaceId: string) => ['connections', 'rules', workspaceId] as const,
   workspaceUnrouted: (workspaceId: string) => ['connections', 'unrouted', workspaceId] as const,
   // What waits for the person's decision: any change of the rules or of what waits refreshes it.
-  inbox: ['connections', 'inbox', 'rules', 'unrouted'] as const,
+  inbox: (workspaceId?: string) =>
+    ['connections', 'inbox', 'rules', 'unrouted', workspaceId ?? null] as const,
+  inboxCounts: ['connections', 'inbox', 'counts', 'rules', 'unrouted'] as const,
 }
 
 export interface AudienceTarget {
@@ -626,11 +629,54 @@ export function useRuleSuggestions(connectionId: string, enabled = true) {
   })
 }
 
-/** Items to sort and rules to accept in the workspaces the person administers. */
-export function useInboxRouting(enabled: boolean, refetchInterval: number | false = false) {
+/**
+ * Items to sort and rules to accept in the workspaces the person administers, or in the
+ * one given, newest first, a page at a time.
+ */
+export function useInboxRouting(enabled: boolean, workspaceId?: string) {
+  const query = useInfiniteQuery({
+    queryKey: sourceKeys.inbox(workspaceId),
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/api/v1/me/inbox/routing', {
+          params: { query: { workspace_id: workspaceId, cursor: pageParam } },
+        }),
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+    enabled,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
+  })
+  const pages = query.data?.pages
+  const data = useMemo(
+    () =>
+      pages && {
+        items: pages.flatMap((page) => page.items),
+        rules: pages.flatMap((page) => page.rules),
+      },
+    [pages],
+  )
+  return {
+    data,
+    isPending: query.isPending,
+    isError: query.isError,
+    isSuccess: query.isSuccess,
+    refetch: query.refetch,
+    hasNextPage: query.hasNextPage,
+    fetchNextPage: query.fetchNextPage,
+    isFetchingNextPage: query.isFetchingNextPage,
+  }
+}
+
+/**
+ * How many items to sort and rules to accept wait, in full, by workspace (and source for
+ * the items), without what they hold: for the counts of the shell, the Inbox and sources.
+ */
+export function useRoutingCounts(enabled: boolean, refetchInterval: number | false = false) {
   return useQuery({
-    queryKey: sourceKeys.inbox,
-    queryFn: () => unwrap(api.GET('/api/v1/me/inbox/routing')),
+    queryKey: sourceKeys.inboxCounts,
+    queryFn: () => unwrap(api.GET('/api/v1/me/inbox/routing/counts')),
     enabled,
     staleTime: 15_000,
     refetchInterval,
