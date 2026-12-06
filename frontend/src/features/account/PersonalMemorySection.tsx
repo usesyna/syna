@@ -225,9 +225,13 @@ function AddForm({
     onSuccess: (saved, sent) => {
       // Under the account that added it, and only while its list is still kept: one signed
       // out meanwhile has had it dropped, and nobody else's list ever takes it.
-      queryClient.setQueryData<Entry[]>(personalMemoryKey(sent.userId), (all) =>
-        all ? [...all, saved] : all,
-      )
+      const key = personalMemoryKey(sent.userId)
+      if (queryClient.getQueryData<Entry[]>(key)) {
+        queryClient.setQueryData<Entry[]>(key, (all) => (all ? [...all, saved] : all))
+      } else {
+        // A list that never loaded is read again while it is shown.
+        void queryClient.invalidateQueries({ queryKey: key, exact: true, refetchType: 'active' })
+      }
       setText('')
     },
   })

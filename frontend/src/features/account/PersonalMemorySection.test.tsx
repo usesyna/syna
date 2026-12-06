@@ -140,6 +140,25 @@ describe('what Syna remembers about you', () => {
     await signInAgain(false)
   })
 
+  it('reads the list again once something is added after it failed to load', async () => {
+    let failing = true
+    const mounted = mount([], async () =>
+      failing
+        ? Response.json({ error: { code: 'internal', message: 'Down' } }, { status: 500 })
+        : Response.json([entry('new', 'acme', 'I speak Italian')]),
+    )
+    await screen.findByRole('alert')
+    failing = false
+    fireEvent.change(screen.getByLabelText(/Something about you/), {
+      target: { value: 'I speak Italian' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Remember' }))
+
+    expect(await screen.findByText('I speak Italian')).toBeInTheDocument()
+    expect(screen.getByLabelText(/Something about you/)).toHaveValue('')
+    expect(mounted.filter((call) => call.method === 'GET')).toHaveLength(2)
+  })
+
   it.each([true, false])(
     'keeps what one account adds from the next one signed in before it is saved (cleared: %s)',
     async (cleared) => {
