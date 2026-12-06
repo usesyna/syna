@@ -23,7 +23,7 @@ from syna.auth.principal import Principal
 from syna.notifications import preferences
 from syna.workspaces.models import Project, Workspace
 
-__all__ = ["ABOUT_MARKER", "about", "asks_about_self", "with_rules"]
+__all__ = ["ABOUT_MARKER", "about", "asks_about_own_writing", "asks_about_self", "with_rules"]
 
 ABOUT_MARKER = "[ABOUT_YOU]"
 BLOCK_TAG = "about-the-person-asking"
@@ -59,6 +59,30 @@ def asks_about_self(question: str) -> bool:
     """Whether a question is plainly about the person asking. Without it, a question that
     finds no passage ends as not covered without calling a model."""
     return bool(_SELF.search(question))
+
+
+# What the person wrote themselves: pages they created or edited, their notes, what they
+# wrote. Not their mentions (owner decision): what others wrote about them.
+_OWN_WRITING = re.compile(
+    r"\b(?:my (?:own )?(?:pages?|notes?|docs?|documents?|drafts?|writing)|"
+    r"(?:pages?|notes?|docs?|documents?) (?:that )?i (?:wrote|have written|created|"
+    r"have created|edited|have edited|made)|"
+    r"(?:what|pages?|notes?|docs?|documents?) (?:did|have) i (?:write|written|create|"
+    r"created|edit|edited)|"
+    r"i (?:wrote|have written) (?:about|on|last)|(?:written|created|edited) by me|"
+    r"(?:le )?mie (?:pagine|note)|(?:i )?miei (?:documenti|appunti|testi)|"
+    r"(?:pagine|note|documenti)(?: che)? ho (?:scritto|creato|modificato)|"
+    r"(?:cosa|che cosa|che) ho (?:scritto|creato|modificato)|"
+    r"ho scritto (?:su|sul|sulla|di|riguardo|la settimana)|"
+    r"(?:scritt|creat|modificat)[aeio] da me)\b",
+    re.IGNORECASE,
+)
+
+
+def asks_about_own_writing(question: str) -> bool:
+    """Whether a question is about what the person asking wrote themselves: answered from
+    what they wrote alone (``SearchFilters.written_by_user_id``)."""
+    return bool(_OWN_WRITING.search(question))
 
 
 def _plain(text: str) -> str:

@@ -172,3 +172,52 @@ async def test_a_question_of_every_workspace_names_no_workspace_role(
 
     [body] = fake.calls()
     assert "Role in the workspace" not in block_of(body)
+
+
+async def test_a_question_about_what_i_wrote_is_answered_from_what_i_wrote(
+    db: AsyncSession, world: World, fake: FakeChat
+) -> None:
+    """Answer mode keeps what the asker wrote: their notes and the pages they edited."""
+    from .test_pages import create as create_page
+    from .test_pages import write as write_page
+
+    mine = await note(db, world.editor, world.general, "Falcon survey", NEST, level_rank=0)
+    theirs = await note(
+        db,
+        world.owner,
+        world.general,
+        "Falcon nesting",
+        "The falcon nests in spring.",
+        level_rank=0,
+    )
+    page = await create_page(world.owner, world.general, "Falcon watch", level_rank=0)
+    await write_page(world.editor, page, "The falcon was seen on the tower.")
+    await run_jobs()
+    fake.reply = "You wrote about the falcon [1, 2]."
+
+    turn = await ask(
+        world.editor.client, "What did I write about the falcon?", workspace_id=world.acme
+    )
+
+    given = "\n".join(fake.prompts())
+    assert "Falcon survey" in given
+    assert "Falcon watch" in given
+    assert "Falcon nesting" not in given
+    assert turn["outcome"] == "answered"
+    cited = {source["item_id"] for source in turn["sources"]}
+    assert str(mine.id) in cited
+    assert str(theirs.id) not in cited
+
+
+def test_questions_about_what_i_wrote_are_told_apart() -> None:
+    for question in (
+        "What did I write last week?",
+        "Which pages did I write?",
+        "my notes about the launch",
+        "Cosa ho scritto la settimana scorsa?",
+        "Quali pagine ho modificato?",
+        "le mie pagine sul lancio",
+    ):
+        assert asker.asks_about_own_writing(question), question
+    for question in ("Where does the falcon nest?", "What are my tasks?", "Chi mi ha menzionato?"):
+        assert not asker.asks_about_own_writing(question), question

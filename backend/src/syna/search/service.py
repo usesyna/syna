@@ -97,7 +97,7 @@ from syna.memory.models import (
     Mirrored,
     mirrored,
 )
-from syna.pages.models import Page, PageKind, VerificationState
+from syna.pages.models import Page, PageKind, VerificationState, written_by
 from syna.pages.verification import state_column
 from syna.permissions import Principal, Role
 from syna.search.models import MemoryChunk, Vector
@@ -192,6 +192,9 @@ class SearchFilters:
     source_types: tuple[str, ...] = ()
     connection_id: uuid.UUID | None = None
     author_user_id: uuid.UUID | None = None
+    # What this person wrote: the items they are the author of, and the mirrors of the pages
+    # they created or edited (``syna.pages.models.written_by``).
+    written_by_user_id: uuid.UUID | None = None
     # The author's name in the source, compared without case.
     author: str | None = None
     # On ``occurred_at``: since inclusive, until exclusive.
@@ -402,6 +405,18 @@ def _filtered(stmt: Select, filters: SearchFilters) -> Select:
         stmt = stmt.where(MemoryItem.connection_id == filters.connection_id)
     if filters.author_user_id is not None:
         stmt = stmt.where(MemoryItem.author_user_id == filters.author_user_id)
+    if filters.written_by_user_id is not None:
+        pages_written = select(Page.id).where(written_by(filters.written_by_user_id))
+        stmt = stmt.where(
+            or_(
+                MemoryItem.author_user_id == filters.written_by_user_id,
+                and_(
+                    MemoryItem.kind == MemoryKind.PAGE,
+                    MemoryItem.source_type != WHITEBOARD_SOURCE_TYPE,
+                    _external_uuid().in_(pages_written),
+                ),
+            )
+        )
     if filters.author is not None:
         stmt = stmt.where(func.lower(MemoryItem.author_name) == filters.author.lower())
     if filters.since is not None:
