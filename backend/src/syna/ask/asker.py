@@ -84,10 +84,17 @@ _OWN_WRITING = re.compile(
 )
 
 
+# A question that sets what the person wrote beside what others wrote.
+_COMPARED = re.compile(
+    r"\b(?:compare|comparing|versus|vs\.?|against|confront[ai]|confrontare|rispetto a)\b",
+    re.IGNORECASE,
+)
+
+
 def asks_about_own_writing(question: str) -> bool:
-    """Whether a question is about what the person asking wrote themselves: answered from
-    what they wrote alone (``SearchFilters.written_by_user_id``)."""
-    return bool(_OWN_WRITING.search(question))
+    """Whether a question is about what the person asking wrote themselves, and nothing
+    else: answered from what they wrote alone (``SearchFilters.written_by_user_id``)."""
+    return bool(_OWN_WRITING.search(question)) and not _COMPARED.search(question)
 
 
 def _plain(text: str) -> str:

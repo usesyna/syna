@@ -246,5 +246,11 @@ def test_questions_about_what_i_wrote_are_told_apart() -> None:
         "le mie pagine sul lancio",
     ):
         assert asker.asks_about_own_writing(question), question
-    for question in ("Where does the falcon nest?", "What are my tasks?", "Chi mi ha menzionato?"):
+    for question in (
+        "Where does the falcon nest?",
+        "What are my tasks?",
+        "Chi mi ha menzionato?",
+        "Compare my notes with Alice's notes on the launch",
+        "Confronta le mie note con quelle di Alice",
+    ):
         assert not asker.asks_about_own_writing(question), question
