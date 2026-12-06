@@ -19224,8 +19224,16 @@
             "title": "Author Name"
           },
           "connection_name": {
-            "title": "Connection Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a personal connection of someone else: its name is theirs.",
+            "title": "Connection Name"
           },
           "connector": {
             "title": "Connector",
@@ -19235,7 +19243,7 @@
             "$ref": "#/components/schemas/RoutingRuleOut"
           },
           "waiting": {
-            "description": "Items the rule already holds here until it is accepted.",
+            "description": "Items the rule already holds here until it is accepted, that you may see.",
             "title": "Waiting",
             "type": "integer"
           }

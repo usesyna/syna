@@ -18330,14 +18330,17 @@ export interface components {
        * @description Who wrote the rule; its items file with their access.
        */
       author_name: string | null
-      /** Connection Name */
-      connection_name: string
+      /**
+       * Connection Name
+       * @description Null for a personal connection of someone else: its name is theirs.
+       */
+      connection_name: string | null
       /** Connector */
       connector: string
       rule: components['schemas']['RoutingRuleOut']
       /**
        * Waiting
-       * @description Items the rule already holds here until it is accepted.
+       * @description Items the rule already holds here until it is accepted, that you may see.
        */
       waiting: number
     }
