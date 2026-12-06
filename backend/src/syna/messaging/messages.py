@@ -774,13 +774,17 @@ async def list_my_threads(
     cursor: uuid.UUID | None,
     limit: int,
     places: dict[uuid.UUID, dict[str, Any]] | None = None,
+    lookahead: bool = True,
 ) -> ThreadSummaryPage:
     """The threads the caller follows, wrote or replied in (unless they stopped following
     it), with the latest activity first. Only conversations the caller can read now.
 
     ``places`` receives where the conversation of each thread was (workspace, project,
-    level, audience, privacy), read with its first message in one statement."""
+    level, audience, privacy), read with its first message in one statement. Without
+    ``lookahead``, no thread past the page is read: a full page always offers a cursor,
+    which may lead to an empty one."""
     me = principal.user_id
+    extra = 1 if lookahead else 0
     readable = (
         readable_conversations(principal, workspace_id=workspace_id)
         .with_only_columns(Conversation.id)
@@ -812,7 +816,7 @@ async def list_my_threads(
             ),
         )
         .order_by(Message.last_reply_at.desc(), Message.id.desc())
-        .limit(limit + 1)
+        .limit(limit + extra)
     )
     if cursor is not None:
         after = (
@@ -878,7 +882,7 @@ async def list_my_threads(
             )
             for root, following, *_ in page
         ],
-        next_cursor=page[-1][0].id if len(rows) > limit else None,
+        next_cursor=page[-1][0].id if page and len(rows) >= limit + extra else None,
     )
 
 

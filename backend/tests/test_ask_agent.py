@@ -1046,6 +1046,41 @@ async def test_my_threads_above_the_ceiling_are_left_out(
     assert "Northwind" not in json.dumps(agent.requests)
 
 
+async def test_more_threads_are_offered_without_reading_one_above_the_ceiling(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """A full page offers more whether or not a thread follows, so the model never learns
+    that one it may not be given does."""
+    given: list[str] = []
+
+    def keep(body: dict) -> Reply:
+        given.extend(tool_results(body))
+        return "[NOT_COVERED]"
+
+    async def listed() -> str:
+        given.clear()
+        agent.script = [("", [("list_my_threads", {"workspace_id": world.acme, "limit": 1})]), keep]
+        await ask_stream(world.admin.client, "What threads do I follow?", workspace_id=world.acme)
+        [result] = given
+        return result
+
+    deals = await create_channel(world.admin, world.general, "deals", level_rank=20)
+    hidden = await post(world.admin, deals, "Northwind acquisition planned")
+    open_channel = await create_channel(world.admin, world.general, "launch", level_rank=0)
+    shown = await post(world.admin, open_channel, "Who reviews the brief?")
+    await post(world.owner, open_channel, "I do.", thread_root_id=shown["id"])
+    await _ceiling(world)
+    alone = await listed()
+    assert "Who reviews the brief?" in alone
+    assert "More: call list_my_threads" in alone
+
+    await post(world.owner, deals, "Agreed.", thread_root_id=hidden["id"])
+    await post(world.owner, open_channel, "Tomorrow.", thread_root_id=shown["id"])
+    followed = await listed()
+    assert "Northwind" not in followed
+    assert "More: call list_my_threads" in followed
+
+
 async def test_my_pages_are_the_pages_the_asker_created_or_edited(
     world: World, agent: ScriptedAgent
 ) -> None:

@@ -39,6 +39,7 @@ from syna import permissions
 from syna.auth.models import User
 from syna.mcp.tools import (
     Arguments,
+    AssistantActor,
     Call,
     Id,
     LevelRank,
@@ -1328,6 +1329,8 @@ async def list_my_threads(call: Call, args: ListMyThreads) -> Outcome:
         cursor=args.cursor,
         limit=args.limit,
         places=places,
+        # As for list_my_pages: Ask reads only the page, a direct call one thread past it.
+        lookahead=not isinstance(call.actor, AssistantActor),
     )
     # The conversations of the threads are read as plain values, like those of the messages
     # a search finds: each must still be readable when the final check runs, and counts where
