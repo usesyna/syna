@@ -1067,22 +1067,34 @@ def newer_first[T](
     """``items`` with the newer fact of each open contradiction before the older one.
 
     The newer takes the older one's place and the older follows it; the others keep their
-    order.
+    order. Each fact is looked at once, with the newer facts it must follow.
     """
     ordered = list(items)
-    for _ in range(len(ordered) ** 2):
-        moved = False
-        for older_index, entry in enumerate(ordered):
-            newer_ids = {d.other_id for d in found.get(item_id(entry), ()) if d.other_is_newer}
-            later = [
-                index
-                for index in range(older_index + 1, len(ordered))
-                if item_id(ordered[index]) in newer_ids
-            ]
-            if later:
-                ordered.insert(older_index, ordered.pop(later[0]))
-                moved = True
-                break
-        if not moved:
-            break
-    return ordered
+    places = {item_id(entry): place for place, entry in enumerate(ordered)}
+    # The places of the newer facts of each entry that are in ``items`` too.
+    newer = [
+        sorted(
+            places[d.other_id]
+            for d in found.get(item_id(entry), ())
+            if d.other_is_newer and d.other_id in places
+        )
+        for entry in ordered
+    ]
+    result: list[T] = []
+    entered = [False] * len(ordered)
+    for start in range(len(ordered)):
+        if entered[start]:
+            continue
+        entered[start] = True
+        stack = [(start, iter(newer[start]))]
+        while stack:
+            place, pending = stack[-1]
+            for before in pending:
+                if not entered[before]:
+                    entered[before] = True
+                    stack.append((before, iter(newer[before])))
+                    break
+            else:
+                stack.pop()
+                result.append(ordered[place])
+    return result

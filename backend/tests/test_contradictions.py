@@ -843,6 +843,28 @@ def test_newer_first_follows_every_contradiction_not_only_those_told() -> None:
     assert service.newer_first([old, middle, new], lambda entry: entry, {}) == [old, middle, new]
 
 
+def test_newer_first_looks_at_each_fact_once() -> None:
+    ids = [uuid.UUID(int=number) for number in range(1, 401)]
+    # Fifty disjoint pairs: the newer fact comes last, so every pair must be turned.
+    found = {}
+    for older, newer in zip(ids[0:100:2], ids[1:100:2], strict=True):
+        found[older] = [service.Disagreement(newer, None, Relation.CONTRADICT, True)]
+        found[newer] = [service.Disagreement(older, None, Relation.CONTRADICT, False)]
+    looked = 0
+
+    def identify(entry: uuid.UUID) -> uuid.UUID:
+        nonlocal looked
+        looked += 1
+        return entry
+
+    ordered = service.newer_first(ids, identify, found)
+    assert ordered[:100] == [
+        fact for pair in zip(ids[1:100:2], ids[0:100:2], strict=True) for fact in pair
+    ]
+    assert ordered[100:] == ids[100:]
+    assert looked <= 3 * len(ids)
+
+
 async def test_search_does_not_name_a_fact_the_reader_cannot_read(
     world: World, fake: FakeChat
 ) -> None:
