@@ -246,6 +246,8 @@ function TemplateForm({
   const [name, setName] = useState(template?.name ?? project.name)
   const [description, setDescription] = useState(template?.description ?? '')
   const [content, setContent] = useState(false)
+  // The text and rows of a private project stay in it.
+  const closed = project.visibility === 'private'
   const [automations, setAutomations] = useState(false)
   const [showErrors, setShowErrors] = useState(false)
   const submit = useMutation({
@@ -263,7 +265,7 @@ function TemplateForm({
               body: {
                 name: name.trim(),
                 description: description.trim(),
-                include_content: content,
+                include_content: content && !closed,
                 include_automations: automations,
               },
             }),
@@ -311,7 +313,8 @@ function TemplateForm({
             </legend>
             <Checkbox
               className="items-start [&>button]:mt-0.5"
-              checked={content}
+              checked={content && !closed}
+              disabled={closed}
               onCheckedChange={(state) => setContent(state === true)}
               label={
                 <span className="grid gap-0.5 leading-snug">
@@ -319,7 +322,13 @@ function TemplateForm({
                     {t('templates.includeContent')}
                   </span>
                   <span className="text-xs text-fg-subtle">
-                    {t(content ? 'templates.contentOn' : 'templates.contentOff')}
+                    {t(
+                      closed
+                        ? 'templates.contentPrivate'
+                        : content
+                          ? 'templates.contentOn'
+                          : 'templates.contentOff',
+                    )}
                   </span>
                 </span>
               }

@@ -178,6 +178,7 @@
     "includeContent": "Includi i contenuti",
     "contentOff": "No: l’albero delle pagine con le pagine vuote, i database con proprietà e viste, nessuna riga e nessun file.",
     "contentOn": "Sì: anche il testo delle pagine, le righe e i loro file. Chi usa il modello riceve solo ciò che il suo livello di accesso gli permette di leggere.",
+    "contentPrivate": "Il progetto è privato: il testo e le righe restano al suo interno, quindi il modello conserva solo la struttura.",
     "includeAutomations": "Includi le automazioni",
     "automationsHelp": "Le regole che riguardano solo ciò che il modello conserva. I nuovi progetti le ricevono in pausa.",
     "saveSubmit": "Salva modello",

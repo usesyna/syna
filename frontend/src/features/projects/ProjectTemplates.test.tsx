@@ -53,7 +53,7 @@ const kit: components['schemas']['SavedProjectTemplateOut'] = {
   deleted_at: null,
 }
 
-function show(instanceAdmin = false) {
+function show(instanceAdmin = false, shown: Project = project) {
   const queries = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   })
@@ -62,7 +62,7 @@ function show(instanceAdmin = false) {
   render(
     <QueryClientProvider client={queries}>
       <Toaster>
-        <ProjectTemplatesSection project={project} />
+        <ProjectTemplatesSection project={shown} />
       </Toaster>
     </QueryClientProvider>,
   )
@@ -100,6 +100,15 @@ describe('the templates of a project', () => {
         },
       }),
     )
+  })
+
+  it('keeps a private project to its structure', async () => {
+    const user = userEvent.setup()
+    show(false, { ...project, visibility: 'private' } as Project)
+    await user.click(screen.getByRole('button', { name: 'Save as template' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Save as template' }))
+    expect(dialog.getByRole('checkbox', { name: /Include content/ })).toBeDisabled()
+    expect(dialog.getByText(/its text and rows stay in it/)).toBeVisible()
   })
 
   it('lists the saved templates and deletes one', async () => {

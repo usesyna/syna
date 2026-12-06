@@ -30,6 +30,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'automation_rule.block_changed': 'blockChanged',
   'content.source_audience': 'contentSourceAudience',
   'public_link.source_audience': 'contentSourceAudience',
+  'project_template.private_content': 'templatePrivateContent',
   'page.private_copy': 'pagePrivateCopy',
   'page.private_evidence': 'pagePrivateEvidence',
   'request.invalid': 'invalid',
@@ -127,6 +128,7 @@ type ErrorKey =
   | 'pagePrivateEvidence'
   | 'blockChanged'
   | 'contentSourceAudience'
+  | 'templatePrivateContent'
   | 'pagePrivateCopy'
   | 'pagePrivateMove'
   | 'pagePrivateDocOnly'

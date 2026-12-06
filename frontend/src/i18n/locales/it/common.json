@@ -271,6 +271,7 @@
     "pagePrivateMove": "Le pagine private restano nel loro progetto.",
     "blockChanged": "Il blocco è cambiato durante il distacco. Riprova.",
     "contentSourceAudience": "Non tutti i destinatari possono leggere tutte le fonti.",
+    "templatePrivateContent": "Il testo e le righe di un progetto privato restano al suo interno. Salva solo la struttura.",
     "pagePrivateCopy": "Le pagine private non possono essere duplicate.",
     "sidebarLayoutChanged": "La barra laterale è cambiata in un’altra scheda.",
     "favouritesOrderChanged": "I preferiti sono cambiati. Controlla l’ordine e riprova.",

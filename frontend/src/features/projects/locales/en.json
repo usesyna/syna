@@ -178,6 +178,7 @@
     "includeContent": "Include content",
     "contentOff": "Off: the page tree with empty pages, the databases with their properties and views, no rows and no files.",
     "contentOn": "On: also the text of the pages, the rows and their files. People who use the template receive only what their clearance lets them read.",
+    "contentPrivate": "The project is private: its text and rows stay in it, so the template keeps the structure only.",
     "includeAutomations": "Include automations",
     "automationsHelp": "Rules that refer only to what the template keeps. New projects get them paused.",
     "saveSubmit": "Save template",

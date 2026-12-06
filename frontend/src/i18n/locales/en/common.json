@@ -271,6 +271,7 @@
     "pagePrivateMove": "Private pages stay in their project.",
     "blockChanged": "The block changed while detaching. Try again.",
     "contentSourceAudience": "This audience cannot read every source.",
+    "templatePrivateContent": "The text and rows of a private project stay in it. Save its structure only.",
     "pagePrivateCopy": "Private pages cannot be duplicated.",
     "sidebarLayoutChanged": "The sidebar changed in another tab.",
     "favouritesOrderChanged": "The favourites changed. Check the order and try again.",
