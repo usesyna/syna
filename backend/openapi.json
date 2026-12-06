@@ -28712,7 +28712,7 @@
                 "type": "null"
               }
             ],
-            "description": "Start the project with the parts of a built-in template."
+            "description": "Start the project with the parts of a template."
           },
           "visibility": {
             "$ref": "#/components/schemas/ProjectVisibility",
@@ -29412,12 +29412,24 @@
             "title": "Automations",
             "type": "array"
           },
+          "depth": {
+            "default": 0,
+            "description": "How deep the database sits in the tree.",
+            "title": "Depth",
+            "type": "integer"
+          },
           "fields": {
             "items": {
               "$ref": "#/components/schemas/ProjectTemplateFieldOut"
             },
             "title": "Fields",
             "type": "array"
+          },
+          "rows": {
+            "default": 0,
+            "description": "Rows the database starts with.",
+            "title": "Rows",
+            "type": "integer"
           },
           "title": {
             "title": "Title",
@@ -29435,7 +29447,9 @@
           "title",
           "fields",
           "views",
-          "automations"
+          "automations",
+          "rows",
+          "depth"
         ],
         "title": "ProjectTemplateDatabaseOut",
         "type": "object"
@@ -29509,6 +29523,14 @@
       },
       "ProjectTemplateOut": {
         "properties": {
+          "automations": {
+            "description": "The rules of a saved template, created paused.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Automations",
+            "type": "array"
+          },
           "database": {
             "anyOf": [
               {
@@ -29519,18 +29541,45 @@
               }
             ]
           },
+          "databases": {
+            "description": "The databases of a saved template, in tree order.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectTemplateDatabaseOut"
+            },
+            "title": "Databases",
+            "type": "array"
+          },
           "description": {
             "title": "Description",
             "type": "string"
           },
+          "files": {
+            "default": 0,
+            "title": "Files",
+            "type": "integer"
+          },
           "id": {
-            "enum": [
-              "client",
-              "release",
-              "planning"
+            "anyOf": [
+              {
+                "enum": [
+                  "client",
+                  "release",
+                  "planning"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
             ],
-            "title": "Id",
-            "type": "string"
+            "description": "A built-in template, or the id of a template saved from a project.",
+            "title": "Id"
+          },
+          "include_content": {
+            "default": false,
+            "description": "A saved template that brings text, rows and files.",
+            "title": "Include Content",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -29542,20 +29591,41 @@
             },
             "title": "Pages",
             "type": "array"
+          },
+          "scope": {
+            "default": "built_in",
+            "enum": [
+              "built_in",
+              "workspace",
+              "instance"
+            ],
+            "title": "Scope",
+            "type": "string"
           }
         },
         "required": [
           "id",
+          "scope",
           "name",
           "description",
           "pages",
-          "database"
+          "database",
+          "databases",
+          "automations",
+          "include_content",
+          "files"
         ],
         "title": "ProjectTemplateOut",
         "type": "object"
       },
       "ProjectTemplatePageOut": {
         "properties": {
+          "depth": {
+            "default": 0,
+            "description": "How deep the page sits in the tree.",
+            "title": "Depth",
+            "type": "integer"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -29576,7 +29646,8 @@
         "required": [
           "id",
           "title",
-          "sections"
+          "sections",
+          "depth"
         ],
         "title": "ProjectTemplatePageOut",
         "type": "object"
@@ -31429,6 +31500,36 @@
           "references"
         ],
         "title": "ReferencesOut",
+        "type": "object"
+      },
+      "RefreshProjectTemplate": {
+        "properties": {
+          "include_automations": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null keeps the choice.",
+            "title": "Include Automations"
+          },
+          "include_content": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null keeps the choice.",
+            "title": "Include Content"
+          }
+        },
+        "title": "RefreshProjectTemplate",
         "type": "object"
       },
       "ReindexRequest": {
@@ -35743,6 +35844,36 @@
         "title": "SavePageTemplate",
         "type": "object"
       },
+      "SaveProjectTemplate": {
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "include_automations": {
+            "description": "Keep the project's rules; new projects get them paused.",
+            "title": "Include Automations",
+            "type": "boolean"
+          },
+          "include_content": {
+            "description": "Also keep the text of the pages, the rows and their files. Who uses the template receives only what their clearance reads.",
+            "title": "Include Content",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SaveProjectTemplate",
+        "type": "object"
+      },
       "SavedMessageOut": {
         "properties": {
           "message": {
@@ -35759,6 +35890,114 @@
           "saved_at"
         ],
         "title": "SavedMessageOut",
+        "type": "object"
+      },
+      "SavedProjectTemplateOut": {
+        "properties": {
+          "automations": {
+            "title": "Automations",
+            "type": "integer"
+          },
+          "databases": {
+            "title": "Databases",
+            "type": "integer"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "include_automations": {
+            "title": "Include Automations",
+            "type": "boolean"
+          },
+          "include_content": {
+            "title": "Include Content",
+            "type": "boolean"
+          },
+          "instance_wide": {
+            "title": "Instance Wide",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "source_project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Project Id"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "icon",
+          "include_content",
+          "include_automations",
+          "instance_wide",
+          "source_project_id",
+          "pages",
+          "databases",
+          "rows",
+          "files",
+          "automations",
+          "updated_at",
+          "deleted_at"
+        ],
+        "title": "SavedProjectTemplateOut",
         "type": "object"
       },
       "ScheduledCreate": {
@@ -41011,6 +41250,50 @@
         "title": "UnroutedItemOut",
         "type": "object"
       },
+      "UpdateProjectTemplate": {
+        "description": "Only the fields present change.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "instance_wide": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Offer the template to every workspace of the instance: only an instance admin turns it on.",
+            "title": "Instance Wide"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "UpdateProjectTemplate",
+        "type": "object"
+      },
       "UploadedToCell": {
         "description": "A file sent to an upload link, added to a row's Files cell.",
         "properties": {
@@ -41192,13 +41475,22 @@
       "UseProjectTemplate": {
         "properties": {
           "id": {
-            "enum": [
-              "client",
-              "release",
-              "planning"
+            "anyOf": [
+              {
+                "enum": [
+                  "client",
+                  "release",
+                  "planning"
+                ],
+                "type": "string"
+              },
+              {
+                "format": "uuid",
+                "type": "string"
+              }
             ],
-            "title": "Id",
-            "type": "string"
+            "description": "A built-in template, or the id of a template saved from a project.",
+            "title": "Id"
           },
           "language": {
             "enum": [
@@ -41209,7 +41501,7 @@
             "type": "string"
           },
           "skip": {
-            "description": "Parts to leave out: page ids after the first, `database` or `automations`. The first page is always created.",
+            "description": "Parts to leave out: page ids after the first, `database` or `automations`. The first page is always created. A saved template leaves out only `automations`.",
             "items": {
               "type": "string"
             },
@@ -81205,6 +81497,361 @@
         ]
       }
     },
+    "/api/v1/project-templates/{template_id}": {
+      "delete": {
+        "description": "Put a saved template aside: new projects no longer start from it until it is restored.",
+        "operationId": "delete_project_template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedProjectTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Delete Project Template",
+        "tags": [
+          "page templates"
+        ]
+      },
+      "patch": {
+        "description": "Rename a saved template, or offer it to every workspace (instance admins).",
+        "operationId": "update_project_template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProjectTemplate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedProjectTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Project Template",
+        "tags": [
+          "page templates"
+        ]
+      }
+    },
+    "/api/v1/project-templates/{template_id}/refresh": {
+      "post": {
+        "description": "Save the project the template came from again, as it is now.",
+        "operationId": "refresh_project_template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshProjectTemplate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedProjectTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Refresh Project Template",
+        "tags": [
+          "page templates"
+        ]
+      }
+    },
+    "/api/v1/project-templates/{template_id}/restore": {
+      "post": {
+        "operationId": "restore_project_template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedProjectTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Restore Project Template",
+        "tags": [
+          "page templates"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}": {
       "get": {
         "operationId": "get_project",
@@ -84939,6 +85586,192 @@
         "summary": "My Private Pages",
         "tags": [
           "pages"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/project-templates": {
+      "get": {
+        "description": "The templates saved from this project, deleted ones included (workspace admins).",
+        "operationId": "list_saved_project_templates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SavedProjectTemplateOut"
+                  },
+                  "title": "Response List Saved Project Templates",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Saved Project Templates",
+        "tags": [
+          "page templates"
+        ]
+      },
+      "post": {
+        "description": "Save the project as a template of its workspace (workspace admins).",
+        "operationId": "save_project_template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProjectTemplate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedProjectTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Save Project Template",
+        "tags": [
+          "page templates"
         ]
       }
     },
@@ -96449,7 +97282,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/project-templates": {
       "get": {
-        "description": "Built-in project templates: the pages and the database a new project can start with.",
+        "description": "The templates a new project can start from: the built-in ones, then, for the admins of\nthe workspace, those saved from projects, with what the caller would receive of them.",
         "operationId": "list_project_templates",
         "parameters": [
           {

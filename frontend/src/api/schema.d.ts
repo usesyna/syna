@@ -7546,6 +7546,67 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/project-templates/{template_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Delete Project Template
+     * @description Put a saved template aside: new projects no longer start from it until it is restored.
+     */
+    delete: operations['delete_project_template']
+    options?: never
+    head?: never
+    /**
+     * Update Project Template
+     * @description Rename a saved template, or offer it to every workspace (instance admins).
+     */
+    patch: operations['update_project_template']
+    trace?: never
+  }
+  '/api/v1/project-templates/{template_id}/refresh': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Refresh Project Template
+     * @description Save the project the template came from again, as it is now.
+     */
+    post: operations['refresh_project_template']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/project-templates/{template_id}/restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Restore Project Template */
+    post: operations['restore_project_template']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}': {
     parameters: {
       query?: never
@@ -8148,6 +8209,30 @@ export interface paths {
     get: operations['my_private_pages']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/project-templates': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Saved Project Templates
+     * @description The templates saved from this project, deleted ones included (workspace admins).
+     */
+    get: operations['list_saved_project_templates']
+    put?: never
+    /**
+     * Save Project Template
+     * @description Save the project as a template of its workspace (workspace admins).
+     */
+    post: operations['save_project_template']
     delete?: never
     options?: never
     head?: never
@@ -10267,7 +10352,8 @@ export interface paths {
     }
     /**
      * List Project Templates
-     * @description Built-in project templates: the pages and the database a new project can start with.
+     * @description The templates a new project can start from: the built-in ones, then, for the admins of
+     *     the workspace, those saved from projects, with what the caller would receive of them.
      */
     get: operations['list_project_templates']
     put?: never
@@ -22333,7 +22419,7 @@ export interface components {
        * @description Derived from the name when omitted.
        */
       slug?: string | null
-      /** @description Start the project with the parts of a built-in template. */
+      /** @description Start the project with the parts of a template. */
       template?: components['schemas']['UseProjectTemplate'] | null
       /**
        * Visibility
@@ -22608,8 +22694,20 @@ export interface components {
        * @description Created paused.
        */
       automations: string[]
+      /**
+       * Depth
+       * @description How deep the database sits in the tree.
+       * @default 0
+       */
+      depth: number
       /** Fields */
       fields: components['schemas']['ProjectTemplateFieldOut'][]
+      /**
+       * Rows
+       * @description Rows the database starts with.
+       * @default 0
+       */
+      rows: number
       /** Title */
       title: string
       /** Views */
@@ -22648,21 +22746,54 @@ export interface components {
     }
     /** ProjectTemplateOut */
     ProjectTemplateOut: {
+      /**
+       * Automations
+       * @description The rules of a saved template, created paused.
+       */
+      automations: string[]
       database: components['schemas']['ProjectTemplateDatabaseOut'] | null
+      /**
+       * Databases
+       * @description The databases of a saved template, in tree order.
+       */
+      databases: components['schemas']['ProjectTemplateDatabaseOut'][]
       /** Description */
       description: string
       /**
-       * Id
-       * @enum {string}
+       * Files
+       * @default 0
        */
-      id: 'client' | 'release' | 'planning'
+      files: number
+      /**
+       * Id
+       * @description A built-in template, or the id of a template saved from a project.
+       */
+      id: ('client' | 'release' | 'planning') | string
+      /**
+       * Include Content
+       * @description A saved template that brings text, rows and files.
+       * @default false
+       */
+      include_content: boolean
       /** Name */
       name: string
       /** Pages */
       pages: components['schemas']['ProjectTemplatePageOut'][]
+      /**
+       * Scope
+       * @default built_in
+       * @enum {string}
+       */
+      scope: 'built_in' | 'workspace' | 'instance'
     }
     /** ProjectTemplatePageOut */
     ProjectTemplatePageOut: {
+      /**
+       * Depth
+       * @description How deep the page sits in the tree.
+       * @default 0
+       */
+      depth: number
       /** Id */
       id: string
       /**
@@ -23476,6 +23607,19 @@ export interface components {
        * @description Each reference once, in the order of the messages and of the text.
        */
       references: components['schemas']['ReferenceOut'][]
+    }
+    /** RefreshProjectTemplate */
+    RefreshProjectTemplate: {
+      /**
+       * Include Automations
+       * @description Null keeps the choice.
+       */
+      include_automations?: boolean | null
+      /**
+       * Include Content
+       * @description Null keeps the choice.
+       */
+      include_content?: boolean | null
     }
     /** ReindexRequest */
     ReindexRequest: {
@@ -25407,6 +25551,23 @@ export interface components {
       /** Structure Only */
       structure_only?: boolean
     }
+    /** SaveProjectTemplate */
+    SaveProjectTemplate: {
+      /** Description */
+      description?: string
+      /**
+       * Include Automations
+       * @description Keep the project's rules; new projects get them paused.
+       */
+      include_automations?: boolean
+      /**
+       * Include Content
+       * @description Also keep the text of the pages, the rows and their files. Who uses the template receives only what their clearance reads.
+       */
+      include_content?: boolean
+      /** Name */
+      name: string
+    }
     /** SavedMessageOut */
     SavedMessageOut: {
       message: components['schemas']['MessageOut']
@@ -25415,6 +25576,45 @@ export interface components {
        * Format: date-time
        */
       saved_at: string
+    }
+    /** SavedProjectTemplateOut */
+    SavedProjectTemplateOut: {
+      /** Automations */
+      automations: number
+      /** Databases */
+      databases: number
+      /** Deleted At */
+      deleted_at: string | null
+      /** Description */
+      description: string
+      /** Files */
+      files: number
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Include Automations */
+      include_automations: boolean
+      /** Include Content */
+      include_content: boolean
+      /** Instance Wide */
+      instance_wide: boolean
+      /** Name */
+      name: string
+      /** Pages */
+      pages: number
+      /** Rows */
+      rows: number
+      /** Source Project Id */
+      source_project_id: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
     }
     /** ScheduledCreate */
     ScheduledCreate: {
@@ -27510,6 +27710,21 @@ export interface components {
       workspace_id: string
     }
     /**
+     * UpdateProjectTemplate
+     * @description Only the fields present change.
+     */
+    UpdateProjectTemplate: {
+      /** Description */
+      description?: string | null
+      /**
+       * Instance Wide
+       * @description Offer the template to every workspace of the instance: only an instance admin turns it on.
+       */
+      instance_wide?: boolean | null
+      /** Name */
+      name?: string | null
+    }
+    /**
      * UploadedToCell
      * @description A file sent to an upload link, added to a row's Files cell.
      */
@@ -27598,9 +27813,9 @@ export interface components {
     UseProjectTemplate: {
       /**
        * Id
-       * @enum {string}
+       * @description A built-in template, or the id of a template saved from a project.
        */
-      id: 'client' | 'release' | 'planning'
+      id: ('client' | 'release' | 'planning') | string
       /**
        * Language
        * @enum {string}
@@ -27608,7 +27823,7 @@ export interface components {
       language?: 'en' | 'it'
       /**
        * Skip
-       * @description Parts to leave out: page ids after the first, `database` or `automations`. The first page is always created.
+       * @description Parts to leave out: page ids after the first, `database` or `automations`. The first page is always created. A saved template leaves out only `automations`.
        */
       skip?: string[]
     }
@@ -53261,6 +53476,255 @@ export interface operations {
       }
     }
   }
+  delete_project_template: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        template_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SavedProjectTemplateOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_project_template: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        template_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpdateProjectTemplate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SavedProjectTemplateOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  refresh_project_template: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        template_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RefreshProjectTemplate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SavedProjectTemplateOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  restore_project_template: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        template_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SavedProjectTemplateOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   get_project: {
     parameters: {
       query?: never
@@ -55533,6 +55997,135 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_saved_project_templates: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SavedProjectTemplateOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  save_project_template: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SaveProjectTemplate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SavedProjectTemplateOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
