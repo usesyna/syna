@@ -108,7 +108,15 @@ export function SourcesPage() {
         {/* What sources of the whole instance, or of other workspaces, send here. */}
         {unrouted.data?.length ? (
           <div className={cn(gutter, 'mt-12')}>
-            <UnroutedSection items={unrouted.data} lead={t('unrouted.leadWorkspace')} />
+            <UnroutedSection
+              items={unrouted.data}
+              lead={t('unrouted.leadWorkspace')}
+              ruleHref={(item) =>
+                item.manageable
+                  ? `${sourcePaths.connection(workspace.slug, item.connection_id)}?tab=routing&from=${item.id}`
+                  : undefined
+              }
+            />
           </div>
         ) : null}
         {incoming.data?.length ? (

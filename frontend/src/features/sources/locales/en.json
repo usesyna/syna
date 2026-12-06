@@ -888,7 +888,8 @@
     "private": "Only the owner reads what it files",
     "privateHelp": "Turn it off to share what it files with everyone who can read the project at this level.",
     "examples": "Among what it would take",
-    "contains": "contains"
+    "contains": "contains",
+    "newFrom": "New rule, filled in for you"
   },
   "routed": {
     "title": "Where items went",
@@ -919,6 +920,7 @@
     "file": "File",
     "filed": "Filed in {{project}}",
     "failed": "Couldn't file the item",
+    "makeRule": "Make a rule from this",
     "count_one": "{{formatted}} to sort",
     "count_other": "{{formatted}} to sort"
   },
@@ -955,5 +957,13 @@
     "confirmNote": "What it imported stays where it is and nothing is imported again: this workspace becomes its fallback, and what no rule takes keeps going to its project. The change is recorded in the audit log.",
     "confirm": "Make it an instance source",
     "done": "It is now an instance source"
+  },
+  "suggestion": {
+    "label": "Suggested:",
+    "why_one": "like the other one from {{value}}",
+    "why_other": "like the other {{count}} from {{value}}",
+    "none": "No suggestion: nothing like it has been sorted yet.",
+    "noneField": "No suggestion: nothing from this {{field}} has been sorted yet.",
+    "put": "Put it there"
   }
 }

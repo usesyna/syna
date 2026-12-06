@@ -888,7 +888,8 @@
     "private": "Solo il proprietario legge quello che mette",
     "privateHelp": "Disattivala per condividere quello che mette con chi legge il progetto a questo livello.",
     "examples": "Tra quelli che prenderebbe",
-    "contains": "contiene"
+    "contains": "contiene",
+    "newFrom": "Nuova regola, già compilata"
   },
   "routed": {
     "title": "Dove sono finiti",
@@ -916,9 +917,10 @@
       "none": "nessuna regola lo prende"
     },
     "project": "Progetto in cui metterlo",
-    "file": "Metti lì",
+    "file": "Metti",
     "filed": "Messo in {{project}}",
     "failed": "Impossibile mettere l'elemento",
+    "makeRule": "Crea regola da questo",
     "count_one": "{{formatted}} da smistare",
     "count_other": "{{formatted}} da smistare"
   },
@@ -955,5 +957,13 @@
     "confirmNote": "Quello che ha importato resta dov'è e non viene importato di nuovo: questo spazio diventa il suo spazio di riserva, e quello che nessuna regola prende continua ad andare nel suo progetto. Il cambio resta nel registro delle attività.",
     "confirm": "Rendila una fonte del server",
     "done": "Ora è una fonte del server"
+  },
+  "suggestion": {
+    "label": "Suggerito:",
+    "why_one": "come l'altro di {{value}}",
+    "why_other": "come gli altri {{count}} di {{value}}",
+    "none": "Nessun suggerimento: non è ancora stato smistato niente di simile.",
+    "noneField": "Nessun suggerimento: da questo {{field}} non è ancora stato smistato niente.",
+    "put": "Metti lì"
   }
 }

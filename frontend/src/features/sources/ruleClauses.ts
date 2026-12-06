@@ -1,6 +1,6 @@
 import { isAdminRole } from '@/api/hooks'
 import type { Role } from '@/api/hooks'
-import type { RouteConditions } from './api'
+import type { RouteConditions, UnroutedItem } from './api'
 
 /** What a rule tests, as the composer offers it and the sentence says it. */
 export type ClauseKind = 'labels' | 'item_types' | 'authors' | 'field' | 'text'
@@ -171,5 +171,31 @@ export function placeOf(item: {
   return {
     filed: { workspaceId: item.filed_workspace_id, projectId: item.filed_project_id },
     now: item.filed_project_id !== item.project_id,
+  }
+}
+
+/** A new rule filled in beforehand: from an item that waits, or from a suggestion. */
+export interface RuleSeed {
+  key: string
+  conditions: Partial<RouteConditions>
+  workspaceId?: string
+  projectId?: string
+  levelRank?: number
+}
+
+/**
+ * A rule that takes items like this one: those sharing the first field of the source that
+ * groups it (its repository, its channel...), else those of its type; filed where its
+ * suggestion says, or in the workspace where it waits.
+ */
+export function seedOf(item: UnroutedItem): RuleSeed {
+  const [field, value] = Object.entries(item.fields)[0] ?? []
+  const { suggestion } = item
+  return {
+    key: `item:${item.id}`,
+    conditions: field && value ? { fields: { [field]: [value] } } : { item_types: [item.type] },
+    workspaceId: suggestion?.workspace_id ?? item.workspace_id,
+    projectId: suggestion?.project_id,
+    levelRank: suggestion?.level_rank,
   }
 }

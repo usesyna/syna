@@ -1,6 +1,6 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, ExternalLink, Pencil, Plus, Trash2, Users, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -49,7 +49,7 @@ import {
   ruleTargets,
   tally,
 } from './ruleClauses'
-import type { Clause, ClauseDraft, ClauseKind, Route } from './ruleClauses'
+import type { Clause, ClauseDraft, ClauseKind, Route, RuleSeed } from './ruleClauses'
 import { AudiencePanel, assignableLevels } from './target'
 
 function Heading({ id, title, lead }: { id: string; title: ReactNode; lead?: ReactNode }) {
@@ -108,14 +108,18 @@ export function Destination({
   )
 }
 
-function LevelOf({ workspaceId, rank }: { workspaceId: string; rank: number }) {
+export function LevelOf({ workspaceId, rank }: { workspaceId: string; rank: number }) {
   const { t: tCommon } = useTranslation()
   const known = useWorkspaces().some((item) => item.id === workspaceId)
   const level = useLevels(known ? workspaceId : undefined).data?.find((item) => item.rank === rank)
   return <b className="font-semibold">{level ? levelName(level, tCommon) : rank}</b>
 }
 
-export function RuleSentence({ rule }: { rule: RoutingRule }) {
+export function RuleSentence({
+  rule,
+}: {
+  rule: Pick<RoutingRule, 'conditions' | 'workspace_id' | 'project_id' | 'level_rank' | 'private'>
+}) {
   const { t } = useTranslation('sources')
   const clause = useClauseText()
   const clauses = clausesOf(rule.conditions)
@@ -153,7 +157,16 @@ function RuleState({ rule }: { rule: RoutingRule }) {
 
 // --- The rules of a connection ----------------------------------------------------
 
-export function RulesSection({ connection }: { connection: Connection }) {
+export function RulesSection({
+  connection,
+  seed,
+  onSeedUsed,
+}: {
+  connection: Connection
+  /** A new rule filled in beforehand, from an item that waits. */
+  seed?: RuleSeed
+  onSeedUsed?: () => void
+}) {
   const { t } = useTranslation('sources')
   const notify = useToast()
   const refresh = useRefresh()
@@ -273,7 +286,12 @@ export function RulesSection({ connection }: { connection: Connection }) {
         )}
         {rules.isSuccess ? <RerouteNote connection={connection} /> : null}
       </div>
-      <RuleComposer connection={connection} />
+      <RuleComposer
+        key={seed?.key ?? 'new'}
+        connection={connection}
+        seed={seed}
+        onAdded={onSeedUsed}
+      />
       <RoutedSection connection={connection} rules={list} />
     </section>
   )
@@ -357,12 +375,17 @@ function ClauseRow({
 function RuleComposer({
   connection,
   rule,
+  seed,
   onDone,
+  onAdded,
 }: {
   connection: Connection
   /** The rule to change; a new rule without it. */
   rule?: RoutingRule
+  /** What a new rule starts from. */
+  seed?: RuleSeed
   onDone?: () => void
+  onAdded?: () => void
 }) {
   const { t } = useTranslation('sources')
   const { t: tCommon } = useTranslation()
@@ -380,14 +403,21 @@ function RuleComposer({
   )
   // Every clause the rule tests, all of which must hold; none takes everything.
   const [drafts, setDrafts] = useState<ClauseDraft[]>(() =>
-    rule ? draftsOf(rule.conditions) : [EMPTY_CLAUSE],
+    rule ? draftsOf(rule.conditions) : seed ? draftsOf(seed.conditions) : [EMPTY_CLAUSE],
   )
+  const form = useRef<HTMLFormElement>(null)
+  // A rule filled in beforehand is what the person came for: bring it into view.
+  useEffect(() => {
+    if (seed) form.current?.scrollIntoView({ block: 'center' })
+  }, [seed])
   const change = (index: number, draft: Partial<ClauseDraft>) =>
     setDrafts((list) => list.map((item, at) => (at === index ? { ...item, ...draft } : item)))
   // What the rule files stays its owner's alone unless that is turned off here.
   const personal = connection.scope === 'personal'
   const [owned, setOwned] = useState(rule?.private ?? Boolean(connection.private))
-  const [chosen, setWorkspaceId] = useState<string | null>(rule?.workspace_id ?? null)
+  const [chosen, setWorkspaceId] = useState<string | null>(
+    rule?.workspace_id ?? seed?.workspaceId ?? null,
+  )
   const workspaceId =
     chosen ??
     (workspaces.some((item) => item.id === current.id) ? current.id : (workspaces[0]?.id ?? ''))
@@ -399,9 +429,11 @@ function RuleComposer({
     useLevels(workspaceId || undefined).data ?? [],
     workspace ?? current,
   )
-  const [projectId, setProjectId] = useState(rule?.project_id ?? '')
+  const [projectId, setProjectId] = useState(rule?.project_id ?? seed?.projectId ?? '')
   const project = projects.find((item) => item.id === projectId) ?? projects[0]
-  const [levelRank, setLevelRank] = useState<number | null>(rule?.level_rank ?? null)
+  const [levelRank, setLevelRank] = useState<number | null>(
+    rule?.level_rank ?? seed?.levelRank ?? null,
+  )
   const level = levelRank ?? project?.default_level_rank
   const conditions = conditionsFrom(drafts)
   const preview = useRoutingPreview(connection.id, conditions ?? {}, conditions !== null, rule?.id)
@@ -431,7 +463,10 @@ function RuleComposer({
             ? t('routing.addedPending')
             : t('routing.added'),
       })
-      if (!rule) setDrafts([EMPTY_CLAUSE])
+      if (!rule) {
+        setDrafts([EMPTY_CLAUSE])
+        onAdded?.()
+      }
       onDone?.()
     },
     onSettled: refresh,
@@ -442,8 +477,10 @@ function RuleComposer({
     if (project && conditions) save.mutate()
   }
   return (
-    <form onSubmit={submit} className="grid gap-4 rounded-md border border-border p-4">
-      <h3 className="text-md font-semibold">{rule ? t('routing.edit') : t('routing.new')}</h3>
+    <form ref={form} onSubmit={submit} className="grid gap-4 rounded-md border border-border p-4">
+      <h3 className="text-md font-semibold">
+        {rule ? t('routing.edit') : seed ? t('routing.newFrom') : t('routing.new')}
+      </h3>
       {save.isError ? <FormAlert>{errorMessage(save.error)}</FormAlert> : null}
       <div className="grid gap-3">
         {drafts.map((draft, index) => (
@@ -855,12 +892,15 @@ export function UnroutedSection({
   error,
   onRetry,
   lead,
+  ruleHref,
 }: {
   items: UnroutedItem[]
   isPending?: boolean
   error?: Error | null
   onRetry?: () => void
   lead: ReactNode
+  /** Where a rule is made from an item, for those who manage its source. */
+  ruleHref?: (item: UnroutedItem) => string | undefined
 }) {
   const { t } = useTranslation('sources')
   return (
@@ -875,7 +915,7 @@ export function UnroutedSection({
       ) : (
         <ul className="border-t border-border">
           {items.map((item) => (
-            <UnroutedRow key={item.id} item={item} />
+            <UnroutedRow key={item.id} item={item} ruleHref={ruleHref?.(item)} />
           ))}
         </ul>
       )}
@@ -883,53 +923,121 @@ export function UnroutedSection({
   )
 }
 
-function reasonOf(item: UnroutedItem): 'parent' | 'restricted' | 'rule' | 'none' {
+export function reasonOf(item: UnroutedItem): 'parent' | 'restricted' | 'rule' | 'none' {
   if (item.awaiting_parent) return 'parent'
   if (item.restricted) return 'restricted'
   return item.rule_id ? 'rule' : 'none'
 }
 
-function UnroutedRow({ item }: { item: UnroutedItem }) {
+/** The item, its source and why it waits, with a link to it in the source. */
+export function UnroutedTitle({ item }: { item: UnroutedItem }) {
+  const { t } = useTranslation('sources')
+  const title = item.title ?? t('restricted.untitled')
+  return (
+    <div className="grid min-w-0 gap-0.5">
+      {item.url ? (
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline"
+        >
+          <span className="truncate">{title}</span>
+          <ExternalLink aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
+        </a>
+      ) : (
+        <span className="truncate font-medium">{title}</span>
+      )}
+      <span className="text-xs text-fg-subtle">
+        {[item.connection_name, ...Object.values(item.fields).slice(0, 1)].join(' · ')} ·{' '}
+        {t(`unrouted.reason.${reasonOf(item)}`)}
+      </span>
+    </div>
+  )
+}
+
+/**
+ * Where the item might go and why: a project where the items sharing its repository (or
+ * channel...) already are. It only proposes; without a pattern it says so.
+ */
+export function SuggestionNote({ item }: { item: UnroutedItem }) {
+  const { t } = useTranslation('sources')
+  const { suggestion } = item
+  if (item.awaiting_parent || item.restricted) return null
+  if (!suggestion) {
+    const field = Object.keys(item.fields)[0]
+    return (
+      <p className="text-xs text-fg-subtle">
+        {field ? t('suggestion.noneField', { field }) : t('suggestion.none')}
+      </p>
+    )
+  }
+  return (
+    <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-sm">
+      <span className="text-fg-muted">{t('suggestion.label')}</span>
+      <Destination workspaceId={suggestion.workspace_id} projectId={suggestion.project_id} />
+      <span className="text-fg-muted">{t('routing.at')}</span>
+      <LevelOf workspaceId={suggestion.workspace_id} rank={suggestion.level_rank} />
+      <span className="text-xs text-fg-subtle">
+        {t('suggestion.why', {
+          count: suggestion.count,
+          field: suggestion.field,
+          value: suggestion.value,
+        })}
+      </span>
+    </p>
+  )
+}
+
+/** Put it where it is suggested, put it in a project of choice, or make a rule from it. */
+export function WaitingActions({
+  item,
+  ruleHref,
+  onFiled,
+}: {
+  item: UnroutedItem
+  ruleHref?: string
+  onFiled?: () => void
+}) {
   const { t } = useTranslation('sources')
   const notify = useToast()
   const refresh = useRefresh()
   const queryClient = useQueryClient()
-  const projects = useProjects(item.workspace_id).data ?? []
+  const projects = (useProjects(item.workspace_id).data ?? []).filter((entry) =>
+    isAdminRole(entry.role),
+  )
   const [projectId, setProjectId] = useState('')
   const project = projects.find((entry) => entry.id === projectId) ?? projects[0]
+  const { suggestion } = item
   const file = useMutation({
-    mutationFn: () => fileUnrouted(item.id, project!.id),
-    onSuccess: () => {
-      notify({ title: t('unrouted.filed', { project: project?.name ?? '' }) })
+    mutationFn: (to: { projectId: string; levelRank?: number }) =>
+      fileUnrouted(item.id, to.projectId, to.levelRank),
+    onSuccess: (_, to) => {
+      const name = projects.find((entry) => entry.id === to.projectId)?.name ?? ''
+      notify({ title: t('unrouted.filed', { project: name }) })
       void queryClient.invalidateQueries({ queryKey: sourceKeys.one(item.connection_id) })
+      onFiled?.()
     },
     onError: (error) =>
       notify({ tone: 'error', title: t('unrouted.failed'), description: errorMessage(error) }),
     onSettled: refresh,
   })
-  const title = item.title ?? t('restricted.untitled')
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-3">
-      <div className="grid min-w-0 flex-1 basis-60 gap-0.5">
-        {item.url ? (
-          <a
-            href={item.url}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline"
-          >
-            <span className="truncate">{title}</span>
-            <ExternalLink aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
-          </a>
-        ) : (
-          <span className="truncate font-medium">{title}</span>
-        )}
-        <span className="text-xs text-fg-subtle">
-          {item.connection_name} · {t(`unrouted.reason.${reasonOf(item)}`)}
-        </span>
-      </div>
+    <div className="flex flex-wrap items-center gap-2">
+      {suggestion ? (
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={file.isPending}
+          onClick={() =>
+            file.mutate({ projectId: suggestion.project_id, levelRank: suggestion.level_rank })
+          }
+        >
+          {t('suggestion.put')}
+        </Button>
+      ) : null}
       {projects.length ? (
-        <div className="flex items-center gap-2">
+        <span className="flex items-center gap-1">
           <Select
             aria-label={t('unrouted.project')}
             className="w-44"
@@ -942,11 +1050,30 @@ function UnroutedRow({ item }: { item: UnroutedItem }) {
               </option>
             ))}
           </Select>
-          <Button size="sm" disabled={!project || file.isPending} onClick={() => file.mutate()}>
+          <Button
+            size="sm"
+            disabled={!project || file.isPending}
+            onClick={() => project && file.mutate({ projectId: project.id })}
+          >
             {t('unrouted.file')}
           </Button>
-        </div>
+        </span>
       ) : null}
+      {ruleHref ? (
+        <Button asChild size="sm" variant="ghost">
+          <Link to={ruleHref}>{t('unrouted.makeRule')}</Link>
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+function UnroutedRow({ item, ruleHref }: { item: UnroutedItem; ruleHref?: string }) {
+  return (
+    <li className="grid gap-2 border-b border-border py-3">
+      <UnroutedTitle item={item} />
+      <SuggestionNote item={item} />
+      <WaitingActions item={item} ruleHref={ruleHref} />
     </li>
   )
 }

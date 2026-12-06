@@ -8,9 +8,11 @@ import {
   placeOf,
   routeOf,
   ruleTargets,
+  seedOf,
   splitValues,
   tally,
 } from './ruleClauses'
+import type { UnroutedItem } from './api'
 
 describe('the clauses of a routing rule', () => {
   it('come in the order the sentence says them, empty ones left out', () => {
@@ -169,5 +171,41 @@ describe('the routing log', () => {
       { route: { kind: 'removed' }, count: 1 },
     ])
     expect(tally([])).toEqual([])
+  })
+})
+
+describe('a rule made from what waits', () => {
+  const waiting = {
+    id: 'w1',
+    workspace_id: 'acme',
+    type: 'pull_request',
+    fields: { repository: 'acme/infra', channel: 'ops' },
+    suggestion: null,
+  } as unknown as UnroutedItem
+
+  it('takes items sharing its first grouping field, in the workspace where it waits', () => {
+    expect(seedOf(waiting)).toEqual({
+      key: 'item:w1',
+      conditions: { fields: { repository: ['acme/infra'] } },
+      workspaceId: 'acme',
+      projectId: undefined,
+      levelRank: undefined,
+    })
+  })
+
+  it('takes items of its type when nothing groups it, and files where it is suggested', () => {
+    const suggestion = {
+      workspace_id: 'acme',
+      project_id: 'infra',
+      level_rank: 20,
+      field: 'repository',
+      value: 'acme/infra',
+      count: 5,
+    }
+    expect(seedOf({ ...waiting, fields: {}, suggestion })).toMatchObject({
+      conditions: { item_types: ['pull_request'] },
+      projectId: 'infra',
+      levelRank: 20,
+    })
   })
 })

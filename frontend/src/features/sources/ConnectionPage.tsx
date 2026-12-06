@@ -31,6 +31,7 @@ import {
 import { abilities, healthKind } from './health'
 import { MakeInstanceSection } from './MakeInstance'
 import { RulesSection, UnroutedSection } from './Routing'
+import { seedOf } from './ruleClauses'
 import {
   ConnectorGlyph,
   HealthDot,
@@ -180,6 +181,9 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
     : []
   const asked = search.get('tab') as Tab | null
   const tab = asked && tabs.includes(asked) ? asked : tabs[0]
+  // "Make a rule from this": the new rule starts from an item that waits.
+  const from = search.get('from')
+  const fromItem = from ? unrouted.data?.find((item) => item.id === from) : undefined
   const waiting = unrouted.data?.length ?? 0
 
   return (
@@ -303,11 +307,19 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
             </TabsContent>
           ) : null}
           <TabsContent value="routing" className="pt-6">
-            <RulesSection connection={connection} />
+            <RulesSection
+              connection={connection}
+              seed={fromItem ? seedOf(fromItem) : undefined}
+              onSeedUsed={() => setSearch({ tab: 'routing' }, { replace: true })}
+            />
           </TabsContent>
           {tabs.includes('unrouted') ? (
             <TabsContent value="unrouted" className="pt-6">
-              <UnroutedSection items={unrouted.data ?? []} lead={t('unrouted.leadConnection')} />
+              <UnroutedSection
+                items={unrouted.data ?? []}
+                lead={t('unrouted.leadConnection')}
+                ruleHref={(item) => `?tab=routing&from=${item.id}`}
+              />
             </TabsContent>
           ) : null}
           {tabs.includes('review') ? (
