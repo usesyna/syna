@@ -98,6 +98,11 @@ class ProjectTemplateDatabaseOut(BaseModel):
     views: list[ProjectTemplateViewOut]
     automations: list[str] = Field(description="Created paused.")
     rows: int = Field(default=0, description="Rows the database starts with.")
+    estimate: bool = Field(
+        default=False,
+        description="Some rows, and the views that name them, come only where their sources "
+        "are read: `rows` is the most the database starts with.",
+    )
     depth: int = Field(default=0, description="How deep the database sits in the tree.")
     position: int = Field(
         default=0, description="Its place in the tree, among the pages and the databases."
@@ -212,10 +217,51 @@ def _headings(content: dict[str, Any] | None) -> list[str]:
     return headings
 
 
-def _saved_database(node: dict[str, Any], depth: int, position: int) -> ProjectTemplateDatabaseOut:
+def _saved_filter(
+    config: dict[str, Any], properties: dict[str, dict[str, Any]], titles: dict[str, str]
+) -> ProjectTemplateFilterOut | None:
+    """The first condition of a saved view's filter, as the plan names it: options by name and
+    rows or pages by title."""
+    node: Any = config.get("filter")
+    while isinstance(node, dict) and ("and" in node or "or" in node):
+        children = node.get("and", node.get("or")) or []
+        node = children[0] if children else None
+    if not isinstance(node, dict) or node.get("property") not in properties:
+        return None
+    prop = properties[node["property"]]
+    options = {
+        option.get("id"): option.get("name", "")
+        for option in (prop.get("config") or {}).get("options", [])
+        if isinstance(option, dict)
+    }
+    value = node.get("value")
+    named: list[str] = []
+    keyword = None
+    for item in value if isinstance(value, list) else [value]:
+        if isinstance(item, str) and item in options:
+            named.append(options[item])
+        elif isinstance(item, str) and item.lower() in titles:
+            # A part whose title waits for the project to be made is not named.
+            named.extend([titles[item.lower()]] if titles[item.lower()] else [])
+        elif isinstance(item, bool):
+            keyword = str(item).lower()
+        elif item is not None:
+            keyword = str(item)
+    return ProjectTemplateFilterOut(
+        field=prop.get("name", ""),
+        operator=str(node.get("operator", "")),
+        options=named,
+        value=keyword,
+    )
+
+
+def _saved_database(
+    node: dict[str, Any], depth: int, position: int, titles: dict[str, str]
+) -> ProjectTemplateDatabaseOut:
     spec = node["database"]
     properties = spec["properties"]
     names = {prop["id"]: prop.get("name", "") for prop in properties}
+    by_id = {prop["id"]: prop for prop in properties}
     return ProjectTemplateDatabaseOut(
         title=node["title"],
         fields=[
@@ -234,14 +280,21 @@ def _saved_database(node: dict[str, Any], depth: int, position: int) -> ProjectT
             ProjectTemplateViewOut(
                 name=view["name"],
                 layout=view["layout"],
-                group=names.get(view["config"].get("group_by", "")),
-                date=names.get(view["config"].get("date_property", "")),
-                filter=None,
+                group=names.get(view["config"].get("group_by") or ""),
+                date=names.get(view["config"].get("date_property") or ""),
+                filter=_saved_filter(view["config"], by_id, titles),
             )
             for view in spec["views"]
+        ]
+        # A database whose views are all left out starts with a plain table.
+        or [
+            ProjectTemplateViewOut(
+                name="Table", layout=DatabaseViewLayout.TABLE, group=None, date=None, filter=None
+            )
         ],
         automations=[],
         rows=len(spec["rows"]),
+        estimate=any(row.get("restricted") for row in spec["rows"]),
         depth=depth,
         position=position,
     )
@@ -258,13 +311,18 @@ def saved_plan(
 ) -> ProjectTemplateOut:
     """What a project made from a saved template starts with, as the reader receives it."""
     depths: dict[str, int] = {}
+    titles = {
+        part["id"].lower(): part["title"]
+        for node in snapshot.get("pages", [])
+        for part in [node, *node.get("database", {}).get("rows", [])]
+    }
     pages: list[ProjectTemplatePageOut] = []
     databases: list[ProjectTemplateDatabaseOut] = []
     for position, node in enumerate(snapshot.get("pages", [])):
         depth = depths[node["parent"]] + 1 if node["parent"] in depths else 0
         depths[node["id"]] = depth
         if "database" in node:
-            databases.append(_saved_database(node, depth, position))
+            databases.append(_saved_database(node, depth, position, titles))
             # The pages under a row sit under its database.
             depths.update((row["id"], depth + 1) for row in node["database"]["rows"])
             # The pages under a row sit under its database.

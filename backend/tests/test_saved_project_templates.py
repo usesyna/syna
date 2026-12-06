@@ -494,6 +494,7 @@ async def test_text_built_from_other_content_goes_only_where_its_sources_are_rea
     # Whether such text comes is known only when the project is made: the preview leaves it out.
     offered = (await gallery(world.owner, world.acme))[template["id"]]
     assert [page["sections"] for page in offered["pages"] if page["title"] == ""] == [[], []]
+    assert [item["estimate"] for item in offered["databases"]] == [False, False]
 
     pages = await tree(db, await start(world.owner, world.acme, template["id"]))
     # The vault's readers are not the new project's: the digest arrives empty and untitled.
@@ -557,6 +558,14 @@ async def test_views_that_filter_on_rows_point_at_the_copies(
     offered = (await gallery(world.admin, world.acme))[template["id"]]
     deals = next(item for item in offered["databases"] if item["title"] == "Deals")
     assert "Secret only" not in [view["name"] for view in deals["views"]]
+    # The plan names the condition of a view as it is made.
+    rossi_only = next(view for view in deals["views"] if view["name"] == "Rossi only")
+    assert rossi_only["filter"] == {
+        "field": "Client",
+        "operator": "contains",
+        "options": ["Rossi"],
+        "value": None,
+    }
     # A block that showed it is not left to show the database's first view instead.
     assert "databaseView" not in await content(world.admin, pages["Pipeline"])
 
@@ -571,6 +580,9 @@ async def test_views_that_filter_on_rows_point_at_the_copies(
         removed = await world.owner.client.delete(f"/database-views/{view_id}")
         assert removed.status_code == 204, removed.text
     template = await save(world.owner, project, "Secret views", include_content=True)
+    offered = (await gallery(world.admin, world.acme))[template["id"]]
+    deals = next(item for item in offered["databases"] if item["title"] == "Deals")
+    assert [(view["name"], view["layout"]) for view in deals["views"]] == [("Table", "table")]
     pages = await tree(db, await start(world.admin, world.acme, template["id"]))
     names = await db.scalars(
         select(DatabaseView.name).where(DatabaseView.database_id == pages["Deals"].id)
@@ -999,3 +1011,27 @@ async def test_views_naming_what_the_copy_lacks_are_left_out(
     assert made["By vault"].config["group_by"] is None
     assert made["By vault"].config["property_widths"] == {}
     assert "By vault" in shown
+
+
+async def test_the_plan_counts_rows_built_from_other_content_as_an_estimate(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    vault = (await api.create_project(world.owner, world.acme, "Vault", visibility="private"))["id"]
+    memo = await db.get_one(Page, uuid.UUID((await create(world.owner, vault, "Memo"))["id"]))
+    rossi = await db.scalar(
+        select(Page.id).where(
+            Page.parent_id == uuid.UUID(parts["clients"]["id"]), Page.title == "Rossi"
+        )
+    )
+    await dependencies.inherit(db, memo, rossi)
+    await db.commit()
+    template = await save(world.owner, project, "Studio full", include_content=True)
+
+    offered = (await gallery(world.owner, world.acme))[template["id"]]
+    clients = next(item for item in offered["databases"] if item["title"] == "Clients")
+    assert (clients["rows"], clients["estimate"]) == (2, True)
+    pages = await tree(db, await start(world.owner, world.acme, template["id"]))
+    # The vault's readers are not the new project's: the row stays behind.
+    assert "Rossi" not in pages
+    assert "Secret deal" in pages
