@@ -1049,8 +1049,8 @@ def newer_first[T](
 ) -> list[T]:
     """``items`` with the newer fact of each open contradiction before the older one.
 
-    Both stay where they are among the others: the newer takes the older one's place
-    and the older follows it. Nothing else moves, so a page keeps its cursor.
+    The newer takes the older one's place and the older follows it; the others keep their
+    order.
     """
     ordered = list(items)
     for _ in range(len(ordered) ** 2):

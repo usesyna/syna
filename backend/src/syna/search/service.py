@@ -1017,14 +1017,24 @@ async def search(
     terms = _highlighted(query, match)
     icons = await _content_icons(session, principal, page)
     hits = [
-        dataclasses.replace(
-            _hit(row, ranked[row.position].score, terms, project_names, workspace_names, icons),
-            disagreements=tuple(found.get(row.item_id, ())[:MAX_DISAGREEMENTS]),
-        )
+        _hit(row, ranked[row.position].score, terms, project_names, workspace_names, icons)
         for row in page
     ]
-    # A tie broken by verification can still put an older fact first.
-    hits = newer_first(hits, lambda hit: hit.item_id, found)
+    if contradictions:
+        # What is told of a hit is read again after the last check of the hits themselves.
+        found = await disagreements(
+            session,
+            principal,
+            [hit.item_id for hit in hits if hit.kind is MemoryKind.FACT],
+            max_level_rank=filters.max_level_rank,
+        )
+        # A tie broken by verification can still put an older fact first.
+        hits = [
+            dataclasses.replace(
+                hit, disagreements=tuple(found.get(hit.item_id, ())[:MAX_DISAGREEMENTS])
+            )
+            for hit in newer_first(hits, lambda hit: hit.item_id, found)
+        ]
     return SearchResults(hits, mode, notice, next_cursor, facets)
 
 
@@ -1032,7 +1042,7 @@ def _newer_first(
     ranked: list[_Scored], found: dict[uuid.UUID, list[Disagreement]]
 ) -> list[_Scored]:
     """``ranked`` with the newer fact of each open contradiction in the place of the older
-    one, which follows it: the scores keep their places, so the rest does not move."""
+    one, which follows it. The scores keep their places, so the others keep their order."""
     if not found:
         return ranked
     scores = [entry.score for entry in ranked]
