@@ -407,6 +407,17 @@
     "24h": "24 hour"
   },
   "rollup": {
+    "count_empty": "Count empty",
+    "count_not_empty": "Count non-empty",
+    "percent_empty": "Percent empty",
+    "percent_not_empty": "Percent non-empty",
+    "median": "Median",
+    "range": "Range",
+    "date_range": "Date range",
+    "count_checked": "Count checked",
+    "count_unchecked": "Count unchecked",
+    "percent_unchecked": "Percent unchecked",
+    "show_unique": "Show distinct values",
     "count": "Count all",
     "count_values": "Count values",
     "count_unique": "Count unique values",
@@ -420,6 +431,8 @@
     "show_original": "Show the values"
   },
   "property": {
+    "rollupFilter": "Only count related rows that match",
+    "aggregate": "Aggregate…",
     "add": "Add a property",
     "name": "Property name",
     "namePlaceholder": "Name it, then pick a type",

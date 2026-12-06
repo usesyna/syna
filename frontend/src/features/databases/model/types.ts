@@ -58,16 +58,50 @@ export const ROLLUP_FUNCTIONS = [
   'count',
   'count_values',
   'count_unique',
+  'count_empty',
+  'count_not_empty',
+  'percent_empty',
+  'percent_not_empty',
   'sum',
   'average',
+  'median',
+  'range',
   'min',
   'max',
   'earliest',
   'latest',
+  'date_range',
+  'count_checked',
+  'count_unchecked',
   'percent_checked',
+  'percent_unchecked',
   'show_original',
+  'show_unique',
 ] as const
 export type RollupFunction = (typeof ROLLUP_FUNCTIONS)[number]
+
+const dateTargets: PropertyType[] = ['date', 'created_time', 'last_edited_time']
+const rollupTargets: Partial<Record<RollupFunction, PropertyType[]>> = {
+  sum: ['number'],
+  average: ['number'],
+  median: ['number'],
+  range: ['number'],
+  min: ['number', ...dateTargets],
+  max: ['number', ...dateTargets],
+  earliest: dateTargets,
+  latest: dateTargets,
+  date_range: dateTargets,
+  count_checked: ['checkbox'],
+  count_unchecked: ['checkbox'],
+  percent_checked: ['checkbox'],
+  percent_unchecked: ['checkbox'],
+}
+
+export function rollupFunctionsFor(type: PropertyType | undefined): readonly RollupFunction[] {
+  if (!type) return []
+  if (type === 'formula' || type === 'rollup') return ROLLUP_FUNCTIONS
+  return ROLLUP_FUNCTIONS.filter((fn) => !rollupTargets[fn] || rollupTargets[fn].includes(type))
+}
 
 /** A date cell: a day (`YYYY-MM-DD`) or an instant in UTC, with an optional end of the same kind. */
 export interface DateValue {

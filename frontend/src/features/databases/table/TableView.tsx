@@ -91,7 +91,7 @@ import type { GroupKey, Property, PropertyType, QueryGroup, Row, WrapLimit } fro
 import { defaultColumnWidth } from '../model/layout'
 import { cellValue, sameCellValue, writeValueOf } from '../model/values'
 import { orderGroups } from '../model/viewState'
-import { AddProperty } from '../properties/AddProperty'
+import { AddProperty, uniquePropertyName } from '../properties/AddProperty'
 import type { PropertySetup } from '../properties/AddProperty'
 import { ConvertDialog } from '../properties/ConvertDialog'
 import { PropertyDialog } from '../properties/PropertyDialog'
@@ -1522,6 +1522,20 @@ export function TableView({
                         <PropertyMenu
                           prop={column.prop}
                           onEdit={() => setEditing(column.prop)}
+                          onAggregate={() =>
+                            setSetup({
+                              type: 'rollup',
+                              name: uniquePropertyName(t('types.rollup'), database.properties),
+                              relationId: column.prop.id,
+                              beforeId:
+                                database.properties[
+                                  database.properties.findIndex(
+                                    (prop) => prop.id === column.prop.id,
+                                  ) + 1
+                                ]?.id ?? null,
+                              viewBeforeId: order[order.indexOf(column.prop.id) + 1] ?? null,
+                            })
+                          }
                           onConvert={(type) => setConverting({ prop: column.prop, type })}
                           onInsert={(side) => insert(column.prop, side)}
                         />

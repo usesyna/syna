@@ -24,16 +24,25 @@ import { Input, Select } from '@/components/ui/Input'
 import { cn } from '@/lib/cn'
 import { useDatabase, useWorkspaceDatabases } from '../api'
 import { OPTION_SWATCH, OptionPill } from '../components/look'
-import { useDatabaseContext } from '../context'
+import { DatabaseContext, useDatabaseContext } from '../context'
+import { groupChildren, isGroup, needsValue } from '../model/filters'
 import {
   NUMBER_FORMATS,
   OPTION_COLORS,
-  ROLLUP_FUNCTIONS,
+  rollupFunctionsFor,
   STATUS_GROUPS,
   optionsOf,
 } from '../model/types'
-import type { OptionColor, Property, PropertyType, SelectOption, StatusGroup } from '../model/types'
+import type {
+  FilterNode,
+  OptionColor,
+  Property,
+  PropertyType,
+  SelectOption,
+  StatusGroup,
+} from '../model/types'
 import { formatNumber } from '../model/values'
+import { FilterBuilder } from '../view/FilterBuilder'
 import { FormulaEditor } from './FormulaEditor'
 
 /** Types with settings beyond their name. */
@@ -59,9 +68,16 @@ export const NEEDS_SETUP: ReadonlySet<PropertyType> = new Set<PropertyType>([
 
 interface PropertyDialogProps {
   /** The property to edit, or the type and name of one to create. */
-  target: Property | { type: PropertyType; name: string; beforeId?: string | null }
+  target:
+    Property | { type: PropertyType; name: string; beforeId?: string | null; relationId?: string }
   onClose: () => void
   onCreated?: (prop: Property) => void
+}
+
+function hasFilterValues(node: FilterNode | null): boolean {
+  if (!node) return true
+  if (isGroup(node)) return groupChildren(node).every(hasFilterValues)
+  return !needsValue(node.operator) || node.value != null
 }
 
 /** The settings of a property: number format, options, date format, relation, rollup, formula. */
@@ -72,7 +88,9 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
   const type = target.type
   const [name, setName] = useState(target.name)
   const [draftConfig, setConfig] = useState<Record<string, unknown>>(() =>
-    existing ? { ...existing.config } : defaultConfig(type),
+    existing
+      ? { ...existing.config }
+      : defaultConfig(type, 'relationId' in target ? target.relationId : undefined),
   )
   const [relatedName, setRelatedName] = useState(database.title || t('untitled'))
   const [formulaValid, setFormulaValid] = useState(type !== 'formula')
@@ -85,7 +103,9 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
     (type !== 'formula' || formulaValid) &&
     (type !== 'relation' || Boolean(config.database_id)) &&
     (type !== 'rollup' ||
-      (Boolean(config.relation_property_id) && Boolean(config.target_property_id)))
+      (Boolean(config.relation_property_id) &&
+        Boolean(config.target_property_id) &&
+        hasFilterValues((config.filter ?? null) as FilterNode | null)))
 
   async function save() {
     if (!ready) return
@@ -97,9 +117,9 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
       const body: { name?: string; config?: Record<string, unknown> } = {}
       if (name.trim() !== existing.name) body.name = name.trim()
       if (JSON.stringify(config) !== JSON.stringify(existing.config)) body.config = config
-      if (body.name || body.config) await actions.updateProperty(existing, body)
+      const saved = !(body.name || body.config) || (await actions.updateProperty(existing, body))
       setSaving(false)
-      onClose()
+      if (saved) onClose()
       return
     }
     const created = await actions.addProperty({
@@ -120,7 +140,12 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
 
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-130 flex-col">
+      <DialogContent
+        className={cn(
+          'flex max-h-[calc(100dvh-2rem)] w-130 flex-col',
+          type === 'rollup' && 'w-200',
+        )}
+      >
         <DialogHeader title={existing ? t('property.editTitle') : t('property.newTitle')} />
         <form
           className="contents"
@@ -207,7 +232,7 @@ export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogPro
   )
 }
 
-function defaultConfig(type: PropertyType): Record<string, unknown> {
+function defaultConfig(type: PropertyType, relationId?: string): Record<string, unknown> {
   switch (type) {
     case 'number':
       return { format: 'number', precision: null }
@@ -219,7 +244,12 @@ function defaultConfig(type: PropertyType): Record<string, unknown> {
     case 'relation':
       return { database_id: null, two_way: false }
     case 'rollup':
-      return { relation_property_id: null, target_property_id: null, function: 'count' }
+      return {
+        relation_property_id: relationId ?? null,
+        target_property_id: null,
+        function: 'count',
+        filter: null,
+      }
     case 'formula':
       return { expression: '' }
     default:
@@ -516,11 +546,17 @@ function RelationSettings({
 
 function RollupSettings({ config, set }: SettingsProps) {
   const { t } = useTranslation('databases')
-  const { database } = useDatabaseContext()
+  const context = useDatabaseContext()
+  const { database } = context
   const relations = database.properties.filter((prop) => prop.type === 'relation')
   const relation = relations.find((prop) => prop.id === config.relation_property_id)
   const targetId = (relation?.config as { database_id?: string } | undefined)?.database_id
-  const target = useDatabase(targetId)
+  const target = useDatabase(targetId).data
+  const filter = (config.filter ?? null) as FilterNode | null
+  const functionsFor = (id: unknown) =>
+    rollupFunctionsFor(target?.properties.find((prop) => prop.id === id)?.type)
+  const functions = functionsFor(config.target_property_id)
+  const selectedFunction = functions.find((fn) => fn === config.function)
   return (
     <>
       {relations.length === 0 ? (
@@ -530,7 +566,12 @@ function RollupSettings({ config, set }: SettingsProps) {
         <Select
           value={String(config.relation_property_id ?? '')}
           onChange={(event) =>
-            set({ relation_property_id: event.target.value || null, target_property_id: null })
+            set({
+              relation_property_id: event.target.value || null,
+              target_property_id: null,
+              filter: null,
+              function: 'count',
+            })
           }
         >
           <option value="">{t('property.choose')}</option>
@@ -544,12 +585,18 @@ function RollupSettings({ config, set }: SettingsProps) {
       <div className="grid gap-4 sm:grid-cols-2">
         <FormField label={t('property.rollupTarget')}>
           <Select
-            disabled={!target.data}
+            disabled={!target}
             value={String(config.target_property_id ?? '')}
-            onChange={(event) => set({ target_property_id: event.target.value || null })}
+            onChange={(event) => {
+              const id = event.target.value || null
+              set({
+                target_property_id: id,
+                function: functionsFor(id).find((fn) => fn === config.function) ?? 'count',
+              })
+            }}
           >
             <option value="">{t('property.choose')}</option>
-            {(target.data?.properties ?? []).map((prop) => (
+            {(target?.properties ?? []).map((prop) => (
               <option key={prop.id} value={prop.id}>
                 {prop.name}
               </option>
@@ -558,10 +605,13 @@ function RollupSettings({ config, set }: SettingsProps) {
         </FormField>
         <FormField label={t('property.rollupFunction')}>
           <Select
-            value={String(config.function ?? 'count')}
+            disabled={!functions.length}
+            required
+            value={selectedFunction ?? ''}
             onChange={(event) => set({ function: event.target.value })}
           >
-            {ROLLUP_FUNCTIONS.map((fn) => (
+            {!selectedFunction ? <option value="">{t('property.choose')}</option> : null}
+            {functions.map((fn) => (
               <option key={fn} value={fn}>
                 {t(`rollup.${fn}`)}
               </option>
@@ -569,6 +619,16 @@ function RollupSettings({ config, set }: SettingsProps) {
           </Select>
         </FormField>
       </div>
+      {target && config.target_property_id ? (
+        <details open={filter ? true : undefined} className="space-y-2">
+          <summary className="cursor-pointer text-sm font-medium">
+            {t('property.rollupFilter')}
+          </summary>
+          <DatabaseContext.Provider value={{ ...context, database: target }}>
+            <FilterBuilder filter={filter} onChange={(next) => set({ filter: next })} />
+          </DatabaseContext.Provider>
+        </details>
+      ) : null}
     </>
   )
 }

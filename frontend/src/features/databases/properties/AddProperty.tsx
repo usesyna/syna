@@ -27,6 +27,7 @@ export interface PropertySetup {
   name: string
   beforeId: string | null
   viewBeforeId: string | null
+  relationId?: string
 }
 
 interface AddPropertyProps {
@@ -37,6 +38,15 @@ interface AddPropertyProps {
   onDone: (prop: Property | null) => void
   /** Relations, rollups and formulas continue in the settings dialog. */
   onSetup: (setup: PropertySetup) => void
+}
+
+export function uniquePropertyName(base: string, properties: Property[]): string {
+  const taken = new Set(properties.map((prop) => prop.name.toLocaleLowerCase()))
+  if (!taken.has(base.toLocaleLowerCase())) return base
+  for (let index = 2; ; index += 1) {
+    const candidate = `${base} ${index}`
+    if (!taken.has(candidate.toLocaleLowerCase())) return candidate
+  }
 }
 
 /** Name a property and pick its type; types that need settings continue in a dialog. */
@@ -51,19 +61,23 @@ export function AddProperty({
   const placeInView = usePlaceInView()
   const [name, setName] = useState('')
 
-  function uniqueName(base: string): string {
-    const taken = new Set(database.properties.map((prop) => prop.name.toLocaleLowerCase()))
-    if (!taken.has(base.toLocaleLowerCase())) return base
-    for (let index = 2; ; index += 1) {
-      const candidate = `${base} ${index}`
-      if (!taken.has(candidate.toLocaleLowerCase())) return candidate
-    }
-  }
+  const relations = database.properties.filter((prop) => prop.type === 'relation')
+  const [choosingRelation, setChoosingRelation] = useState(false)
 
-  async function choose(type: PropertyType) {
-    const chosen = uniqueName(name.trim() || t(`types.${type}`))
+  async function choose(type: PropertyType, relationId?: string) {
+    if (type === 'rollup' && relations.length > 1 && !relationId) {
+      setChoosingRelation(true)
+      return
+    }
+    const chosen = uniquePropertyName(name.trim() || t(`types.${type}`), database.properties)
     if (NEEDS_SETUP.has(type)) {
-      onSetup({ type, name: chosen, beforeId, viewBeforeId })
+      onSetup({
+        type,
+        name: chosen,
+        beforeId,
+        viewBeforeId,
+        relationId: type === 'rollup' ? (relationId ?? relations[0]?.id) : undefined,
+      })
       return
     }
     const prop = await actions.addProperty({
@@ -89,30 +103,45 @@ export function AddProperty({
           className="h-(--control-sm) w-full rounded-sm border border-border-control bg-surface px-2 text-sm caret-accent outline-none focus-visible:border-focus"
         />
       </div>
-      <p className="px-3 pt-2 pb-1 text-xs font-semibold text-fg-subtle">{t('property.type')}</p>
+      <p className="px-3 pt-2 pb-1 text-xs font-semibold text-fg-subtle">
+        {t(choosingRelation ? 'property.rollupRelation' : 'property.type')}
+      </p>
       <Command.List className="max-h-72 overflow-y-auto px-1 pb-1">
-        {PICKABLE_TYPES.filter(
-          (type) => type !== 'sub_pages' || !database.properties.some((prop) => prop.type === type),
-        ).map((type) => (
-          <Command.Item
-            key={type}
-            value={type}
-            aria-label={t(`types.${type}`)}
-            keywords={[t(`types.${type}`)]}
-            onSelect={() => void choose(type)}
-            className="flex min-h-(--row-height) cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm font-medium select-none data-[selected=true]:bg-glass-accent [&>svg]:shrink-0 [&>svg]:text-fg-subtle"
-          >
-            <TypeIcon type={type} />
-            <span>
-              {t(`types.${type}`)}
-              {type === 'sub_pages' || type === 'page' ? (
-                <span className="block text-xs font-normal text-fg-subtle">
-                  {t(type === 'page' ? 'pageType.description' : 'subpages.description')}
+        {choosingRelation
+          ? relations.map((relation) => (
+              <Command.Item
+                key={relation.id}
+                value={relation.id}
+                onSelect={() => void choose('rollup', relation.id)}
+                className="flex min-h-(--row-height) cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm font-medium data-[selected=true]:bg-glass-accent"
+              >
+                <TypeIcon type="relation" />
+                {relation.name}
+              </Command.Item>
+            ))
+          : PICKABLE_TYPES.filter(
+              (type) =>
+                type !== 'sub_pages' || !database.properties.some((prop) => prop.type === type),
+            ).map((type) => (
+              <Command.Item
+                key={type}
+                value={type}
+                aria-label={t(`types.${type}`)}
+                keywords={[t(`types.${type}`)]}
+                onSelect={() => void choose(type)}
+                className="flex min-h-(--row-height) cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm font-medium select-none data-[selected=true]:bg-glass-accent [&>svg]:shrink-0 [&>svg]:text-fg-subtle"
+              >
+                <TypeIcon type={type} />
+                <span>
+                  {t(`types.${type}`)}
+                  {type === 'sub_pages' || type === 'page' ? (
+                    <span className="block text-xs font-normal text-fg-subtle">
+                      {t(type === 'page' ? 'pageType.description' : 'subpages.description')}
+                    </span>
+                  ) : null}
                 </span>
-              ) : null}
-            </span>
-          </Command.Item>
-        ))}
+              </Command.Item>
+            ))}
       </Command.List>
     </Command>
   )

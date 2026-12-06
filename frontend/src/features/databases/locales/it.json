@@ -407,6 +407,17 @@
     "24h": "24 ore"
   },
   "rollup": {
+    "count_empty": "Conta i valori vuoti",
+    "count_not_empty": "Conta i valori non vuoti",
+    "percent_empty": "Percentuale di valori vuoti",
+    "percent_not_empty": "Percentuale di valori non vuoti",
+    "median": "Mediana",
+    "range": "Differenza tra massimo e minimo",
+    "date_range": "Intervallo di date",
+    "count_checked": "Conta le caselle spuntate",
+    "count_unchecked": "Conta le caselle non spuntate",
+    "percent_unchecked": "Percentuale di caselle non spuntate",
+    "show_unique": "Mostra i valori distinti",
     "count": "Conta tutto",
     "count_values": "Conta i valori",
     "count_unique": "Conta i valori distinti",
@@ -420,6 +431,8 @@
     "show_original": "Mostra i valori"
   },
   "property": {
+    "rollupFilter": "Conta solo le righe collegate che soddisfano i criteri",
+    "aggregate": "Aggrega…",
     "add": "Aggiungi una proprietà",
     "name": "Nome della proprietà",
     "namePlaceholder": "Dalle un nome, poi scegli il tipo",

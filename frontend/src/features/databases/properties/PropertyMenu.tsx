@@ -50,6 +50,7 @@ export const CONVERTIBLE: PropertyType[] = [
 interface PropertyMenuProps {
   prop: Property
   onEdit: () => void
+  onAggregate: () => void
   onConvert: (type: PropertyType) => void
   onInsert: (side: 'left' | 'right') => void
   align?: 'start' | 'end'
@@ -59,6 +60,7 @@ interface PropertyMenuProps {
 export function PropertyMenu({
   prop,
   onEdit,
+  onAggregate,
   onConvert,
   onInsert,
   align = 'start',
@@ -131,6 +133,11 @@ export function PropertyMenu({
       {canEdit && CONFIGURABLE.has(prop.type) ? (
         <DropdownMenuItem icon={<Settings2 aria-hidden />} onSelect={onEdit}>
           {t('property.edit')}
+        </DropdownMenuItem>
+      ) : null}
+      {canEdit && prop.type === 'relation' ? (
+        <DropdownMenuItem icon={<TypeIcon type="rollup" />} onSelect={onAggregate}>
+          {t('property.aggregate')}
         </DropdownMenuItem>
       ) : null}
       {canEdit && !isTitle && CONVERTIBLE.includes(prop.type) ? (
