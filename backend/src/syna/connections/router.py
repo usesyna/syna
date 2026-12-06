@@ -771,16 +771,7 @@ async def inbox_routing(principal: SessionPrincipalDep, session: SessionDep) -> 
     waiting, pending = await rules.awaiting_decision(session, principal)
     return InboxRoutingOut(
         items=await UnroutedItemOut.many(session, principal, waiting),
-        rules=[
-            InboxRoutingRuleOut(
-                rule=RoutingRuleOut.of(found.rule),
-                connection_name=found.connection_name,
-                connector=found.connection.connector_key,
-                author_name=found.author_name,
-                waiting=found.waiting,
-            )
-            for found in pending
-        ],
+        rules=[InboxRoutingRuleOut.of(found) for found in pending],
     )
 
 

@@ -916,6 +916,32 @@ class InboxRoutingRuleOut(BaseModel):
     waiting: int = Field(
         description="Items the rule already holds here until it is accepted, that you may see."
     )
+    hidden: bool = Field(
+        default=False,
+        description=(
+            "Its project or level is beyond your access: what it tests is left out, and its "
+            "project too when you cannot open it. You may refuse it, not accept it."
+        ),
+    )
+
+    @classmethod
+    def of(cls, found: rules.PendingRule) -> Self:
+        rule = RoutingRuleOut.of(found.rule)
+        if not found.readable:
+            rule = rule.model_copy(
+                update={
+                    "conditions": RouteConditions(),
+                    "project_id": rule.project_id if found.project_known else None,
+                }
+            )
+        return cls(
+            rule=rule,
+            connection_name=found.connection_name,
+            connector=found.connection.connector_key,
+            author_name=found.author_name,
+            waiting=found.waiting,
+            hidden=not found.readable,
+        )
 
 
 class InboxRoutingOut(BaseModel):

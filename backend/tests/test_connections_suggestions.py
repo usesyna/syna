@@ -8,7 +8,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.connections import rules, service
-from syna.connections.models import RouteState, UnroutedItem
+from syna.connections.models import RouteState, RoutingRule, UnroutedItem
 
 from .conftest import Api, World
 from .connection_fakes import TOKEN, Scenario, install, item
@@ -434,3 +434,33 @@ async def test_a_rule_is_accepted_or_refused_only_as_it_was_seen(
     response = await world.owner.client.delete(url, params=seen)
     assert response.status_code == 409
     assert (await world.editor.client.get(f"/connections/{connection_id}/routing-rules")).json()
+
+
+async def test_a_rule_beyond_the_clearance_of_an_admin_reaches_them_to_refuse_unread(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    connection_id, rule = await _pending_personal_rule(
+        db, world, monkeypatch, conditions={"fields": {"repository": ["acme/secret-plans"]}}
+    )
+    [card] = (await world.admin.client.get("/me/inbox/routing")).json()["rules"]
+    assert (card["hidden"], card["rule"]["conditions"]["fields"]) == (
+        False,
+        {"repository": ["acme/secret-plans"]},
+    )
+    # Above the admin's clearance (20).
+    await db.execute(
+        update(RoutingRule).where(RoutingRule.id == uuid.UUID(rule["id"])).values(level_rank=30)
+    )
+    await db.commit()
+
+    [card] = (await world.admin.client.get("/me/inbox/routing")).json()["rules"]
+
+    assert card["hidden"] is True
+    assert card["rule"]["conditions"]["fields"] == {}
+    assert card["rule"]["project_id"] == world.general
+    [card] = (await world.owner.client.get("/me/inbox/routing")).json()["rules"]
+    assert card["hidden"] is False
+    url = f"/connections/{connection_id}/routing-rules/{rule['id']}"
+    assert (await world.admin.client.post(f"{url}/accept")).status_code == 403
+    response = await world.admin.client.delete(url, params={"pending": True})
+    assert response.status_code == 204, response.text

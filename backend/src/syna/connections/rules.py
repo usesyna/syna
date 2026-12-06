@@ -888,6 +888,11 @@ class PendingRule:
     # What the rule holds in its workspace until it is accepted, among what the caller
     # may see of it.
     waiting: int
+    # The caller may read what it tests and where it files, as accepting it needs: they
+    # can open its project and are cleared for its level. Otherwise they may only refuse it.
+    readable: bool
+    # The caller can open the project it files into.
+    project_known: bool
 
 
 async def awaiting_decision(
@@ -938,16 +943,24 @@ async def awaiting_decision(
         ):
             assert one.item.rule_id is not None
             held[one.item.rule_id] = held.get(one.item.rule_id, 0) + 1
-    pending = [
-        PendingRule(
-            rule,
-            connection,
-            source_name(connection, principal),
-            author,
-            held.get(rule.id, 0),
+    projects = {
+        access.project_id: access
+        for access in await permissions.list_project_access(session, principal)
+    }
+    pending = []
+    for rule, connection, author in found:
+        project = projects.get(rule.project_id) if rule.project_id else None
+        pending.append(
+            PendingRule(
+                rule,
+                connection,
+                source_name(connection, principal),
+                author,
+                held.get(rule.id, 0),
+                readable=project is not None and project.clearance_rank >= rule.level_rank,
+                project_known=project is not None,
+            )
         )
-        for rule, connection, author in found
-    ]
     return waiting, pending
 
 
