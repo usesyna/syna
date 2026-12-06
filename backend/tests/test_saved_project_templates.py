@@ -1,0 +1,342 @@
+"""Saving a project as a template and starting projects from it."""
+
+import json
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.automations.models import AutomationRule
+from syna.databases.models import Database, DatabaseRow, DatabaseView
+from syna.pages.models import Page
+
+from .automation_support import create_rule
+from .conftest import Actor, Api, World
+from .database_support import add_property, create_database, create_row, update_row
+from .test_database_view_block import view_block
+from .test_pages import create
+from .test_sharing import attachment_url, image, link_to, paragraph, person, store, t
+
+
+async def save(actor: Actor, project_id: str, name: str, expect: int = 201, **fields) -> dict:
+    response = await actor.client.post(
+        f"/projects/{project_id}/project-templates", json={"name": name, **fields}
+    )
+    assert response.status_code == expect, response.text
+    return response.json()
+
+
+async def gallery(actor: Actor, workspace_id: str) -> dict[str, dict]:
+    response = await actor.client.get(f"/workspaces/{workspace_id}/project-templates")
+    assert response.status_code == 200, response.text
+    return {item["id"]: item for item in response.json()}
+
+
+async def start(actor: Actor, workspace_id: str, template_id: str, **extra) -> str:
+    response = await actor.client.post(
+        f"/workspaces/{workspace_id}/projects",
+        json={
+            "name": f"From {uuid.uuid4().hex[:6]}",
+            "default_level_rank": 0,
+            "template": {"id": template_id, **extra},
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+async def tree(db: AsyncSession, project_id: str) -> dict[str, Page]:
+    found = await db.scalars(
+        select(Page).where(Page.project_id == uuid.UUID(project_id)).order_by(Page.position)
+    )
+    return {page.title: page for page in found}
+
+
+async def content(actor: Actor, page: Page) -> str:
+    response = await actor.client.get(f"/pages/{page.id}/content")
+    assert response.status_code == 200, response.text
+    return json.dumps(response.json())
+
+
+async def source_project(api: Api, world: World) -> tuple[str, dict]:
+    project = (await api.create_project(world.owner, world.acme, "Studio", visibility="private"))[
+        "id"
+    ]
+    brief = await create(world.owner, project, "Brief", level_rank=0)
+    notes = await create(world.owner, project, "Notes", parent_id=brief["id"])
+    board = await create(world.owner, project, "Board minutes", level_rank=30)
+    clients = await create_database(world.owner, project, "Clients", level_rank=0)
+    stage = await add_property(
+        world.owner, clients, "Stage", "select", options=[{"name": "Lead"}, {"name": "Won"}]
+    )
+    deals = await create_database(world.owner, project, "Deals", level_rank=0)
+    client = await add_property(world.owner, deals, "Client", "relation", database_id=clients["id"])
+    owner = await add_property(world.owner, deals, "Owner", "person")
+    response = await world.owner.client.post(
+        f"/databases/{clients['id']}/views",
+        json={"name": "By stage", "layout": "board", "config": {"group_by": stage["id"]}},
+    )
+    assert response.status_code == 201, response.text
+    rossi = await create_row(world.owner, clients, "Rossi", level_rank=0)
+    hidden = await create_row(world.owner, clients, "Secret deal", level_rank=30)
+    deal = await create_row(world.owner, deals, "Spring order", level_rank=0)
+    await update_row(
+        world.owner,
+        deal,
+        {client["id"]: [rossi["id"], hidden["id"]], owner["id"]: [str(world.owner.id)]},
+    )
+    upload = await world.owner.client.post(
+        f"/projects/{project}/attachments",
+        files={"file": ("plan.png", b"picture", "image/png")},
+        data={"level_rank": "0"},
+    )
+    assert upload.status_code == 201, upload.text
+    elsewhere = await create(world.owner, world.general, "General handbook", level_rank=0)
+    await store(
+        brief["id"],
+        paragraph(t("See "), link_to(notes["id"]), t(" and "), link_to(elsewhere["id"])),
+        paragraph(t("Ask "), person(world.editor)),
+        image(attachment_url(upload.json()["id"])),
+        view_block(clients["id"]),
+    )
+    return project, {
+        "brief": brief,
+        "notes": notes,
+        "board": board,
+        "clients": clients,
+        "deals": deals,
+        "client": client,
+        "owner": owner,
+        "stage": stage,
+    }
+
+
+async def test_structure_only_keeps_the_tree_databases_and_views_without_content(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, _ = await source_project(api, world)
+    template = await save(world.owner, project, "Studio kit", description="For studios")
+    assert (template["pages"], template["databases"], template["rows"], template["files"]) == (
+        3,
+        2,
+        0,
+        0,
+    )
+
+    offered = (await gallery(world.admin, world.acme))[template["id"]]
+    assert offered["scope"] == "workspace"
+    # The admin is cleared up to 20: the minutes at 30 are not part of what they receive.
+    assert [(page["title"], page["depth"]) for page in offered["pages"]] == [
+        ("Brief", 0),
+        ("Notes", 1),
+    ]
+    assert [(item["title"], item["rows"]) for item in offered["databases"]] == [
+        ("Clients", 0),
+        ("Deals", 0),
+    ]
+    assert [view["name"] for view in offered["databases"][0]["views"]][-1] == "By stage"
+    assert offered["databases"][0]["views"][-1]["group"] == "Stage"
+    # Only the people who create projects see saved templates.
+    assert template["id"] not in await gallery(world.editor, world.acme)
+
+    created = await start(world.admin, world.acme, template["id"])
+    pages = await tree(db, created)
+    assert set(pages) == {"Brief", "Notes", "Clients", "Deals"}
+    assert pages["Notes"].parent_id == pages["Brief"].id
+    assert '"text": "See' not in await content(world.admin, pages["Brief"])
+    clients = await db.get(Database, pages["Clients"].id)
+    assert clients is not None
+    assert [prop["name"] for prop in clients.properties][-1] == "Stage"
+    deals = await db.get(Database, pages["Deals"].id)
+    assert deals is not None
+    relation = next(prop for prop in deals.properties if prop["name"] == "Client")
+    assert relation["config"]["database_id"] == str(pages["Clients"].id)
+    views = await db.scalars(
+        select(DatabaseView.name).where(DatabaseView.database_id == pages["Clients"].id)
+    )
+    assert "By stage" in views.all()
+    rows = await db.scalars(select(Page.id).where(Page.parent_id == pages["Clients"].id))
+    assert rows.all() == []
+
+
+async def test_content_follows_the_reader_level_and_points_at_the_copies(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    template = await save(world.owner, project, "Studio full", include_content=True)
+    assert (template["rows"], template["files"]) == (3, 1)
+
+    offered = (await gallery(world.admin, world.acme))[template["id"]]
+    assert offered["include_content"] is True
+    assert [(item["title"], item["rows"]) for item in offered["databases"]] == [
+        ("Clients", 1),
+        ("Deals", 1),
+    ]
+
+    created = await start(world.admin, world.acme, template["id"])
+    pages = await tree(db, created)
+    assert "Board minutes" not in pages
+    assert "Secret deal" not in pages
+    assert pages["Brief"].level_rank == 0
+    brief = await content(world.admin, pages["Brief"])
+    # The mention of a page of the template points at its copy; one outside it is cut down to
+    # its title only when it lives in the same project, and people are left out.
+    assert str(pages["Notes"].id) in brief
+    assert str(parts["notes"]["id"]) not in brief
+    assert "General handbook" not in brief
+    assert str(world.editor.id) not in brief
+    assert str(pages["Clients"].id) in brief
+    # The picture is a copy in the new project that its readers can open.
+    copied = next(
+        piece.split("/")[0]
+        for piece in brief.split("/api/v1/attachments/")[1:]
+        if piece.split("/")[0] != ""
+    )
+    opened = await world.admin.client.get(f"/attachments/{copied}/content")
+    assert opened.status_code == 200, opened.text
+    assert opened.content == b"picture"
+    deal = await db.get(DatabaseRow, pages["Spring order"].id)
+    assert deal is not None
+    assert deal.values[parts["client"]["id"]] == [str(pages["Rossi"].id)]
+    assert parts["owner"]["id"] not in deal.values
+
+    # The owner, cleared for everything, receives the confidential parts too, at their level.
+    full = await tree(db, await start(world.owner, world.acme, template["id"]))
+    assert full["Board minutes"].level_rank == 30
+    assert full["Secret deal"].level_rank == 30
+
+
+async def test_automations_are_kept_paused_and_can_be_left_out(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    await create_rule(
+        world.owner,
+        world.acme,
+        project_id=project,
+        name="Welcome new clients",
+        trigger={"type": "row_created"},
+        action={
+            "type": "database_action",
+            "database_id": parts["clients"]["id"],
+            "operation": "steps",
+            "steps": [
+                {
+                    "type": "set_properties",
+                    "values": [
+                        {"property": parts["stage"]["id"], "source": "value", "value": None}
+                    ],
+                }
+            ],
+            "filter": None,
+        },
+    )
+    template = await save(world.owner, project, "With rules", include_automations=True)
+    assert template["automations"] == 1
+    offered = (await gallery(world.admin, world.acme))[template["id"]]
+    assert offered["automations"] == ["Welcome new clients"]
+
+    created = await start(world.admin, world.acme, template["id"])
+    pages = await tree(db, created)
+    rules = list(
+        await db.scalars(
+            select(AutomationRule).where(AutomationRule.project_id == uuid.UUID(created))
+        )
+    )
+    assert [rule.name for rule in rules] == ["Welcome new clients"]
+    assert not rules[0].enabled
+    assert str(pages["Clients"].id) in json.dumps(rules[0].action)
+    assert parts["clients"]["id"] not in json.dumps(rules[0].action)
+
+    bare = await start(world.admin, world.acme, template["id"], skip=["automations"])
+    left = await db.scalars(
+        select(AutomationRule.id).where(AutomationRule.project_id == uuid.UUID(bare))
+    )
+    assert left.all() == []
+    response = await world.admin.client.post(
+        f"/workspaces/{world.acme}/projects",
+        json={
+            "name": "Nope",
+            "default_level_rank": 0,
+            "template": {"id": template["id"], "skip": ["Brief"]},
+        },
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "project_template.part"
+
+
+async def test_rename_refresh_delete_and_restore(world: World, api: Api) -> None:
+    project, _ = await source_project(api, world)
+    template = await save(world.owner, project, "Kit")
+    url = f"/project-templates/{template['id']}"
+
+    # Saving and managing are for the admins of the workspace.
+    await save(world.editor, world.general, "Mine", expect=403)
+    assert (await world.editor.client.patch(url, json={"name": "X"})).status_code == 404
+
+    renamed = await world.admin.client.patch(url, json={"name": "Studio kit"})
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["name"] == "Studio kit"
+
+    await create(world.owner, project, "Checklist", level_rank=0)
+    refreshed = await world.admin.client.post(f"{url}/refresh", json={"include_content": True})
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["include_content"] is True
+    titles = [
+        page["title"] for page in (await gallery(world.admin, world.acme))[template["id"]]["pages"]
+    ]
+    assert "Checklist" in titles
+
+    deleted = await world.admin.client.delete(url)
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["deleted_at"] is not None
+    assert template["id"] not in await gallery(world.admin, world.acme)
+    listed = await world.admin.client.get(f"/projects/{project}/project-templates")
+    assert [item["deleted_at"] is not None for item in listed.json()] == [True]
+    gone = await world.admin.client.post(
+        f"/workspaces/{world.acme}/projects",
+        json={"name": "Late", "default_level_rank": 0, "template": {"id": template["id"]}},
+    )
+    assert gone.status_code == 404, gone.text
+
+    restored = await world.admin.client.post(f"{url}/restore")
+    assert restored.status_code == 200, restored.text
+    assert template["id"] in await gallery(world.admin, world.acme)
+
+
+async def test_only_an_instance_admin_offers_a_template_to_every_workspace(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, _ = await source_project(api, world)
+    template = await save(world.owner, project, "Kit", include_content=True)
+    url = f"/project-templates/{template['id']}"
+    assert template["id"] not in await gallery(world.owner, world.other)
+
+    refused = await world.admin.client.patch(url, json={"instance_wide": True})
+    assert refused.status_code == 403, refused.text
+    promoted = await world.owner.client.patch(url, json={"instance_wide": True})
+    assert promoted.status_code == 200, promoted.text
+    assert promoted.json()["instance_wide"] is True
+
+    # In another workspace only the parts at the lowest level of Acme travel.
+    offered = (await gallery(world.owner, world.other))[template["id"]]
+    assert offered["scope"] == "instance"
+    assert [page["title"] for page in offered["pages"]] == ["Brief", "Notes"]
+    assert [item["rows"] for item in offered["databases"]] == [1, 1]
+    response = await world.owner.client.post(
+        f"/workspaces/{world.other}/projects",
+        json={"name": "Copied", "default_level_rank": 10, "template": {"id": template["id"]}},
+    )
+    assert response.status_code == 201, response.text
+    pages = await tree(db, response.json()["id"])
+    assert "Board minutes" not in pages
+    assert "Secret deal" not in pages
+    assert {page.level_rank for page in pages.values()} == {10}
+    # The text of a private project stays in its workspace.
+    assert "See" not in await content(world.owner, pages["Brief"])
+    # A member of the other workspace who does not create projects does not see it.
+    assert template["id"] not in await gallery(world.outsider, world.other)
+
+    narrowed = await world.admin.client.patch(url, json={"instance_wide": False})
+    assert narrowed.status_code == 200, narrowed.text
+    assert template["id"] not in await gallery(world.owner, world.other)

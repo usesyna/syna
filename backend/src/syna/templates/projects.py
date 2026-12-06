@@ -1,11 +1,13 @@
-"""Fill a new project with the parts of a built-in project template."""
+"""Fill a new project with the parts of a built-in or saved project template."""
+
+import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases import presets
 from syna.errors import ApiError
 from syna.permissions import Principal, ProjectAccess
-from syna.templates import service
+from syna.templates import saved, service
 from syna.templates.project_catalog import (
     AUTOMATIONS,
     DATABASE,
@@ -18,8 +20,11 @@ from syna.workspaces.schemas import UseProjectTemplate
 async def apply_project_template(
     session: AsyncSession, principal: Principal, access: ProjectAccess, args: UseProjectTemplate
 ) -> None:
-    template = PROJECT_TEMPLATES[args.id]
     skip = set(args.skip)
+    if isinstance(args.id, uuid.UUID):
+        await saved.apply_saved_template(session, principal, access, args.id, skip=skip)
+        return
+    template = PROJECT_TEMPLATES[args.id]
     if unknown := skip - optional_parts(template):
         raise ApiError(
             422,

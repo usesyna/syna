@@ -1,0 +1,1170 @@
+"""Projects saved as templates: what a template keeps, who receives what, and how a project
+is made from one.
+
+Saving
+------
+A workspace admin, the person who can create projects, saves a project they read as a
+template of the workspace. The snapshot keeps the tree of document pages and databases (with
+their properties and views) as the saver reads it. Private pages, whiteboards, HTML pages and
+what hangs under a row are left out. With ``include_content`` it also keeps the text of the
+pages, the rows and the files they show; with ``include_automations`` the rules of the project
+that refer to nothing but what the template keeps (never webhooks or connection actions).
+
+References are settled when the template is saved. What points at a part of the template is
+kept and points at its copy in each new project: mentions, relations, page values, embedded
+views. Everything else is cut: a mention of another page of the project becomes its title when
+that page is no more confidential than the text around it, and citations, people, files the
+saver cannot read, embedded whiteboards and synced blocks are dropped.
+
+Using
+-----
+Every part of the snapshot keeps its level. Who uses the template receives the parts at or
+below their own clearance in the workspace of the template, at their own level or the new
+project's, whichever is higher. An instance admin may make a template available to every
+workspace: there only the parts at the lowest level of the template's workspace travel, and
+they take the new project's level. Text from a private project, or built from other content,
+keeps the restrictions of its original page: it is copied only in the template's workspace and
+only while that page exists. Rules are created paused.
+"""
+
+import copy
+import io
+import re
+import uuid
+from collections.abc import Callable, Iterable
+from datetime import datetime
+from typing import Annotated, Any
+
+from fastapi import status
+from pydantic import BaseModel, Field, StringConstraints, ValidationError
+from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, permissions
+from syna.automations import envelope
+from syna.automations.models import AutomationRule
+from syna.automations.schemas import RuleDefinition
+from syna.databases import rows as database_rows
+from syna.databases.access import get_database
+from syna.databases.models import Database, DatabaseRow, DatabaseView
+from syna.databases.properties import AUTOMATIC, COMPUTED, PropertyType
+from syna.errors import ApiError
+from syna.pages import dependencies, document
+from syna.pages import service as pages
+from syna.pages.models import ContentDependency, Page, PageKind
+from syna.pages.realtime import rooms
+from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
+from syna.storage import service as storage
+from syna.storage.backend import BlobNotFound, get_storage
+from syna.storage.models import Attachment, AttachmentPurpose
+from syna.templates.models import SavedProjectTemplate
+from syna.workspaces.models import ConfidentialityLevel, Project, ProjectVisibility, Role
+
+type Json = dict[str, Any]
+
+# A template never holds more pages and rows than this, nor more files.
+MAX_PARTS = 1000
+MAX_FILES = 200
+# Actions that reach outside Syna stay with the project they were set up for.
+_OUTGOING = frozenset({"webhook", "connection_action"})
+_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+_DETACHED_BLOCKS = frozenset(
+    {document.WHITEBOARD_BLOCK, document.HTML_PAGE_BLOCK, document.SYNCED_BLOCK}
+)
+_REFERENCES = frozenset({PropertyType.RELATION, PropertyType.PAGE, PropertyType.FILES})
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class SaveProjectTemplate(BaseModel):
+    name: Name
+    description: str = Field(default="", max_length=500)
+    include_content: bool = Field(
+        default=False,
+        description="Also keep the text of the pages, the rows and their files. Who uses the "
+        "template receives only what their clearance reads.",
+    )
+    include_automations: bool = Field(
+        default=False, description="Keep the project's rules; new projects get them paused."
+    )
+
+
+class UpdateProjectTemplate(BaseModel):
+    """Only the fields present change."""
+
+    name: Name | None = None
+    description: str | None = Field(default=None, max_length=500)
+    instance_wide: bool | None = Field(
+        default=None,
+        description="Offer the template to every workspace of the instance: only an instance "
+        "admin turns it on.",
+    )
+
+
+class RefreshProjectTemplate(BaseModel):
+    include_content: bool | None = Field(default=None, description="Null keeps the choice.")
+    include_automations: bool | None = Field(default=None, description="Null keeps the choice.")
+
+
+class SavedProjectTemplateOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    description: str
+    icon: str | None
+    include_content: bool
+    include_automations: bool
+    instance_wide: bool
+    source_project_id: uuid.UUID | None
+    pages: int
+    databases: int
+    rows: int
+    files: int
+    automations: int
+    updated_at: datetime
+    deleted_at: datetime | None
+
+
+def _not_found() -> ApiError:
+    return ApiError(404, "project_template.not_found", "Project template not found")
+
+
+def _too_large(what: str, limit: int) -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "project_template.too_large",
+        f"This project has more {what} than a template keeps ({limit})",
+        params={"limit": limit},
+    )
+
+
+class _Bytes:
+    """A file already read, offered as an upload."""
+
+    def __init__(self, data: bytes) -> None:
+        self._data = io.BytesIO(data)
+
+    async def read(self, size: int = -1) -> bytes:
+        return self._data.read(size)
+
+
+async def _read_blob(key: str) -> bytes | None:
+    try:
+        return b"".join([chunk async for chunk in await get_storage().open(key)])
+    except BlobNotFound:
+        return None
+
+
+# --- Content ------------------------------------------------------------------
+
+
+def _paragraph() -> Json:
+    return {"type": "paragraph"}
+
+
+def _attachment_targets(attrs: Json) -> set[str]:
+    found: set[str] = set()
+    for value in attrs.values():
+        if isinstance(value, str):
+            found.update(match.lower() for match in document.ATTACHMENT_URL.findall(value))
+    return found
+
+
+def _walk(node: Json, visit: Callable[[Json], Json | None]) -> Json | None:
+    """Rebuild a node depth first; ``visit`` returns the node to keep, a replacement or None."""
+    result = visit(node)
+    if result is None or not isinstance(result.get("content"), list):
+        return result
+    return {
+        **result,
+        "content": [
+            kept
+            for child in result["content"]
+            if isinstance(child, dict) and (kept := _walk(child, visit)) is not None
+        ],
+    }
+
+
+def _detach(
+    content: Json,
+    *,
+    level: int,
+    parts: set[str],
+    databases: set[str],
+    files: set[str],
+    titles: dict[str, tuple[str, int]],
+) -> Json:
+    """Cut what a saved page points at outside the template (see the module notes)."""
+
+    def visit(node: Json) -> Json | None:
+        kind = node.get("type")
+        attrs = node.get("attrs") or {}
+        if kind in (document.USER_MENTION, document.MEMORY_CITATION):
+            return None
+        if kind == document.PAGE_MENTION:
+            target = str(attrs.get(document.MENTION_ATTRIBUTE, "")).lower()
+            if target in parts:
+                return node
+            title, rank = titles.get(target, ("", level + 1))
+            return {"type": "text", "text": title} if title and rank <= level else None
+        if kind in _DETACHED_BLOCKS:
+            return _paragraph()
+        if kind == document.DATABASE_VIEW_BLOCK and (
+            str(attrs.get(document.DATABASE_ATTRIBUTE, "")).lower() not in databases
+        ):
+            return _paragraph()
+        if _attachment_targets(attrs) - files:
+            return _paragraph()
+        return node
+
+    return _walk(content, visit) or {"type": "doc", "content": []}
+
+
+def _relink(
+    content: Json, *, ids: dict[str, str], views: dict[str, str], files: dict[str, str]
+) -> Json:
+    """Point the references a template page keeps at their copies in the new project; drop
+    those whose target the reader does not receive."""
+
+    def replace_file(match: re.Match[str]) -> str:
+        return f"/api/v1/attachments/{files[match.group(1).lower()]}/content"
+
+    def visit(node: Json) -> Json | None:
+        kind = node.get("type")
+        attrs = node.get("attrs") or {}
+        if kind == document.PAGE_MENTION:
+            target = ids.get(str(attrs.get(document.MENTION_ATTRIBUTE, "")).lower())
+            if target is None:
+                return None
+            return {**node, "attrs": {**attrs, document.MENTION_ATTRIBUTE: target}}
+        if kind == document.DATABASE_VIEW_BLOCK:
+            target = ids.get(str(attrs.get(document.DATABASE_ATTRIBUTE, "")).lower())
+            if target is None:
+                return _paragraph()
+            view = views.get(str(attrs.get(document.VIEW_ATTRIBUTE, "")).lower(), "")
+            return {
+                **node,
+                "attrs": {
+                    **attrs,
+                    document.DATABASE_ATTRIBUTE: target,
+                    document.VIEW_ATTRIBUTE: view,
+                },
+            }
+        shown = _attachment_targets(attrs)
+        if not shown:
+            return node
+        if shown - files.keys():
+            return _paragraph()
+        return {
+            **node,
+            "attrs": {
+                key: document.ATTACHMENT_URL.sub(replace_file, value)
+                if isinstance(value, str)
+                else value
+                for key, value in attrs.items()
+            },
+        }
+
+    return _walk(content, visit) or {"type": "doc", "content": []}
+
+
+# --- Snapshot -------------------------------------------------------------------
+
+
+def _schema(properties: list[Json], databases: set[str]) -> list[Json]:
+    """The properties a copy keeps: a relation to a database left out goes, and so do the
+    rollups that read through it."""
+    kept = [
+        prop
+        for prop in properties
+        if prop.get("type") != PropertyType.RELATION
+        or str((prop.get("config") or {}).get("database_id", "")).lower() in databases
+    ]
+    relations = {prop["id"] for prop in kept if prop.get("type") == PropertyType.RELATION}
+    return [
+        prop
+        for prop in kept
+        if prop.get("type") != PropertyType.ROLLUP
+        or (prop.get("config") or {}).get("relation_property_id") in relations
+    ]
+
+
+def _stored_values(properties: list[Json], values: Json) -> Json:
+    """The values of a row a template keeps: what is stored, without people."""
+    types = {prop["id"]: prop.get("type") for prop in properties}
+    return {
+        key: value
+        for key, value in values.items()
+        if key in types
+        and types[key] not in COMPUTED | AUTOMATIC
+        and types[key] != PropertyType.PERSON
+    }
+
+
+def _uuids(value: Any) -> Iterable[str]:
+    if isinstance(value, str):
+        if _UUID.fullmatch(value):
+            yield value.lower()
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _uuids(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _uuids(item)
+
+
+def _replace_ids(value: Any, ids: dict[str, str]) -> Any:
+    if isinstance(value, str) and _UUID.fullmatch(value):
+        return ids[value.lower()]
+    if isinstance(value, dict):
+        return {key: _replace_ids(item, ids) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_replace_ids(item, ids) for item in value]
+    return value
+
+
+def _types(value: Any) -> set[str]:
+    found = set()
+    if isinstance(value, dict):
+        if isinstance(value.get("type"), str):
+            found.add(value["type"])
+        for item in value.values():
+            found |= _types(item)
+    elif isinstance(value, list):
+        for item in value:
+            found |= _types(item)
+    return found
+
+
+async def _snapshot(
+    session: AsyncSession,
+    principal: Principal,
+    access: ProjectAccess,
+    *,
+    include_content: bool,
+    include_automations: bool,
+) -> Json:
+    """What the caller reads of the project, as a template keeps it (see the module notes)."""
+    project_id = access.project_id
+    readable = (
+        pages.visible_pages(principal, project_id=project_id)
+        .with_only_columns(Page)
+        .where(Page.trashed_at.is_(None), Page.audience_id.is_(None))
+    )
+    if include_content:
+        # Rooms store in their own transactions: flush them before the tree is locked.
+        for page_id in await session.scalars(
+            readable.with_only_columns(Page.id).where(Page.kind.in_((PageKind.DOC, PageKind.ROW)))
+        ):
+            await rooms.flush(page_id)
+    await pages.lock_tree(session, project_id)
+    found = list(
+        await session.scalars(
+            readable.order_by(Page.position, Page.id).execution_options(populate_existing=True)
+        )
+    )
+    children: dict[uuid.UUID | None, list[Page]] = {}
+    for page in found:
+        children.setdefault(page.parent_id, []).append(page)
+    tree: list[Page] = []
+
+    def walk(parent_id: uuid.UUID | None) -> None:
+        for page in children.get(parent_id, []):
+            if page.kind is PageKind.DOC:
+                tree.append(page)
+                walk(page.id)
+            elif page.kind is PageKind.DATABASE:
+                tree.append(page)
+
+    walk(None)
+    database_ids = {page.id for page in tree if page.kind is PageKind.DATABASE}
+    row_pages = [
+        page
+        for database_id in database_ids
+        for page in children.get(database_id, [])
+        if page.kind is PageKind.ROW and include_content
+    ]
+    if len(tree) + len(row_pages) > MAX_PARTS:
+        raise _too_large("pages and rows", MAX_PARTS)
+    part_ids = {str(page.id) for page in [*tree, *row_pages]}
+    titles = {str(page.id): (page.title, page.level_rank) for page in found}
+    databases = {
+        database.id: database
+        for database in await session.scalars(select(Database).where(Database.id.in_(database_ids)))
+    }
+    values = {
+        row.id: row
+        for row in await session.scalars(
+            select(DatabaseRow).where(DatabaseRow.id.in_([page.id for page in row_pages]))
+        )
+    }
+    contents: dict[uuid.UUID, Json] = {}
+    if include_content:
+        documents = [page.id for page in [*tree, *row_pages] if page.kind is not PageKind.DATABASE]
+        for page_id, state in await session.execute(
+            select(Page.id, Page.state).where(Page.id.in_(documents), Page.state.is_not(None))
+        ):
+            _, snapshot = document.derive(document.for_copy(state))
+            if snapshot is not None:
+                contents[page_id] = snapshot
+    # Text of a private project, or built from other content, keeps the restrictions of its
+    # original: it travels only while the original is there to inherit them from.
+    private = (
+        await session.scalar(select(Project.visibility).where(Project.id == project_id))
+    ) == ProjectVisibility.PRIVATE
+    with_inputs = set(
+        await session.scalars(
+            select(ContentDependency.target_id).where(ContentDependency.target_id.in_(contents))
+        )
+    )
+
+    # Files: those the pages show and the rows hold, that the caller reads in this project.
+    wanted: set[uuid.UUID] = set()
+    for snapshot in contents.values():
+        wanted |= document.attachment_ids(snapshot)
+    for page in row_pages:
+        database = databases[page.parent_id]  # type: ignore[index]
+        row = values.get(page.id)
+        for prop in database.properties:
+            if prop.get("type") == PropertyType.FILES and row is not None:
+                for item in row.values.get(prop["id"]) or []:
+                    try:
+                        wanted.add(uuid.UUID(str(item)))
+                    except ValueError:
+                        continue
+    attachments = (
+        list(
+            await session.scalars(
+                select(Attachment)
+                .where(
+                    Attachment.id.in_(wanted),
+                    Attachment.project_id == project_id,
+                    Attachment.trashed_at.is_(None),
+                    Attachment.level_rank <= access.clearance_rank,
+                    Attachment.size_bytes <= storage.upload_limit_bytes(),
+                )
+                .order_by(Attachment.id)
+            )
+        )
+        if wanted
+        else []
+    )
+    if len(attachments) > MAX_FILES:
+        raise _too_large("files", MAX_FILES)
+    files: dict[str, Json] = {}
+    for attachment in attachments:
+        data = await _read_blob(attachment.storage_key)
+        if data is None:
+            continue
+        owned = await storage.create_owned_attachment(
+            session,
+            _Bytes(data),
+            workspace_id=access.workspace_id,
+            user_id=access.user_id,
+            file_name=attachment.file_name,
+            content_type=attachment.content_type,
+        )
+        files[str(attachment.id)] = {"id": str(owned.id), "level": attachment.level_rank}
+
+    def detached(page: Page) -> Json | None:
+        content = contents.get(page.id)
+        if content is None:
+            return None
+        return _detach(
+            content,
+            level=page.level_rank,
+            parts=part_ids,
+            databases={str(item) for item in database_ids},
+            files=set(files),
+            titles=titles,
+        )
+
+    owned_views: dict[uuid.UUID, list[Json]] = {}
+    if include_content:
+        for view in await session.scalars(
+            select(DatabaseView)
+            .where(
+                DatabaseView.page_id.in_([page.id for page in [*tree, *row_pages]]),
+                DatabaseView.database_id.in_(database_ids),
+                DatabaseView.deleted_at.is_(None),
+            )
+            .order_by(DatabaseView.position, DatabaseView.id)
+        ):
+            owned_views.setdefault(view.page_id, []).append(  # type: ignore[arg-type]
+                {
+                    "id": str(view.id),
+                    "database": str(view.database_id),
+                    "name": view.name,
+                    "layout": view.layout.value,
+                    "config": copy.deepcopy(view.active_config),
+                }
+            )
+
+    def part(page: Page) -> Json:
+        return {
+            "id": str(page.id),
+            "title": page.title,
+            "icon": page.icon,
+            "level": page.level_rank,
+            "full_width": page.full_width,
+            "show_subpages": page.show_subpages,
+            "show_backlinks": page.show_backlinks,
+            "cover_token": page.cover_token,
+            "cover_offset": page.cover_offset,
+            "content": detached(page),
+            "views": owned_views.get(page.id, []),
+            "restricted": page.id in contents and (private or page.id in with_inputs),
+        }
+
+    nodes: list[Json] = []
+    view_ids: set[str] = set()
+    for page in tree:
+        node = {
+            **part(page),
+            "parent": str(page.parent_id) if page.parent_id else None,
+            "kind": page.kind.value,
+        }
+        if page.kind is PageKind.DATABASE:
+            database = databases[page.id]
+            properties = [
+                copy.deepcopy(prop) for prop in database.properties if not prop.get("deleted_at")
+            ]
+            database_views = [
+                {
+                    "id": str(view.id),
+                    "name": view.name,
+                    "layout": view.layout.value,
+                    "position": view.position,
+                    "config": copy.deepcopy(view.active_config),
+                }
+                for view in await session.scalars(
+                    select(DatabaseView)
+                    .where(
+                        DatabaseView.database_id == page.id,
+                        DatabaseView.page_id.is_(None),
+                        DatabaseView.deleted_at.is_(None),
+                    )
+                    .order_by(DatabaseView.position, DatabaseView.created_at, DatabaseView.id)
+                )
+            ]
+            view_ids.update(view["id"] for view in database_views)
+            node["database"] = {
+                "description": database.description,
+                "task_settings": copy.deepcopy(database.task_settings or {}),
+                "properties": properties,
+                "views": database_views,
+                "rows": [
+                    {
+                        **part(row),
+                        "values": _stored_values(
+                            properties, values[row.id].values if row.id in values else {}
+                        ),
+                    }
+                    for row in sorted(
+                        (row for row in row_pages if row.parent_id == page.id),
+                        key=lambda row: _row_order(values.get(row.id), row.id),
+                    )
+                ],
+            }
+        nodes.append(node)
+    view_ids.update(view["id"] for views in owned_views.values() for view in views)
+
+    rules: list[Json] = []
+    if include_automations:
+        known = {str(project_id), *part_ids, *view_ids}
+        for rule in await session.scalars(
+            select(AutomationRule)
+            .where(AutomationRule.project_id == project_id, AutomationRule.default_key.is_(None))
+            .order_by(AutomationRule.created_at, AutomationRule.id)
+        ):
+            definition = {
+                "trigger": rule.trigger,
+                "conditions": rule.conditions,
+                "action": rule.action,
+            }
+            if _types(rule.action) & _OUTGOING or set(_uuids(definition)) - known:
+                continue
+            rules.append({"name": rule.name, **copy.deepcopy(definition)})
+    return {"version": 1, "pages": nodes, "files": files, "automations": rules}
+
+
+def _row_order(row: DatabaseRow | None, row_id: uuid.UUID) -> tuple[bool, float, str]:
+    position = row.position if row is not None else None
+    return (position is None, position or 0.0, str(row_id))
+
+
+def _readable(snapshot: Json, admits: Callable[[int], bool]) -> Json:
+    """The parts of a snapshot a reader receives: those whose level ``admits`` and whose
+    parent they receive, with the schemas cut to the databases that remain."""
+    nodes: list[Json] = []
+    kept: set[str] = set()
+    for node in snapshot.get("pages", []):
+        if not admits(node["level"]) or (node["parent"] is not None and node["parent"] not in kept):
+            continue
+        kept.add(node["id"])
+        node = dict(node)
+        if "database" in node:
+            node["database"] = {
+                **node["database"],
+                "rows": [row for row in node["database"]["rows"] if admits(row["level"])],
+            }
+        nodes.append(node)
+    databases = {node["id"] for node in nodes if "database" in node}
+    for node in nodes:
+        if "database" in node:
+            node["database"]["properties"] = _schema(node["database"]["properties"], databases)
+    return {
+        **snapshot,
+        "pages": nodes,
+        "files": {
+            key: value for key, value in snapshot.get("files", {}).items() if admits(value["level"])
+        },
+    }
+
+
+# --- Who uses what -----------------------------------------------------------------
+
+
+def _usable(workspace_id: uuid.UUID) -> Select[tuple[SavedProjectTemplate]]:
+    return (
+        select(SavedProjectTemplate)
+        .where(
+            SavedProjectTemplate.deleted_at.is_(None),
+            or_(
+                SavedProjectTemplate.workspace_id == workspace_id,
+                and_(
+                    SavedProjectTemplate.instance_wide,
+                    permissions.active_workspace(SavedProjectTemplate.workspace_id),
+                ),
+            ),
+        )
+        .order_by(func.lower(SavedProjectTemplate.name), SavedProjectTemplate.id)
+    )
+
+
+async def _admits(
+    session: AsyncSession, template: SavedProjectTemplate, access: WorkspaceAccess | ProjectAccess
+) -> Callable[[int], bool]:
+    """Which levels of the template a user of it receives (see the module notes)."""
+    if template.workspace_id == access.workspace_id:
+        clearance = access.clearance_rank
+        return lambda rank: rank <= clearance
+    lowest = await session.scalar(
+        select(func.min(ConfidentialityLevel.rank)).where(
+            ConfidentialityLevel.workspace_id == template.workspace_id
+        )
+    )
+    return lambda rank: lowest is not None and rank <= lowest
+
+
+async def usable_templates(
+    session: AsyncSession, access: WorkspaceAccess
+) -> list[tuple[SavedProjectTemplate, Json]]:
+    """The saved templates the caller may start a project from, each with what they receive.
+
+    Only the people who create projects, the admins of the workspace, use them."""
+    if not access.role.at_least(Role.ADMIN):
+        return []
+    return [
+        (template, _readable(template.snapshot, await _admits(session, template, access)))
+        for template in await session.scalars(_usable(access.workspace_id))
+    ]
+
+
+def _counts(snapshot: Json) -> dict[str, int]:
+    nodes = snapshot.get("pages", [])
+    return {
+        "pages": sum(1 for node in nodes if "database" not in node),
+        "databases": sum(1 for node in nodes if "database" in node),
+        "rows": sum(len(node["database"]["rows"]) for node in nodes if "database" in node),
+        "files": len(snapshot.get("files", {})),
+        "automations": len(snapshot.get("automations", [])),
+    }
+
+
+def template_out(template: SavedProjectTemplate) -> SavedProjectTemplateOut:
+    return SavedProjectTemplateOut(
+        id=template.id,
+        name=template.name,
+        description=template.description,
+        icon=template.icon,
+        include_content=template.include_content,
+        include_automations=template.include_automations,
+        instance_wide=template.instance_wide,
+        source_project_id=template.source_project_id,
+        updated_at=template.updated_at,
+        deleted_at=template.deleted_at,
+        **_counts(template.snapshot),
+    )
+
+
+# --- Managing ------------------------------------------------------------------------
+
+
+async def _record(session: AsyncSession, action: str, template: SavedProjectTemplate) -> None:
+    await events.emit(
+        session,
+        f"project_template.{action}",
+        workspace_id=template.workspace_id,
+        target_type="project_template",
+        target_id=template.id,
+        metadata={
+            "source_project_id": template.source_project_id,
+            "include_content": template.include_content,
+            "include_automations": template.include_automations,
+            "instance_wide": template.instance_wide,
+        },
+    )
+
+
+async def save_template(
+    session: AsyncSession, principal: Principal, access: ProjectAccess, args: SaveProjectTemplate
+) -> SavedProjectTemplate:
+    """Save the project as a template of its workspace; the caller commits."""
+    await permissions.require_workspace_access(session, principal, access.workspace_id, Role.ADMIN)
+    project = await session.get_one(Project, access.project_id)
+    snapshot = await _snapshot(
+        session,
+        principal,
+        access,
+        include_content=args.include_content,
+        include_automations=args.include_automations,
+    )
+    template = SavedProjectTemplate(
+        workspace_id=access.workspace_id,
+        source_project_id=project.id,
+        created_by_id=principal.user_id,
+        name=args.name,
+        description=args.description,
+        icon=project.icon,
+        include_content=args.include_content,
+        include_automations=args.include_automations,
+        snapshot=snapshot,
+    )
+    session.add(template)
+    await session.flush()
+    await _record(session, "save", template)
+    return template
+
+
+async def _managed(
+    session: AsyncSession, principal: Principal, template_id: uuid.UUID
+) -> SavedProjectTemplate:
+    template = await session.scalar(
+        select(SavedProjectTemplate)
+        .where(SavedProjectTemplate.id == template_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if template is None:
+        raise _not_found()
+    access = await permissions.get_workspace_access(session, principal, template.workspace_id)
+    if access is None or not access.role.at_least(Role.ADMIN):
+        raise _not_found()
+    return template
+
+
+async def list_project_templates(
+    session: AsyncSession, principal: Principal, access: ProjectAccess
+) -> list[SavedProjectTemplate]:
+    """The templates saved from a project, deleted ones included, for its workspace admins."""
+    await permissions.require_workspace_access(session, principal, access.workspace_id, Role.ADMIN)
+    return list(
+        await session.scalars(
+            select(SavedProjectTemplate)
+            .where(
+                SavedProjectTemplate.source_project_id == access.project_id,
+                SavedProjectTemplate.workspace_id == access.workspace_id,
+            )
+            .order_by(func.lower(SavedProjectTemplate.name), SavedProjectTemplate.id)
+        )
+    )
+
+
+async def update_template(
+    session: AsyncSession, principal: Principal, template_id: uuid.UUID, args: UpdateProjectTemplate
+) -> SavedProjectTemplate:
+    template = await _managed(session, principal, template_id)
+    if args.name is not None:
+        template.name = args.name
+    if args.description is not None:
+        template.description = args.description
+    if args.instance_wide is not None and args.instance_wide != template.instance_wide:
+        if args.instance_wide:
+            # Offering a template to every workspace widens who reads it.
+            permissions.ensure_browser_session(principal)
+            if not await permissions.is_instance_admin(session, principal):
+                raise ApiError(
+                    403,
+                    "project_template.instance_admin",
+                    "Only an instance admin offers a template to every workspace",
+                )
+        template.instance_wide = args.instance_wide
+        await _record(session, "instance_wide" if args.instance_wide else "workspace", template)
+    await session.flush()
+    await _record(session, "update", template)
+    return template
+
+
+async def refresh_template(
+    session: AsyncSession,
+    principal: Principal,
+    template_id: uuid.UUID,
+    args: RefreshProjectTemplate,
+) -> SavedProjectTemplate:
+    """Save the project the template came from again, as it is now."""
+    template = await _managed(session, principal, template_id)
+    if template.deleted_at is not None:
+        raise _not_found()
+    project_id = template.source_project_id
+    access = (
+        await permissions.get_project_access(session, principal, project_id) if project_id else None
+    )
+    if access is None or access.workspace_id != template.workspace_id:
+        raise ApiError(
+            409,
+            "project_template.source_gone",
+            "The project this template was saved from is no longer available",
+        )
+    permissions.ensure_role(access, Role.EDITOR)
+    if args.include_content is not None:
+        template.include_content = args.include_content
+    if args.include_automations is not None:
+        template.include_automations = args.include_automations
+    previous = [uuid.UUID(file["id"]) for file in template.snapshot.get("files", {}).values()]
+    template.snapshot = await _snapshot(
+        session,
+        principal,
+        access,
+        include_content=template.include_content,
+        include_automations=template.include_automations,
+    )
+    project = await session.get_one(Project, access.project_id)
+    template.icon = project.icon
+    await storage.purge_attachments(session, previous)
+    await session.flush()
+    await _record(session, "refresh", template)
+    return template
+
+
+async def delete_template(
+    session: AsyncSession, principal: Principal, template_id: uuid.UUID, *, restore: bool = False
+) -> SavedProjectTemplate:
+    template = await _managed(session, principal, template_id)
+    if restore != (template.deleted_at is not None):
+        raise _not_found()
+    template.deleted_at = None if restore else func.now()
+    await session.flush()
+    await session.refresh(template)
+    await _record(session, "restore" if restore else "delete", template)
+    return template
+
+
+# --- Using -----------------------------------------------------------------------------
+
+
+async def apply_saved_template(
+    session: AsyncSession,
+    principal: Principal,
+    access: ProjectAccess,
+    template_id: uuid.UUID,
+    *,
+    skip: set[str],
+) -> SavedProjectTemplate:
+    """Fill a new project with what the caller receives of a saved template."""
+    permissions.ensure_role(access, Role.EDITOR)
+    workspace = await permissions.require_workspace_access(
+        session, principal, access.workspace_id, Role.ADMIN
+    )
+    template = await session.scalar(
+        _usable(workspace.workspace_id).where(SavedProjectTemplate.id == template_id)
+    )
+    if template is None:
+        raise _not_found()
+    if unknown := skip - ({"automations"} if template.snapshot.get("automations") else set()):
+        raise ApiError(
+            422,
+            "project_template.part",
+            "These parts are not optional in this template",
+            params={"parts": sorted(unknown)},
+        )
+    foreign = template.workspace_id != access.workspace_id
+    snapshot = _readable(template.snapshot, await _admits(session, template, access))
+    project = await session.get_one(Project, access.project_id)
+    ranks = sorted(
+        await session.scalars(
+            select(ConfidentialityLevel.rank).where(
+                ConfidentialityLevel.workspace_id == access.workspace_id
+            )
+        )
+    )
+
+    def level(rank: int, floor: int) -> int | None:
+        wanted = floor if foreign else max(rank, floor)
+        found = next((item for item in ranks if item >= wanted), None)
+        return found if found is not None and found <= access.clearance_rank else None
+
+    ids: dict[str, str] = {str(template.source_project_id): str(project.id)}
+    levels: dict[str, int] = {}
+    views: dict[str, str] = {}
+    files: dict[str, str] = {}
+    written: list[tuple[uuid.UUID, Json]] = []
+    references: list[tuple[uuid.UUID, list[Json], Json]] = []
+
+    # Files first: the pages and rows that show them point at their copies.
+    owned = {
+        attachment.id: attachment
+        for attachment in await session.scalars(
+            select(Attachment).where(
+                Attachment.id.in_([uuid.UUID(file["id"]) for file in snapshot["files"].values()]),
+                Attachment.workspace_id == template.workspace_id,
+                Attachment.purpose == AttachmentPurpose.OWNED,
+            )
+        )
+    }
+    for old, file in snapshot["files"].items():
+        attachment = owned.get(uuid.UUID(file["id"]))
+        rank = level(file["level"], project.default_level_rank)
+        data = await _read_blob(attachment.storage_key) if attachment is not None else None
+        if attachment is None or rank is None or data is None:
+            continue
+        copied = await storage.create_attachment(
+            session,
+            access,
+            _Bytes(data),
+            file_name=attachment.file_name,
+            content_type=attachment.content_type,
+            level_rank=rank,
+            purpose=AttachmentPurpose.PAGE,
+            limit_bytes=max(len(data), storage.upload_limit_bytes()),
+        )
+        files[old] = str(copied.id)
+
+    async def place(node: Json, kind: PageKind, parent: str | None, floor: int) -> Page | None:
+        rank = level(node["level"], floor)
+        if rank is None:
+            return None
+        [page] = await pages.create_pages(
+            session,
+            principal,
+            access,
+            entries=[(node["title"], node["icon"])],
+            kind=kind,
+            parent_id=uuid.UUID(parent) if parent else None,
+            level_rank=rank,
+            full_width=node["full_width"],
+        )
+        page.show_subpages = node["show_subpages"]
+        page.show_backlinks = node["show_backlinks"]
+        if node["cover_token"] and kind is not PageKind.DATABASE:
+            page.cover_token = node["cover_token"]
+            page.cover_offset = node["cover_offset"]
+        ids[node["id"]] = str(page.id)
+        levels[node["id"]] = rank
+        return page
+
+    schemas: dict[str, list[Json]] = {}
+    for node in snapshot["pages"]:
+        parent = node["parent"]
+        if parent is not None and parent not in ids:
+            continue
+        floor = levels[parent] if parent is not None else project.default_level_rank
+        kind = PageKind.DATABASE if "database" in node else PageKind.DOC
+        page = await place(node, kind, ids.get(parent) if parent else None, floor)
+        if page is None:
+            continue
+        if kind is PageKind.DOC:
+            written.append((page.id, node))
+            continue
+        spec = node["database"]
+        schemas[node["id"]] = spec["properties"]
+        session.add(
+            Database(
+                id=page.id,
+                description=spec["description"],
+                task_settings=copy.deepcopy(spec["task_settings"]),
+                properties=[],
+                next_number=1,
+            )
+        )
+        await session.flush()
+        for view in spec["views"]:
+            new = DatabaseView(
+                database_id=page.id,
+                name=view["name"],
+                layout=view["layout"],
+                position=view["position"],
+                config=copy.deepcopy(view["config"]),
+                created_by_id=access.user_id,
+            )
+            session.add(new)
+            await session.flush()
+            views[view["id"]] = str(new.id)
+        await events.emit(
+            session,
+            "database.create",
+            workspace_id=page.workspace_id,
+            target_type="database",
+            target_id=page.id,
+            metadata={"project_id": page.project_id, "level_rank": page.level_rank},
+            payload={"title": page.title},
+        )
+
+    # The schemas keep only the relations to databases the reader received.
+    for node_id, properties in schemas.items():
+        database = await session.get_one(Database, uuid.UUID(ids[node_id]))
+        kept = copy.deepcopy(_schema(properties, set(schemas)))
+        for prop in kept:
+            if prop.get("type") == PropertyType.RELATION:
+                config = prop["config"]
+                config["database_id"] = ids[str(config["database_id"]).lower()]
+        database.properties = kept
+    await session.flush()
+
+    for node in snapshot["pages"]:
+        if "database" not in node or node["id"] not in ids:
+            continue
+        properties = (await session.get_one(Database, uuid.UUID(ids[node["id"]]))).properties
+        found = await get_database(session, principal, uuid.UUID(ids[node["id"]]), Role.EDITOR)
+        types = {prop["id"]: prop.get("type") for prop in properties}
+        for row in node["database"]["rows"]:
+            rank = level(row["level"], levels[node["id"]])
+            if rank is None:
+                continue
+            plain = {
+                key: value
+                for key, value in row["values"].items()
+                if key in types and types[key] not in _REFERENCES
+            }
+            row_id = await database_rows.create_row(
+                session,
+                principal,
+                found,
+                title=row["title"],
+                icon=row["icon"],
+                values=plain,
+                level_rank=rank,
+                full_width=row["full_width"],
+                apply_status_defaults=False,
+                copied=True,
+            )
+            page = await session.get_one(Page, row_id)
+            page.show_subpages = row["show_subpages"]
+            page.show_backlinks = row["show_backlinks"]
+            if row["cover_token"]:
+                page.cover_token = row["cover_token"]
+                page.cover_offset = row["cover_offset"]
+            ids[row["id"]] = str(row_id)
+            levels[row["id"]] = rank
+            written.append((row_id, row))
+            references.append((row_id, properties, row["values"]))
+
+    # Relations, pages and files once every row has its copy.
+    for row_id, properties, stored in references:
+        linked: Json = {}
+        for prop in properties:
+            value = stored.get(prop["id"])
+            if prop.get("type") not in _REFERENCES or not isinstance(value, list):
+                continue
+            targets = files if prop.get("type") == PropertyType.FILES else ids
+            mapped = [targets[str(item).lower()] for item in value if str(item).lower() in targets]
+            if mapped:
+                linked[prop["id"]] = mapped
+        if linked:
+            row = await session.get_one(DatabaseRow, row_id)
+            row.values = {**row.values, **linked}
+
+    # The views the blocks of a page show, then the text of every page.
+    for page_id, node in written:
+        for view in node.get("views", []):
+            database = ids.get(view["database"])
+            if database is None:
+                continue
+            new = DatabaseView(
+                database_id=uuid.UUID(database),
+                page_id=page_id,
+                name=view["name"],
+                layout=view["layout"],
+                config=copy.deepcopy(view["config"]),
+                created_by_id=access.user_id,
+            )
+            session.add(new)
+            await session.flush()
+            views[view["id"]] = str(new.id)
+    originals = {
+        str(page.id): page
+        for page in await session.scalars(
+            select(Page).where(
+                Page.id.in_(
+                    [uuid.UUID(node["id"]) for _, node in written if node.get("restricted")]
+                ),
+                Page.workspace_id == access.workspace_id,
+            )
+        )
+    }
+    for page_id, node in written:
+        content = node.get("content")
+        original = originals.get(node["id"]) if node.get("restricted") else None
+        if not content or (node.get("restricted") and original is None):
+            continue
+        doc = document.load(None)
+        document.replace_content(doc, _relink(content, ids=ids, views=views, files=files))
+        text, derived = document.derive(doc)
+        await pages.store_content(
+            session,
+            page_id,
+            state=doc.get_update(),
+            text=text,
+            snapshot=derived,
+            editor_id=access.user_id,
+        )
+        if original is not None:
+            await dependencies.inherit(session, original, page_id)
+
+    if "automations" not in skip:
+        limits = await envelope.of(session, principal) if principal.token_id else None
+        for rule in snapshot.get("automations", []):
+            definition = {key: rule[key] for key in ("trigger", "conditions", "action")}
+            if set(_uuids(definition)) - ids.keys() - views.keys():
+                continue
+            conditions = definition["conditions"] or {}
+            if foreign and (
+                conditions.get("min_level_rank") is not None
+                or conditions.get("max_level_rank") is not None
+            ):
+                continue
+            try:
+                checked = RuleDefinition.model_validate(_replace_ids(definition, {**ids, **views}))
+            except ValidationError:
+                continue
+            created = AutomationRule(
+                workspace_id=access.workspace_id,
+                project_id=access.project_id,
+                name=rule["name"],
+                enabled=False,
+                trigger=checked.trigger.model_dump(
+                    mode="json", exclude_unset=checked.trigger.type == "property_changed"
+                ),
+                conditions=checked.conditions.model_dump(mode="json", exclude_unset=True),
+                action=checked.action.model_dump(mode="json"),
+                owner_id=access.user_id,
+                envelope=limits,
+            )
+            session.add(created)
+            await session.flush()
+            await events.emit(
+                session,
+                "automation_rule.create",
+                workspace_id=access.workspace_id,
+                target_type="automation_rule",
+                target_id=created.id,
+                metadata={"project_id": access.project_id},
+            )
+    await events.emit(
+        session,
+        "project_template.use",
+        workspace_id=access.workspace_id,
+        target_type="project",
+        target_id=access.project_id,
+        metadata={"template_id": template.id, "foreign": foreign},
+    )
+    return template

@@ -1,12 +1,15 @@
-"""Built-in project templates assembled from page templates and database presets."""
+"""Built-in project templates assembled from page templates and database presets, and the
+plan of the templates saved from projects (``syna.templates.saved``)."""
 
 from dataclasses import dataclass
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 from syna.databases.models import DatabaseViewLayout
 from syna.databases.preset_catalog import PRESETS, DatabasePreset, Filter, Preset
 from syna.databases.properties import PropertyType
+from syna.pages import document
 from syna.pages.template_catalog import BUILT_INS, Language
 from syna.workspaces.schemas import ProjectTemplateId
 
@@ -59,6 +62,7 @@ class ProjectTemplatePageOut(BaseModel):
     id: str
     title: str
     sections: list[str] = Field(description="Headings the page starts with.")
+    depth: int = Field(default=0, description="How deep the page sits in the tree.")
 
 
 class ProjectTemplateFieldOut(BaseModel):
@@ -90,14 +94,29 @@ class ProjectTemplateDatabaseOut(BaseModel):
     fields: list[ProjectTemplateFieldOut]
     views: list[ProjectTemplateViewOut]
     automations: list[str] = Field(description="Created paused.")
+    rows: int = Field(default=0, description="Rows the database starts with.")
+    depth: int = Field(default=0, description="How deep the database sits in the tree.")
 
 
 class ProjectTemplateOut(BaseModel):
-    id: ProjectTemplateId
+    id: ProjectTemplateId | str = Field(
+        description="A built-in template, or the id of a template saved from a project."
+    )
+    scope: Literal["built_in", "workspace", "instance"] = "built_in"
     name: str
     description: str
     pages: list[ProjectTemplatePageOut]
     database: ProjectTemplateDatabaseOut | None
+    databases: list[ProjectTemplateDatabaseOut] = Field(
+        default_factory=list, description="The databases of a saved template, in tree order."
+    )
+    automations: list[str] = Field(
+        default_factory=list, description="The rules of a saved template, created paused."
+    )
+    include_content: bool = Field(
+        default=False, description="A saved template that brings text, rows and files."
+    )
+    files: int = 0
 
 
 def optional_parts(template: ProjectTemplate) -> set[str]:
@@ -171,3 +190,92 @@ def catalog(language: Language) -> list[ProjectTemplateOut]:
             )
         )
     return result
+
+
+def _headings(content: dict[str, Any] | None) -> list[str]:
+    headings = []
+    for node in document.nodes(content):
+        if node.get("type") == "heading":
+            text = "".join(
+                child.get("text", "")
+                for child in document.nodes(node)
+                if child.get("type") == "text"
+            ).strip()
+            if text:
+                headings.append(text)
+    return headings
+
+
+def _saved_database(node: dict[str, Any], depth: int) -> ProjectTemplateDatabaseOut:
+    spec = node["database"]
+    properties = spec["properties"]
+    names = {prop["id"]: prop.get("name", "") for prop in properties}
+    return ProjectTemplateDatabaseOut(
+        title=node["title"],
+        fields=[
+            ProjectTemplateFieldOut(
+                name=prop.get("name", ""),
+                type=prop["type"],
+                options=[
+                    option.get("name", "")
+                    for option in (prop.get("config") or {}).get("options", [])
+                    if isinstance(option, dict)
+                ],
+            )
+            for prop in properties
+        ],
+        views=[
+            ProjectTemplateViewOut(
+                name=view["name"],
+                layout=view["layout"],
+                group=names.get(view["config"].get("group_by", "")),
+                date=names.get(view["config"].get("date_property", "")),
+                filter=None,
+            )
+            for view in spec["views"]
+        ],
+        automations=[],
+        rows=len(spec["rows"]),
+        depth=depth,
+    )
+
+
+def saved_plan(
+    template_id: str,
+    name: str,
+    description: str,
+    *,
+    instance_wide: bool,
+    include_content: bool,
+    snapshot: dict[str, Any],
+) -> ProjectTemplateOut:
+    """What a project made from a saved template starts with, as the reader receives it."""
+    depths: dict[str, int] = {}
+    pages: list[ProjectTemplatePageOut] = []
+    databases: list[ProjectTemplateDatabaseOut] = []
+    for node in snapshot.get("pages", []):
+        depth = depths[node["parent"]] + 1 if node["parent"] in depths else 0
+        depths[node["id"]] = depth
+        if "database" in node:
+            databases.append(_saved_database(node, depth))
+        else:
+            pages.append(
+                ProjectTemplatePageOut(
+                    id=node["id"],
+                    title=node["title"],
+                    sections=_headings(node.get("content")),
+                    depth=depth,
+                )
+            )
+    return ProjectTemplateOut(
+        id=template_id,
+        scope="instance" if instance_wide else "workspace",
+        name=name,
+        description=description,
+        pages=pages,
+        database=None,
+        databases=databases,
+        automations=[rule["name"] for rule in snapshot.get("automations", [])],
+        include_content=include_content,
+        files=len(snapshot.get("files", {})),
+    )

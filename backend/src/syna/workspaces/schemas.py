@@ -231,14 +231,16 @@ ProjectTemplateId = Literal["client", "release", "planning"]
 
 
 class UseProjectTemplate(BaseModel):
-    id: ProjectTemplateId
+    id: ProjectTemplateId | uuid.UUID = Field(
+        description="A built-in template, or the id of a template saved from a project."
+    )
     language: Literal["en", "it"] = "en"
     skip: list[str] = Field(
         default_factory=list,
         max_length=16,
         description=(
             "Parts to leave out: page ids after the first, `database` or `automations`. "
-            "The first page is always created."
+            "The first page is always created. A saved template leaves out only `automations`."
         ),
     )
 
@@ -255,7 +257,7 @@ class ProjectCreate(BaseModel):
     default_level_rank: int = Field(description="Rank of an existing level.")
     fact_review_mode: FactReviewMode = FactReviewMode.AUTO
     template: UseProjectTemplate | None = Field(
-        default=None, description="Start the project with the parts of a built-in template."
+        default=None, description="Start the project with the parts of a template."
     )
 
     @model_validator(mode="after")
