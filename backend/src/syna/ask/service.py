@@ -1188,9 +1188,14 @@ async def stream(
     simply yield nothing, as in search.
     """
     workspaces = await _scope_workspaces(session, principal, workspace_ids)
-    if filters == NO_FILTERS and asker.asks_about_own_writing(question):
-        # "My pages", "what did I write": what the person wrote, within what they can read.
-        filters = SearchFilters(written_by_user_id=principal.user_id)
+    if (
+        filters.author_user_id is None
+        and filters.author is None
+        and asker.asks_about_own_writing(question)
+    ):
+        # "My pages", "what did I write": what the person wrote, within what they can read,
+        # with whatever else the question was narrowed to.
+        filters = dataclasses.replace(filters, written_by_user_id=principal.user_id)
 
     about = (
         await asker.about(session, principal, workspace_ids=workspace_ids, project_ids=project_ids)

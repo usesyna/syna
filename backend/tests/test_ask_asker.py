@@ -209,6 +209,33 @@ async def test_a_question_about_what_i_wrote_is_answered_from_what_i_wrote(
     assert str(theirs.id) not in cited
 
 
+async def test_what_i_wrote_stays_mine_with_other_filters(
+    db: AsyncSession, world: World, fake: FakeChat
+) -> None:
+    await note(db, world.editor, world.general, "Falcon survey", NEST, level_rank=0)
+    await note(
+        db,
+        world.owner,
+        world.general,
+        "Falcon nesting",
+        "The falcon nests in spring.",
+        level_rank=0,
+    )
+    await run_jobs()
+    fake.reply = "You wrote about the falcon [1]."
+
+    await ask(
+        world.editor.client,
+        "What did I write about the falcon?",
+        workspace_id=world.acme,
+        filters={"since": "2000-01-01T00:00:00Z"},
+    )
+
+    given = "\n".join(fake.prompts())
+    assert "Falcon survey" in given
+    assert "Falcon nesting" not in given
+
+
 def test_questions_about_what_i_wrote_are_told_apart() -> None:
     for question in (
         "What did I write last week?",
