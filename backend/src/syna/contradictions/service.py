@@ -1002,6 +1002,32 @@ class Disagreement:
     relation: Relation
     # The other fact was written later: it may be the one that holds.
     other_is_newer: bool
+    # The pair behind it: what :func:`still_open` reads again.
+    pair_id: uuid.UUID | None = None
+
+
+def _open_disagreements(
+    principal: Principal, max_level_rank: int | None
+) -> tuple[Select, type[MemoryItem], type[MemoryItem]]:
+    """The pairs that tell of a contradiction or an update: open, and read by the principal."""
+    stmt, first, second, _ = _visible(principal)
+    stmt = _filtered(stmt, first, second, Status.OPEN).where(
+        FactContradiction.relation.in_([Relation.CONTRADICT, Relation.UPDATE])
+    )
+    if max_level_rank is not None:
+        stmt = stmt.where(first.level_rank <= max_level_rank, second.level_rank <= max_level_rank)
+    return stmt, first, second
+
+
+def still_open(
+    principal: Principal, pair_ids: Collection[uuid.UUID], *, max_level_rank: int | None = None
+) -> Select:
+    """The ids among ``pair_ids`` that are still open, as texts read and as the principal
+    reads them: a statement to read again right before an answer that told of them."""
+    stmt, _, _ = _open_disagreements(principal, max_level_rank)
+    return stmt.where(FactContradiction.id.in_(list(pair_ids))).with_only_columns(
+        FactContradiction.id, maintain_column_froms=True
+    )
 
 
 async def disagreements(
@@ -1021,16 +1047,12 @@ async def disagreements(
     ids = list(item_ids)
     if not ids:
         return {}
-    stmt, first, second, _ = _visible(principal)
-    stmt = _filtered(stmt, first, second, Status.OPEN).where(
-        FactContradiction.relation.in_([Relation.CONTRADICT, Relation.UPDATE]),
-        or_(first.id.in_(ids), second.id.in_(ids)),
-    )
-    if max_level_rank is not None:
-        stmt = stmt.where(first.level_rank <= max_level_rank, second.level_rank <= max_level_rank)
+    stmt, first, second = _open_disagreements(principal, max_level_rank)
+    stmt = stmt.where(or_(first.id.in_(ids), second.id.in_(ids)))
     # Only what ranks and tells, never the facts as objects: a read that loads a fact
     # counts it as shown (``syna.mcp.authorization``), and these pairs reach far past a page.
     stmt = stmt.with_only_columns(
+        FactContradiction.id.label("pair_id"),
         FactContradiction.relation,
         first.id.label("first_id"),
         first.title.label("first_title"),
@@ -1054,7 +1076,7 @@ async def disagreements(
                 continue
             partner_is_newer = (partner_at, partner_id) > (fact_at, fact_id)
             found.setdefault(fact_id, []).append(
-                Disagreement(partner_id, partner_title, row.relation, partner_is_newer)
+                Disagreement(partner_id, partner_title, row.relation, partner_is_newer, row.pair_id)
             )
     return found
 

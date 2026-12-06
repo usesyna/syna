@@ -1101,6 +1101,40 @@ async def test_mcp_search_holds_a_level_cap_until_the_answer_leaves(
     assert second["id"] not in found.dump()
 
 
+async def test_mcp_batched_read_checks_the_pairs_it_names_again(
+    api: Api, world: World, fake: FakeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = await pair(world, level_rank=0)
+    original = mcp_tools._Disagreed.read
+    decided = False
+
+    async def deciding(self, fact_ids):
+        nonlocal decided
+        await original(self, fact_ids)
+        if decided:
+            return
+        decided = True
+        # A reviewer decides that both hold after the pairs were read, before the items are.
+        [found] = await listed(world.owner)
+        await resolve(
+            world.owner,
+            found["id"],
+            resolution="both",
+            first_context="invoices issued until November",
+            second_context="invoices issued from December",
+            revisions=revisions(found),
+        )
+
+    monkeypatch.setattr(mcp_tools._Disagreed, "read", deciding)
+    _, token = await api.token(world.owner)
+    async with connect(token["token"]) as client:
+        read = await call(client, "get_memory_item", ids=[first["id"], second["id"]])
+    # Told of as open, with no reviewer's decision, it would be false by now.
+    assert read.is_error, read.text
+    assert read.error["code"] == "server.busy"
+    assert "No reviewer has decided" not in read.dump()
+
+
 async def derived_from_a_note(
     world: World, *bodies: str, levels: tuple[int, ...] | None = None
 ) -> tuple[dict, list[dict]]:

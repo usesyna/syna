@@ -57,7 +57,13 @@ from syna.ask import router as ask_router
 from syna.ask import service as ask_service
 from syna.auth.principal import still_valid
 from syna.contradictions.models import Relation
-from syna.contradictions.service import Disagreement, disagreements, newer_first, told
+from syna.contradictions.service import (
+    Disagreement,
+    disagreements,
+    newer_first,
+    still_open,
+    told,
+)
 from syna.databases import access as database_access
 from syna.databases import rows as database_rows
 from syna.databases.access import Reader
@@ -620,6 +626,21 @@ def _recheck_items(
     call.authorization.recheck(stmt, [(item_id,) for item_id in set(item_ids)])
 
 
+def _recheck_pairs(
+    call: Call, pair_ids: Collection[uuid.UUID], max_level_rank: int | None = None
+) -> None:
+    """Open contradictions an answer tells of: they must all still be open, as the texts
+    read and as the person reads them, when the final check runs. A decision taken
+    meanwhile answers like any change of what the answer was made from: make the call again."""
+    if not pair_ids:
+        return
+    call.authorization.recheck(
+        still_open(call.principal, pair_ids, max_level_rank=max_level_rank),
+        [(pair_id,) for pair_id in set(pair_ids)],
+        "busy",
+    )
+
+
 async def _audit_write(
     call: Call,
     *,
@@ -990,13 +1011,15 @@ class _Disagreed:
 
     A read of several items asks once for the facts of all of them (:meth:`read`), not once
     for each. What is told of a fact is checked again when the answer leaves, for all of it
-    at once (:meth:`recheck`): only the facts named, never the facts compared.
+    at once (:meth:`recheck`): only the facts named, never the facts compared, and the pairs
+    that name them, which must still be open as the texts read.
     """
 
     def __init__(self, call: "Call") -> None:
         self.call = call
         self.found: dict[uuid.UUID, list[Disagreement]] = {}
         self.named: set[uuid.UUID] = set()
+        self.pairs: set[uuid.UUID] = set()
 
     async def read(self, fact_ids: Iterable[uuid.UUID]) -> None:
         asking = {fact_id for fact_id in fact_ids if fact_id not in self.found}
@@ -1010,6 +1033,7 @@ class _Disagreed:
         """What to tell of a fact, those with a fact of ``preferred`` first."""
         entries = told(self.found.get(fact_id, []), *preferred)
         self.named.update(entry.other_id for entry in entries)
+        self.pairs.update(entry.pair_id for entry in entries if entry.pair_id)
         return entries
 
     def newer_first[T](self, facts: list[T], fact_id: Callable[[T], uuid.UUID]) -> list[T]:
@@ -1017,6 +1041,7 @@ class _Disagreed:
 
     def recheck(self) -> None:
         _recheck_items(self.call, sorted(self.named))
+        _recheck_pairs(self.call, self.pairs)
 
 
 class Search(Arguments):
@@ -1092,6 +1117,11 @@ async def search(call: Call, args: Search) -> Outcome:
     _recheck_items(
         call,
         [entry.other_id for hit in results.hits for entry in hit.disagreements],
+        args.max_level,
+    )
+    _recheck_pairs(
+        call,
+        [entry.pair_id for hit in results.hits for entry in hit.disagreements if entry.pair_id],
         args.max_level,
     )
     for hit in results.hits:
