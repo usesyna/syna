@@ -811,6 +811,7 @@
     "fileIn": "metti in",
     "at": "a",
     "privately": "solo per il proprietario",
+    "projectReaders": ", letto da chi nel progetto può leggere quel livello",
     "elsewhere": "uno spazio di cui non fai parte",
     "when": {
       "labels": "l'etichetta è {{values}}",

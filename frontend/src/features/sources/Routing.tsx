@@ -789,7 +789,12 @@ function Fallback({ connection }: { connection: Connection }) {
           <LevelOf workspaceId={connection.workspace_id} rank={connection.level_rank} />
         </>
       ) : null}
-      {connection.private ? ` ${t('routing.privately')}` : ''}
+      {/* Who reads it, said either way. */}
+      {connection.private
+        ? ` ${t('routing.privately')}`
+        : connection.level_rank !== null
+          ? t('routing.projectReaders')
+          : ''}
     </>
   ) : (
     <>

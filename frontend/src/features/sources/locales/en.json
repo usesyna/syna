@@ -811,6 +811,7 @@
     "fileIn": "file in",
     "at": "at",
     "privately": "for the owner alone",
+    "projectReaders": ", read by whoever in the project is cleared for that level",
     "elsewhere": "a workspace you are not in",
     "when": {
       "labels": "the label is {{values}}",
