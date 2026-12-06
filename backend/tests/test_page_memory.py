@@ -900,6 +900,50 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
     assert by_item(result)[purged_item["id"]]["item"]["state"] == "removed"
 
 
+async def test_a_trashed_fact_that_was_never_approved_stays_out_of_the_references(
+    db: AsyncSession, world: World
+) -> None:
+    evidence = await note(world.owner, world.general, "Evidence")
+    approved = await memory.create_fact(
+        db, None, body="Approved", evidence_ids=[uuid.UUID(evidence["id"])], origin=FactOrigin.AUTO
+    )
+    await db.commit()
+    queue = await world.owner.client.patch(
+        f"/projects/{world.general}", json={"fact_review_mode": "queue"}
+    )
+    assert queue.status_code == 200, queue.text
+    pending = await memory.create_fact(
+        db, None, body="Pending", evidence_ids=[uuid.UUID(evidence["id"])], origin=FactOrigin.AUTO
+    )
+    await db.commit()
+    page = await create(world.owner, world.general, "Facts")
+    await settle(page["id"], [("cite", approved.id), ("cite", pending.id)])
+
+    async def shown() -> tuple[set[str], set[str]]:
+        found = by_item(await references_of_page(world.editor, page["id"]))
+        content = (await world.editor.client.get(f"/pages/{page['id']}/content")).json()["content"]
+        kept = {
+            node["attrs"]["itemId"]
+            for node in document.nodes(content)
+            if node["type"] == document.MEMORY_CITATION
+        }
+        return set(found), kept
+
+    assert await shown() == ({str(approved.id)}, {str(approved.id)})
+    # Its evidence in the trash takes both facts along: the one in the review queue is still
+    # out of reach, and the page does not tell it from one that never was.
+    assert (await world.owner.client.delete(f"/memory/items/{evidence['id']}")).is_success
+    await db.refresh(pending)
+    assert pending.trashed_at is not None
+    assert await shown() == ({str(approved.id)}, {str(approved.id)})
+    assert (
+        by_item(await references_of_page(world.editor, page["id"]))[str(approved.id)]["item"][
+            "state"
+        ]
+        == "removed"
+    )
+
+
 async def test_gone_references_are_looked_up_in_batches(db: AsyncSession, world: World) -> None:
     # More ids than one statement takes parameters: a page can hold any number of them.
     unknown = [uuid.uuid4() for _ in range(70_000)]

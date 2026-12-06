@@ -247,10 +247,10 @@ async def resolve_references(
         )
     references = {}
     for item in within_reach:
-        if item.trashed_at is not None:
-            references[item.id] = REMOVED
-        elif item.kind is MemoryKind.FACT and item.review_status is not ReviewStatus.APPROVED:
+        if item.kind is MemoryKind.FACT and item.review_status is not ReviewStatus.APPROVED:
             references[item.id] = RESTRICTED
+        elif item.trashed_at is not None:
+            references[item.id] = REMOVED
         else:
             references[item.id] = Reference(ReferenceState.AVAILABLE, item)
     for item_id in ids - references.keys():
@@ -262,14 +262,10 @@ def referable(
     principal: Principal, scope: CTE, item: type[MemoryItem] = MemoryItem
 ) -> ColumnElement[bool]:
     """In SQL, whether :func:`resolve_references` shows an item as anything but ``RESTRICTED``:
-    reachable, and not a fact that is pending or rejected (unless it is in the trash)."""
+    reachable, and not a fact that is pending or rejected, in the trash or not."""
     return and_(
         reachable(principal, scope, item),
-        or_(
-            item.trashed_at.is_not(None),
-            item.kind != MemoryKind.FACT,
-            item.review_status == ReviewStatus.APPROVED,
-        ),
+        or_(item.kind != MemoryKind.FACT, item.review_status == ReviewStatus.APPROVED),
     )
 
 
