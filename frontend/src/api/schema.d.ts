@@ -37148,9 +37148,9 @@ export interface operations {
   }
   delete_routing_rule: {
     parameters: {
-      query?: {
-        /** @description The revision you saw: 409 when the rule changed since. Required for a refusal. */
-        expected_updated_at?: string | null
+      query: {
+        /** @description The revision you saw: 409 when the rule changed since. */
+        expected_updated_at: string
         /** @description A refusal: 409 unless the rule still waits to be accepted. */
         pending?: boolean
       }

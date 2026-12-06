@@ -55724,22 +55724,15 @@
             }
           },
           {
-            "description": "The revision you saw: 409 when the rule changed since. Required for a refusal.",
+            "description": "The revision you saw: 409 when the rule changed since.",
             "in": "query",
             "name": "expected_updated_at",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The revision you saw: 409 when the rule changed since. Required for a refusal.",
-              "title": "Expected Updated At"
+              "description": "The revision you saw: 409 when the rule changed since.",
+              "format": "date-time",
+              "title": "Expected Updated At",
+              "type": "string"
             }
           },
           {
