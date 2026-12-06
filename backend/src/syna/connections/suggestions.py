@@ -28,7 +28,7 @@ from syna import permissions
 from syna.auth.principal import Principal
 from syna.connections import rules, service
 from syna.connections.models import Connection, RoutingRule
-from syna.connections.routing import Matcher, RouteConditions
+from syna.connections.routing import Matcher, RouteConditions, field_texts
 from syna.memory import access as memory_access
 from syna.memory.content import SourceItem
 from syna.memory.models import MemoryItem, MemoryKind
@@ -308,17 +308,19 @@ async def suggest_rules(
             candidates.setdefault((suggestion.field, suggestion.value.casefold()), suggestion)
     # Read again rather than kept: what waits may be large. Each candidate counts what it
     # would take, and whether all of it goes to the same place, at the highest level any
-    # of it needs.
-    matchers = {
-        key: Matcher.of(RouteConditions(fields={found.field: [found.value]}))
-        for key, found in candidates.items()
-    }
+    # of it needs. A candidate tests one field for one literal value, which a rule compares
+    # ignoring case: an item is matched only against the candidates of the values it holds,
+    # looked up by field and folded value, not against every candidate.
+    fields = {field for field, _ in candidates}
     taken: Counter[tuple[str, str]] = Counter()
     levels: dict[tuple[str, str], int] = {}
     split: set[tuple[str, str]] = set()
     async for source, found in open_items():
-        for key, matcher in matchers.items():
-            if key in split or not matcher.matches(source):
+        held = {
+            (field, text) for field in fields for text in field_texts(source.metadata.get(field))
+        }
+        for key in held:
+            if key not in candidates or key in split:
                 continue
             suggestion = candidates[key]
             if found is None or (found.workspace_id, found.project_id) != (

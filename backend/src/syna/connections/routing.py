@@ -133,8 +133,8 @@ class Glob:
         return True
 
 
-def _texts(value: Any) -> list[str]:
-    """What a field of the source holds, as the texts a condition compares."""
+def field_texts(value: Any) -> list[str]:
+    """What a field of the source holds, as the texts a condition compares, folded."""
     if isinstance(value, bool):
         return ["true" if value else "false"]
     if isinstance(value, str | int | float):
@@ -144,7 +144,7 @@ def _texts(value: Any) -> list[str]:
             text
             for element in value
             if not isinstance(element, list | dict)
-            for text in _texts(element)
+            for text in field_texts(element)
         ]
     return []
 
@@ -193,7 +193,7 @@ class Matcher:
             if not _any(self.authors, [name.casefold() for name in names]):
                 return False
         for name, patterns in self.fields:
-            if not _any(patterns, _texts(item.metadata.get(name))):
+            if not _any(patterns, field_texts(item.metadata.get(name))):
                 return False
         text = f"{item.title or ''}\n{item.body}"
         return self.text is None or self.text in text.casefold()

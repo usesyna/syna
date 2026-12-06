@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.connections import rules, service
 from syna.connections.models import RouteState, RoutingRule, UnroutedItem
+from syna.connections.routing import Matcher
 from syna.db import engine
 
 from .conftest import Api, World
@@ -744,3 +745,37 @@ async def test_a_rule_is_suggested_only_for_what_no_rule_tried_before_takes(
     catch_all = await add_rule(world.owner, connection_id, project_id=world.general)
     await set_state(db, catch_all, RouteState.PAUSED)
     assert (await world.owner.client.get(url)).json() == []
+
+
+async def test_rule_suggestions_match_each_item_only_against_the_values_it_holds(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    filed = [_infra(n, f"acme/repo-{n}") for n in range(1, 7)]
+    open_ = [_infra(n + 6, f"acme/repo-{n}") for n in range(1, 7)]
+    install(monkeypatch, Scenario(pages=[[*filed, *open_, _infra(13, "ACME/REPO-1")]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    waiting = await _waiting(world.owner.client, connection_id)
+    for n in range(1, 7):
+        await _file(world.owner.client, waiting[str(n)], world.secret, 20)
+    calls = 0
+    matches = Matcher.matches
+
+    def counted(self, source):
+        nonlocal calls
+        calls += 1
+        return matches(self, source)
+
+    monkeypatch.setattr(Matcher, "matches", counted)
+
+    suggested = (
+        await world.owner.client.get(f"/connections/{connection_id}/routing-rules/suggestions")
+    ).json()
+
+    # No rule to try first, and no candidate tried against every item.
+    assert calls == 0
+    # Both spellings of repo-1 are taken by its rule, which ignores case.
+    [value] = suggested[0]["conditions"]["fields"]["repository"]
+    assert (value.casefold(), suggested[0]["waiting"]) == ("acme/repo-1", 2)
+    assert len(suggested) == 5
+    assert {found["suggestion"]["project_id"] for found in suggested} == {world.secret}
