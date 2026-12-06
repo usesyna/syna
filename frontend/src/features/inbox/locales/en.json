@@ -96,6 +96,7 @@
     "ruleLead": "{{author}} wants to send items of {{connection}} into {{workspace}}.",
     "ruleWaiting_one": "{{count}} item already waits for it: nothing arrives until you accept.",
     "ruleWaiting_other": "{{count}} items already wait for it: nothing arrives until you accept.",
+    "ruleHidden": "Where it files or what it tests is beyond your access, so it is not shown here. You can refuse it; someone who can open its project at its level can accept it.",
     "ruleAccess": "It files with the access of {{author}}: if they lose it, the rule pauses and its items wait again, without being lost.",
     "ruleLater": "You can remove it later from the sources of this workspace.",
     "someone": "Someone",

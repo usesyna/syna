@@ -96,6 +96,7 @@
     "ruleLead": "{{author}} vuole mandare in {{workspace}} gli elementi di {{connection}}.",
     "ruleWaiting_one": "{{count}} elemento aspetta già: non arriva niente finché non accetti.",
     "ruleWaiting_other": "{{count}} elementi aspettano già: non arriva niente finché non accetti.",
+    "ruleHidden": "Dove mette gli elementi o cosa controlla va oltre il tuo accesso, quindi qui non si vede. Puoi rifiutarla; può accettarla chi apre il suo progetto a quel livello.",
     "ruleAccess": "Gira con l'accesso di {{author}}: se lo perde, la regola si ferma e gli elementi tornano da smistare, senza perdersi.",
     "ruleLater": "Potrai toglierla quando vuoi dalle fonti di questo spazio.",
     "someone": "Qualcuno",

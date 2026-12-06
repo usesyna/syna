@@ -210,7 +210,7 @@ function RuleDecision({
   const notify = useToast()
   const queryClient = useQueryClient()
   const label = useWorkspaceLabel()
-  const { rule } = entry.rule
+  const { rule, hidden } = entry.rule
   const author = entry.rule.author_name ?? t('routing.someone')
   const done = (title: string) => {
     notify({ title })
@@ -248,17 +248,26 @@ function RuleDecision({
           workspace: label(entry.workspace),
         })}
       </p>
-      <div className="mt-5 rounded-md bg-subtle p-4">
-        <RuleSentence rule={rule} />
-      </div>
+      {/* Beyond the reader's access: refused unread, accepted by someone cleared for it. */}
+      {hidden ? (
+        <p className="mt-5 rounded-md bg-subtle p-4 text-sm text-fg-muted">
+          {t('routing.ruleHidden')}
+        </p>
+      ) : (
+        <div className="mt-5 rounded-md bg-subtle p-4">
+          <RuleSentence rule={rule} />
+        </div>
+      )}
       <ul className="mt-4 grid gap-1.5 text-sm text-fg-muted">
         <li>{t('routing.ruleWaiting', { count: entry.rule.waiting })}</li>
         <li>{t('routing.ruleAccess', { author })}</li>
       </ul>
       <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-4">
-        <Button size="sm" variant="primary" disabled={busy} onClick={() => accept.mutate()}>
-          {t('routing.accept')}
-        </Button>
+        {hidden ? null : (
+          <Button size="sm" variant="primary" disabled={busy} onClick={() => accept.mutate()}>
+            {t('routing.accept')}
+          </Button>
+        )}
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => refuse.mutate()}>
           {t('routing.refuse')}
         </Button>

@@ -75,8 +75,10 @@ const ROUTING: InboxRouting = {
       connector: 'github',
       author_name: 'Marta Rossi',
       waiting: 3,
+      hidden: false,
     },
   ],
+  next_cursor: null,
 }
 
 async function setup(index: number, routing: InboxRouting = ROUTING) {
@@ -182,7 +184,7 @@ it('shows a rule changed since it was opened again instead of deciding on it', a
 it('never puts an item below the level its project has now', async () => {
   const item = { ...ROUTING.items[0]! }
   item.suggestion = { ...item.suggestion!, project_id: 'infra', level_rank: 10 }
-  const { user, fetch, done } = await setup(0, { items: [item], rules: [] })
+  const { user, fetch, done } = await setup(0, { items: [item], rules: [], next_cursor: null })
 
   expect(screen.getByText('Restricted')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Put it there' }))
@@ -198,7 +200,7 @@ it('never puts an item below the level its project has now', async () => {
 
 it('does not name the personal source of someone else', async () => {
   const rule = { ...ROUTING.rules[0]!, connection_name: null }
-  await setup(0, { items: [], rules: [rule] })
+  await setup(0, { items: [], rules: [rule], next_cursor: null })
 
   expect(
     screen.getByText('Marta Rossi wants to send items of a personal source into Acme.'),
@@ -211,4 +213,20 @@ it('names an item of the personal source of someone else as such', async () => {
 
   expect(screen.getByText(/^Acme · Personal source ·/)).toBeVisible()
   expect(screen.getByText(/^Personal source · infra-terraform ·/)).toBeVisible()
+})
+
+it('offers to refuse, unread, a rule beyond the access of the reader', async () => {
+  const rule = {
+    ...ROUTING.rules[0]!,
+    hidden: true,
+    rule: {
+      ...ROUTING.rules[0]!.rule,
+      conditions: { ...ROUTING.rules[0]!.rule.conditions, fields: {} },
+    },
+  }
+  await setup(0, { items: [], rules: [rule], next_cursor: null })
+
+  expect(screen.getByText(/is beyond your access, so it is not shown here/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Refuse' })).toBeVisible()
 })
