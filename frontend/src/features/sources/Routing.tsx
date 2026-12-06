@@ -397,7 +397,7 @@ function ClauseRow({
   )
 }
 
-function RuleComposer({
+export function RuleComposer({
   connection,
   rule,
   seed,
@@ -456,14 +456,15 @@ function RuleComposer({
   )
   const [projectId, setProjectId] = useState(rule?.project_id ?? seed?.projectId ?? '')
   const project = projects.find((item) => item.id === projectId) ?? projects[0]
-  const [levelRank, setLevelRank] = useState<number | null>(
-    rule?.level_rank ?? seed?.levelRank ?? null,
-  )
+  const [levelRank, setLevelRank] = useState<number | null>(rule?.level_rank ?? null)
+  // The lowest level a new rule starts from (the item it is made from, a suggestion): kept
+  // apart from the level picked, so that it holds wherever the rule is then pointed.
+  const minimum = rule ? null : (seed?.levelRank ?? null)
   // A level picked here, or the one a rule has, is sent as it is; otherwise it is a floor:
   // the project's level, or a higher one asked for, and the server keeps the project's
   // level should it have risen since.
   const [picked, setPicked] = useState(Boolean(rule))
-  const level = ruleLevel(levels, project?.default_level_rank, levelRank, picked)
+  const level = ruleLevel(levels, project?.default_level_rank, picked ? levelRank : minimum, picked)
   const conditions = conditionsFrom(drafts)
   const preview = useRoutingPreview(connection.id, conditions ?? {}, conditions !== null, rule?.id)
   const save = useMutation({
