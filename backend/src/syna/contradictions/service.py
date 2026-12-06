@@ -1028,16 +1028,33 @@ async def disagreements(
     )
     if max_level_rank is not None:
         stmt = stmt.where(first.level_rank <= max_level_rank, second.level_rank <= max_level_rank)
+    # Only what ranks and tells, never the facts as objects: a read that loads a fact
+    # counts it as shown (``syna.mcp.authorization``), and these pairs reach far past a page.
+    stmt = stmt.with_only_columns(
+        FactContradiction.relation,
+        first.id.label("first_id"),
+        first.title.label("first_title"),
+        first.created_at.label("first_at"),
+        second.id.label("second_id"),
+        second.title.label("second_title"),
+        second.created_at.label("second_at"),
+        maintain_column_froms=True,
+    )
     found: dict[uuid.UUID, list[Disagreement]] = {}
     wanted = set(ids)
     rows = await session.execute(stmt.order_by(FactContradiction.created_at.desc()))
-    for row, one, other in rows:
-        for fact, partner in ((one, other), (other, one)):
-            if fact.id not in wanted:
+    for row in rows:
+        one = (row.first_id, row.first_title, row.first_at)
+        other = (row.second_id, row.second_title, row.second_at)
+        for (fact_id, _, fact_at), (partner_id, partner_title, partner_at) in (
+            (one, other),
+            (other, one),
+        ):
+            if fact_id not in wanted:
                 continue
-            partner_is_newer = (partner.created_at, partner.id) > (fact.created_at, fact.id)
-            found.setdefault(fact.id, []).append(
-                Disagreement(partner.id, partner.title, row.relation, partner_is_newer)
+            partner_is_newer = (partner_at, partner_id) > (fact_at, fact_id)
+            found.setdefault(fact_id, []).append(
+                Disagreement(partner_id, partner_title, row.relation, partner_is_newer)
             )
     return found
 

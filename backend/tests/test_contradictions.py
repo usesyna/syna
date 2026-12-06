@@ -6,9 +6,10 @@ import uuid
 from collections.abc import Callable
 
 import pytest
-from sqlalchemy import select, text, update
+from sqlalchemy import event, select, text, update
 
 from syna import llm, permissions
+from syna.auth.principal import principal_of_user
 from syna.contradictions import service
 from syna.contradictions.models import Relation
 from syna.db import SessionLocal
@@ -857,6 +858,29 @@ async def test_search_does_not_name_a_fact_the_reader_cannot_read(
     both = await searched(world.admin)
     assert both[0]["item_id"] == second["id"]
     assert both[1]["contradictions"][0]["item_id"] == second["id"]
+
+
+async def test_disagreements_are_read_as_columns_never_as_facts(
+    world: World, fake: FakeChat
+) -> None:
+    first, second = await pair(world, level_rank=0)
+    loaded: list[MemoryItem] = []
+
+    def note(target: MemoryItem, _context: object) -> None:
+        loaded.append(target)
+
+    event.listen(MemoryItem, "load", note)
+    try:
+        async with SessionLocal() as session:
+            principal = await principal_of_user(session, world.editor.id)
+            found = await service.disagreements(session, principal, [uuid.UUID(first["id"])])
+    finally:
+        event.remove(MemoryItem, "load", note)
+    # Nothing is loaded as a fact: a read that loads one counts it as shown.
+    assert loaded == []
+    [only] = found[uuid.UUID(first["id"])]
+    assert str(only.other_id) == second["id"]
+    assert only.other_is_newer
 
 
 async def test_search_stops_naming_a_contradiction_once_decided(
