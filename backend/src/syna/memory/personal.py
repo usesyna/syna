@@ -41,6 +41,7 @@ __all__ = [
     "entries",
     "home",
     "level",
+    "lock",
     "update",
 ]
 
@@ -142,14 +143,20 @@ async def level(session: AsyncSession, project: Project) -> int:
     return rank
 
 
+async def lock(session: AsyncSession, principal: Principal, workspace_id: uuid.UUID) -> None:
+    """One add at a time per person and workspace, so the count of :func:`add` holds until it
+    commits. Taken before any lock on the workspace or its projects, by whatever adds an entry
+    with other locks (a confirmed proposal of Ask), so that two adds never wait on each other."""
+    key = f"personal-memory:{principal.user_id}:{workspace_id}"
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+
+
 async def add(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, text: str
 ) -> MemoryItem:
     """Remember ``text`` about the person in ``workspace_id``."""
     body = _text(text)
-    # One add at a time per person and workspace, so the count below holds until it commits.
-    key = f"personal-memory:{principal.user_id}:{workspace_id}"
-    await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    await lock(session, principal, workspace_id)
     # Their access, checked once it is held: suspended or removed while this waited, they
     # add nothing.
     await permissions.lock_membership(session, principal, workspace_id)

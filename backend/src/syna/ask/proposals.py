@@ -1115,6 +1115,9 @@ def _hold(
             )
 
     async def before(call: "tools.Call") -> None:
+        if tool == REMEMBER and call.principal.workspace_id is not None:
+            # Before the locks below, as an add from the person's settings takes it.
+            await personal.lock(call.session, call.principal, call.principal.workspace_id)
         save_artifact = tool not in TRASH_TOOLS and bool(stored.sources)
         room_target = None
         if tool == "update_page":

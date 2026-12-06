@@ -6,6 +6,7 @@ tools (answer mode, the rewriting of a follow-up) and embeddings go to the fakes
 ``ask_support``.
 """
 
+import asyncio
 import dataclasses
 import json
 import re
@@ -16,7 +17,7 @@ from datetime import UTC, datetime
 import httpx2
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import func, null, select, update
+from sqlalchemy import func, null, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import agent as ask_agent
@@ -53,7 +54,7 @@ from .ask_support import (
     install_models,
     sse,
 )
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 from .database_support import add_property, create_database, create_row, update_row
 from .mcp_support import connect, ok
 from .messaging import add_member, create_channel, post
@@ -2702,6 +2703,55 @@ async def test_what_the_asker_says_about_themselves_is_remembered_once_they_conf
     agent.script = ["[ABOUT_YOU] You are the contact for the B2B customers."]
     await ask_stream(world.editor.client, "Chi sono?", workspace_id=world.acme)
     assert "I am the contact for the B2B customers" in agent.requests[-1]["messages"][0]["content"]
+
+
+async def test_remembering_from_the_chat_and_from_settings_never_wait_on_each_other(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """A confirmation takes the person's memory lock before the locks on the workspace and its
+    projects, as an add from Settings does: neither holds what the other waits for."""
+    from syna import permissions
+    from syna.memory import personal
+
+    added = await world.editor.client.post(
+        "/me/memory", json={"workspace_id": world.acme, "text": "I look after Northwind"}
+    )
+    assert added.status_code == 201, added.text
+    agent.script = [
+        ("", [("remember_about_me", {"text": "I work part time"})]),
+        "I proposed to remember it: it waits for your confirmation.",
+    ]
+    events = await ask_stream(
+        world.editor.client, "Remember that I work part time", workspace_id=world.acme
+    )
+    [proposal] = _events(events, "proposal")
+    result = _result(events)
+    principal = await _session_principal(world.editor)
+    home = await world.editor.client.get("/me/memory")
+    project_id = (await _memory_project(home.json()[0]["id"])).project_id
+
+    async with SessionLocal() as settings:
+        # An add from Settings, holding the lock, about to take its project.
+        await personal.lock(settings, principal, uuid.UUID(world.acme))
+        confirming = asyncio.create_task(
+            world.editor.client.post(
+                f"/ask/conversations/{result['conversation_id']}/proposals/{proposal['id']}/apply"
+            )
+        )
+        await wait_until_blocked(confirming)
+        assert not confirming.done()
+        await settings.execute(text("SET LOCAL lock_timeout = '5s'"))
+        assert await permissions.lock_active_tenancy(settings, uuid.UUID(world.acme), project_id)
+        await settings.rollback()
+    applied = await confirming
+    assert applied.status_code == 200, applied.text
+    texts = [entry["text"] for entry in (await world.editor.client.get("/me/memory")).json()]
+    assert texts == ["I look after Northwind", "I work part time"]
+
+
+async def _memory_project(item_id: str) -> MemoryItem:
+    async with SessionLocal() as session:
+        return await session.get_one(MemoryItem, uuid.UUID(item_id))
 
 
 async def test_nothing_given_a_memory_goes_where_others_read_it(
