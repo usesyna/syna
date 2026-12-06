@@ -18,13 +18,15 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.auth.principal import Principal
-from syna.connections import service
-from syna.connections.models import Connection
+from syna.connections import rules, service
+from syna.connections.models import Connection, RoutingRule
+from syna.connections.routing import Glob, RouteConditions
 from syna.memory import access as memory_access
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.permissions import ProjectAccess, Role
@@ -43,6 +45,8 @@ GROUP_FIELDS = (
     "from",
 )
 MAX_VALUE = 200
+#: Rules suggested for one connection at once.
+MAX_RULE_SUGGESTIONS = 5
 
 
 def group_fields(item: dict[str, Any]) -> dict[str, str]:
@@ -198,3 +202,64 @@ class Suggester:
             else:
                 self._manages[connection.id] = True
         return self._manages[connection.id]
+
+
+@dataclass(frozen=True, slots=True)
+class RuleSuggestion:
+    conditions: RouteConditions
+    suggestion: Suggestion
+    # Items that wait which the rule would take.
+    waiting: int
+
+
+def _covered(rules: list[RoutingRule], field: str, value: str) -> bool:
+    """Whether a rule already tests this field for this value."""
+    for rule in rules:
+        try:
+            conditions = RouteConditions.model_validate(rule.conditions)
+        except ValidationError:
+            return True  # Unreadable: it takes everything.
+        patterns = conditions.fields.get(field, [])
+        if any(Glob.of(pattern).fullmatch(value.casefold()) for pattern in patterns):
+            return True
+    return False
+
+
+async def suggest_rules(
+    session: AsyncSession, principal: Principal, connection_id: uuid.UUID
+) -> list[RuleSuggestion]:
+    """Rules worth adding to a connection, for who manages it: one per field and value
+    shared by items that wait, where the items of that value the caller reads already
+    are. A rule already testing that value is not suggested again; nothing is saved."""
+    connection = await service.get_connection(session, principal, connection_id, manage=True)
+    existing = list(
+        await session.scalars(select(RoutingRule).where(RoutingRule.connection_id == connection.id))
+    )
+    suggester = Suggester(session, principal)
+    found: dict[tuple[str, str], tuple[Suggestion, int]] = {}
+    for waiting in await rules.list_waiting(session, principal, connection_id=connection.id):
+        if waiting.item.restricted or waiting.item.awaiting_parent:
+            continue
+        suggestion = await suggester.suggest(
+            connection.id, waiting.item.workspace_id, waiting.item.item, waiting.minimum
+        )
+        if suggestion is None or _covered(existing, suggestion.field, suggestion.value):
+            continue
+        key = (suggestion.field, suggestion.value)
+        known = found.get(key)
+        found[key] = (known[0] if known else suggestion, (known[1] if known else 0) + 1)
+    ranked = sorted(found.values(), key=lambda pair: -pair[1])[:MAX_RULE_SUGGESTIONS]
+    result = []
+    for suggestion, waiting_count in ranked:
+        # A rule never files below the level of the connection.
+        level = await suggester.level_for(suggestion, connection.level_rank or 0)
+        if level is None:
+            continue
+        result.append(
+            RuleSuggestion(
+                RouteConditions(fields={suggestion.field: [suggestion.value]}),
+                replace(suggestion, level_rank=level),
+                waiting_count,
+            )
+        )
+    return result

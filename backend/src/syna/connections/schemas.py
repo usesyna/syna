@@ -870,6 +870,22 @@ class UnroutedItemOut(BaseModel):
         return listed
 
 
+class RuleSuggestionOut(BaseModel):
+    """A rule worth adding: items that wait share a field with items already filed."""
+
+    conditions: RouteConditions
+    suggestion: RouteSuggestionOut
+    waiting: int = Field(description="Items that wait which the rule would take.")
+
+    @classmethod
+    def of(cls, found: suggestions.RuleSuggestion) -> Self:
+        return cls(
+            conditions=found.conditions,
+            suggestion=RouteSuggestionOut.of(found.suggestion),
+            waiting=found.waiting,
+        )
+
+
 class UnroutedItemFile(BaseModel):
     project_id: uuid.UUID = Field(
         description="A project you administer in the workspace where the item waits."

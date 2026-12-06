@@ -1,4 +1,4 @@
-"""Suggestions for what waits, from where the items sharing a field with it went."""
+"""Suggestions for what waits, and rules worth adding, from where similar items went."""
 
 import uuid
 
@@ -6,8 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .conftest import World
 from .connection_fakes import Scenario, install, item
+from .search_support import run_jobs
 from .test_connections_engine import sync
-from .test_connections_routing import create_instance, held
+from .test_connections_routing import add_rule, create_instance, held
 
 
 def _infra(n: int, repository: str = "acme/infra"):
@@ -75,3 +76,41 @@ async def test_a_suggestion_never_goes_below_the_project_level(
     suggestion = (await _waiting(world.owner.client, connection_id))["2"]["suggestion"]
 
     assert (suggestion["project_id"], suggestion["level_rank"]) == (world.general, 20)
+
+
+async def test_rules_are_suggested_from_what_waits_until_one_takes_it(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[_infra(1), _infra(2), _infra(3), _infra(4, "acme/web")]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    url = f"/connections/{connection_id}/routing-rules/suggestions"
+    assert (await world.owner.client.get(url)).json() == []
+    waiting = await _waiting(world.owner.client, connection_id)
+    await _file(world.owner.client, waiting["1"], world.secret, 20)
+
+    suggested = (await world.owner.client.get(url)).json()
+
+    assert [(found["conditions"]["fields"], found["waiting"]) for found in suggested] == [
+        ({"repository": ["acme/infra"]}, 2)
+    ]
+    found = suggested[0]
+    assert (found["suggestion"]["project_id"], found["suggestion"]["level_rank"]) == (
+        world.secret,
+        20,
+    )
+    # Only who manages the connection sees them.
+    assert (await world.admin.client.get(url)).status_code == 404
+
+    rule = await add_rule(
+        world.owner,
+        connection_id,
+        conditions=found["conditions"],
+        project_id=found["suggestion"]["project_id"],
+        level_rank=found["suggestion"]["level_rank"],
+    )
+    assert rule["state"] == "active"
+    await run_jobs()
+
+    assert set(await held(db)) == {"4"}
+    assert (await world.owner.client.get(url)).json() == []

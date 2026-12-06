@@ -15,7 +15,7 @@ from syna_connector_sdk import Capability, ConnectorError, WebhookRequest
 from syna import errors, jobs, openapi, permissions
 from syna import status as status_page
 from syna.auth.principal import Principal, PrincipalDep
-from syna.connections import engine, registry, rules, service, tasks
+from syna.connections import engine, registry, rules, service, suggestions, tasks
 from syna.connections.errors import ConnectionFailure, problem_of
 from syna.connections.models import (
     Connection,
@@ -52,6 +52,7 @@ from syna.connections.schemas import (
     RoutingRuleOrder,
     RoutingRuleOut,
     RoutingRuleUpdate,
+    RuleSuggestionOut,
     SetupStepOut,
     UnrestrictedItemOut,
     UnroutedItemFile,
@@ -596,6 +597,19 @@ async def preview_routing_conditions(
         taken_first=preview.taken_first,
         examples=preview.examples,
     )
+
+
+@router.get("/connections/{connection_id}/routing-rules/suggestions")
+async def suggest_routing_rules(
+    connection_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> list[RuleSuggestionOut]:
+    """Rules worth adding, from the items that wait and where the items sharing a field of
+    the source with them already are. Nothing is saved: add one to make it a rule. Results
+    depend on your access."""
+    return [
+        RuleSuggestionOut.of(found)
+        for found in await suggestions.suggest_rules(session, principal, connection_id)
+    ]
 
 
 @router.get("/connections/{connection_id}/routing-rules/{rule_id}/audience")
