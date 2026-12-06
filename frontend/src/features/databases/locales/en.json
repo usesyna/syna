@@ -156,7 +156,7 @@
     "empty": "No values to chart.",
     "noValue": "No value",
     "zeroSlices": "All slice values are zero.",
-    "overlapNote": "A row with several options counts in each of them, so totals can exceed the number of rows.",
+    "overlapNote": "A row with several options contributes once to each of them, so when counting rows, totals can exceed the number of rows.",
     "openRows": "Open rows",
     "noRows": "No readable rows match.",
     "moreRows": "Show more rows",

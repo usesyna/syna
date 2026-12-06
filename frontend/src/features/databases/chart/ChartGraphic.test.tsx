@@ -136,7 +136,7 @@ describe('database charts', () => {
   })
 
   it('notes that totals can exceed the row count when rows fall in several buckets', () => {
-    const note = /totals can exceed the number of rows/
+    const note = /when counting rows, totals can exceed the number of rows/
     const base = chart('bar', [bucket('Design', 1), bucket('Review', 2)])
     const { rerender } = render(<ChartGraphic title="Tasks" chart={base} />)
     expect(screen.queryByText(note)).not.toBeInTheDocument()

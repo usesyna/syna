@@ -1931,7 +1931,8 @@ VIEW_CONFIG_HELP = (
     "date_bucket (day, week, month), aggregation (count, sum, average, min, max), value "
     "(required except for count), show_values and show_legend. Properties by id or name. "
     "Axis and split take a select, multi-select, status, person, relation or date property; a "
-    "row with several options counts once in each option, so totals can exceed the row count."
+    "row with several options contributes once to each option, so when counting rows, "
+    "totals can exceed the row count."
 )
 
 
