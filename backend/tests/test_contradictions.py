@@ -10,6 +10,7 @@ from sqlalchemy import select, text, update
 
 from syna import llm, permissions
 from syna.contradictions import service
+from syna.contradictions.models import Relation
 from syna.db import SessionLocal
 from syna.memory.models import MemoryItem
 
@@ -819,10 +820,26 @@ async def test_search_ranks_the_newer_fact_of_an_open_contradiction_first(
     ]
     assert [(c["item_id"], c["newer"]) for c in older["contradictions"]] == [(second["id"], True)]
 
-    # The older fact alone on a page still names the newer one, left to the next page.
+    # The newer fact leads the first page, not only a page it shares with the older one.
     [only] = await searched(world.viewer, limit=1)
-    assert only["item_id"] == first["id"]
-    assert [(c["item_id"], c["newer"]) for c in only["contradictions"]] == [(second["id"], True)]
+    assert only["item_id"] == second["id"]
+    assert [(c["item_id"], c["newer"]) for c in only["contradictions"]] == [(first["id"], False)]
+
+
+def test_newer_first_follows_every_contradiction_not_only_those_told() -> None:
+    old, middle, new = (uuid.UUID(int=number) for number in (1, 2, 3))
+
+    def against(other: uuid.UUID, newer: bool) -> service.Disagreement:
+        return service.Disagreement(other, None, Relation.CONTRADICT, newer)
+
+    found = {
+        old: [against(middle, True), against(new, True)],
+        middle: [against(old, False), against(new, True)],
+        new: [against(old, False), against(middle, False)],
+    }
+    assert service.newer_first([old, middle, new], lambda entry: entry, found) == [new, middle, old]
+    assert service.newer_first([middle, new, old], lambda entry: entry, found) == [new, middle, old]
+    assert service.newer_first([old, middle, new], lambda entry: entry, {}) == [old, middle, new]
 
 
 async def test_search_does_not_name_a_fact_the_reader_cannot_read(

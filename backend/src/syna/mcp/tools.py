@@ -57,7 +57,7 @@ from syna.ask import router as ask_router
 from syna.ask import service as ask_service
 from syna.auth.principal import still_valid
 from syna.contradictions.models import Relation
-from syna.contradictions.service import Disagreement, disagreements
+from syna.contradictions.service import MAX_DISAGREEMENTS, Disagreement, disagreements
 from syna.databases import access as database_access
 from syna.databases import rows as database_rows
 from syna.databases.access import Reader
@@ -1045,13 +1045,12 @@ async def search(call: Call, args: Search) -> Outcome:
         limit=args.limit,
         cursor=args.cursor,
         match="any",
-    )
-    results = await search_service.flag_disagreements(
-        call.session, call.principal, results, max_level_rank=args.max_level
+        contradictions=True,
     )
     # Hits are not loaded as objects: the person's access as it is right before the answer
     # leaves (project, level, audience, trash, review) is applied to them again then.
     _recheck_items(call, [hit.item_id for hit in results.hits])
+    _recheck_items(call, [entry.other_id for hit in results.hits for entry in hit.disagreements])
     for hit in results.hits:
         call.authorization.see(
             MemoryItem,
@@ -1373,7 +1372,9 @@ async def read_memory_item(call: Call, item_id: uuid.UUID) -> Outcome:
         state = "verified by a person" if item.verified else f"{item.origin}, not verified"
         lines.append(f"Fact: {state}")
         found = (await disagreements(call.session, call.principal, [item.id])).get(item.id, [])
+        found = found[:MAX_DISAGREEMENTS]
         if found:
+            _recheck_items(call, [entry.other_id for entry in found])
             data["contradictions"] = _disagreements_data(found)
             lines += _disagreements_lines(found)
     if parent:

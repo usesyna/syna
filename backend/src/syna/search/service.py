@@ -76,7 +76,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import derived, llm, permissions
-from syna.contradictions.service import Disagreement, disagreements, newer_first
+from syna.contradictions.service import (
+    MAX_DISAGREEMENTS,
+    Disagreement,
+    disagreements,
+    newer_first,
+)
 from syna.extensions import registry
 from syna.llm import settings as llm_settings
 from syna.memory import access
@@ -924,6 +929,7 @@ async def search(
     cursor: str | None = None,
     match: Match = "all",
     lexical_only: bool = False,
+    contradictions: bool = False,
 ) -> SearchResults:
     """Items matching ``query`` that the caller can read, best first, one hit per item.
 
@@ -933,7 +939,10 @@ async def search(
     question (see :func:`retrieve`); the search box keeps every word. With
     ``lexical_only`` the query is matched by its words alone and never sent to an
     embedding model: for a query made of stored content, whose level the model
-    provider may not be allowed to see. Raises :class:`InvalidCursor`.
+    provider may not be allowed to see. With ``contradictions``, the newer fact of an open
+    contradiction ranks where the older one did, over all pages, and each fact hit tells of
+    the facts it contradicts that the caller can read (:attr:`SearchHit.disagreements`).
+    Raises :class:`InvalidCursor`.
     """
     query = _clean(query)
     fingerprint = _fingerprint(
@@ -942,6 +951,7 @@ async def search(
         sorted(map(str, project_ids)) if project_ids is not None else None,
         _filters_part(filters),
         match,
+        contradictions,
     )
     offset = _decode_cursor(cursor, fingerprint) if cursor else 0
     workspaces = await _workspaces(
@@ -967,6 +977,19 @@ async def search(
     for entry in scored:
         best.setdefault(entry.candidate.item_id, entry)
     ranked = list(best.values())
+    found: dict[uuid.UUID, list[Disagreement]] = {}
+    if contradictions:
+        found = await disagreements(
+            session,
+            principal,
+            [
+                entry.candidate.item_id
+                for entry in ranked
+                if entry.candidate.kind is MemoryKind.FACT
+            ],
+            max_level_rank=filters.max_level_rank,
+        )
+        ranked = _newer_first(ranked, found)
     # Read before the final check below, and only shown for what passes it.
     project_names = dict(
         (
@@ -994,38 +1017,30 @@ async def search(
     terms = _highlighted(query, match)
     icons = await _content_icons(session, principal, page)
     hits = [
-        _hit(row, ranked[row.position].score, terms, project_names, workspace_names, icons)
+        dataclasses.replace(
+            _hit(row, ranked[row.position].score, terms, project_names, workspace_names, icons),
+            disagreements=tuple(found.get(row.item_id, ())[:MAX_DISAGREEMENTS]),
+        )
         for row in page
     ]
+    # A tie broken by verification can still put an older fact first.
+    hits = newer_first(hits, lambda hit: hit.item_id, found)
     return SearchResults(hits, mode, notice, next_cursor, facets)
 
 
-async def flag_disagreements(
-    session: AsyncSession,
-    principal: Principal,
-    results: SearchResults,
-    *,
-    max_level_rank: int | None = None,
-) -> SearchResults:
-    """``results`` with the newer fact of an open contradiction before the older one, and
-    each fact told of the other. Only what the caller can read is told (see
-    :func:`syna.contradictions.service.disagreements`); the facets and the cursor stay."""
-    found = await disagreements(
-        session,
-        principal,
-        [hit.item_id for hit in results.hits if hit.kind is MemoryKind.FACT],
-        max_level_rank=max_level_rank,
-    )
+def _newer_first(
+    ranked: list[_Scored], found: dict[uuid.UUID, list[Disagreement]]
+) -> list[_Scored]:
+    """``ranked`` with the newer fact of each open contradiction in the place of the older
+    one, which follows it: the scores keep their places, so the rest does not move."""
     if not found:
-        return results
-    hits = newer_first(results.hits, lambda hit: hit.item_id, found)
-    return dataclasses.replace(
-        results,
-        hits=[
-            dataclasses.replace(hit, disagreements=tuple(found.get(hit.item_id, ())))
-            for hit in hits
-        ],
-    )
+        return ranked
+    scores = [entry.score for entry in ranked]
+    ordered = newer_first(ranked, lambda entry: entry.candidate.item_id, found)
+    return [
+        dataclasses.replace(entry, score=score)
+        for entry, score in zip(ordered, scores, strict=True)
+    ]
 
 
 async def _content_icons(

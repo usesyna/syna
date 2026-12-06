@@ -59,8 +59,9 @@ async def search_memory(
         filters=params.filters(),
         limit=params.limit,
         cursor=params.cursor,
+        contradictions=True,
     )
-    return SearchPage.of(await service.flag_disagreements(session, principal, results))
+    return SearchPage.of(results)
 
 
 @router.get("/search/suggest")
@@ -102,8 +103,9 @@ async def search_workspace(
         filters=params.filters(),
         limit=params.limit,
         cursor=params.cursor,
+        contradictions=True,
     )
-    return SearchPage.of(await service.flag_disagreements(session, principal, results))
+    return SearchPage.of(results)
 
 
 @router.get("/workspaces/{workspace_id}/search/status")

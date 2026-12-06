@@ -989,7 +989,7 @@ async def between(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> lis
 
 # --- Search and reads ------------------------------------------------------------
 
-# The most open contradictions told of one fact.
+# The most open contradictions told next to one fact; all of them rank.
 MAX_DISAGREEMENTS = 3
 
 
@@ -1033,7 +1033,7 @@ async def disagreements(
     rows = await session.execute(stmt.order_by(FactContradiction.created_at.desc()))
     for row, one, other in rows:
         for fact, partner in ((one, other), (other, one)):
-            if fact.id not in wanted or len(found.get(fact.id, ())) >= MAX_DISAGREEMENTS:
+            if fact.id not in wanted:
                 continue
             partner_is_newer = (partner.created_at, partner.id) > (fact.created_at, fact.id)
             found.setdefault(fact.id, []).append(
