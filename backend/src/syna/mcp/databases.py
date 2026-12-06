@@ -22,8 +22,8 @@ from typing import Annotated, Any, Literal
 from fastapi import HTTPException
 from pydantic import AliasChoices, Field, StringConstraints
 from pydantic_core import to_json
-from sqlalchemy import Text, cast, func, literal_column, select, tuple_
-from sqlalchemy.dialects.postgresql import aggregate_order_by
+from sqlalchemy import Text, Uuid, any_, cast, func, literal, literal_column, select, tuple_
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 
 from syna import permissions
 from syna.databases import calculations, csvio, forms, presets, rows, service, views
@@ -1124,6 +1124,58 @@ def _created_versions(row_ids: list[uuid.UUID]) -> str:
     return line + (f" (and {more} more, not listed)" if more > 0 else "")
 
 
+async def _related_rows(
+    call: Call, related: Mapping[uuid.UUID, int], written: Iterable[uuid.UUID]
+) -> list[Json]:
+    """The other rows a two-way relation changed, as the caller can read them: each with its
+    version before the call changed it and its version now, to pass as base_version next
+    while the earlier one is the version the caller read."""
+    ids = sorted(related.keys() - set(written))
+    if not ids:
+        return []
+    # One array for the ids: a statement takes at most 65,535 parameters.
+    readable = (
+        Page.id == any_(literal(ids, ARRAY(Uuid))),
+        Page.trashed_at.is_(None),
+        Reader(call.principal).page_visible(
+            Page.id, Page.project_id, Page.level_rank, Page.audience_id
+        ),
+    )
+    found = (
+        await call.session.execute(
+            select(DatabaseRow.id, DatabaseRow.version)
+            .join(Page, Page.id == DatabaseRow.id)
+            .where(*readable)
+            .order_by(DatabaseRow.id)
+        )
+    ).all()
+    # Their ids leave only if the caller can still read them when the answer does.
+    call.authorization.recheck(
+        select(Page.id).where(*readable), [(row_id,) for row_id, _ in found], "busy"
+    )
+    return [
+        {"id": row_id, "previous_version": related[row_id], "version": version}
+        for row_id, version in found
+    ]
+
+
+def _related_line(related: list[Json]) -> str:
+    """The rows a two-way relation changed, for the text of a write, or nothing."""
+    if not related:
+        return ""
+    listed = ", ".join(
+        f"{row['id']} (version {row['previous_version']} before, now {row['version']})"
+        for row in related[:MAX_LISTED_IDS]
+    )
+    more = len(related) - MAX_LISTED_IDS
+    return (
+        "\nTwo-way relations also changed these rows; where the version before is the one "
+        "you read, update them with the version now: "
+        + listed
+        + (f" (and {more} more, not listed)" if more > 0 else "")
+    )
+
+
 class CreateRows(Arguments):
     database_id: Id
     rows: list[NewRow] = Field(min_length=1, max_length=MAX_BATCH)
@@ -1134,7 +1186,7 @@ class CreateRows(Arguments):
     CreateRows,
     target="database",
     writes=True,
-    replay={"database_id": "page", "rows": [{"id": "page"}]},
+    replay={"database_id": "page", "rows": [{"id": "page"}], "related_rows": [{"id": "page"}]},
     description=(
         f"Add from 1 to {MAX_BATCH} rows at the end of a database where you can write, with "
         "their values and, if you like, a body in Markdown. Rows take the database's "
@@ -1149,6 +1201,7 @@ async def create_rows(call: Call, args: CreateRows) -> Outcome:
         call, schema, found.page.workspace_id, (entry.values for entry in args.rows)
     )
     entries = [(entry.title, value) for entry, value in zip(args.rows, values, strict=True)]
+    related: dict[uuid.UUID, int] = {}
     row_ids = await rows.create_rows(
         call.session,
         call.principal,
@@ -1156,6 +1209,7 @@ async def create_rows(call: Call, args: CreateRows) -> Outcome:
         entries,
         # Only an agent's explicit null stays empty; Ask Syna keeps the configured default.
         keep_null_status=isinstance(call.actor, McpActor),
+        related=related,
     )
     for row_id, entry in zip(row_ids, args.rows, strict=True):
         if entry.body.strip():
@@ -1190,9 +1244,10 @@ async def create_rows(call: Call, args: CreateRows) -> Outcome:
         {"id": row_id, "uri": content.page_uri(row_id), "title": titles.get(row_id), "version": 0}
         for row_id in row_ids
     ]
+    changed = await _related_rows(call, related, row_ids)
     return Outcome(
-        {"database_id": found.id, "rows": created},
-        f"Created {len(created)} rows, {_created_versions(row_ids)}",
+        {"database_id": found.id, "rows": created, "related_rows": changed},
+        f"Created {len(created)} rows, {_created_versions(row_ids)}" + _related_line(changed),
     )
 
 
@@ -1201,9 +1256,10 @@ class UpdateRow(Arguments):
     base_version: int | None = Field(
         default=None,
         ge=0,
-        description="The version get_row, query_database or create_rows returned: if the row "
-        "changed since, nothing is written. Leave it out to write only the values given on "
-        "top of the row as it is now; a new title needs it.",
+        description="The version get_row, query_database or create_rows returned, or the "
+        "version a write listed for this row in related_rows when its previous_version was "
+        "the one you read: if the row changed since, nothing is written. Leave it out to "
+        "write only the values given on top of the row as it is now; a new title needs it.",
     )
     title: str | None = Field(default=None, max_length=255)
     values: dict[str, Any] = Field(default_factory=dict, max_length=100, description=VALUES_HELP)
@@ -1217,8 +1273,10 @@ class UpdateRow(Arguments):
     description=(
         "Change values or the title of a row you can edit. Only the values given change. With "
         "the base_version you read it fails with database.conflict when someone changed the "
-        "row since (linking rows through a two-way relation changes the rows on the other "
-        "side): read it again with get_row and retry. Without base_version the values given "
+        "row since: read it again with get_row and retry. Linking rows through a two-way "
+        "relation also changes the rows on the other side: every write lists them in "
+        "related_rows with previous_version and version; when previous_version is the version "
+        "you read, pass version as base_version next. Without base_version the values given "
         "are written over the row as it is, which suits properties nobody else edits. A new "
         "title, given as title or as the title property, always needs base_version. Its body "
         "is changed with update_page."
@@ -1229,6 +1287,7 @@ async def update_row(call: Call, args: UpdateRow) -> Outcome:
     schema = Schema((await load_database(call.session, found.database_id)).properties)
     _require_version_to_rename(schema, args.title, args.values, args.base_version)
     [values] = await _row_values(call, schema, found.page.workspace_id, [args.values])
+    related: dict[uuid.UUID, int] = {}
     await rows.update_row(
         call.session,
         call.principal,
@@ -1236,6 +1295,7 @@ async def update_row(call: Call, args: UpdateRow) -> Outcome:
         values=values,
         title=args.title,
         base_version=args.base_version,
+        related=related,
     )
     await _audit_write(
         call,
@@ -1245,8 +1305,12 @@ async def update_row(call: Call, args: UpdateRow) -> Outcome:
         property_ids=sorted(str(key) for key in values),
     )
     row = await _read_row(call, found.id)
+    changed = await _related_rows(call, related, [found.id])
     return Outcome(
-        {"row": row}, f"Updated the row (now version {row['version']}):\n" + _row_line(row)
+        {"row": row, "related_rows": changed},
+        f"Updated the row (now version {row['version']}):\n"
+        + _row_line(row)
+        + _related_line(changed),
     )
 
 
@@ -1318,6 +1382,7 @@ async def update_rows(call: Call, args: UpdateRows) -> Outcome:
                 f"The row {row_id} changed since version {base}: it is now at version "
                 f"{locked.version}. Read it again before writing."
             )
+    related: dict[uuid.UUID, int] = {}
     for entry in args.rows:
         found = accesses[entry.row_id]
         schema = schemas.get(found.database_id)
@@ -1332,6 +1397,7 @@ async def update_rows(call: Call, args: UpdateRows) -> Outcome:
             found,
             values=values,
             title=entry.title,
+            related=related,
         )
         await _audit_write(
             call,
@@ -1348,10 +1414,12 @@ async def update_rows(call: Call, args: UpdateRows) -> Outcome:
         ).all()
     )
     updated = [{"id": row_id, "version": versions[row_id]} for row_id in row_ids]
+    changed = await _related_rows(call, related, row_ids)
     return Outcome(
-        {"rows": updated},
+        {"rows": updated, "related_rows": changed},
         f"Updated {len(updated)} rows: "
-        + ", ".join(f"{row['id']} (now version {row['version']})" for row in updated),
+        + ", ".join(f"{row['id']} (now version {row['version']})" for row in updated)
+        + _related_line(changed),
     )
 
 
@@ -1430,7 +1498,7 @@ class DuplicateRow(Arguments):
     DuplicateRow,
     target="database_row",
     writes=True,
-    replay={"row": {"id": "page", "database_id": "page"}},
+    replay={"row": {"id": "page", "database_id": "page"}, "related_rows": [{"id": "page"}]},
     description=(
         "Copy a row right after it, as you see it: title, values and body (links you cannot "
         "read are left out). Returns the new row."
@@ -1440,7 +1508,10 @@ async def duplicate_row(call: Call, args: DuplicateRow) -> Outcome:
     found = await get_row_access(call.session, call.principal, args.row_id, Role.EDITOR)
     await rooms.flush(found.id)
     database = await get_database(call.session, call.principal, found.database_id, Role.EDITOR)
-    row_id = await rows.duplicate_row(call.session, call.principal, found, database)
+    related: dict[uuid.UUID, int] = {}
+    row_id = await rows.duplicate_row(
+        call.session, call.principal, found, database, related=related
+    )
     await _audit_write(
         call,
         workspace_id=found.page.workspace_id,
@@ -1449,7 +1520,11 @@ async def duplicate_row(call: Call, args: DuplicateRow) -> Outcome:
         source_row_id=str(found.id),
     )
     row = await _read_row(call, row_id)
-    return Outcome({"row": row}, "Copied the row:\n" + _row_line(row))
+    changed = await _related_rows(call, related, [row_id])
+    return Outcome(
+        {"row": row, "related_rows": changed},
+        "Copied the row:\n" + _row_line(row) + _related_line(changed),
+    )
 
 
 # --- Structure --------------------------------------------------------------

@@ -290,6 +290,35 @@ async def test_create_rows_replays_the_ids_of_every_row(api: Api, world: World) 
     assert len(listed.data["rows"]) == 2
 
 
+async def test_create_rows_replays_the_ids_of_the_rows_a_two_way_relation_changed(
+    api: Api, world: World
+) -> None:
+    people = await create_database(world.editor, world.general, "People")
+    await add_property(
+        world.editor,
+        people,
+        "Mentor",
+        "relation",
+        database_id=people["id"],
+        two_way=True,
+        related_property_name="Mentees",
+    )
+    ada = await create_row(world.editor, people, "Ada")
+    _, token = await api.token(world.editor)
+    rows = [{"title": "Grace", "values": {"Mentor": [ada["id"]]}}]
+    async with connect(token["token"]) as client:
+        first = await ok(
+            client, "create_rows", database_id=people["id"], rows=rows, idempotency_key="m"
+        )
+        again = await ok(
+            client, "create_rows", database_id=people["id"], rows=rows, idempotency_key="m"
+        )
+
+    assert first.data["related_rows"] == [{"id": ada["id"], "previous_version": 0, "version": 1}]
+    # Ids only: the versions are read again with get_row.
+    assert again.data["related_rows"] == [{"id": ada["id"]}]
+
+
 async def test_the_key_is_offered_to_tokens_on_create_tools_only(api: Api, world: World) -> None:
     _, token = await api.token(world.editor)
     async with connect(token["token"]) as client:

@@ -27,7 +27,15 @@ from syna.workspaces.models import Project, Workspace
 
 from .ask_support import FakeChat, install_models
 from .conftest import Actor, Api, World, wait_until_blocked
-from .database_support import add_property, create_database, create_row, get_row, option_id, titles
+from .database_support import (
+    add_property,
+    create_database,
+    create_row,
+    get_row,
+    option_id,
+    titles,
+    update_row,
+)
 from .mcp_support import call, connect, ok
 from .search_support import run_jobs
 from .test_database_memory import sync_marked
@@ -1941,6 +1949,127 @@ async def test_update_rows_checks_every_version_before_a_relation_mirror_bumps_o
             stale = await call(client, "update_rows", rows=[entries["project"]])
             assert stale.error["code"] == "database.conflict"
     assert link["id"]
+
+
+async def test_a_write_returns_the_versions_of_the_rows_a_two_way_relation_changed(
+    api: Api, world: World
+) -> None:
+    projects = await create_database(world.editor, world.general, "Projects")
+    tasks = await create_database(world.editor, world.general, "Tasks")
+    await add_property(
+        world.editor,
+        tasks,
+        "Project",
+        "relation",
+        database_id=projects["id"],
+        two_way=True,
+        related_property_name="Tasks",
+    )
+    notes = await add_property(world.editor, projects, "Notes", "text")
+    alpha = await create_row(world.editor, projects, "Alpha")
+    beta = await create_row(world.editor, projects, "Beta")
+    task = await create_row(world.editor, tasks, "Design")
+    async with connect(await token(api, world.editor)) as client:
+        read = await ok(client, "get_row", row_id=alpha["id"])
+        assert read.data["row"]["version"] == 0
+        linked = await ok(
+            client,
+            "update_row",
+            row_id=task["id"],
+            base_version=0,
+            values={"Project": [alpha["id"]]},
+        )
+        # The link wrote the other side: the result tells the version it moved Alpha from
+        # (the one read, so nothing else changed it) and to.
+        assert linked.data["related_rows"] == [
+            {"id": alpha["id"], "previous_version": 0, "version": 1}
+        ]
+        assert f"{alpha['id']} (version 0 before, now 1)" in linked.text
+        # The version read before the link is stale: a write on it is still refused.
+        stale = await call(
+            client,
+            "update_row",
+            row_id=alpha["id"],
+            base_version=0,
+            values={"Notes": "kick-off"},
+        )
+        assert stale.error["code"] == "database.conflict"
+        updated = await ok(
+            client,
+            "update_row",
+            row_id=alpha["id"],
+            base_version=1,
+            values={"Notes": "kick-off"},
+        )
+        assert updated.data["row"]["version"] == 2
+        assert updated.data["related_rows"] == []
+        # The agent read Beta at version 0; a person changes it before the task moves there.
+        assert (await ok(client, "get_row", row_id=beta["id"])).data["row"]["version"] == 0
+        await update_row(world.editor, beta, {notes["id"]: "changed by a person"})
+        # Moving the task changes both projects; the batch lists them, in id order.
+        moved = await ok(
+            client,
+            "update_rows",
+            rows=[{"row_id": task["id"], "base_version": 1, "values": {"Project": [beta["id"]]}}],
+        )
+        assert moved.data["related_rows"] == sorted(
+            [
+                {"id": alpha["id"], "previous_version": 2, "version": 3},
+                {"id": beta["id"], "previous_version": 1, "version": 2},
+            ],
+            key=lambda row: row["id"],
+        )
+        # Beta was at 1, not the 0 read: the person's change shows, and the stale write
+        # is refused.
+        refused = await call(
+            client, "update_row", row_id=beta["id"], base_version=0, values={"Notes": "b"}
+        )
+        assert refused.error["code"] == "database.conflict"
+        await ok(client, "update_row", row_id=alpha["id"], base_version=3, values={"Notes": "a"})
+        # Someone else changing Alpha after that is still a conflict for the agent.
+        await update_row(world.editor, alpha, {notes["id"]: "changed by a person"})
+        concurrent = await call(
+            client,
+            "update_row",
+            row_id=alpha["id"],
+            base_version=4,
+            values={"Notes": "kick-off again"},
+        )
+        assert concurrent.error["code"] == "database.conflict"
+
+
+async def test_create_and_duplicate_rows_return_the_versions_two_way_relations_moved(
+    api: Api, world: World
+) -> None:
+    people = await create_database(world.editor, world.general, "People")
+    await add_property(
+        world.editor,
+        people,
+        "Mentor",
+        "relation",
+        database_id=people["id"],
+        two_way=True,
+        related_property_name="Mentees",
+    )
+    ada = await create_row(world.editor, people, "Ada")
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(
+            client,
+            "create_rows",
+            database_id=people["id"],
+            rows=[{"title": "Grace", "values": {"Mentor": [ada["id"]]}}],
+        )
+        [grace] = created.data["rows"]
+        assert grace["version"] == 0
+        assert created.data["related_rows"] == [
+            {"id": ada["id"], "previous_version": 0, "version": 1}
+        ]
+        await ok(client, "update_row", row_id=ada["id"], base_version=1, title="Ada L")
+        copied = await ok(client, "duplicate_row", row_id=grace["id"])
+        assert copied.data["related_rows"] == [
+            {"id": ada["id"], "previous_version": 2, "version": 3}
+        ]
+        await ok(client, "update_row", row_id=ada["id"], base_version=3, title="Ada")
 
 
 async def test_update_rows_locks_rows_in_id_order_whatever_the_request(
