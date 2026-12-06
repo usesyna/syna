@@ -114,10 +114,7 @@ function RouteRow({
     entry.kind === 'rule'
       ? t('routing.ruleRow', { connection: entry.rule.connection_name ?? t('routing.aSource') })
       : (entry.item.title ?? t('untitled'))
-  const source =
-    entry.kind === 'rule'
-      ? (entry.rule.connection_name ?? t('routing.aSource'))
-      : entry.item.connection_name
+  const source = sourceLabel(entry) ?? t('routing.personalSource')
   return (
     <button
       type="button"
@@ -141,6 +138,11 @@ function RouteRow({
   )
 }
 
+/** The name of the source; null for someone else's personal one, whose name is theirs. */
+function sourceLabel(entry: RouteEntry): string | null {
+  return entry.kind === 'rule' ? entry.rule.connection_name : entry.item.connection_name
+}
+
 /** The decision itself: where an item might go, or a rule to accept or refuse. */
 export function RoutingDetail({ entry, onDone }: { entry: RouteEntry; onDone: () => void }) {
   const { t, i18n } = useTranslation('inbox')
@@ -151,9 +153,7 @@ export function RoutingDetail({ entry, onDone }: { entry: RouteEntry; onDone: ()
         <WorkspaceMark workspace={entry.workspace} />
         {[
           label(entry.workspace),
-          entry.kind === 'rule'
-            ? (entry.rule.connection_name ?? t('routing.aSource'))
-            : entry.item.connection_name,
+          sourceLabel(entry) ?? t('routing.personalSource'),
           formatRelative(entry.at, i18n.language),
         ].join(' · ')}
       </p>

@@ -921,6 +921,7 @@
     "filed": "Filed in {{project}}",
     "failed": "Couldn't file the item",
     "makeRule": "Make a rule from this",
+    "personalSource": "Personal source",
     "count_one": "{{formatted}} to sort",
     "count_other": "{{formatted}} to sort"
   },

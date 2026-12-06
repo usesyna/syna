@@ -175,3 +175,11 @@ it('does not name the personal source of someone else', async () => {
     screen.getByText('Marta Rossi wants to send items of a personal source into Acme.'),
   ).toBeVisible()
 })
+
+it('names an item of the personal source of someone else as such', async () => {
+  const item = { ...ROUTING.items[0]!, connection_name: null }
+  await setup(0, { items: [item], rules: [], next_cursor: null })
+
+  expect(screen.getByText(/^Acme · Personal source ·/)).toBeVisible()
+  expect(screen.getByText(/^Personal source · infra-terraform ·/)).toBeVisible()
+})

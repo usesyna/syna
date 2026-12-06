@@ -921,6 +921,7 @@
     "filed": "Messo in {{project}}",
     "failed": "Impossibile mettere l'elemento",
     "makeRule": "Crea regola da questo",
+    "personalSource": "Fonte personale",
     "count_one": "{{formatted}} da smistare",
     "count_other": "{{formatted}} da smistare"
   },

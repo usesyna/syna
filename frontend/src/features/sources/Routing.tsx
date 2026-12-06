@@ -1048,8 +1048,11 @@ export function UnroutedTitle({ item }: { item: UnroutedItem }) {
         <span className="truncate font-medium">{title}</span>
       )}
       <span className="text-xs text-fg-subtle">
-        {[item.connection_name, ...Object.values(item.fields).slice(0, 1)].join(' · ')} ·{' '}
-        {t(`unrouted.reason.${reasonOf(item)}`)}
+        {[
+          item.connection_name ?? t('unrouted.personalSource'),
+          ...Object.values(item.fields).slice(0, 1),
+          t(`unrouted.reason.${reasonOf(item)}`),
+        ].join(' · ')}
       </span>
     </div>
   )
