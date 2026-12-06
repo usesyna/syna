@@ -378,7 +378,7 @@ async def _preview(
             ),
             *(
                 select(model.level_rank, null()).where(model.project_id == source.id)
-                for model in (Whiteboard, Attachment)
+                for model in (Whiteboard, Attachment, Skill)
             ),
             select(Connection.level_rank, Connection.audience_id).where(
                 Connection.project_id == source.id,

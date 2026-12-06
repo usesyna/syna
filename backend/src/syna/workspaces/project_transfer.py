@@ -75,7 +75,7 @@ from syna.workspaces.models import (
 )
 from syna.workspaces.schemas import AudienceGain
 
-_LEVEL_CONTENT = (Page, Whiteboard, MemoryItem, Attachment, Connection, Conversation)
+_LEVEL_CONTENT = (Page, Whiteboard, MemoryItem, Attachment, Connection, Conversation, Skill)
 _LEVEL_RECORDS = (
     Import,
     PageTemplate,
@@ -86,7 +86,6 @@ _LEVEL_RECORDS = (
     PublicSite,
     PublicLink,
     AssistantRequest,
-    Skill,
 )
 
 
@@ -962,7 +961,7 @@ async def lock_content(session, source, destination_id):
         .order_by(Database.id)
         .with_for_update(key_share=True, nowait=True)
     )
-    for model in (Page, Whiteboard, MemoryItem, Conversation, *_LEVEL_RECORDS):
+    for model in (Page, Whiteboard, MemoryItem, Conversation, Skill, *_LEVEL_RECORDS):
         # Keep ranks, provenance and channel membership stable until relocation.
         await session.execute(
             _project_rows(model, source.id).order_by(model.id).with_for_update(nowait=True)
