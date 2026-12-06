@@ -5,6 +5,7 @@ import json
 import re
 import uuid
 from collections.abc import Sequence
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from sqlalchemy import select
@@ -48,6 +49,12 @@ from .test_pages_realtime import Collaborator, Server, eventually, server  # noq
 @pytest.fixture(autouse=True)
 def _fresh_rate_limit() -> None:
     rate_limit.clear()
+
+
+def assert_row_link(row: dict, database_id: str) -> None:
+    url = urlsplit(row["link"])
+    assert url.path == f"/pages/{database_id}"
+    assert parse_qs(url.query) == {"row": [row["id"]]}
 
 
 async def token(api: Api, actor, **fields) -> str:
@@ -443,7 +450,7 @@ async def test_query_database_takes_names_and_returns_values_by_id(
     assert everything.data["total"] == 3
 
     spec = following.data["rows"][0]
-    assert spec["link"] == content.page_link(uuid.UUID(spec["id"]))
+    assert_row_link(spec, tasks["database"]["id"])
     assert f"link={spec['link']}" in following.text
     values = spec["values"]
     assert values[tasks["status"]["id"]] == {"name": "Status", "type": "select", "value": "Todo"}
@@ -468,7 +475,7 @@ async def test_get_row_reads_every_value_and_the_version(
 
     row = found.data["row"]
     assert row["title"] == "Write spec"
-    assert row["link"] == content.page_link(uuid.UUID(tasks["spec"]["id"]))
+    assert_row_link(row, tasks["database"]["id"])
     assert f"link={row['link']}" in found.text
     assert row["version"] == 0
     assert row["database_id"] == tasks["database"]["id"]
@@ -631,7 +638,7 @@ async def test_create_rows_adds_a_batch_or_nothing(api: Api, world: World, tasks
 
     assert [row["title"] for row in added.data["rows"]] == ["Plan", "Test", "Release"]
     for row in added.data["rows"]:
-        assert row["link"] == content.page_link(uuid.UUID(row["id"]))
+        assert_row_link(row, tasks["database"]["id"])
     assert listed.data["total"] == 5
     assert [row["version"] for row in added.data["rows"]] == [0, 0, 0]
     assert plan["values"][tasks["status"]["id"]]["value"] == "Todo"
@@ -1302,6 +1309,12 @@ async def test_views_are_saved_changed_and_deleted(api: Api, world: World, tasks
             database_id=tasks["hidden"]["id"],
             view_id=hidden_view[0]["id"],
         )
+        description = next(
+            tool.description
+            for tool in (await client.list_tools()).tools
+            if tool.name == "delete_view"
+        )
+        assert "browser link for each remaining view" in description
         deleted = await ok(client, "delete_view", database_id=database_id, view_id=table_id)
         last = await call(client, "delete_view", database_id=database_id, view_id=view_id)
 
@@ -1515,7 +1528,7 @@ async def test_a_text_client_gets_the_ids_of_the_rows_it_creates_in_order(
     assert added.text.endswith(
         "Created 2 rows, ids in order: "
         + ", ".join(
-            f"{row_id} (version 0) link={content.page_link(uuid.UUID(row_id))}"
+            f"{row_id} (version 0) link={content.page_link(uuid.UUID(database_id))}?row={row_id}"
             for row_id in (ids["One"], ids["Two"])
         )
     )

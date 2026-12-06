@@ -336,7 +336,7 @@ def _row(
     out = {
         "id": row["id"],
         "uri": content.page_uri(row["id"]),
-        "link": content.page_link(row["id"]),
+        "link": content.row_link(row["database_id"], row["id"]),
         "database_id": row["database_id"],
         "title": row["title"],
         "number": row["number"],
@@ -1249,7 +1249,7 @@ async def create_rows(call: Call, args: CreateRows) -> Outcome:
         {
             "id": row_id,
             "uri": content.page_uri(row_id),
-            "link": content.page_link(row_id),
+            "link": content.row_link(found.id, row_id),
             "title": titles.get(row_id),
             "version": 0,
         }
@@ -2213,7 +2213,7 @@ class DeleteView(Arguments):
     writes=True,
     description=(
         "Delete a saved view of a database you can edit; its rows stay. A database keeps at "
-        "least one view."
+        "least one view. The response includes a browser link for each remaining view."
     ),
 )
 async def delete_view(call: Call, args: DeleteView) -> Outcome:

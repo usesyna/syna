@@ -218,6 +218,10 @@ def page_link(page_id: uuid.UUID) -> str:
     return f"{get_settings().public_base_url.rstrip('/')}/pages/{page_id}"
 
 
+def row_link(database_id: uuid.UUID, row_id: uuid.UUID) -> str:
+    return f"{page_link(database_id)}?row={row_id}"
+
+
 def view_link(database_id: uuid.UUID, view_id: uuid.UUID) -> str:
     return f"{page_link(database_id)}?v={view_id}"
 
