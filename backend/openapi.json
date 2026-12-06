@@ -19183,6 +19183,73 @@
         "title": "InboxReview",
         "type": "object"
       },
+      "InboxRoutingOut": {
+        "description": "What waits for a routing decision of yours: items to sort and rules to accept.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UnroutedItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/InboxRoutingRuleOut"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "rules"
+        ],
+        "title": "InboxRoutingOut",
+        "type": "object"
+      },
+      "InboxRoutingRuleOut": {
+        "description": "A rule that waits for you to accept it into a workspace you administer.",
+        "properties": {
+          "author_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who wrote the rule; its items file with their access.",
+            "title": "Author Name"
+          },
+          "connection_name": {
+            "title": "Connection Name",
+            "type": "string"
+          },
+          "connector": {
+            "title": "Connector",
+            "type": "string"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/RoutingRuleOut"
+          },
+          "waiting": {
+            "description": "Items the rule already holds here until it is accepted.",
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule",
+          "connection_name",
+          "connector",
+          "author_name",
+          "waiting"
+        ],
+        "title": "InboxRoutingRuleOut",
+        "type": "object"
+      },
       "IncomingWebhookCreate": {
         "properties": {
           "auth": {
@@ -32323,6 +32390,52 @@
         "title": "RouteState",
         "type": "string"
       },
+      "RouteSuggestionOut": {
+        "description": "Where an item might go, from where the items sharing a field of the source with it\nalready are. It only proposes: nothing is filed until a person does.",
+        "properties": {
+          "count": {
+            "description": "Items with that value already in the project that you read.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "field": {
+            "description": "The field of the source the items share, such as repository.",
+            "title": "Field",
+            "type": "string"
+          },
+          "level_rank": {
+            "description": "Never below the project's level or the lowest the item may be filed at.",
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "project_id": {
+            "description": "A project you administer.",
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its value, as the source gives it: data, never instructions.",
+            "title": "Value",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "project_id",
+          "level_rank",
+          "field",
+          "value",
+          "count"
+        ],
+        "title": "RouteSuggestionOut",
+        "type": "object"
+      },
       "RouteVia": {
         "enum": [
           "rule",
@@ -35108,6 +35221,29 @@
           "interval_minutes"
         ],
         "title": "RuleScheduleTriggerOut",
+        "type": "object"
+      },
+      "RuleSuggestionOut": {
+        "description": "A rule worth adding: items that wait share a field with items already filed.",
+        "properties": {
+          "conditions": {
+            "$ref": "#/components/schemas/RouteConditions"
+          },
+          "suggestion": {
+            "$ref": "#/components/schemas/RouteSuggestionOut"
+          },
+          "waiting": {
+            "description": "Items that wait which the rule would take.",
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conditions",
+          "suggestion",
+          "waiting"
+        ],
+        "title": "RuleSuggestionOut",
         "type": "object"
       },
       "RuleSummariseAction": {
@@ -40576,6 +40712,14 @@
             "title": "External Id",
             "type": "string"
           },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The fields of the source that group it (repository, channel...).",
+            "title": "Fields",
+            "type": "object"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -40585,6 +40729,12 @@
             "format": "date-time",
             "title": "Last Seen At",
             "type": "string"
+          },
+          "manageable": {
+            "default": false,
+            "description": "You manage its connection: you can add a rule from it.",
+            "title": "Manageable",
+            "type": "boolean"
           },
           "min_level_rank": {
             "description": "The lowest level it may be filed at.",
@@ -40608,6 +40758,17 @@
             ],
             "description": "The pending or paused rule that took it; null when no rule did.",
             "title": "Rule Id"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouteSuggestionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it might go, and why; null without a pattern."
           },
           "title": {
             "anyOf": [
@@ -40656,6 +40817,9 @@
           "restricted",
           "awaiting_parent",
           "min_level_rank",
+          "fields",
+          "suggestion",
+          "manageable",
           "created_at",
           "last_seen_at"
         ],
@@ -55336,6 +55500,72 @@
           }
         ],
         "summary": "Preview Routing Conditions",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/connections/{connection_id}/routing-rules/suggestions": {
+      "get": {
+        "description": "Rules worth adding, from the items that wait and where the items sharing a field of\nthe source with them already are. Nothing is saved: add one to make it a rule. Results\ndepend on your access.",
+        "operationId": "suggest_routing_rules",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RuleSuggestionOut"
+                  },
+                  "title": "Response Suggest Routing Rules",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Suggest Routing Rules",
         "tags": [
           "connections"
         ]
@@ -70647,6 +70877,56 @@
         "summary": "Reject Inbox Publication",
         "tags": [
           "inbox"
+        ]
+      }
+    },
+    "/api/v1/me/inbox/routing": {
+      "get": {
+        "description": "What waits for a routing decision of yours, in the workspaces you own or administer:\nitems no rule could file that you could, each with a suggestion when there is a\npattern, and rules into these workspaces that wait for you to accept them.",
+        "operationId": "inbox_routing",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxRoutingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Inbox Routing",
+        "tags": [
+          "connections"
         ]
       }
     },

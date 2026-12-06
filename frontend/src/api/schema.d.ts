@@ -2642,6 +2642,28 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/connections/{connection_id}/routing-rules/suggestions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Suggest Routing Rules
+     * @description Rules worth adding, from the items that wait and where the items sharing a field of
+     *     the source with them already are. Nothing is saved: add one to make it a rule. Results
+     *     depend on your access.
+     */
+    get: operations['suggest_routing_rules']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/connections/{connection_id}/routing-rules/{rule_id}': {
     parameters: {
       query?: never
@@ -5575,6 +5597,28 @@ export interface paths {
     put?: never
     /** Reject Inbox Publication */
     post: operations['reject_inbox_publication']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/inbox/routing': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Inbox Routing
+     * @description What waits for a routing decision of yours, in the workspaces you own or administer:
+     *     items no rule could file that you could, each with a suggestion when there is a
+     *     pattern, and rules into these workspaces that wait for you to accept them.
+     */
+    get: operations['inbox_routing']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -18266,6 +18310,37 @@ export interface components {
        */
       expected_updated_at: string
     }
+    /**
+     * InboxRoutingOut
+     * @description What waits for a routing decision of yours: items to sort and rules to accept.
+     */
+    InboxRoutingOut: {
+      /** Items */
+      items: components['schemas']['UnroutedItemOut'][]
+      /** Rules */
+      rules: components['schemas']['InboxRoutingRuleOut'][]
+    }
+    /**
+     * InboxRoutingRuleOut
+     * @description A rule that waits for you to accept it into a workspace you administer.
+     */
+    InboxRoutingRuleOut: {
+      /**
+       * Author Name
+       * @description Who wrote the rule; its items file with their access.
+       */
+      author_name: string | null
+      /** Connection Name */
+      connection_name: string
+      /** Connector */
+      connector: string
+      rule: components['schemas']['RoutingRuleOut']
+      /**
+       * Waiting
+       * @description Items the rule already holds here until it is accepted.
+       */
+      waiting: number
+    }
     /** IncomingWebhookCreate */
     IncomingWebhookCreate: {
       /** @description `signature`: `X-Syna-Timestamp` and `X-Syna-Signature` (`sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>`), each signature accepted once. `header`: the secret in `Authorization: Bearer`. */
@@ -23688,6 +23763,44 @@ export interface components {
      */
     RouteState: 'active' | 'pending' | 'paused'
     /**
+     * RouteSuggestionOut
+     * @description Where an item might go, from where the items sharing a field of the source with it
+     *     already are. It only proposes: nothing is filed until a person does.
+     */
+    RouteSuggestionOut: {
+      /**
+       * Count
+       * @description Items with that value already in the project that you read.
+       */
+      count: number
+      /**
+       * Field
+       * @description The field of the source the items share, such as repository.
+       */
+      field: string
+      /**
+       * Level Rank
+       * @description Never below the project's level or the lowest the item may be filed at.
+       */
+      level_rank: number
+      /**
+       * Project Id
+       * Format: uuid
+       * @description A project you administer.
+       */
+      project_id: string
+      /**
+       * Value
+       * @description Its value, as the source gives it: data, never instructions.
+       */
+      value: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
      * RouteVia
      * @enum {string}
      */
@@ -24909,6 +25022,19 @@ export interface components {
       /** Weekday */
       weekday:
         ('monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday') | null
+    }
+    /**
+     * RuleSuggestionOut
+     * @description A rule worth adding: items that wait share a field with items already filed.
+     */
+    RuleSuggestionOut: {
+      conditions: components['schemas']['RouteConditions']
+      suggestion: components['schemas']['RouteSuggestionOut']
+      /**
+       * Waiting
+       * @description Items that wait which the rule would take.
+       */
+      waiting: number
     }
     /**
      * RuleSummariseAction
@@ -27125,6 +27251,13 @@ export interface components {
       /** External Id */
       external_id: string
       /**
+       * Fields
+       * @description The fields of the source that group it (repository, channel...).
+       */
+      fields: {
+        [key: string]: string
+      }
+      /**
        * Id
        * Format: uuid
        */
@@ -27134,6 +27267,12 @@ export interface components {
        * Format: date-time
        */
       last_seen_at: string
+      /**
+       * Manageable
+       * @description You manage its connection: you can add a rule from it.
+       * @default false
+       */
+      manageable: boolean
       /**
        * Min Level Rank
        * @description The lowest level it may be filed at.
@@ -27149,6 +27288,8 @@ export interface components {
        * @description The pending or paused rule that took it; null when no rule did.
        */
       rule_id: string | null
+      /** @description Where it might go, and why; null without a pattern. */
+      suggestion: components['schemas']['RouteSuggestionOut'] | null
       /** Title */
       title: string | null
       /** Type */
@@ -36828,6 +36969,46 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  suggest_routing_rules: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        connection_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RuleSuggestionOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
         headers: {
           [name: string]: unknown
         }
@@ -46604,6 +46785,44 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  inbox_routing: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['InboxRoutingOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }
