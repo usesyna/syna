@@ -346,6 +346,9 @@ def test_whose_writing_each_part_of_a_question_names_decides() -> None:
         "Riassumi le mie note e quelle di mia madre",
         "Summarize my notes and those of my manager",
         "Summarize my notes and my manager's",
+        "Summarize my notes and my manager's notes",
+        "Summarize my notes and my manager\u2019s notes",
+        "Summarize my notes and Alice\u2019s",
         "Compare my notes from June with the plan from July",
     ):
         assert not asker.asks_about_own_writing(question), question
@@ -368,6 +371,8 @@ def test_what_the_asker_asked_to_remember_goes_only_with_questions_about_them() 
         "what do i have to do today",
         "Mi riassumi il piano?",
         "Please also remember that I work part time",
+        "What\u2019s my role?",
+        "i\u2019ve just joined the team",
     ):
         assert asker.gives_memory(question), question
     for question in (

@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
-from syna.ask.intent import action_request, remember_request
+from syna.ask.intent import action_request, remember_request, straight
 from syna.auth.models import User
 from syna.auth.principal import Principal
 from syna.memory import personal
@@ -77,7 +77,7 @@ _SELF = re.compile(
 def asks_about_self(question: str) -> bool:
     """Whether a question is plainly about the person asking. Without it, a question that
     finds no passage ends as not covered without calling a model."""
-    return bool(_SELF.search(question))
+    return bool(_SELF.search(straight(question)))
 
 
 # The person speaking of themselves, in English or Italian. A capital "I" alone, or a small
@@ -104,7 +104,7 @@ def gives_memory(question: str) -> bool:
         return True
     if action_request(question) is not None:
         return False
-    return asks_about_self(question) or bool(_FIRST_PERSON.search(question))
+    return asks_about_self(question) or bool(_FIRST_PERSON.search(straight(question)))
 
 
 # What the person wrote themselves: pages they created or edited, their notes, what they
@@ -179,6 +179,7 @@ def asks_about_own_writing(question: str) -> bool:
     filter out, as does one of someone of theirs ("and those of my manager"). Things set side
     by side must all be theirs: "compare my notes with the plan" needs the plan too. A part
     that only says when ("my notes from June and July") is of the writing it qualifies."""
+    question = straight(question)
     if not _OWN_WRITING.search(question):
         return False
     compared = bool(_COMPARED.search(question))

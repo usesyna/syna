@@ -5,6 +5,15 @@ from dataclasses import dataclass
 
 from syna.search.text import fold
 
+# Typographic apostrophes, as keyboards of phones and editors write them.
+_APOSTROPHES = str.maketrans(dict.fromkeys("\u2018\u2019\u02bc\u0060\u00b4", "'"))
+
+
+def straight(text: str) -> str:
+    """``text`` with its apostrophes all written as ``'``."""
+    return text.translate(_APOSTROPHES)
+
+
 _ENGLISH = re.compile(
     r"^(?:(?:ok(?:ay)?|yes|and|then|now|please)\s+)*"
     r"(?:(?:can|could|would|will) you(?: please)?\s+|i(?: would|'d) like you to\s+)?"
