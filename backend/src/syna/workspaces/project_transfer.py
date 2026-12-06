@@ -62,6 +62,7 @@ from syna.pages.models import (
 from syna.sharing.content import mentioned_users
 from syna.sharing.models import PublicLink, PublicLinkStatus, SuspendReason
 from syna.sites.models import PublicSite
+from syna.skills.models import Skill
 from syna.storage.models import Attachment
 from syna.templates.models import PageTemplate
 from syna.whiteboards.models import Whiteboard
@@ -85,6 +86,7 @@ _LEVEL_RECORDS = (
     PublicSite,
     PublicLink,
     AssistantRequest,
+    Skill,
 )
 
 
@@ -757,6 +759,7 @@ async def move_content(session, source, target, ranks, container_id):
         ClaudeCodeReceipt,
         DatabaseForm,
         AssistantRequest,
+        Skill,
     ):
         values = location if hasattr(model, "workspace_id") else {"project_id": target.id}
         await session.execute(

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.permissions import Principal
 from syna.skills import content, service
-from syna.skills.models import SkillVersion, SkillVersionFile
+from syna.skills.models import Skill, SkillVersion, SkillVersionFile
 
 from .conftest import Actor, Api, World
 
@@ -631,3 +631,40 @@ async def test_activity_records_every_step(api: Api, world: World) -> None:
     assert approved["metadata"]["version"] == 1
     audited = await api.audit(world.owner, world.acme, action="skill.approve")
     assert [event["target_id"] for event in audited] == [skill["id"]]
+
+
+async def test_skills_follow_their_project_when_it_is_merged_or_moved(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    source = await api.create_project(world.owner, world.acme, "Studio")
+    moved = await create(world.owner, source["id"])
+    await create(world.owner, world.general)
+
+    # The same agent name on both sides is a conflict, refused before anything moves.
+    url = f"/projects/{source['id']}/merge-into"
+    refused = await world.owner.client.post(
+        url, json={"target_project_id": world.general, "confirm_name": "Studio"}
+    )
+    assert (refused.status_code, refused.json()["code"]) == (409, "project.merge_skills")
+    await save(world.owner, moved, slug="studio-notes")
+    merged = await world.owner.client.post(
+        url, json={"target_project_id": world.general, "confirm_name": "Studio"}
+    )
+    assert merged.status_code == 200, merged.text
+    out = (await world.owner.client.get(f"/skills/{moved['id']}")).json()
+    assert out["project_id"] == world.general
+
+    # Moved to another workspace, it takes the level its project maps to there.
+    other = await api.create_project(world.owner, world.acme, "Elsewhere")
+    travelling = await create(world.owner, other["id"], "Travelling")
+    moved_away = await world.owner.client.post(
+        f"/projects/{other['id']}/merge-into",
+        json={"target_project_id": world.other_general, "confirm_name": "Elsewhere"},
+    )
+    assert moved_away.status_code == 200, moved_away.text
+    stored = await db.get_one(Skill, uuid.UUID(travelling["id"]))
+    assert (stored.workspace_id, stored.project_id) == (
+        uuid.UUID(world.other),
+        uuid.UUID(world.other_general),
+    )
+    assert (await world.outsider.client.get(f"/skills/{travelling['id']}")).status_code == 200

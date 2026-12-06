@@ -31,6 +31,8 @@ from syna.pages import service as pages
 from syna.pages.models import ContentDependency, Page, PageKind, PurgedTarget
 from syna.sites import service as sites
 from syna.sites.models import PublicSite
+from syna.skills.content import MAX_SKILLS_PER_PROJECT
+from syna.skills.models import Skill
 from syna.storage.models import Attachment
 from syna.templates.models import PageTemplate
 from syna.whiteboards import service as boards
@@ -49,6 +51,7 @@ _PROJECT_RECORDS = (
     ClaudeCodeInstall,
     ClaudeCodeReceipt,
     PurgedTarget,
+    Skill,
 )
 
 
@@ -142,6 +145,15 @@ def _receipt_conflict() -> ApiError:
         409,
         "project.merge_claude_receipts",
         "Matching Claude Code receipts refer to different content. Choose a different project.",
+    )
+
+
+def _skills_conflict() -> ApiError:
+    return ApiError(
+        409,
+        "project.merge_skills",
+        "Both projects have a skill with the same agent name, or more than "
+        f"{MAX_SKILLS_PER_PROJECT} skills together.",
     )
 
 
@@ -267,6 +279,28 @@ async def _check_conflicts(
         )
     ):
         raise _receipt_conflict()
+    skill = aliased(Skill)
+    if (
+        await session.scalar(
+            select(
+                exists().where(
+                    Skill.project_id == source.id,
+                    skill.project_id == target.id,
+                    skill.slug == Skill.slug,
+                )
+            )
+        )
+        or (
+            await session.scalar(
+                select(func.count())
+                .select_from(Skill)
+                .where(Skill.project_id.in_((source.id, target.id)), Skill.trashed_at.is_(None))
+            )
+            or 0
+        )
+        > MAX_SKILLS_PER_PROJECT
+    ):
+        raise _skills_conflict()
     return site
 
 
@@ -676,6 +710,7 @@ async def merge_project(
             "uq_public_sites_project_id": _site_conflict,
             "uq_claude_code_databases_project_id_level_rank_kind": busy_error,
             "uq_claude_code_receipts_project_id_user_id_level_rank_key": _receipt_conflict,
+            "uq_skills_project_id_slug": _skills_conflict,
         }
     ):
         form_ids = list(
@@ -799,6 +834,7 @@ async def _transfer(
             "project.merge_questions": "Both projects have matching knowledge health entries",
             "project.merge_claude_database": "Integration database configurations conflict",
             "project.merge_claude_receipts": "The destination has conflicting integration receipts",
+            "project.merge_skills": "Both projects have skills with the same agent name",
         }
         detail = ". ".join(
             dict.fromkeys(reasons.get(block.code, block.code) for block in plan.blockers)
@@ -821,6 +857,7 @@ async def _transfer(
                 "Confidentiality mapping would merge Claude Code database configurations.",
             ),
             "uq_claude_code_receipts_project_id_user_id_level_rank_key": _receipt_conflict,
+            "uq_skills_project_id_slug": _skills_conflict,
         }
     ):
         return await _apply_transfer(
