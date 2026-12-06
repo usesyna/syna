@@ -56,8 +56,22 @@
       "fields": "Fields: {{fields}}.",
       "options": "{{field}} options: {{options}}.",
       "noRows": "The database starts with no rows.",
-      "automation": "Created paused. You can turn it on from the automations of the database."
-    }
+      "automation": "Created paused. You can turn it on from the automations of the database.",
+      "savedText": "The page starts with the text saved in the template.",
+      "rows_one": "The database starts with {{count}} row.",
+      "rows_other": "The database starts with {{count}} rows.",
+      "rule": "Created paused. You can turn it on from the automations of the project."
+    },
+    "savedTemplates": "Saved from projects",
+    "scopeWorkspace": "This workspace",
+    "scopeInstance": "Every workspace",
+    "withContent": "With content",
+    "structureOnly": "Structure only",
+    "savedWithContent": "The pages, databases and views of the template, with the text, rows and files you are cleared to read.",
+    "savedStructure": "The pages, databases and views of the template, empty: no text, rows or files.",
+    "savedAutomationsName": "Automations of the project",
+    "savedAutomations_one": "{{count}} rule · paused",
+    "savedAutomations_other": "{{count}} rules · paused"
   },
   "rename": "Rename project",
   "home": {

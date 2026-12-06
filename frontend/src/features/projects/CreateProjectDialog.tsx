@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { ArrowRight, ChevronRight, FileText, Filter, Rows3, Table2, Zap } from 'lucide-react'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -47,10 +47,12 @@ export interface PlanItem {
   key: string
   title: string
   kind: PlanKind
-  child: boolean
+  /** How far the item is indented under the one it belongs to. */
+  depth: number
   /** The template part the item comes from, for its details. */
   page?: Schemas['ProjectTemplatePageOut']
   view?: Schemas['ProjectTemplateViewOut']
+  database?: TemplateDatabase
 }
 
 const DATABASE = 'database'
@@ -58,28 +60,60 @@ const AUTOMATIONS = 'automations'
 const planIcons = { page: FileText, database: Table2, view: Rows3, automation: Zap }
 const createKey = (workspaceId: string) => ['projects', 'create', workspaceId]
 
+/** Whether the template was saved from a project rather than built in. */
+export const isSaved = (template: ProjectTemplate) => template.scope !== 'built_in'
+
 /** What creating the project from a template makes, given the parts left out. */
 export function creationPlan(template: ProjectTemplate, skip: ReadonlySet<string>): PlanItem[] {
+  const saved = isSaved(template)
   const items: PlanItem[] = template.pages
-    .filter((page, index) => index === 0 || !skip.has(page.id))
+    .filter((page, index) => saved || index === 0 || !skip.has(page.id))
     .map((page) => ({
       key: `page:${page.id}`,
       title: page.title,
       kind: 'page',
-      child: false,
+      depth: page.depth,
       page,
     }))
-  const database = template.database
-  if (database && !skip.has(DATABASE)) {
-    items.push({ key: DATABASE, title: database.title, kind: 'database', child: false })
+  const databases = template.database
+    ? skip.has(DATABASE)
+      ? []
+      : [template.database]
+    : template.databases
+  databases.forEach((database, place) => {
+    // The built-in database keeps its short keys: one per template.
+    const prefix = template.database ? '' : `${place}:`
+    items.push({
+      key: template.database ? DATABASE : `database:${place}`,
+      title: database.title,
+      kind: 'database',
+      depth: database.depth,
+      database,
+    })
     database.views.forEach((view, index) =>
-      items.push({ key: `view:${index}`, title: view.name, kind: 'view', child: true, view }),
+      items.push({
+        key: `view:${prefix}${index}`,
+        title: view.name,
+        kind: 'view',
+        depth: database.depth + 1,
+        view,
+      }),
     )
     if (!skip.has(AUTOMATIONS)) {
       database.automations.forEach((title, index) =>
-        items.push({ key: `automation:${index}`, title, kind: 'automation', child: true }),
+        items.push({
+          key: `automation:${prefix}${index}`,
+          title,
+          kind: 'automation',
+          depth: database.depth + 1,
+        }),
       )
     }
+  })
+  if (!skip.has(AUTOMATIONS)) {
+    template.automations.forEach((title, index) =>
+      items.push({ key: `rule:${index}`, title, kind: 'automation', depth: 0 }),
+    )
   }
   return items
 }
@@ -202,7 +236,12 @@ function CreateProjectForm({
       if (parts) {
         void queryClient.invalidateQueries({ queryKey: automationKeys.all })
         const sent = templates.data?.find((item) => item.id === parts.id)
-        if (sent?.database !== null && !parts.skip?.includes(DATABASE)) {
+        const withDatabase = sent
+          ? sent.database
+            ? !parts.skip?.includes(DATABASE)
+            : sent.databases.length > 0
+          : true
+        if (withDatabase) {
           void queryClient.invalidateQueries({ queryKey: databaseKeys.list(workspace.id) })
         }
       }
@@ -264,21 +303,36 @@ function CreateProjectForm({
           {selected ? (
             <div className="grid gap-4 md:grid-cols-[16rem_minmax(0,1fr)]">
               <div role="group" aria-label={t('create.templates')} className="space-y-1.5">
-                {templates.data?.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    autoFocus={item.id === selected.id}
-                    aria-pressed={item.id === selected.id}
-                    onClick={() => {
-                      setSelection(item.id)
-                      setSkip(new Set())
-                    }}
-                    className="block w-full rounded-md border border-border bg-surface px-3 py-2.5 text-left hover:border-border-strong aria-pressed:border-secondary aria-pressed:bg-secondary-soft"
-                  >
-                    <span className="block text-sm font-semibold text-fg">{item.name}</span>
-                    <span className="mt-0.5 block text-xs text-fg-muted">{item.description}</span>
-                  </button>
+                {templates.data?.map((item, index, all) => (
+                  <Fragment key={item.id}>
+                    {isSaved(item) && (index === 0 || !isSaved(all[index - 1]!)) ? (
+                      <h3 className="px-1 pt-3 pb-0.5 text-xs font-semibold text-fg-subtle">
+                        {t('create.savedTemplates')}
+                      </h3>
+                    ) : null}
+                    <button
+                      type="button"
+                      autoFocus={item.id === selected.id}
+                      aria-pressed={item.id === selected.id}
+                      onClick={() => {
+                        setSelection(item.id)
+                        setSkip(new Set())
+                      }}
+                      className="block w-full rounded-md border border-border bg-surface px-3 py-2.5 text-left hover:border-border-strong aria-pressed:border-secondary aria-pressed:bg-secondary-soft"
+                    >
+                      <span className="block text-sm font-semibold text-fg">{item.name}</span>
+                      {item.description ? (
+                        <span className="mt-0.5 block text-xs text-fg-muted">
+                          {item.description}
+                        </span>
+                      ) : null}
+                      {isSaved(item) ? (
+                        <span className="mt-0.5 block text-xs text-fg-subtle">
+                          <SavedSummary template={item} />
+                        </span>
+                      ) : null}
+                    </button>
+                  </Fragment>
                 ))}
               </div>
               <section aria-labelledby="template-preview" className="min-w-0 space-y-2">
@@ -295,7 +349,8 @@ function CreateProjectForm({
                 </div>
                 <CreationPlan
                   items={creationPlan(selected, new Set())}
-                  database={selected.database}
+                  expandable
+                  withContent={selected.include_content}
                 />
               </section>
             </div>
@@ -404,7 +459,22 @@ function CreateProjectForm({
               </FormField>
             </>
           )}
-          {template ? (
+          {template && isSaved(template) ? (
+            <fieldset className="grid gap-2">
+              <legend className="mb-1.5 text-sm font-semibold text-fg">{t('create.parts')}</legend>
+              <p className="text-sm text-fg-muted">
+                {t(template.include_content ? 'create.savedWithContent' : 'create.savedStructure')}
+              </p>
+              {template.automations.length ? (
+                <PartChoice
+                  label={t('create.savedAutomationsName')}
+                  detail={t('create.savedAutomations', { count: template.automations.length })}
+                  checked={!skip.has(AUTOMATIONS)}
+                  onChange={(include) => toggle(AUTOMATIONS, include)}
+                />
+              ) : null}
+            </fieldset>
+          ) : template ? (
             <fieldset className="grid gap-2">
               <legend className="mb-1.5 text-sm font-semibold text-fg">{t('create.parts')}</legend>
               {template.pages.map((page, index) => (
@@ -456,7 +526,7 @@ function CreateProjectForm({
                   .join(' · ')}
               </span>
             </div>
-            {template ? <CreationPlan items={plan} /> : null}
+            {template ? <CreationPlan items={plan} withContent={template.include_content} /> : null}
             {planMissing && templates.isError ? (
               <LoadError error={templates.error} onRetry={() => void templates.refetch()} />
             ) : null}
@@ -486,6 +556,19 @@ function CreateProjectForm({
         </Button>
       </DialogFooter>
     </form>
+  )
+}
+
+/** Who a saved template is offered to and what it brings, in one line. */
+function SavedSummary({ template }: { template: ProjectTemplate }) {
+  const { t } = useTranslation('projects')
+  return (
+    <>
+      {[
+        t(template.scope === 'instance' ? 'create.scopeInstance' : 'create.scopeWorkspace'),
+        t(template.include_content ? 'create.withContent' : 'create.structureOnly'),
+      ].join(' · ')}
+    </>
   )
 }
 
@@ -520,14 +603,16 @@ function PartChoice({
 
 function CreationPlan({
   items,
-  database,
+  expandable = false,
+  withContent,
 }: {
   items: PlanItem[]
-  /** With the database of the template, each row opens to show what the item contains. */
-  database?: TemplateDatabase | null
+  /** Each row opens to show what the item contains. */
+  expandable?: boolean
+  /** The pages start with the text saved in the template. */
+  withContent: boolean
 }) {
   const { t } = useTranslation('projects')
-  const expandable = database !== undefined
   return (
     <ul className="overflow-hidden rounded-md border border-border bg-surface text-sm">
       <li
@@ -538,7 +623,8 @@ function CreationPlan({
         <span>{t('create.planType')}</span>
       </li>
       {items.map((item) => {
-        const Icon = item.kind === 'view' && item.key !== 'view:0' ? Filter : planIcons[item.kind]
+        const Icon =
+          item.kind === 'view' && !item.key.endsWith(':0') ? Filter : planIcons[item.kind]
         const row = (
           <>
             <Icon aria-hidden className="size-4 shrink-0 text-fg-subtle" />
@@ -551,12 +637,18 @@ function CreationPlan({
             </span>
           </>
         )
-        const indent = item.child ? 'pl-7 text-fg-muted' : 'font-semibold text-fg'
+        const indent =
+          item.kind === 'view' || item.kind === 'automation'
+            ? 'text-fg-muted'
+            : 'font-semibold text-fg'
+        // Each level of the tree moves the row one step in, as views sit under their database.
+        const inset = { paddingLeft: `${0.75 + item.depth}rem` }
         return (
           <li key={item.key} className="border-b border-border last:border-b-0">
             {expandable ? (
               <details className="group">
                 <summary
+                  style={inset}
                   className={cn(
                     'flex cursor-pointer list-none items-center gap-2 px-3 py-2 marker:hidden hover:bg-subtle focus-visible:shadow-focus focus-visible:outline-none [&::-webkit-details-marker]:hidden',
                     indent,
@@ -568,12 +660,17 @@ function CreationPlan({
                     className="size-3.5 shrink-0 text-fg-subtle transition-transform duration-(--duration-fast) group-open:rotate-90 motion-reduce:transition-none"
                   />
                 </summary>
-                <div className="space-y-1 bg-subtle py-2 pr-3 pl-9 text-xs text-fg-muted">
-                  <PlanDetail item={item} database={database} />
+                <div
+                  style={{ paddingLeft: `${2.25 + item.depth}rem` }}
+                  className="space-y-1 bg-subtle py-2 pr-3 text-xs text-fg-muted"
+                >
+                  <PlanDetail item={item} withContent={withContent} />
                 </div>
               </details>
             ) : (
-              <div className={cn('flex items-center gap-2 px-3 py-2', indent)}>{row}</div>
+              <div style={inset} className={cn('flex items-center gap-2 px-3 py-2', indent)}>
+                {row}
+              </div>
             )}
           </li>
         )
@@ -583,7 +680,7 @@ function CreationPlan({
 }
 
 /** What a part of the template contains, in a few lines. */
-function PlanDetail({ item, database }: { item: PlanItem; database: TemplateDatabase | null }) {
+function PlanDetail({ item, withContent }: { item: PlanItem; withContent: boolean }) {
   const { t } = useTranslation('projects')
   const { t: tDatabases } = useTranslation('databases')
   const list = (values: string[]) => values.join(', ')
@@ -608,7 +705,7 @@ function PlanDetail({ item, database }: { item: PlanItem; database: TemplateData
       <p>
         {item.page.sections.length
           ? t('create.detail.sections', { sections: list(item.page.sections) })
-          : t('create.detail.emptyPage')}
+          : t(withContent ? 'create.detail.savedText' : 'create.detail.emptyPage')}
       </p>
     )
   }
@@ -625,6 +722,7 @@ function PlanDetail({ item, database }: { item: PlanItem; database: TemplateData
       </>
     )
   }
+  const database = item.database
   if (item.kind === 'database' && database) {
     return (
       <>
@@ -638,9 +736,15 @@ function PlanDetail({ item, database }: { item: PlanItem; database: TemplateData
               {t('create.detail.options', { field: field.name, options: list(field.options) })}
             </p>
           ))}
-        <p>{t('create.detail.noRows')}</p>
+        <p>
+          {database.rows
+            ? t('create.detail.rows', { count: database.rows })
+            : t('create.detail.noRows')}
+        </p>
       </>
     )
   }
-  return <p>{t('create.detail.automation')}</p>
+  return (
+    <p>{t(item.key.startsWith('rule:') ? 'create.detail.rule' : 'create.detail.automation')}</p>
+  )
 }

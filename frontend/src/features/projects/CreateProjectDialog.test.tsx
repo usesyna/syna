@@ -32,13 +32,16 @@ const workspace = {
   kind: 'company',
   clearance_rank: 20,
 } as Workspace
+type Template = components['schemas']['ProjectTemplateOut']
+const builtIn: Pick<Template, 'scope' | 'databases' | 'automations' | 'include_content' | 'files'> =
+  { scope: 'built_in', databases: [], automations: [], include_content: false, files: 0 }
 const client: components['schemas']['ProjectTemplateOut'] = {
   id: 'client',
   name: 'Client project',
   description: 'A one-pager, kickoff notes and a decision log.',
   pages: [
-    { id: 'project', title: 'Project one-pager', sections: ['Goal', 'Scope'] },
-    { id: 'meeting-notes', title: 'Meeting notes', sections: [] },
+    { id: 'project', title: 'Project one-pager', sections: ['Goal', 'Scope'], depth: 0 },
+    { id: 'meeting-notes', title: 'Meeting notes', sections: [], depth: 0 },
   ],
   database: {
     title: 'Decisions',
@@ -70,17 +73,48 @@ const client: components['schemas']['ProjectTemplateOut'] = {
       },
     ],
     automations: ['On the review date, notify the decision maker.'],
+    rows: 0,
+    depth: 0,
   },
+  ...builtIn,
 }
 const release: components['schemas']['ProjectTemplateOut'] = {
   id: 'release',
   name: 'Product release',
   description: 'A launch plan and the issues to close.',
-  pages: [{ id: 'launch', title: 'Launch plan', sections: [] }],
+  pages: [{ id: 'launch', title: 'Launch plan', sections: [], depth: 0 }],
   database: null,
+  ...builtIn,
+}
+const studio: components['schemas']['ProjectTemplateOut'] = {
+  id: '6f1c2a54-9d1e-4f43-8a39-2b0c1d7e5a10',
+  scope: 'workspace',
+  name: 'Studio kit',
+  description: '',
+  pages: [
+    { id: 'p-brief', title: 'Brief', sections: ['Goal'], depth: 0 },
+    { id: 'p-notes', title: 'Notes', sections: [], depth: 1 },
+  ],
+  database: null,
+  databases: [
+    {
+      title: 'Clients',
+      fields: [{ name: 'Name', type: 'title', options: [] }],
+      views: [{ name: 'All', layout: 'table', group: null, date: null, filter: null }],
+      automations: [],
+      rows: 2,
+      depth: 1,
+    },
+  ],
+  automations: ['Welcome new clients'],
+  include_content: true,
+  files: 0,
 }
 
-function open(onOpenChange: (open: boolean) => void = () => {}) {
+function open(
+  onOpenChange: (open: boolean) => void = () => {},
+  templates: Template[] = [client, release],
+) {
   const queries = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   })
@@ -91,7 +125,7 @@ function open(onOpenChange: (open: boolean) => void = () => {}) {
     { id: 'l0', rank: 0, name: 'Public', color: '#16a34a' },
     { id: 'l10', rank: 10, name: 'Internal', color: '#2563eb' },
   ])
-  queries.setQueryData(['project-templates', workspace.id, 'en'], [client, release])
+  queries.setQueryData(['project-templates', workspace.id, 'en'], templates)
   render(
     <QueryClientProvider client={queries}>
       <MemoryRouter>
@@ -143,9 +177,51 @@ describe('creationPlan', () => {
     ])
     expect(titles(['database'])).toEqual(['page:Project one-pager', 'page:Meeting notes'])
   })
+
+  it('lays out a saved template as its tree, with the project rules last', () => {
+    const plan = (skip: string[]) =>
+      creationPlan(studio, new Set(skip)).map((item) => [item.kind, item.title, item.depth])
+    expect(plan([])).toEqual([
+      ['page', 'Brief', 0],
+      ['page', 'Notes', 1],
+      ['database', 'Clients', 1],
+      ['view', 'All', 2],
+      ['automation', 'Welcome new clients', 0],
+    ])
+    expect(plan(['automations']).map(([, title]) => title)).toEqual([
+      'Brief',
+      'Notes',
+      'Clients',
+      'All',
+    ])
+  })
 })
 
 describe('the new project dialog', () => {
+  it('offers templates saved from projects next to the built-in ones', async () => {
+    const user = userEvent.setup()
+    open(undefined, [client, release, studio])
+    const gallery = within(screen.getByRole('dialog', { name: 'New project from a template' }))
+    expect(gallery.getByRole('heading', { name: 'Saved from projects' })).toBeVisible()
+    await user.click(gallery.getByRole('button', { name: /Studio kit/ }))
+    expect(gallery.getByRole('button', { name: /This workspace · With content/ })).toBeVisible()
+    await user.click(gallery.getByText('Clients'))
+    expect(gallery.getByText('The database starts with 2 rows.')).toBeVisible()
+    await user.click(gallery.getByRole('button', { name: /Customize/ }))
+
+    const dialog = within(screen.getByRole('dialog', { name: 'Customize project' }))
+    const plan = within(dialog.getByRole('region', { name: 'Will be created' }))
+    expect(plan.getByText('Welcome new clients')).toBeVisible()
+    await user.click(dialog.getByRole('checkbox', { name: /Automations of the project/ }))
+    expect(plan.queryByText('Welcome new clients')).toBeNull()
+    await user.type(dialog.getByRole('textbox', { name: 'Project name' }), 'Riva')
+    await user.click(dialog.getByRole('button', { name: 'Create project' }))
+    await waitFor(() => expect(post).toHaveBeenCalledOnce())
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      body: { template: { id: studio.id, skip: ['automations'] } },
+    })
+  })
+
   it('updates the plan as parts are left out and sends them with the template', async () => {
     const user = userEvent.setup()
     open()

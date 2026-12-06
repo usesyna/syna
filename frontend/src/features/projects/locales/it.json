@@ -56,8 +56,22 @@
       "fields": "Colonne: {{fields}}.",
       "options": "Opzioni di {{field}}: {{options}}.",
       "noRows": "Il database parte senza righe.",
-      "automation": "Viene creata in pausa. Puoi attivarla dalle automazioni del database."
-    }
+      "automation": "Viene creata in pausa. Puoi attivarla dalle automazioni del database.",
+      "savedText": "La pagina parte con il testo salvato nel modello.",
+      "rows_one": "Il database parte con {{count}} riga.",
+      "rows_other": "Il database parte con {{count}} righe.",
+      "rule": "Viene creata in pausa. Puoi attivarla dalle automazioni del progetto."
+    },
+    "savedTemplates": "Salvati dai progetti",
+    "scopeWorkspace": "Questo spazio",
+    "scopeInstance": "Tutti gli spazi",
+    "withContent": "Con contenuti",
+    "structureOnly": "Solo struttura",
+    "savedWithContent": "Pagine, database e viste del modello, con i testi, le righe e i file che il tuo livello di accesso ti permette di leggere.",
+    "savedStructure": "Pagine, database e viste del modello, vuoti: niente testi, righe o file.",
+    "savedAutomationsName": "Automazioni del progetto",
+    "savedAutomations_one": "{{count}} regola · in pausa",
+    "savedAutomations_other": "{{count}} regole · in pausa"
   },
   "rename": "Rinomina progetto",
   "home": {
