@@ -145,6 +145,10 @@ MAX_QUERY_LENGTH = 500
 # Search falls back to full text rather than wait longer for the provider.
 QUERY_EMBEDDING_TIMEOUT = 8.0
 
+# How many times a search with contradictions reads its page again when what it is told of
+# the hits changes while it is read (see ``search``).
+_READS = 3
+
 # Any-word matching of questions (see ``_any_word_candidates``).
 # Readable chunks sampled to tell rare terms from common ones.
 ANY_SAMPLE = 10_000
@@ -971,69 +975,85 @@ async def search(
     best: dict[uuid.UUID, _Scored] = {}
     for entry in scored:
         best.setdefault(entry.candidate.item_id, entry)
-    ranked = list(best.values())
-    found: dict[uuid.UUID, list[Disagreement]] = {}
-    if contradictions:
-        found = await disagreements(
-            session,
-            principal,
-            [
-                entry.candidate.item_id
-                for entry in ranked
-                if entry.candidate.kind is MemoryKind.FACT
-            ],
-            max_level_rank=filters.max_level_rank,
-        )
-        ranked = _newer_first(ranked, found)
-    # Read before the final check below, and only shown for what passes it.
-    project_names = dict(
-        (
-            await session.execute(
-                select(Project.id, Project.name).where(
-                    Project.id.in_({entry.candidate.project_id for entry in ranked})
-                )
-            )
-        ).all()
-    )
+    candidates = list(best.values())
     workspace_names = {workspace.id: workspace.name for workspace in workspaces}
-    shown = await _surviving(
-        session, visibility, workspaces, project_ids, filters, ranked, offset, limit
-    )
-    page = shown[offset : offset + limit]
-    next_cursor = (
-        _encode_cursor(offset + limit, fingerprint) if offset + limit < len(shown) else None
-    )
-    facets = Facets(
-        kinds=_counted(Counter(row.kind.value for row in shown)),
-        source_types=_counted(Counter(row.source_type for row in shown)),
-        projects=_counted(Counter(row.project_id for row in shown), project_names),
-        workspaces=_counted(Counter(row.workspace_id for row in shown), workspace_names),
-    )
-    terms = _highlighted(query, match)
-    icons = await _content_icons(session, principal, page)
-    hits = [
-        _hit(row, ranked[row.position].score, terms, project_names, workspace_names, icons)
-        for row in page
-    ]
-    if contradictions:
+    for _ in range(_READS):
+        ranked = candidates
+        found: dict[uuid.UUID, list[Disagreement]] = {}
+        if contradictions:
+            found = await disagreements(
+                session,
+                principal,
+                [
+                    entry.candidate.item_id
+                    for entry in ranked
+                    if entry.candidate.kind is MemoryKind.FACT
+                ],
+                max_level_rank=filters.max_level_rank,
+            )
+            ranked = _newer_first(ranked, found)
+        # Read before the final check below, and only shown for what passes it.
+        project_names = dict(
+            (
+                await session.execute(
+                    select(Project.id, Project.name).where(
+                        Project.id.in_({entry.candidate.project_id for entry in ranked})
+                    )
+                )
+            ).all()
+        )
+        shown = await _surviving(
+            session, visibility, workspaces, project_ids, filters, ranked, offset, limit
+        )
+        page = shown[offset : offset + limit]
+        next_cursor = (
+            _encode_cursor(offset + limit, fingerprint) if offset + limit < len(shown) else None
+        )
+        facets = Facets(
+            kinds=_counted(Counter(row.kind.value for row in shown)),
+            source_types=_counted(Counter(row.source_type for row in shown)),
+            projects=_counted(Counter(row.project_id for row in shown), project_names),
+            workspaces=_counted(Counter(row.workspace_id for row in shown), workspace_names),
+        )
+        terms = _highlighted(query, match)
+        icons = await _content_icons(session, principal, page)
+        hits = [
+            _hit(row, ranked[row.position].score, terms, project_names, workspace_names, icons)
+            for row in page
+        ]
+        if not contradictions:
+            break
         # What is told of a hit is read again after the last check of the hits themselves.
-        found = await disagreements(
+        final = await disagreements(
             session,
             principal,
             [hit.item_id for hit in hits if hit.kind is MemoryKind.FACT],
             max_level_rank=filters.max_level_rank,
         )
+        changed = {hit.item_id for hit in hits if _pairs(found, hit) != _pairs(final, hit)}
+        if not changed:
+            break
+        # Access or a decision changed while the page was read: the ranking, the hits and the
+        # totals were read before it, so all are read again. A page that never settles
+        # leaves out the facts that changed.
+        hits = [hit for hit in hits if hit.item_id not in changed]
+    if contradictions:
         page_ids = {row.item_id for row in page}
         shown_ids = {row.item_id for row in shown}
         # A tie broken by verification can still put an older fact first.
         hits = [
             dataclasses.replace(
                 hit,
-                disagreements=tuple(told(found.get(hit.item_id, ()), page_ids, shown_ids)),
+                disagreements=tuple(told(final.get(hit.item_id, ()), page_ids, shown_ids)),
             )
-            for hit in newer_first(hits, lambda hit: hit.item_id, found)
+            for hit in newer_first(hits, lambda hit: hit.item_id, final)
         ]
     return SearchResults(hits, mode, notice, next_cursor, facets)
+
+
+def _pairs(found: dict[uuid.UUID, list[Disagreement]], hit: SearchHit) -> set:
+    """What a hit is told to disagree with: the facts and how."""
+    return {(entry.other_id, entry.relation) for entry in found.get(hit.item_id, ())}
 
 
 def _newer_first(

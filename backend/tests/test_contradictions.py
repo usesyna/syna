@@ -14,6 +14,7 @@ from syna.contradictions import service
 from syna.contradictions.models import Relation
 from syna.db import SessionLocal
 from syna.memory.models import MemoryItem
+from syna.search import service as search_service
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask, install_models
 from .conftest import Actor, Api, World
@@ -940,6 +941,40 @@ async def test_disagreements_are_read_as_columns_never_as_facts(
     [only] = found[uuid.UUID(first["id"])]
     assert str(only.other_id) == second["id"]
     assert only.other_is_newer
+
+
+async def test_search_drops_a_fact_whose_access_ends_while_it_is_read(
+    world: World, fake: FakeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = await pair(world, level_rank=0)
+    reads = 0
+    original = search_service.disagreements
+
+    async def revoking(*args, **kwargs):
+        # The second read is the one after the page was picked: the newer fact is raised
+        # above the viewer's clearance right before it.
+        nonlocal reads
+        reads += 1
+        if reads == 2:
+            async with SessionLocal() as session:
+                await session.execute(
+                    update(MemoryItem)
+                    .where(MemoryItem.id == uuid.UUID(second["id"]))
+                    .values(level_rank=10)
+                )
+                await session.commit()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(search_service, "disagreements", revoking)
+    found = await world.viewer.client.get("/search", params={"q": QUERY})
+    assert found.status_code == 200, found.text
+    body = found.json()
+    assert [hit["item_id"] for hit in body["hits"]] == [first["id"]]
+    assert body["hits"][0]["contradictions"] == []
+    assert second["id"] not in json.dumps(body)
+    assert sum(facet["count"] for facet in body["facets"]["kinds"]) == 1
+    # What was read while the access changed was read again.
+    assert reads > 2
 
 
 async def test_search_stops_naming_a_contradiction_once_decided(
