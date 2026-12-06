@@ -1160,19 +1160,18 @@ async def _related_rows(
 
 
 def _related_line(related: list[Json]) -> str:
-    """The rows a two-way relation changed, for the text of a write, or nothing."""
+    """The rows a two-way relation changed, for the text of a write, or nothing. Every one is
+    listed: the text is all a client gets, and a row left out would be one the caller can
+    only write to again after reading it."""
     if not related:
         return ""
     listed = ", ".join(
         f"{row['id']} (version {row['previous_version']} before, now {row['version']})"
-        for row in related[:MAX_LISTED_IDS]
+        for row in related
     )
-    more = len(related) - MAX_LISTED_IDS
     return (
         "\nTwo-way relations also changed these rows; where the version before is the one "
-        "you read, update them with the version now: "
-        + listed
-        + (f" (and {more} more, not listed)" if more > 0 else "")
+        "you read, update them with the version now: " + listed
     )
 
 

@@ -2072,6 +2072,44 @@ async def test_create_and_duplicate_rows_return_the_versions_two_way_relations_m
         await ok(client, "update_row", row_id=ada["id"], base_version=3, title="Ada")
 
 
+async def test_the_text_of_a_write_lists_every_row_a_two_way_relation_changed(
+    api: Api, world: World
+) -> None:
+    projects = await create_database(world.editor, world.general, "Projects")
+    tasks = await create_database(world.editor, world.general, "Tasks")
+    await add_property(
+        world.editor,
+        tasks,
+        "Project",
+        "relation",
+        database_id=projects["id"],
+        two_way=True,
+        related_property_name="Tasks",
+    )
+    task = await create_row(world.editor, tasks, "Design")
+    key = await token(api, world.editor)
+    async with connect(key) as client:
+        targets = []
+        for count in (100, 1):
+            created = await ok(
+                client,
+                "create_rows",
+                database_id=projects["id"],
+                rows=[{"title": f"P{index}"} for index in range(count)],
+            )
+            targets += [row["id"] for row in created.data["rows"]]
+    # The production wire: text only.
+    async with connect(key, structured=False) as client:
+        linked = await ok(
+            client, "update_row", row_id=task["id"], base_version=0, values={"Project": targets}
+        )
+        assert linked.raw.structured_content is None
+        for target in targets:
+            assert f"{target} (version 0 before, now 1)" in linked.text
+        last = max(targets)
+        await ok(client, "update_row", row_id=last, base_version=1, title="Last")
+
+
 async def test_update_rows_locks_rows_in_id_order_whatever_the_request(
     api: Api, world: World, tasks: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
