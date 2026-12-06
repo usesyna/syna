@@ -1874,3 +1874,47 @@ async def test_sync_keeps_references_into_a_trashed_project_and_stays_writable(w
             "id"
         ]
         assert (shown.get("item") or shown)["state"] == "removed"
+
+
+async def test_sync_takes_out_unreachable_references_in_a_trashed_project_or_workspace(
+    world, server, api
+):
+    from .test_page_memory import note, settle
+    from .test_whiteboards_embedding import board, embed, paragraph
+    from .test_whiteboards_embedding import store as store_blocks
+
+    side = (await api.create_project(world.owner, world.acme, "Side"))["id"]
+    hidden_page = await create(world.owner, side, "Secret page", level_rank=30)
+    hidden_note = await note(world.owner, side, "Secret note", level_rank=30)
+    hidden_board = await board(world.owner, side, "Secret board", level_rank=30)
+    foreign_page = await create(world.outsider, world.other_general, "Foreign page")
+    foreign_note = await note(world.outsider, world.other_general, "Foreign note")
+    foreign_board = await board(world.outsider, world.other_general, "Foreign board")
+    hosts = []
+    for target in (hidden_page, foreign_page):
+        host = await create(world.editor, world.general, "Mentions")
+        await settle(host["id"], ["Text", ("mention", target["id"])])
+        hosts.append((host, target))
+    for target in (hidden_note, foreign_note):
+        host = await create(world.editor, world.general, "Cites")
+        await settle(host["id"], ["Text", ("cite", target["id"])])
+        hosts.append((host, target))
+    for target in (hidden_board, foreign_board):
+        host = await create(world.editor, world.general, "Embeds")
+        await store_blocks(host["id"], paragraph("Text"), embed(target["id"]))
+        hosts.append((host, target))
+    for path, name in ((f"project/{side}", "Side"), (f"workspace/{world.other}", "Other")):
+        trashed = await world.owner.client.post(f"/trash/{path}", json={"name": name})
+        assert trashed.status_code == 200, trashed.text
+
+    # Trashed, they are no different from the same targets in an active project: out, and the
+    # page is read-only, so that its sync says nothing about them.
+    for host, target in hosts:
+        peer = await Collaborator.join(server, world.admin, host["id"] + "?capability=1&identity=1")
+        await peer.delivered()
+        assert peer.writable is False
+        assert target["id"].encode() not in peer.doc.get_update()
+        await peer.leave()
+        await eventually(lambda host=host: uuid.UUID(host["id"]) not in rooms.open_pages)
+        references = (await world.admin.client.get(f"/pages/{host['id']}/references")).json()
+        assert not any(references[kind] for kind in ("mentions", "citations", "whiteboards"))

@@ -168,19 +168,41 @@ async def _readers(session: AsyncSession, page: Page, item: MemoryItem) -> int:
     return await session.scalar(stmt) or 0
 
 
-async def _gone(session: AsyncSession, model, ids) -> set[uuid.UUID]:
-    """The ids of ``model`` rows that are purged, or of a project or workspace in the trash.
+async def _gone(
+    session: AsyncSession, principal: Principal, model, ids, *, workspace_id: uuid.UUID
+) -> set[uuid.UUID]:
+    """The ids of ``model`` rows (pages, items or whiteboards) that are purged, or in a trashed
+    project the reader could otherwise reach.
 
     A reference to one is no concern of confidentiality: the page keeps it, and shows it as
-    deleted, whatever the reader may read (see :func:`visible_snapshot`).
+    deleted (see :func:`visible_snapshot`). What the reader could not reach in an active project
+    does not count, in a trashed project or workspace, or in another workspace, either: it is
+    taken out like any other restricted reference. An id of no row at all stays: the same
+    existence signal as for a purged page, with ids no one can guess.
     """
     ids = set(ids)
     if not ids:
         return set()
-    alive = await session.scalars(
-        select(model.id).where(model.id.in_(ids), permissions.active_project(model.project_id))
+    present = set(await session.scalars(select(model.id).where(model.id.in_(ids))))
+    scope = permissions.access_scope(
+        principal, workspace_id=workspace_id, include_trashed_projects=True
+    ).cte()
+    if model is MemoryItem:
+        reachable = access.referable(principal, scope)
+    else:
+        reachable = permissions.content_visible(
+            principal,
+            scope,
+            model.project_id,
+            model.level_rank,
+            audience_id=getattr(model, "audience_id", None),
+        )
+    trashed = await session.scalars(
+        select(model.id)
+        .join(scope, reachable)
+        .where(model.id.in_(ids), ~permissions.active_project(model.project_id))
     )
-    return ids - set(alive)
+    return (ids - present) | set(trashed)
 
 
 async def _citations(
@@ -192,8 +214,10 @@ async def _citations(
     # An id of no item at all is a purged one, which the page keeps (see ``visible_snapshot``).
     gone = await _gone(
         session,
+        principal,
         MemoryItem,
         (i for i, ref in resolved.items() if ref.state == ReferenceState.RESTRICTED),
+        workspace_id=found.page.workspace_id,
     )
     editor = found.access.role.at_least(Role.EDITOR)
     readers: dict[tuple, int] = {}
@@ -246,7 +270,7 @@ async def visible_snapshot(
                 .where(Page.id.in_(pages), Page.workspace_id == workspace_id)
             )
         )
-        ids |= await _gone(session, Page, pages)
+        ids |= await _gone(session, principal, Page, pages, workspace_id=workspace_id)
         visible[document.PAGE_MENTION] = (document.MENTION_ATTRIBUTE, ids)
         visible[document.DATABASE_VIEW_BLOCK] = (document.DATABASE_ATTRIBUTE, ids)
         visible[document.HTML_PAGE_BLOCK] = (document.HTML_PAGE_ATTRIBUTE, ids)
@@ -260,14 +284,21 @@ async def visible_snapshot(
             for item_id, reference in resolved.items()
             if reference.state != ReferenceState.RESTRICTED
         }
-        ids |= await _gone(session, MemoryItem, items - ids)
+        ids |= await _gone(session, principal, MemoryItem, items - ids, workspace_id=workspace_id)
         visible[document.MEMORY_CITATION] = (document.CITATION_ATTRIBUTE, ids)
     if boards:
         # And a whiteboard in the trash the reader can open, or one purged for good.
         found = await readable_whiteboards(session, principal, boards, workspace_id=workspace_id)
         visible[document.WHITEBOARD_BLOCK] = (
             document.WHITEBOARD_ATTRIBUTE,
-            found.keys() | await _gone(session, Whiteboard, set(boards) - found.keys()),
+            found.keys()
+            | await _gone(
+                session,
+                principal,
+                Whiteboard,
+                set(boards) - found.keys(),
+                workspace_id=workspace_id,
+            ),
         )
 
     def keep(node):
@@ -312,7 +343,11 @@ async def resolve_mentions(
         visible_pages(principal).where(Page.id.in_(page_ids), Page.workspace_id == workspace_id)
     )
     readable = {row.Page.id: row.Page for row in rows}
-    gone = await _gone(session, Page, page_ids) if deleted else set()
+    gone = (
+        await _gone(session, principal, Page, page_ids, workspace_id=workspace_id)
+        if deleted
+        else set()
+    )
     mentions = []
     for page_id in page_ids:
         target = readable.get(page_id)
@@ -385,7 +420,11 @@ async def resolve_whiteboards(
     readable = await readable_whiteboards(
         session, principal, whiteboard_ids, workspace_id=workspace_id, include_icon=True
     )
-    gone = await _gone(session, Whiteboard, whiteboard_ids) if deleted else set()
+    gone = (
+        await _gone(session, principal, Whiteboard, whiteboard_ids, workspace_id=workspace_id)
+        if deleted
+        else set()
+    )
     resolved = []
     for board_id in whiteboard_ids:
         board = readable.get(board_id)

@@ -258,6 +258,21 @@ async def resolve_references(
     return references
 
 
+def referable(
+    principal: Principal, scope: CTE, item: type[MemoryItem] = MemoryItem
+) -> ColumnElement[bool]:
+    """In SQL, whether :func:`resolve_references` shows an item as anything but ``RESTRICTED``:
+    reachable, and not a fact that is pending or rejected (unless it is in the trash)."""
+    return and_(
+        reachable(principal, scope, item),
+        or_(
+            item.trashed_at.is_not(None),
+            item.kind != MemoryKind.FACT,
+            item.review_status == ReviewStatus.APPROVED,
+        ),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class EvidenceReference:
     reference: Reference
