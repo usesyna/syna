@@ -24,9 +24,10 @@ import asyncio
 import enum
 import json
 import uuid
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 from psycopg.errors import LockNotAvailable
 from sqlalchemy import (
@@ -1030,6 +1031,53 @@ def still_open(
     )
 
 
+def disagreements_query(
+    principal: Principal, item_ids: Collection[uuid.UUID], *, max_level_rank: int | None = None
+) -> Select:
+    """The open contradictions and updates of ``item_ids`` as plain columns: for
+    :func:`disagreements`, and for a read that holds them in one statement with other rows."""
+    ids = list(item_ids)
+    stmt, first, second = _open_disagreements(principal, max_level_rank)
+    stmt = stmt.where(or_(first.id.in_(ids), second.id.in_(ids)))
+    # Only what ranks and tells, never the facts as objects: a read that loads a fact
+    # counts it as shown (``syna.mcp.authorization``), and these pairs reach far past a page.
+    return stmt.with_only_columns(
+        FactContradiction.id.label("pair_id"),
+        FactContradiction.relation,
+        first.id.label("first_id"),
+        first.title.label("first_title"),
+        first.created_at.label("first_at"),
+        second.id.label("second_id"),
+        second.title.label("second_title"),
+        second.created_at.label("second_at"),
+        FactContradiction.created_at.label("found_at"),
+        maintain_column_froms=True,
+    )
+
+
+def told_by_fact(
+    rows: Iterable[Any], item_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, list[Disagreement]]:
+    """What the rows of :func:`disagreements_query` tell of each of ``item_ids``, the most
+    recent contradiction first."""
+    found: dict[uuid.UUID, list[Disagreement]] = {}
+    wanted = set(item_ids)
+    for row in sorted(rows, key=lambda row: row.found_at, reverse=True):
+        one = (row.first_id, row.first_title, row.first_at)
+        other = (row.second_id, row.second_title, row.second_at)
+        for (fact_id, _, fact_at), (partner_id, partner_title, partner_at) in (
+            (one, other),
+            (other, one),
+        ):
+            if fact_id not in wanted:
+                continue
+            partner_is_newer = (partner_at, partner_id) > (fact_at, fact_id)
+            found.setdefault(fact_id, []).append(
+                Disagreement(partner_id, partner_title, row.relation, partner_is_newer, row.pair_id)
+            )
+    return found
+
+
 async def disagreements(
     session: AsyncSession,
     principal: Principal,
@@ -1044,41 +1092,10 @@ async def disagreements(
     so the other fact is never told to someone who cannot read it. With
     ``max_level_rank``, nor is one above that level.
     """
-    ids = list(item_ids)
-    if not ids:
+    if not item_ids:
         return {}
-    stmt, first, second = _open_disagreements(principal, max_level_rank)
-    stmt = stmt.where(or_(first.id.in_(ids), second.id.in_(ids)))
-    # Only what ranks and tells, never the facts as objects: a read that loads a fact
-    # counts it as shown (``syna.mcp.authorization``), and these pairs reach far past a page.
-    stmt = stmt.with_only_columns(
-        FactContradiction.id.label("pair_id"),
-        FactContradiction.relation,
-        first.id.label("first_id"),
-        first.title.label("first_title"),
-        first.created_at.label("first_at"),
-        second.id.label("second_id"),
-        second.title.label("second_title"),
-        second.created_at.label("second_at"),
-        maintain_column_froms=True,
-    )
-    found: dict[uuid.UUID, list[Disagreement]] = {}
-    wanted = set(ids)
-    rows = await session.execute(stmt.order_by(FactContradiction.created_at.desc()))
-    for row in rows:
-        one = (row.first_id, row.first_title, row.first_at)
-        other = (row.second_id, row.second_title, row.second_at)
-        for (fact_id, _, fact_at), (partner_id, partner_title, partner_at) in (
-            (one, other),
-            (other, one),
-        ):
-            if fact_id not in wanted:
-                continue
-            partner_is_newer = (partner_at, partner_id) > (fact_at, fact_id)
-            found.setdefault(fact_id, []).append(
-                Disagreement(partner_id, partner_title, row.relation, partner_is_newer, row.pair_id)
-            )
-    return found
+    stmt = disagreements_query(principal, item_ids, max_level_rank=max_level_rank)
+    return told_by_fact(await session.execute(stmt), item_ids)
 
 
 def told(entries: Sequence[Disagreement], *preferred: Collection[uuid.UUID]) -> list[Disagreement]:

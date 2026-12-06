@@ -980,29 +980,33 @@ async def test_disagreements_are_read_as_columns_never_as_facts(
     assert only.other_is_newer
 
 
+async def level_of(item_id: str, level_rank: int) -> None:
+    async with SessionLocal() as session:
+        await session.execute(
+            update(MemoryItem)
+            .where(MemoryItem.id == uuid.UUID(item_id))
+            .values(level_rank=level_rank)
+        )
+        await session.commit()
+
+
 async def test_search_drops_a_fact_whose_access_ends_while_it_is_read(
     world: World, fake: FakeChat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first, second = await pair(world, level_rank=0)
     reads = 0
-    original = search_service.disagreements
+    original = search_service._read_final
 
     async def revoking(*args, **kwargs):
-        # The second read is the one after the page was picked: the newer fact is raised
-        # above the viewer's clearance right before it.
+        # The newer fact is raised above the viewer's clearance right before the page is
+        # read for the last time.
         nonlocal reads
         reads += 1
-        if reads == 2:
-            async with SessionLocal() as session:
-                await session.execute(
-                    update(MemoryItem)
-                    .where(MemoryItem.id == uuid.UUID(second["id"]))
-                    .values(level_rank=10)
-                )
-                await session.commit()
+        if reads == 1:
+            await level_of(second["id"], 10)
         return await original(*args, **kwargs)
 
-    monkeypatch.setattr(search_service, "disagreements", revoking)
+    monkeypatch.setattr(search_service, "_read_final", revoking)
     found = await world.viewer.client.get("/search", params={"q": QUERY})
     assert found.status_code == 200, found.text
     body = found.json()
@@ -1011,7 +1015,33 @@ async def test_search_drops_a_fact_whose_access_ends_while_it_is_read(
     assert second["id"] not in json.dumps(body)
     assert sum(facet["count"] for facet in body["facets"]["kinds"]) == 1
     # What was read while the access changed was read again.
-    assert reads > 2
+    assert reads > 1
+
+
+async def test_search_drops_a_hit_without_contradictions_whose_access_ends(
+    world: World, fake: FakeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    alone = await fact(world.owner, world.general, OFFICE, level_rank=0)
+    await run_jobs()
+    reads = 0
+    original = search_service._read_final
+
+    async def revoking(*args, **kwargs):
+        nonlocal reads
+        reads += 1
+        if reads == 1:
+            await level_of(alone["id"], 10)
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(search_service, "_read_final", revoking)
+    found = await world.viewer.client.get("/search", params={"q": "support office opens"})
+    assert found.status_code == 200, found.text
+    body = found.json()
+    # Nothing of the fact, not its id, title or text, and no count of it.
+    assert body["hits"] == []
+    assert alone["id"] not in json.dumps(body)
+    assert body["facets"]["kinds"] == []
+    assert reads > 1
 
 
 async def test_search_stops_naming_a_contradiction_once_decided(

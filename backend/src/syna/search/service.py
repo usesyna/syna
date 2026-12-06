@@ -64,6 +64,7 @@ from sqlalchemy import (
     func,
     literal,
     literal_column,
+    null,
     or_,
     select,
     text,
@@ -76,7 +77,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import derived, llm, permissions
-from syna.contradictions.service import Disagreement, disagreements, newer_first, told
+from syna.contradictions.service import (
+    Disagreement,
+    disagreements,
+    disagreements_query,
+    newer_first,
+    told,
+    told_by_fact,
+)
 from syna.extensions import registry
 from syna.llm import settings as llm_settings
 from syna.memory import access
@@ -1023,19 +1031,19 @@ async def search(
         ]
         if not contradictions:
             break
-        # What is told of a hit is read again after the last check of the hits themselves.
-        final = await disagreements(
-            session,
-            principal,
-            [hit.item_id for hit in hits if hit.kind is MemoryKind.FACT],
-            max_level_rank=filters.max_level_rank,
+        # The hits themselves and what is told of them are read again, in one statement.
+        readable, final = await _read_final(
+            session, principal, visibility, workspaces, project_ids, filters, hits
         )
-        changed = {hit.item_id for hit in hits if _pairs(found, hit) != _pairs(final, hit)}
+        changed = {
+            hit.item_id
+            for hit in hits
+            if hit.chunk_id not in readable or _pairs(found, hit) != _pairs(final, hit)
+        }
         if not changed:
             break
         # Access or a decision changed while the page was read: the ranking, the hits and the
-        # totals were read before it, so all are read again. A page that never settles
-        # leaves out the facts that changed.
+        # totals were read before it, so all are read again.
         hits = [hit for hit in hits if hit.item_id not in changed]
     if contradictions:
         page_ids = {row.item_id for row in page}
@@ -1049,6 +1057,37 @@ async def search(
             for hit in newer_first(hits, lambda hit: hit.item_id, final)
         ]
     return SearchResults(hits, mode, notice, next_cursor, facets)
+
+
+async def _read_final(
+    session: AsyncSession,
+    principal: Principal,
+    visibility: _Visibility,
+    workspaces: list[Workspace],
+    project_ids: Sequence[uuid.UUID] | None,
+    filters: SearchFilters,
+    hits: list[SearchHit],
+) -> tuple[set[uuid.UUID], dict[uuid.UUID, list[Disagreement]]]:
+    """The chunks of ``hits`` the caller still reads, and what is told of their facts, read
+    together in one statement: a hit that is no longer readable shows in neither."""
+    if not hits:
+        return set(), {}
+    fact_ids = [hit.item_id for hit in hits if hit.kind is MemoryKind.FACT]
+    pairs = disagreements_query(principal, fact_ids, max_level_rank=filters.max_level_rank)
+    # A chunk takes the place of a pair: its id in the first column, nothing in the others,
+    # while a pair always has a relation.
+    empty = [cast(null(), column.type).label(column.name) for column in pairs.selected_columns][1:]
+    chunks = _readable_chunks(
+        visibility,
+        (MemoryChunk.id.label("pair_id"), *empty),
+        workspaces,
+        project_ids,
+        filters,
+        False,
+    ).where(MemoryChunk.id.in_([hit.chunk_id for hit in hits]))
+    rows = (await session.execute(union_all(chunks, pairs))).all()
+    readable = {row.pair_id for row in rows if row.relation is None}
+    return readable, told_by_fact([row for row in rows if row.relation is not None], fact_ids)
 
 
 def _pairs(found: dict[uuid.UUID, list[Disagreement]], hit: SearchHit) -> set:
