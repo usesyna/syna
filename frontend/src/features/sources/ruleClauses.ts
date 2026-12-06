@@ -196,9 +196,10 @@ export function seedOf(item: UnroutedItem): RuleSeed {
   const { suggestion } = item
   // The field the suggestion rests on, else the first one a rule can test for its value
   // alone: `*` would stand for any text, a comma for a second value.
-  const [field, value] = suggestion
-    ? [suggestion.field, suggestion.value]
-    : (Object.entries(item.fields).find(([, text]) => literal(text)) ?? [])
+  const [field, value] =
+    suggestion && literal(suggestion.value)
+      ? [suggestion.field, suggestion.value]
+      : (Object.entries(item.fields).find(([, text]) => literal(text)) ?? [])
   return {
     key: `item:${item.id}`,
     conditions:

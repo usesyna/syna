@@ -205,6 +205,20 @@ describe('a rule made from what waits', () => {
     })
   })
 
+  it('rests on another field when the one of its suggestion cannot be tested alone', () => {
+    const suggestion = {
+      workspace_id: 'acme',
+      project_id: 'infra',
+      level_rank: 20,
+      field: 'folder',
+      value: 'Legal, Finance',
+      count: 2,
+    }
+    expect(seedOf({ ...waiting, suggestion }).conditions).toEqual({
+      fields: { repository: ['acme/infra'] },
+    })
+  })
+
   it('rests on the field of its suggestion and files where it is suggested', () => {
     const suggestion = {
       workspace_id: 'acme',
