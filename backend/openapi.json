@@ -32809,6 +32809,12 @@
             ],
             "title": "Created By Id"
           },
+          "hidden": {
+            "default": false,
+            "description": "Its project or level is beyond your access: what it tests is left out, and its project too when you cannot open it. You may remove it, not accept it.",
+            "title": "Hidden",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -32893,7 +32899,8 @@
           "accepted_by_id",
           "accepted_at",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "hidden"
         ],
         "title": "RoutingRuleOut",
         "type": "object"
@@ -55717,7 +55724,7 @@
             }
           },
           {
-            "description": "The revision you saw: 409 when the rule changed since.",
+            "description": "The revision you saw: 409 when the rule changed since. Required for a refusal.",
             "in": "query",
             "name": "expected_updated_at",
             "required": false,
@@ -55731,7 +55738,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The revision you saw: 409 when the rule changed since.",
+              "description": "The revision you saw: 409 when the rule changed since. Required for a refusal.",
               "title": "Expected Updated At"
             }
           },
@@ -55889,7 +55896,7 @@
     },
     "/api/v1/connections/{connection_id}/routing-rules/{rule_id}/accept": {
       "post": {
-        "description": "For owners and admins of the workspace a pending rule files into.",
+        "description": "For owners and admins of the workspace a pending rule files into, as they saw it.",
         "operationId": "accept_routing_rule",
         "parameters": [
           {
@@ -55916,19 +55923,12 @@
             "description": "The revision you saw: 409 when the rule changed since.",
             "in": "query",
             "name": "expected_updated_at",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The revision you saw: 409 when the rule changed since.",
-              "title": "Expected Updated At"
+              "format": "date-time",
+              "title": "Expected Updated At",
+              "type": "string"
             }
           }
         ],
@@ -88106,6 +88106,88 @@
         ]
       }
     },
+    "/api/v1/unrouted-items/{unrouted_id}": {
+      "get": {
+        "description": "An item waiting for a destination, however old, for those who could file it. Results\ndepend on your access.",
+        "operationId": "get_unrouted_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "unrouted_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Unrouted Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnroutedItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Unrouted Item",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/api/v1/unrouted-items/{unrouted_id}/file": {
       "post": {
         "description": "File an item that waits into a project of the workspace where it waits.",
@@ -96444,7 +96526,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/routing-rules": {
       "get": {
-        "description": "For owners and admins: the rules of any connection that file into this workspace.",
+        "description": "For owners and admins: the rules of any connection that file into this workspace. One\nwhose project or level is beyond your access is listed without what it tests.",
         "operationId": "list_workspace_routing_rules",
         "parameters": [
           {

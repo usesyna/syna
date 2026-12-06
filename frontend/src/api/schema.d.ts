@@ -2699,7 +2699,7 @@ export interface paths {
     put?: never
     /**
      * Accept Routing Rule
-     * @description For owners and admins of the workspace a pending rule files into.
+     * @description For owners and admins of the workspace a pending rule files into, as they saw it.
      */
     post: operations['accept_routing_rule']
     delete?: never
@@ -8751,6 +8751,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/unrouted-items/{unrouted_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Unrouted Item
+     * @description An item waiting for a destination, however old, for those who could file it. Results
+     *     depend on your access.
+     */
+    get: operations['get_unrouted_item']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/unrouted-items/{unrouted_id}/file': {
     parameters: {
       query?: never
@@ -10283,7 +10304,8 @@ export interface paths {
     }
     /**
      * List Workspace Routing Rules
-     * @description For owners and admins: the rules of any connection that file into this workspace.
+     * @description For owners and admins: the rules of any connection that file into this workspace. One
+     *     whose project or level is beyond your access is listed without what it tests.
      */
     get: operations['list_workspace_routing_rules']
     put?: never
@@ -24005,6 +24027,12 @@ export interface components {
       /** Created By Id */
       created_by_id: string | null
       /**
+       * Hidden
+       * @description Its project or level is beyond your access: what it tests is left out, and its project too when you cannot open it. You may remove it, not accept it.
+       * @default false
+       */
+      hidden: boolean
+      /**
        * Id
        * Format: uuid
        */
@@ -37121,7 +37149,7 @@ export interface operations {
   delete_routing_rule: {
     parameters: {
       query?: {
-        /** @description The revision you saw: 409 when the rule changed since. */
+        /** @description The revision you saw: 409 when the rule changed since. Required for a refusal. */
         expected_updated_at?: string | null
         /** @description A refusal: 409 unless the rule still waits to be accepted. */
         pending?: boolean
@@ -37227,9 +37255,9 @@ export interface operations {
   }
   accept_routing_rule: {
     parameters: {
-      query?: {
+      query: {
         /** @description The revision you saw: 409 when the rule changed since. */
-        expected_updated_at?: string | null
+        expected_updated_at: string
       }
       header?: never
       path: {
@@ -57473,6 +57501,64 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_unrouted_item: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        unrouted_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['UnroutedItemOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
