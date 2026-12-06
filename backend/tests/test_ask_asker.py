@@ -237,6 +237,36 @@ async def test_what_i_wrote_stays_mine_with_other_filters(
     assert "Falcon nesting" not in given
 
 
+async def test_writing_known_only_above_the_ceiling_does_not_make_a_page_mine(
+    world: World, fake: FakeChat
+) -> None:
+    """The page is lowered within the ceiling since; that the asker wrote in it is not."""
+    from .test_pages import create as create_page
+    from .test_pages import write as write_page
+
+    page = await create_page(world.owner, world.general, "Falcon watch", level_rank=20)
+    await write_page(world.admin, page, "The falcon was seen on the tower.")
+    lowered = await world.owner.client.put(
+        f"/pages/{page['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+    await write_page(world.owner, page, "The falcon was seen on the north tower.")
+    await run_jobs()
+    question = "What did I write about the falcon?"
+    fake.reply = "You wrote about the falcon [1]."
+
+    await ask(world.admin.client, question, workspace_id=world.acme)
+    assert "Falcon watch" in "\n".join(fake.prompts())
+
+    fake.requests.clear()
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert response.status_code == 200, response.text
+    await ask(world.admin.client, question, workspace_id=world.acme)
+    assert "Falcon watch" not in "\n".join(fake.prompts())
+
+
 def test_questions_about_what_i_wrote_are_told_apart() -> None:
     for question in (
         "What did I write last week?",

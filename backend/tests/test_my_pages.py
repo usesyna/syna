@@ -82,3 +82,22 @@ async def test_who_wrote_in_a_page_together_stays_known_after_a_later_save(
     _, token = await api.token(world.viewer, read_only=True)
     async with connect(token["token"]) as client:
         assert (await ok(client, "list_my_pages")).data["pages"] == []
+
+
+async def test_writing_known_only_above_a_token_cap_is_left_out(api: Api, world: World) -> None:
+    """The page is lowered since; that the person wrote in it is kept at the level it had."""
+    page = await create(world.owner, world.general, "Lowered", level_rank=20)
+    await write(world.admin, page, "Written while it was confidential.")
+    lowered = await world.owner.client.put(
+        f"/pages/{page['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+    await write(world.owner, page, "Rewritten by the owner.")
+
+    _, capped = await api.token(world.admin, read_only=True, max_level_rank=10)
+    async with connect(capped["token"]) as client:
+        assert (await ok(client, "list_my_pages")).data["pages"] == []
+    _, token = await api.token(world.admin, read_only=True)
+    async with connect(token["token"]) as client:
+        found = (await ok(client, "list_my_pages")).data["pages"]
+        assert [page["title"] for page in found] == ["Lowered"]

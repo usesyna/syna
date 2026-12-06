@@ -36,9 +36,11 @@ from pydantic_core import to_json
 from sqlalchemy import (
     CTE,
     BigInteger,
+    ColumnElement,
     Select,
     String,
     Uuid,
+    and_,
     any_,
     case,
     event,
@@ -110,6 +112,7 @@ from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.realtime import rooms as board_rooms
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import ConfidentialityLevel, Project, Workspace, WorkspaceMember
+from syna.workspaces.settings import get_settings as workspace_settings
 
 # The client the assistant's calls are recorded with.
 ASSISTANT_CLIENT_NAME = "Ask Syna"
@@ -1688,12 +1691,31 @@ _MY_PAGE_KINDS = (PageKind.DOC, PageKind.HTML, PageKind.DATABASE)
 async def list_my_pages(call: Call, args: ListMyPages) -> Outcome:
     # As for list_my_tasks: Ask reads only the page, a direct call one row past it.
     lookahead = 0 if isinstance(call.actor, AssistantActor) else 1
+    principal = call.principal
+    scope = permissions.access_scope_cte(principal, project_id=args.project_id)
+    # Given to Ask's model: that the person wrote in a page is known from what is within the
+    # ceiling of its workspace only, like the page itself.
+    ceiling = None
+    if isinstance(call.actor, AssistantActor) and principal.workspace_id is not None:
+        workspace = await call.session.get_one(Workspace, principal.workspace_id)
+        ceiling = workspace_settings(workspace).external_processing_max_rank
+
+    def seen(level_rank: ColumnElement[int]) -> ColumnElement[bool]:
+        visible = permissions.content_visible(principal, scope, Page.project_id, level_rank)
+        return visible if ceiling is None else and_(visible, level_rank <= ceiling)
+
     stmt = (
-        pages.visible_pages(call.principal, project_id=args.project_id)
+        select(Page)
+        .join(
+            scope,
+            permissions.content_visible(
+                principal, scope, Page.project_id, Page.level_rank, audience_id=Page.audience_id
+            ),
+        )
         .where(
             Page.trashed_at.is_(None),
             Page.kind.in_(_MY_PAGE_KINDS),
-            written_by(call.principal.user_id),
+            written_by(principal.user_id, seen),
         )
         .order_by(Page.updated_at.desc(), Page.id)
         .offset(args.offset)
@@ -1701,7 +1723,7 @@ async def list_my_pages(call: Call, args: ListMyPages) -> Outcome:
     )
     if args.workspace_id is not None:
         stmt = stmt.where(Page.workspace_id == args.workspace_id)
-    found = [row.Page for row in await call.session.execute(stmt)]
+    found = list(await call.session.scalars(stmt))
     page = found[: args.limit]
     more = len(found) >= args.limit if not lookahead else len(found) > args.limit
     names = await Names.load(

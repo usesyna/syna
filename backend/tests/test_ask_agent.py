@@ -1081,6 +1081,34 @@ async def test_my_pages_above_the_ceiling_are_left_out(world: World, agent: Scri
     assert "Merger memo" not in json.dumps(agent.requests)
 
 
+async def test_a_page_the_asker_wrote_only_above_the_ceiling_is_not_theirs_to_the_model(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """Lowered since, the page is within the ceiling; that the asker wrote in it is not."""
+    page = await create_page(world.owner, world.general, "Lowered memo", level_rank=20)
+    await write_page(world.admin, page, "Written while it was confidential.")
+    lowered = await world.owner.client.put(
+        f"/pages/{page['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+    await write_page(world.owner, page, "Rewritten by the owner.")
+    await _ceiling(world)
+
+    def check(body: dict) -> Reply:
+        [result] = tool_results(body)
+        assert "Lowered memo" not in result
+        return "[NOT_COVERED]"
+
+    agent.script = [("", [("list_my_pages", {})]), check]
+
+    events = await ask_stream(
+        world.admin.client, "Which pages did I write?", workspace_id=world.acme
+    )
+
+    assert _result(events)["steps"][0]["outcome"] == "ok"
+    assert "Lowered memo" not in json.dumps(agent.requests)
+
+
 async def test_my_tasks_are_the_rows_assigned_to_the_asker_they_can_read(
     world: World, agent: ScriptedAgent
 ) -> None:

@@ -405,18 +405,6 @@ def _filtered(stmt: Select, filters: SearchFilters) -> Select:
         stmt = stmt.where(MemoryItem.connection_id == filters.connection_id)
     if filters.author_user_id is not None:
         stmt = stmt.where(MemoryItem.author_user_id == filters.author_user_id)
-    if filters.written_by_user_id is not None:
-        pages_written = select(Page.id).where(written_by(filters.written_by_user_id))
-        stmt = stmt.where(
-            or_(
-                MemoryItem.author_user_id == filters.written_by_user_id,
-                and_(
-                    MemoryItem.kind == MemoryKind.PAGE,
-                    MemoryItem.source_type != WHITEBOARD_SOURCE_TYPE,
-                    _external_uuid().in_(pages_written),
-                ),
-            )
-        )
     if filters.author is not None:
         stmt = stmt.where(func.lower(MemoryItem.author_name) == filters.author.lower())
     if filters.since is not None:
@@ -458,16 +446,47 @@ def _filtered(stmt: Select, filters: SearchFilters) -> Select:
     return stmt
 
 
-def _within_ceiling(workspaces: list[Workspace]) -> ColumnElement[bool]:
+def _within_ceiling(
+    workspaces: list[Workspace],
+    workspace_id: ColumnElement[uuid.UUID] = MemoryItem.workspace_id,
+    level_rank: ColumnElement[int] = MemoryItem.level_rank,
+) -> ColumnElement[bool]:
     """Items each workspace allows to send to an external model provider."""
     conditions = []
     for workspace in workspaces:
         ceiling = get_settings(workspace).external_processing_max_rank
-        condition = MemoryItem.workspace_id == workspace.id
+        condition = workspace_id == workspace.id
         if ceiling is not None:
-            condition = and_(condition, MemoryItem.level_rank <= ceiling)
+            condition = and_(condition, level_rank <= ceiling)
         conditions.append(condition)
     return or_(*conditions)
+
+
+def _written_by(
+    visibility: "_Visibility", user_id: uuid.UUID, ceilings: list[Workspace] | None
+) -> ColumnElement[bool]:
+    """What the person wrote: the items they are the author of, and the mirrors of the pages
+    they created or wrote in (``syna.pages.models.written_by``), known from a contribution
+    only at a level the readers read and, given to a model, within the ceiling."""
+
+    def seen(level_rank: ColumnElement[int]) -> ColumnElement[bool]:
+        conditions = [
+            permissions.content_visible(p, visibility.scope, Page.project_id, level_rank)
+            for p in visibility.principals
+        ]
+        if ceilings is not None:
+            conditions.append(_within_ceiling(ceilings, Page.workspace_id, level_rank))
+        return and_(*conditions)
+
+    pages_written = select(Page.id).where(written_by(user_id, seen))
+    return or_(
+        MemoryItem.author_user_id == user_id,
+        and_(
+            MemoryItem.kind == MemoryKind.PAGE,
+            MemoryItem.source_type != WHITEBOARD_SOURCE_TYPE,
+            _external_uuid().in_(pages_written),
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -542,6 +561,12 @@ def _readable_chunks(
         stmt = stmt.where(MemoryItem.project_id.in_(list(project_ids)))
     if within_ceiling:
         stmt = stmt.where(_within_ceiling(workspaces))
+    if filters.written_by_user_id is not None:
+        stmt = stmt.where(
+            _written_by(
+                visibility, filters.written_by_user_id, workspaces if within_ceiling else None
+            )
+        )
     return _filtered(stmt, filters)
 
 

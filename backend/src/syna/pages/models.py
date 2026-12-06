@@ -2,6 +2,7 @@
 
 import enum
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -300,15 +301,22 @@ class PageContributor(Base):
     level_rank: Mapped[int] = mapped_column(Integer)
 
 
-def written_by(user_id: uuid.UUID) -> ColumnElement[bool]:
+def written_by(
+    user_id: uuid.UUID, seen: Callable[[ColumnElement[int]], ColumnElement[bool]]
+) -> ColumnElement[bool]:
     """Whether the person created the page or wrote in its content: the page's own authors,
-    or one of its contributors."""
+    or one of its contributors at a level ``seen`` lets the reader know of (their access and
+    any ceiling of what they are given), whatever the level of the page now."""
     return or_(
         Page.created_by_id == user_id,
         Page.updated_by_id == user_id,
         Page.content_author_id == user_id,
         select(PageContributor.id)
-        .where(PageContributor.page_id == Page.id, PageContributor.user_id == user_id)
+        .where(
+            PageContributor.page_id == Page.id,
+            PageContributor.user_id == user_id,
+            seen(PageContributor.level_rank),
+        )
         .exists(),
     )
 
