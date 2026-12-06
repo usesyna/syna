@@ -267,3 +267,18 @@ async def test_a_row_body_keeps_its_attachments(api: Api, world: World) -> None:
     )
     blocks = await _blocks(world.editor, row_id)
     assert [b["type"] for b in blocks] == ["image", "file", "paragraph"]
+
+
+async def test_upload_file_to_a_row_body_adds_visible_blocks(api: Api, world: World) -> None:
+    database = await create_database(world.editor, world.general, "Pumps")
+    async with connect(await token(api, world.editor)) as client:
+        added = await ok(
+            client, "create_rows", database_id=database["id"], rows=[{"title": "P1", "body": ""}]
+        )
+        row_id = added.data["rows"][0]["id"]
+        picture = await _upload(client, row_id, "pump.png", _PNG)
+        notes = await _upload(client, row_id, "notes.txt", _TEXT)
+        markdown = await _round_trip(client, row_id, "body")
+    assert markdown == f"![pump.png]({picture})\n\n{_file(notes, 'notes.txt')}"
+    blocks = await _blocks(world.editor, row_id)
+    assert [(b["type"], b["attrs"]["url"]) for b in blocks] == [("image", picture), ("file", notes)]
