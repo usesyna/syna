@@ -1745,7 +1745,7 @@ class SourcesMove:
     staying: set[uuid.UUID]
 
 
-async def _editors_gain(
+async def editors_gain(
     session: AsyncSession, workspace_id: uuid.UUID, source_id: uuid.UUID, target_id: uuid.UUID
 ) -> set[tuple[int, int]]:
     """The clearances, in the source and in the target project, of the editors of the target
@@ -1820,7 +1820,7 @@ async def plan_sources_move(
             )
         )
     )
-    gains = await _editors_gain(session, workspace_id, source_id, target_id)
+    gains = await editors_gain(session, workspace_id, source_id, target_id)
 
     def widens(item: MemoryItem, level: int) -> bool:
         editors_only = item.trashed_at is not None or (

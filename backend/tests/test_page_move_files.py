@@ -431,6 +431,40 @@ async def test_a_pending_fact_stays_when_more_editors_would_review_it(
     assert inbox.status_code in (403, 404)
 
 
+async def test_a_file_in_the_trash_stays_when_more_editors_would_see_it_there(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    # The viewer of General edits Secret: in its trash the file would reach them.
+    response = await world.owner.client.post(
+        f"/projects/{world.secret}/members",
+        json={"user_id": str(world.viewer.id), "role": "editor"},
+    )
+    assert response.status_code in (200, 201), response.text
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    kept = await paste(world.owner, world.general, "kept.png", b"k", "image/png", level_rank="0")
+    gone = await paste(world.owner, world.general, "gone.png", b"g", "image/png", level_rank="0")
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    notes = await create(world.owner, world.general, "Notes", level_rank=0)
+    await store(plan["id"], shows(kept["id"], "image"))
+    await store(notes["id"], shows(gone["id"], "image"))
+    for attachment in (kept, gone):
+        trashed = await world.owner.client.delete(f"/attachments/{attachment['id']}")
+        assert trashed.status_code == 204, trashed.text
+    staying = [{"id": kept["id"], "name": "kept.png"}]
+
+    preview = await move(world.owner, plan["id"], world.secret, dry_run=True)
+    assert preview["move_change"]["files_staying"] == staying
+    moved = await move(world.owner, plan["id"], world.secret)
+    assert moved["move_change"]["files_staying"] == staying
+
+    assert (await where(db, kept["id"]))[0] == world.general
+    in_trash = await files(world.viewer, world.secret, state="trash")
+    assert kept["id"] not in {entry["attachment_id"] for entry in in_trash["files"]}
+    # No editor gains it in Lab: the file in the trash goes with its page.
+    assert (await move(world.owner, notes["id"], lab))["move_change"]["files_staying"] == []
+    assert (await where(db, gone["id"]))[0] == lab
+
+
 async def test_a_saved_answer_from_a_carried_source_is_withdrawn(
     api: Api, world: World, db: AsyncSession
 ) -> None:

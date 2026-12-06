@@ -1026,6 +1026,7 @@ async def _carried_files(
                     Attachment.id,
                     Attachment.file_name,
                     Attachment.level_rank,
+                    Attachment.trashed_at,
                     MemoryItem.id.label("item_id"),
                     MemoryItem.audience_id,
                     memory.tied_to_project().label("tied"),
@@ -1061,11 +1062,20 @@ async def _carried_files(
             cited, _ = document.references(content)
             used |= document.attachment_ids(content) | _files_in(values, properties)
             used |= {item_of[item_id] for item_id in cited if item_id in item_of}
-    moving = {
-        row.id: max(row.level_rank, *(page_levels[page_id] for page_id in shown[row.id]))
-        for row in rows
-        if row.id not in used and not row.tied
-    }
+    # A file of no memory item in the trash shows only to editors (its memory item decides
+    # for the others): it stays when more of them would see it in the trash of the target.
+    gains = (
+        await memory.editors_gain(session, page.workspace_id, page.project_id, target_id)
+        if any(row.item_id is None and row.trashed_at is not None for row in rows)
+        else set()
+    )
+    moving = {}
+    for row in rows:
+        level = max(row.level_rank, *(page_levels[page_id] for page_id in shown[row.id]))
+        hidden = row.item_id is None and row.trashed_at is not None
+        if row.id in used or row.tied or (hidden and any(lo < level <= hi for lo, hi in gains)):
+            continue
+        moving[row.id] = level
     plan = await memory.plan_sources_move(
         session,
         page.workspace_id,
