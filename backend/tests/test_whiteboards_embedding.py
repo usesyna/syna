@@ -145,17 +145,14 @@ async def test_references_resolve_an_embedded_whiteboard_for_who_may_read_it(
         "version": 0,
         "has_preview": False,
     }
-    # What the viewer may not open is left out, an id of no whiteboard is a removed one.
-    assert [(entry["whiteboard_id"], entry["state"]) for entry in seen[1:]] == [
-        (missing, "removed")
-    ]
+    # What the viewer may not open is left out, and so is an id of no whiteboard at all.
+    assert seen[1:] == []
     # The owner reads the ones of this workspace, never the foreign one.
     owner_view = await embedded(world.owner, host["id"])
     assert [entry["state"] for entry in owner_view] == [
         "available",
         "available",
         "available",
-        "removed",
     ]
     # A trashed whiteboard reads as removed to who can see the trash; purged, as removed too,
     # for the page to keep the block.
@@ -165,9 +162,22 @@ async def test_references_resolve_an_embedded_whiteboard_for_who_may_read_it(
     await world.owner.client.post(f"/whiteboards/{open_board['id']}/purge")
     purged = await embedded(world.viewer, host["id"])
     assert [(entry["whiteboard_id"], entry["state"]) for entry in purged] == [
-        (open_board["id"], "removed"),
-        (missing, "removed"),
+        (open_board["id"], "removed")
     ]
+    # One the viewer could not open is out of their view once purged, as it was before; the
+    # owner who could have opened it sees it as removed.
+    await world.owner.client.delete(f"/whiteboards/{hidden['id']}")
+    await world.owner.client.post(f"/whiteboards/{hidden['id']}/purge")
+    assert [entry["whiteboard_id"] for entry in await embedded(world.viewer, host["id"])] == [
+        open_board["id"]
+    ]
+    assert {
+        entry["whiteboard_id"]: entry["state"] for entry in await embedded(world.owner, host["id"])
+    } == {
+        open_board["id"]: "removed",
+        hidden["id"]: "removed",
+        secret["id"]: "available",
+    }
 
 
 async def test_a_whiteboard_lists_the_pages_that_embed_it_to_who_can_open_them(

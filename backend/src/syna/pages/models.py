@@ -292,6 +292,25 @@ class ReferenceTarget(enum.StrEnum):
     SYNCED_BLOCK = "synced_block"
 
 
+class PurgedTarget(Base):
+    """Where a memory item, page or whiteboard was, once purged: who could read it.
+
+    Written by the database as the row goes (the ``keep_purged_target`` trigger), with no
+    foreign key to it, and gone with its project. A page that still holds a reference to
+    the target shows it as deleted to who could have opened it, and takes it out for anyone
+    else, as it would the target itself (see ``syna.pages.references``).
+    """
+
+    __tablename__ = "purged_targets"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    level_rank: Mapped[int] = mapped_column(Integer)
+    audience_id: Mapped[uuid.UUID | None] = mapped_column()
+
+
 class PageReference(Base):
     """What a page cites or links to, derived from its content.
 

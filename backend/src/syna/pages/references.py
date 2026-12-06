@@ -29,7 +29,7 @@ from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem, MemoryKind, mirrored
 from syna.memory.schemas import RelatedItem
 from syna.pages import document, reading
-from syna.pages.models import Page, PageKind, PageReference, ReferenceTarget
+from syna.pages.models import Page, PageKind, PageReference, PurgedTarget, ReferenceTarget
 from syna.pages.schemas import (
     PageCitation,
     PageMention,
@@ -176,13 +176,13 @@ async def _gone(
     session: AsyncSession, principal: Principal, model, ids, *, workspace_id: uuid.UUID
 ) -> set[uuid.UUID]:
     """The ids of ``model`` rows (pages, items or whiteboards) that are purged, or in a trashed
-    project the reader could otherwise reach.
+    project, which the reader could have reached.
 
     A reference to one is no concern of confidentiality: the page keeps it, and shows it as
-    deleted (see :func:`visible_snapshot`). What the reader could not reach in an active project
-    does not count, in a trashed project or workspace, or in another workspace, either: it is
-    taken out like any other restricted reference. An id of no row at all stays: the same
-    existence signal as for a purged page, with ids no one can guess.
+    deleted (see :func:`visible_snapshot`). What the reader could not reach, or could not have
+    reached before it was purged (see ``PurgedTarget``), does not count, in a trashed project
+    or workspace, or in another workspace, either: it is taken out like any other restricted
+    reference. So is an id of no row, nor trace of one, at all: nothing tells it from them.
     """
     ids = set(ids)
     if not ids:
@@ -200,18 +200,31 @@ async def _gone(
             model.level_rank,
             audience_id=getattr(model, "audience_id", None),
         )
+    was_reachable = permissions.content_visible(
+        principal,
+        scope,
+        PurgedTarget.project_id,
+        PurgedTarget.level_rank,
+        audience_id=PurgedTarget.audience_id,
+    )
     present: set[uuid.UUID] = set()
-    gone: set[uuid.UUID] = set()
+    purged: set[uuid.UUID] = set()
+    trashed: set[uuid.UUID] = set()
     for batch in itertools.batched(ids, _BATCH):
         present.update(await session.scalars(select(model.id).where(model.id.in_(batch))))
-        gone.update(
+        purged.update(
+            await session.scalars(
+                select(PurgedTarget.id).join(scope, was_reachable).where(PurgedTarget.id.in_(batch))
+            )
+        )
+        trashed.update(
             await session.scalars(
                 select(model.id)
                 .join(scope, reachable)
                 .where(model.id.in_(batch), ~permissions.active_project(model.project_id))
             )
         )
-    return (ids - present) | gone
+    return (purged - present) | trashed
 
 
 async def _citations(
@@ -220,7 +233,7 @@ async def _citations(
     resolved = await access.resolve_references(
         session, principal, item_ids, workspace_id=found.page.workspace_id
     )
-    # An id of no item at all is a purged one, which the page keeps (see ``visible_snapshot``).
+    # A purged item the reader could have read is one the page keeps (see ``visible_snapshot``).
     gone = await _gone(
         session,
         principal,
@@ -261,17 +274,18 @@ async def visible_snapshot(
 ):
     """Remove structured references the reader cannot open, including their attributes.
 
-    A reference to something in the trash or purged is no concern of confidentiality: it stays,
-    for the page to keep its shared document and stay writable."""
+    A reference to something in the trash or purged, which the reader could have opened, is no
+    concern of confidentiality: it stays, for the page to keep its shared document and stay
+    writable."""
     items, pages = document.references(snapshot)
     boards = document.embedded_whiteboards(snapshot)
     if not (items or pages or boards):
         return snapshot
     visible = {}
     if pages:
-        # A page in the trash the reader can read, or one that no longer exists at all, stays:
-        # the editor shows it as deleted. Only a page that exists and stays out of the reader's
-        # reach, here or in another workspace, is taken out.
+        # A page in the trash the reader can read, or one purged that they could have, stays:
+        # the editor shows it as deleted. Any other that stays out of the reader's reach, here
+        # or in another workspace, or is not known at all, is taken out.
         ids = set(
             await session.scalars(
                 visible_pages(principal)
@@ -284,12 +298,12 @@ async def visible_snapshot(
         visible[document.DATABASE_VIEW_BLOCK] = (document.DATABASE_ATTRIBUTE, ids)
         visible[document.HTML_PAGE_BLOCK] = (document.HTML_PAGE_ATTRIBUTE, ids)
     if items:
-        # Same for an item in the trash the reader can reach, or one purged for good.
+        # Same for an item in the trash the reader can reach, or one purged that they could.
         ids = await access.referable_ids(session, principal, items, workspace_id=workspace_id)
         ids |= await _gone(session, principal, MemoryItem, items - ids, workspace_id=workspace_id)
         visible[document.MEMORY_CITATION] = (document.CITATION_ATTRIBUTE, ids)
     if boards:
-        # And a whiteboard in the trash the reader can open, or one purged for good.
+        # And a whiteboard in the trash the reader can open, or one purged that they could.
         found = await readable_whiteboards(session, principal, boards, workspace_id=workspace_id)
         visible[document.WHITEBOARD_BLOCK] = (
             document.WHITEBOARD_ATTRIBUTE,
@@ -337,7 +351,7 @@ async def resolve_mentions(
     ``AVAILABLE`` with the title, ``REMOVED`` for a page in a trash the caller
     can read. Other targets are omitted. With ``deleted``, as the page editor
     keeps them (see :func:`visible_snapshot`), a page in the trash comes with
-    its title and an id of no page at all is ``REMOVED`` too, without one.
+    its title and a purged one the caller could have read is ``REMOVED`` too, without one.
     """
     if not page_ids:
         return []
@@ -417,7 +431,8 @@ async def resolve_whiteboards(
 
     ``AVAILABLE`` with the title, ``REMOVED`` for one in a trash the caller can
     read. Other targets are omitted. With ``deleted``, as the page editor keeps
-    them (see :func:`visible_snapshot`), an id of no whiteboard at all is ``REMOVED`` too.
+    them (see :func:`visible_snapshot`), a purged one the caller could have opened
+    is ``REMOVED`` too.
     """
     readable = await readable_whiteboards(
         session, principal, whiteboard_ids, workspace_id=workspace_id, include_icon=True

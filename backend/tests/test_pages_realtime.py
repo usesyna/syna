@@ -30,7 +30,7 @@ from pycrdt import (
     read_message,
     write_var_uint,
 )
-from sqlalchemy import select, text, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
@@ -1720,18 +1720,21 @@ async def test_sync_omits_a_private_page_mention(world, server):
     await reconnected.leave()
 
 
-async def test_sync_keeps_mentions_of_deleted_pages_and_stays_writable(world, server):
+async def test_sync_keeps_mentions_of_deleted_pages_and_stays_writable(world, server, db):
     from .test_page_memory import settle
 
     trashed = await create(world.editor, world.general, "Old plan")
     hidden = await create(world.editor, world.general, "Old draft", private=True)
     host = await create(world.editor, world.general, "Handbook")
-    gone = str(uuid.uuid4())
+    purged = await create(world.editor, world.general, "Gone plan")
+    gone = purged["id"]
     await settle(host["id"], ["Shared text", ("mention", trashed["id"]), ("mention", gone)])
     assert (await world.editor.client.delete(f"/pages/{trashed['id']}")).is_success
+    assert (await world.editor.client.delete(f"/pages/{purged['id']}")).is_success
+    assert (await world.owner.client.post(f"/pages/{purged['id']}/purge")).is_success
     endpoint = host["id"] + "?capability=1&identity=1"
 
-    # A page in the trash and an id of no page at all: the shared document, as it is.
+    # A page in the trash and a purged one: the shared document, as it is.
     peer = await Collaborator.join(server, world.admin, endpoint)
     await peer.delivered()
     assert peer.writable is True
@@ -1749,6 +1752,17 @@ async def test_sync_keeps_mentions_of_deleted_pages_and_stays_writable(world, se
     await peer.delivered()
     assert peer.writable is False
     assert peer.document_identity != "shared"
+    assert hidden["id"].encode() not in peer.doc.get_update()
+    assert gone.encode() in peer.doc.get_update()
+    await peer.leave()
+    await eventually(lambda: uuid.UUID(host["id"]) not in rooms.open_pages)
+
+    # Nor does one purged: it is no more to be told from what never was.
+    await db.execute(delete(Page).where(Page.id == uuid.UUID(hidden["id"])))
+    await db.commit()
+    peer = await Collaborator.join(server, world.admin, endpoint)
+    await peer.delivered()
+    assert peer.writable is False
     assert hidden["id"].encode() not in peer.doc.get_update()
     assert gone.encode() in peer.doc.get_update()
     await peer.leave()

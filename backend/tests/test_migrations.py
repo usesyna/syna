@@ -46,6 +46,7 @@ REMINDERS_REVISION = "a820fa6e3101"
 REMINDERS_PARENT = "73a8da5c18b4"
 REDEEMED_UPLOAD_LINKS_PARENT = "d8e68ce4ff2d"
 IMPORT_FLOOR_PARENT = "1a5bfc9c6416"
+PURGED_TARGETS_PARENT = "1a02958a6c46"
 
 
 def head_revision() -> str:
@@ -345,6 +346,45 @@ async def test_row_automation_upgrade_scrubs_legacy_pause_reasons(world, db):
             failures.id: "Paused after repeated failures.",
             owner.id: owner.pause_reason,
         }
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def test_the_purged_targets_upgrade_remembers_what_pages_still_refer_to(world, db):
+    from syna.pages.models import PageReference, PurgedTarget, ReferenceTarget
+
+    config = Config(BACKEND_DIR / "alembic.ini")
+    low = await new_page(world.owner, world.general, "Low", level_rank=0)
+    high = await new_page(world.owner, world.general, "High", level_rank=20)
+    live = await new_page(world.owner, world.general, "Live")
+    purged = uuid.uuid4()
+    for host in (low, high):
+        db.add(
+            PageReference(
+                page_id=uuid.UUID(host["id"]),
+                target_type=ReferenceTarget.MEMORY_ITEM,
+                target_id=purged,
+            )
+        )
+    db.add(
+        PageReference(
+            page_id=uuid.UUID(low["id"]),
+            target_type=ReferenceTarget.PAGE,
+            target_id=uuid.UUID(live["id"]),
+        )
+    )
+    await db.commit()
+
+    try:
+        await asyncio.to_thread(command.downgrade, config, PURGED_TARGETS_PARENT)
+        await asyncio.to_thread(command.upgrade, config, "head")
+        kept = (await db.execute(select(PurgedTarget))).scalars().all()
+        # As confidential as the most confidential page that refers to it; what exists is no
+        # purged target.
+        assert [(row.id, row.project_id, row.level_rank) for row in kept] == [
+            (purged, uuid.UUID(world.general), 20)
+        ]
     finally:
         await db.rollback()
         await asyncio.to_thread(command.upgrade, config, "head")

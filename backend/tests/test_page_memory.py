@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 from httpx import AsyncClient
 from pycrdt import XmlElement, XmlFragment, XmlText
-from sqlalchemy import String, cast, func, select, text, update
+from sqlalchemy import ARRAY, String, Uuid, cast, func, insert, literal, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import cli
@@ -19,8 +19,8 @@ from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
 from syna.pages import document, mirror, references, service, tasks
-from syna.pages.models import Page, PageReference, ReferenceTarget
-from syna.workspaces.models import Role
+from syna.pages.models import Page, PageReference, PurgedTarget, ReferenceTarget
+from syna.workspaces.models import Project, Role
 
 from .conftest import Actor, World
 
@@ -821,6 +821,8 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
     mentioned = await create(owner, world.general, "Mentioned page", level_rank=0)
     hidden = await create(owner, world.general, "Hidden page", level_rank=20)
     hidden_item = await note(owner, world.general, "Hidden note", level_rank=20)
+    purged_hidden_item = await note(owner, world.general, "Hidden and gone", level_rank=20)
+    purged_hidden = await create(owner, world.general, "Hidden page, gone", level_rank=20)
     elsewhere = await create(world.outsider, world.other_general, "Other page", level_rank=0)
     elsewhere_item = await note(world.outsider, world.other_general, "Other note")
     never = uuid.uuid4()
@@ -831,10 +833,12 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
             ("cite", purged_item["id"]),
             ("cite", never),
             ("cite", hidden_item["id"]),
+            ("cite", purged_hidden_item["id"]),
             ("cite", elsewhere_item["id"]),
             ("mention", mentioned["id"]),
             ("mention", never),
             ("mention", hidden["id"]),
+            ("mention", purged_hidden["id"]),
             ("mention", elsewhere["id"]),
         ],
     )
@@ -846,28 +850,34 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
     removed = {"state": "removed"} | blank
 
     await owner.client.delete(f"/memory/items/{cited['id']}")
-    await memory.purge_item(db, purged_item["id"] and uuid.UUID(purged_item["id"]))
+    for gone in (purged_item, purged_hidden_item):
+        await memory.purge_item(db, uuid.UUID(gone["id"]))
     await db.commit()
     await owner.client.delete(f"/pages/{mentioned['id']}")
     await owner.client.delete(f"/pages/{hidden['id']}")
+    await owner.client.delete(f"/pages/{purged_hidden['id']}")
+    assert (await owner.client.post(f"/pages/{purged_hidden['id']}/purge")).is_success
     result = await references_of_page(world.editor, page["id"])
     # In a trash the reader can see: removed. A deleted page keeps the title the reader
     # could read, for the editor to show what the link was.
     assert by_item(result)[cited["id"]]["item"] == removed
     assert by_page(result)[mentioned["id"]]["state"] == "removed"
     assert by_page(result)[mentioned["id"]]["title"] == "Mentioned page"
-    # A page id of no page at all is a deleted page without a title: the page keeps it.
-    never_there = by_page(result)[str(never)]
-    assert (never_there["state"], never_there["title"]) == ("removed", None)
-    # Purged or never there: removed, with nothing to name, as the page keeps the citation.
-    for item_id in (purged_item["id"], str(never)):
-        assert by_item(result)[item_id]["item"]["state"] == "removed"
-    # Above the reader's clearance or in another workspace: not in the references.
-    for item_id in (hidden_item["id"], elsewhere_item["id"]):
+    # Purged, for someone who could have read it: removed, with nothing to name, as the page
+    # keeps the citation. An id of nothing at all is out like the ones the reader may not open.
+    assert by_item(result)[purged_item["id"]]["item"]["state"] == "removed"
+    # Above the reader's clearance, in another workspace, purged beyond it or never there: not
+    # in the references.
+    for item_id in (
+        hidden_item["id"],
+        elsewhere_item["id"],
+        purged_hidden_item["id"],
+        str(never),
+    ):
         assert item_id not in by_item(result)
-    # A page above the reader's clearance stays hidden, in the trash too, as does one of
-    # another workspace.
-    for page_id in (hidden["id"], elsewhere["id"]):
+    # A page above the reader's clearance stays hidden, in the trash too, and purged, as does
+    # one of another workspace or of nothing at all.
+    for page_id in (hidden["id"], elsewhere["id"], purged_hidden["id"], str(never)):
         assert page_id not in by_page(result)
     assert "Soon gone" not in str(result)
     assert "Hidden page" not in str(result)
@@ -878,17 +888,20 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
         for node in document.nodes(content)
         if node["type"] == document.PAGE_MENTION
     }
-    assert shown == {mentioned["id"], str(never)}
+    assert shown == {mentioned["id"]}
     cited_ids = {
         node["attrs"]["itemId"]
         for node in document.nodes(content)
         if node["type"] == document.MEMORY_CITATION
     }
-    assert cited_ids == {cited["id"], purged_item["id"], str(never)}
+    assert cited_ids == {cited["id"], purged_item["id"]}
     # Even for the person who can read the other workspace.
     seen_by_owner = await references_of_page(world.owner, page["id"])
     assert elsewhere["id"] not in by_page(seen_by_owner)
     assert elsewhere_item["id"] not in by_item(seen_by_owner)
+    # Whoever could have read what was purged still sees it as removed.
+    assert by_item(seen_by_owner)[purged_hidden_item["id"]]["item"]["state"] == "removed"
+    assert by_page(seen_by_owner)[purged_hidden["id"]]["state"] == "removed"
 
     # Back from the trash, the citation works again.
     await owner.client.post(f"/memory/items/{cited['id']}/restore")
@@ -898,6 +911,49 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
     assert by_page(result)[mentioned["id"]]["title"] == "Mentioned page"
     # Purged for good, the page still holds the id and shows it as removed.
     assert by_item(result)[purged_item["id"]]["item"]["state"] == "removed"
+
+
+async def test_purging_remembers_who_could_read_the_target_until_its_project_goes(
+    db: AsyncSession, world: World, api
+) -> None:
+    from syna.workspaces import trash
+
+    side = (await api.create_project(world.owner, world.acme, "Side"))["id"]
+    secret = await note(world.owner, side, "Secret", level_rank=20)
+    page = await create(world.owner, side, "Plan", level_rank=10)
+    board = (
+        await world.owner.client.post(
+            f"/projects/{side}/whiteboards", json={"title": "Sketch", "level_rank": 30}
+        )
+    ).json()
+    await memory.purge_item(db, uuid.UUID(secret["id"]))
+    await world.owner.client.delete(f"/pages/{page['id']}")
+    assert (await world.owner.client.post(f"/pages/{page['id']}/purge")).is_success
+    await world.owner.client.delete(f"/whiteboards/{board['id']}")
+    assert (await world.owner.client.post(f"/whiteboards/{board['id']}/purge")).is_success
+    await db.commit()
+
+    kept = {
+        row.id: (row.project_id, row.level_rank, row.audience_id)
+        for row in await db.scalars(select(PurgedTarget))
+    }
+    project = uuid.UUID(side)
+    assert kept[uuid.UUID(secret["id"])] == (project, 20, None)
+    assert kept[uuid.UUID(page["id"])] == (project, 10, None)
+    assert kept[uuid.UUID(board["id"])] == (project, 30, None)
+
+    # With the project gone, so is what is kept of it, and nothing is kept as it goes.
+    assert (
+        await world.owner.client.post(f"/trash/project/{side}", json={"name": "Side"})
+    ).is_success
+    await db.execute(
+        update(Project)
+        .where(Project.id == project)
+        .values(trashed_at=datetime.now(UTC) - timedelta(days=31))
+    )
+    assert await trash.purge(db, "project", project)
+    await db.commit()
+    assert await db.scalar(select(func.count()).select_from(PurgedTarget)) == 0
 
 
 async def test_a_trashed_fact_that_was_never_approved_stays_out_of_the_references(
@@ -946,16 +1002,28 @@ async def test_a_trashed_fact_that_was_never_approved_stays_out_of_the_reference
 
 async def test_gone_references_are_looked_up_in_batches(db: AsyncSession, world: World) -> None:
     # More ids than one statement takes parameters: a page can hold any number of them.
-    unknown = [uuid.uuid4() for _ in range(70_000)]
+    purged = [uuid.uuid4() for _ in range(70_000)]
+    await db.execute(
+        insert(PurgedTarget).from_select(
+            ["id", "project_id", "level_rank"],
+            select(
+                func.unnest(cast(purged, ARRAY(Uuid))),
+                literal(uuid.UUID(world.general)),
+                literal(0),
+            ),
+        )
+    )
+    await db.commit()
+    unknown = [uuid.uuid4()]
     for model in (MemoryItem, Page):
         gone = await references._gone(
             db,
             world.editor.principal,
             model,
-            unknown,
+            [*purged, *unknown],
             workspace_id=uuid.UUID(world.acme),
         )
-        assert gone == set(unknown)
+        assert gone == set(purged)
 
 
 async def test_a_citation_of_a_page_mirror_names_the_page(db: AsyncSession, world: World) -> None:
