@@ -64,6 +64,7 @@ import {
   placeOf,
   routeKey,
   routeOf,
+  ruleLevel,
   ruleTargets,
   seedOfSuggestion,
   tally,
@@ -460,7 +461,11 @@ function RuleComposer({
   const [levelRank, setLevelRank] = useState<number | null>(
     rule?.level_rank ?? seed?.levelRank ?? null,
   )
-  const level = levelRank ?? project?.default_level_rank
+  // A level picked here, or the one a rule has, is sent as it is; otherwise it is a floor:
+  // the project's level, or a higher one asked for, and the server keeps the project's
+  // level should it have risen since.
+  const [picked, setPicked] = useState(Boolean(rule))
+  const level = ruleLevel(levels, project?.default_level_rank, levelRank, picked)
   const conditions = conditionsFrom(drafts)
   const preview = useRoutingPreview(connection.id, conditions ?? {}, conditions !== null, rule?.id)
   const save = useMutation({
@@ -468,6 +473,7 @@ function RuleComposer({
       const target = {
         project_id: project!.id,
         level_rank: level ?? null,
+        at_least_project_level: !picked,
         ...(personal ? { private: owned } : {}),
       }
       if (rule) {
@@ -540,6 +546,7 @@ function RuleComposer({
               setWorkspaceId(event.target.value)
               setProjectId('')
               setLevelRank(null)
+              setPicked(false)
             }}
           >
             {workspaces.map((item) => (
@@ -555,6 +562,7 @@ function RuleComposer({
             onChange={(event) => {
               setProjectId(event.target.value)
               setLevelRank(null)
+              setPicked(false)
             }}
           >
             {projects.map((item) => (
@@ -567,7 +575,10 @@ function RuleComposer({
         <FormField label={t('routing.level')}>
           <Select
             value={level ?? ''}
-            onChange={(event) => setLevelRank(Number(event.target.value))}
+            onChange={(event) => {
+              setLevelRank(Number(event.target.value))
+              setPicked(true)
+            }}
           >
             {levels.map((item) => (
               <option key={item.rank} value={item.rank}>
@@ -1111,7 +1122,8 @@ export function WaitingActions({
   const suggestedLevel = useSuggestedLevel(item)
   const file = useMutation({
     mutationFn: (to: { projectId: string; levelRank?: number }) =>
-      fileUnrouted(item.id, to.projectId, to.levelRank),
+      // The suggested level is a floor: a project level raised since is kept.
+      fileUnrouted(item.id, to.projectId, to.levelRank, to.levelRank !== undefined),
     onSuccess: (_, to) => {
       const name = projects.find((entry) => entry.id === to.projectId)?.name ?? ''
       notify({ title: t('unrouted.filed', { project: name }) })

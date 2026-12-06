@@ -184,13 +184,15 @@ export interface RuleSeed {
   conditions: Partial<RouteConditions>
   workspaceId?: string
   projectId?: string
+  /** The lowest level to start from: the composer rises to the project's level if higher. */
   levelRank?: number
 }
 
 /**
  * A rule that takes items like this one: those sharing the first field of the source that
  * groups it (its repository, its channel...), else those of its type; filed where its
- * suggestion says, or in the workspace where it waits.
+ * suggestion says, or in the workspace where it waits, never below the lowest level the
+ * item may be filed at.
  */
 export function seedOf(item: UnroutedItem): RuleSeed {
   const { suggestion } = item
@@ -208,7 +210,7 @@ export function seedOf(item: UnroutedItem): RuleSeed {
         : { item_types: [item.type] },
     workspaceId: suggestion?.workspace_id ?? item.workspace_id,
     projectId: suggestion?.project_id,
-    levelRank: suggestion?.level_rank,
+    levelRank: Math.max(suggestion?.level_rank ?? 0, item.min_level_rank),
   }
 }
 
@@ -221,4 +223,21 @@ export function seedOfSuggestion(found: RuleSuggestion): RuleSeed {
     projectId: suggestion.project_id,
     levelRank: suggestion.level_rank,
   }
+}
+
+/**
+ * The level a rule is saved at: the one picked, as it is; otherwise the first level at or
+ * above both the project's own and the one asked for beforehand (by a suggestion, by the
+ * item it is made from).
+ */
+export function ruleLevel(
+  levels: { rank: number }[],
+  projectLevel: number | undefined,
+  levelRank: number | null,
+  picked: boolean,
+): number | undefined {
+  if (picked) return levelRank ?? projectLevel
+  if (projectLevel === undefined) return undefined
+  const floor = Math.max(levelRank ?? 0, projectLevel)
+  return levels.find((level) => level.rank >= floor)?.rank ?? floor
 }

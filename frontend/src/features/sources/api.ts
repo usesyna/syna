@@ -578,11 +578,24 @@ export function useWorkspaceUnrouted(workspaceId: string, enabled: boolean) {
   })
 }
 
-export function fileUnrouted(unroutedId: string, projectId: string, levelRank?: number) {
+/**
+ * File an item that waits. A level that is only a floor (one suggested) rises to the
+ * project's level as it is when the item is filed.
+ */
+export function fileUnrouted(
+  unroutedId: string,
+  projectId: string,
+  levelRank?: number,
+  atLeast = false,
+) {
   return unwrap(
     api.POST('/api/v1/unrouted-items/{unrouted_id}/file', {
       params: { path: { unrouted_id: unroutedId } },
-      body: { project_id: projectId, level_rank: levelRank ?? null },
+      body: {
+        project_id: projectId,
+        level_rank: levelRank ?? null,
+        ...(atLeast ? { at_least_project_level: true } : {}),
+      },
     }),
   )
 }

@@ -7,6 +7,7 @@ import {
   moved,
   placeOf,
   routeOf,
+  ruleLevel,
   ruleTargets,
   seedOf,
   seedOfSuggestion,
@@ -182,6 +183,7 @@ describe('a rule made from what waits', () => {
     type: 'pull_request',
     fields: { repository: 'acme/infra', channel: 'ops' },
     suggestion: null,
+    min_level_rank: 0,
   } as unknown as UnroutedItem
 
   it('takes items sharing its first grouping field, in the workspace where it waits', () => {
@@ -190,8 +192,21 @@ describe('a rule made from what waits', () => {
       conditions: { fields: { repository: ['acme/infra'] } },
       workspaceId: 'acme',
       projectId: undefined,
-      levelRank: undefined,
+      levelRank: 0,
     })
+  })
+
+  it('starts at the lowest level the item may be filed at', () => {
+    expect(seedOf({ ...waiting, min_level_rank: 20 }).levelRank).toBe(20)
+    const suggestion = {
+      workspace_id: 'acme',
+      project_id: 'infra',
+      level_rank: 10,
+      field: 'repository',
+      value: 'acme/infra',
+      count: 2,
+    }
+    expect(seedOf({ ...waiting, min_level_rank: 20, suggestion }).levelRank).toBe(20)
   })
 
   it('takes items of its type when no field can be tested for its value alone', () => {
@@ -252,5 +267,23 @@ describe('a rule made from what waits', () => {
       projectId: 'infra',
       levelRank: 20,
     })
+  })
+})
+
+describe('the level of a new rule', () => {
+  const levels = [{ rank: 0 }, { rank: 10 }, { rank: 20 }, { rank: 30 }]
+
+  it('starts at or above both the project level and the one asked for', () => {
+    expect(ruleLevel(levels, 10, null, false)).toBe(10)
+    expect(ruleLevel(levels, 10, 20, false)).toBe(20)
+    expect(ruleLevel(levels, 20, 10, false)).toBe(20)
+    // An item's lowest level need not be one of the workspace: the next one up.
+    expect(ruleLevel(levels, 10, 15, false)).toBe(20)
+    expect(ruleLevel(levels, undefined, 20, false)).toBeUndefined()
+  })
+
+  it('keeps the level picked by hand as it is', () => {
+    expect(ruleLevel(levels, 20, 0, true)).toBe(0)
+    expect(ruleLevel(levels, 20, null, true)).toBe(20)
   })
 })

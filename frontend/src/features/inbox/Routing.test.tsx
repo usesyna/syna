@@ -129,7 +129,11 @@ it('puts an item where it is suggested, at the suggested level, with the reason 
   await waitFor(() => expect(done).toHaveBeenCalled())
   const request = fetch.mock.calls.map(([call]) => call).find((call) => call.method === 'POST')!
   expect(new URL(request.url).pathname).toBe('/api/v1/unrouted-items/w1/file')
-  expect(await request.json()).toEqual({ project_id: 'infra', level_rank: 20 })
+  expect(await request.json()).toEqual({
+    project_id: 'infra',
+    level_rank: 20,
+    at_least_project_level: true,
+  })
 })
 
 it('accepts a rule into the workspace, saying who asked and what waits for it', async () => {
@@ -156,7 +160,11 @@ it('never puts an item below the level its project has now', async () => {
 
   await waitFor(() => expect(done).toHaveBeenCalled())
   const request = fetch.mock.calls.map(([call]) => call).find((call) => call.method === 'POST')!
-  expect(await request.json()).toEqual({ project_id: 'infra', level_rank: 20 })
+  expect(await request.json()).toEqual({
+    project_id: 'infra',
+    level_rank: 20,
+    at_least_project_level: true,
+  })
 })
 
 it('does not name the personal source of someone else', async () => {
