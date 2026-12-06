@@ -48,8 +48,9 @@ from syna.automations import envelope
 from syna.automations.models import AutomationRule
 from syna.automations.schemas import RuleDefinition
 from syna.databases import rows as database_rows
+from syna.databases import views as database_views
 from syna.databases.access import get_database
-from syna.databases.models import Database, DatabaseRow, DatabaseView
+from syna.databases.models import Database, DatabaseRow, DatabaseView, DatabaseViewLayout
 from syna.databases.properties import AUTOMATIC, COMPUTED, PropertyType
 from syna.errors import ApiError
 from syna.pages import dependencies, document
@@ -349,16 +350,22 @@ async def _snapshot(
 ) -> Json:
     """What the caller reads of the project, as a template keeps it (see the module notes)."""
     project_id = access.project_id
-    private = (
-        await session.scalar(select(Project.visibility).where(Project.id == project_id))
-    ) == ProjectVisibility.PRIVATE
-    if private and include_content:
+
+    async def refuse_private() -> None:
         # Only the people of the project read it: its text and rows never leave it.
-        raise ApiError(
-            409,
-            "project_template.private_content",
-            "The text and rows of a private project stay in it: save its structure only",
+        visibility = await session.scalar(
+            select(Project.visibility)
+            .where(Project.id == project_id)
+            .execution_options(populate_existing=True)
         )
+        if include_content and visibility == ProjectVisibility.PRIVATE:
+            raise ApiError(
+                409,
+                "project_template.private_content",
+                "The text and rows of a private project stay in it: save its structure only",
+            )
+
+    await refuse_private()
     readable = (
         pages.visible_pages(principal, project_id=project_id)
         .with_only_columns(Page)
@@ -370,7 +377,9 @@ async def _snapshot(
             readable.with_only_columns(Page.id).where(Page.kind.in_((PageKind.DOC, PageKind.ROW)))
         ):
             await rooms.flush(page_id)
+    # The lock holds the project row: it stays as it is read now until the save commits.
     await pages.lock_tree(session, project_id)
+    await refuse_private()
     found = list(
         await session.scalars(
             readable.order_by(Page.position, Page.id).execution_options(populate_existing=True)
@@ -421,14 +430,15 @@ async def _snapshot(
             if snapshot is not None:
                 contents[page_id] = snapshot
     # Text and rows built from other content keep the restrictions of their original: they
-    # travel only while the original is there to inherit them from.
-    with_inputs = set(
-        await session.scalars(
-            select(ContentDependency.target_id).where(
-                ContentDependency.target_id.in_([page.id for page in [*tree, *row_pages]])
-            )
+    # travel only while the original is there to inherit them from, with every input they
+    # were built from (one withdrawn since is no longer among them).
+    with_inputs: dict[uuid.UUID, set[str]] = {}
+    for target_id, source_ids in await session.execute(
+        select(ContentDependency.target_id, ContentDependency.source_ids).where(
+            ContentDependency.target_id.in_([page.id for page in [*tree, *row_pages]])
         )
-    )
+    ):
+        with_inputs.setdefault(target_id, set()).update(str(item) for item in source_ids)
 
     # Files: those the pages show and the rows hold, that the caller reads in this project.
     wanted: set[uuid.UUID] = set()
@@ -528,6 +538,7 @@ async def _snapshot(
             # A row is content even without text; a page only through its text.
             "restricted": (page.kind is PageKind.ROW or page.id in contents)
             and page.id in with_inputs,
+            "inputs": sorted(with_inputs.get(page.id, ())),
             "answer": page.has_inserted_answer and page.id in contents,
         }
 
@@ -632,6 +643,7 @@ class _Reader:
     admits: Callable[[int], bool]
     foreign: bool
     now: _Now
+    project: str
 
 
 def _part_ids(snapshot: Json) -> list[uuid.UUID]:
@@ -675,15 +687,17 @@ async def _reader(
 ) -> _Reader:
     """Which parts of the template a user of it receives (see the module notes)."""
     now = await _now(session, template)
+    # Snapshots name the project they were saved from; the first ones did not.
+    project = template.snapshot.get("project") or str(template.source_project_id)
     if template.workspace_id == access.workspace_id:
         clearance = access.clearance_rank
-        return _Reader(lambda rank: rank <= clearance, False, now)
+        return _Reader(lambda rank: rank <= clearance, False, now, project)
     lowest = await session.scalar(
         select(func.min(ConfidentialityLevel.rank)).where(
             ConfidentialityLevel.workspace_id == template.workspace_id
         )
     )
-    return _Reader(lambda rank: lowest is not None and rank <= lowest, True, now)
+    return _Reader(lambda rank: lowest is not None and rank <= lowest, True, now, project)
 
 
 def _file_targets(content: Json | None) -> set[str]:
@@ -693,15 +707,22 @@ def _file_targets(content: Json | None) -> set[str]:
     return found
 
 
-def _readable(snapshot: Json, reader: _Reader) -> Json:
+def _missing(config: Any, parts: set[str], received: set[str]) -> bool:
+    """Whether a view's ``config`` names a part of the template that is not received: without
+    it, a filter on it would show what it was meant to leave out."""
+    return any(item.lower() in parts - received for item in _uuids(config))
+
+
+def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json:
     """The parts of a snapshot a reader receives.
 
     A part comes at the higher of its saved level and the level of its original now, and not
     at all once its original is private; its children come only with it. The text and rows
     whose original is now in a private project stay behind, and so, in another workspace, do
-    those that keep the restrictions of their original. The schemas
-    lose the relations to databases left out, the files are those the parts kept still show,
-    and the rules those that refer to nothing else.
+    those that keep the restrictions of their original. A ``preview`` leaves out the text of
+    those too: whether it comes is known only when the project is created. The schemas lose
+    the relations to databases left out, the views those that name parts left out, the files
+    are those the parts kept still show, and the rules those that refer to nothing else.
     """
     now = reader.now
 
@@ -714,7 +735,10 @@ def _readable(snapshot: Json, reader: _Reader) -> Json:
         return part["id"] in now.held or (reader.foreign and bool(part.get("restricted")))
 
     def text(part: Json) -> Json:
-        return {**part, "content": None, "views": []} if held(part) else part
+        # A copy: what is cut here is not cut from the template.
+        if held(part) or (preview and part.get("restricted")):
+            return {**part, "content": None, "views": []}
+        return dict(part)
 
     nodes: list[Json] = []
     kept: set[str] = set()
@@ -722,35 +746,45 @@ def _readable(snapshot: Json, reader: _Reader) -> Json:
         if not admitted(node) or (node["parent"] is not None and node["parent"] not in kept):
             continue
         kept.add(node["id"])
-        node = text(dict(node))
+        node = text(node)
         if "database" in node:
             node["database"] = {
                 **node["database"],
                 "rows": [
-                    row for row in node["database"]["rows"] if admitted(row) and not held(row)
+                    text(row) for row in node["database"]["rows"] if admitted(row) and not held(row)
                 ],
             }
+            kept.update(row["id"] for row in node["database"]["rows"])
         nodes.append(node)
+    parts = {str(part_id) for part_id in _part_ids(snapshot)}
     databases = {node["id"] for node in nodes if "database" in node}
+
+    def views(found: list[Json]) -> list[Json]:
+        return [
+            view
+            for view in found
+            if view.get("database", "") in databases | {""}
+            and not _missing(view["config"], parts, kept)
+        ]
+
     shown: set[str] = set()
-    known: set[str] = {snapshot.get("project", ""), *kept}
+    known: set[str] = {reader.project, *kept}
     for node in nodes:
-        shown |= _file_targets(node.get("content"))
-        known.update(view["id"] for view in node.get("views", []) if view["database"] in databases)
+        parts_of = [node, *node.get("database", {}).get("rows", [])]
+        for part in parts_of:
+            part["views"] = views(part.get("views", []))
+            known.update(view["id"] for view in part["views"])
+            shown |= _file_targets(part.get("content"))
         if "database" not in node:
             continue
         spec = node["database"]
         spec["properties"] = _schema(spec["properties"], databases)
+        spec["views"] = views(spec["views"])
         known.update(view["id"] for view in spec["views"])
         file_properties = {
             prop["id"] for prop in spec["properties"] if prop.get("type") == PropertyType.FILES
         }
         for row in spec["rows"]:
-            known.add(row["id"])
-            shown |= _file_targets(row.get("content"))
-            known.update(
-                view["id"] for view in row.get("views", []) if view["database"] in databases
-            )
             for key in file_properties:
                 shown.update(str(item).lower() for item in row["values"].get(key) or [])
     rules = []
@@ -799,10 +833,14 @@ def _usable(workspace_id: uuid.UUID) -> Select[tuple[SavedProjectTemplate]]:
 
 
 async def received(
-    session: AsyncSession, template: SavedProjectTemplate, access: WorkspaceAccess | ProjectAccess
+    session: AsyncSession,
+    template: SavedProjectTemplate,
+    access: WorkspaceAccess | ProjectAccess,
+    *,
+    preview: bool = False,
 ) -> Json:
-    """What the caller receives of a template."""
-    return _readable(template.snapshot, await _reader(session, template, access))
+    """What the caller receives of a template; a ``preview`` before the project is made."""
+    return _readable(template.snapshot, await _reader(session, template, access), preview=preview)
 
 
 async def catalog(
@@ -820,7 +858,7 @@ async def catalog(
             template.description,
             instance_wide=template.instance_wide,
             include_content=template.include_content,
-            snapshot=await received(session, template, access),
+            snapshot=await received(session, template, access, preview=True),
         )
         for template in await session.scalars(_usable(access.workspace_id))
     ]
@@ -1050,22 +1088,15 @@ async def delete_template(
 # --- Using -----------------------------------------------------------------------------
 
 
-def _remap_known(value: Any, ids: dict[str, str], parts: set[str]) -> Any:
-    """``value`` with the ids of the template's ``parts`` pointing at their copies; in a list,
-    a part without a copy is left out, elsewhere it becomes None. Other ids, such as people,
-    stay as they are."""
+def _remap(value: Any, ids: dict[str, str]) -> Any:
+    """``value`` with the ids of the template's parts pointing at their copies; other ids,
+    such as people, stay as they are."""
     if isinstance(value, str) and _UUID.fullmatch(value):
-        if value.lower() in parts:
-            return ids.get(value.lower())
         return ids.get(value.lower(), value)
     if isinstance(value, dict):
-        return {key: _remap_known(item, ids, parts) for key, item in value.items()}
+        return {key: _remap(item, ids) for key, item in value.items()}
     if isinstance(value, list):
-        return [
-            _remap_known(item, ids, parts)
-            for item in value
-            if not (isinstance(item, str) and item.lower() in parts and item.lower() not in ids)
-        ]
+        return [_remap(item, ids) for item in value]
     return value
 
 
@@ -1112,14 +1143,13 @@ async def apply_saved_template(
         found = next((item for item in ranks if item >= wanted), None)
         return found if found is not None and found <= access.clearance_rank else None
 
-    source = snapshot.get("project") or str(template.source_project_id)
-    ids: dict[str, str] = {source: str(project.id)}
+    ids: dict[str, str] = {reader.project: str(project.id)}
     levels: dict[str, int] = {}
     views: dict[str, str] = {}
     files: dict[str, str] = {}
     written: list[tuple[uuid.UUID, Json, Page | None]] = []
     references: list[tuple[uuid.UUID, list[Json], Json]] = []
-    created_views: list[DatabaseView] = []
+    created_views: list[tuple[str, DatabaseView]] = []
     parts = {str(part_id) for part_id in _part_ids(template.snapshot)}
 
     owned = {
@@ -1175,6 +1205,19 @@ async def apply_saved_template(
             return None
         original = originals.get(part["id"])
         if original is None:
+            return False
+        # An input withdrawn since the save took its text out of the original: the saved
+        # copy of that text stays behind with it.
+        now = {
+            str(item)
+            for source_ids in await session.scalars(
+                select(ContentDependency.source_ids).where(
+                    ContentDependency.target_id == original.id
+                )
+            )
+            for item in source_ids
+        }
+        if not set(part.get("inputs", ())) <= now:
             return False
         probe = uuid.uuid4()
         try:
@@ -1252,7 +1295,7 @@ async def apply_saved_template(
             session.add(new)
             await session.flush()
             views[view["id"]] = str(new.id)
-            created_views.append(new)
+            created_views.append((view["id"], new))
         await events.emit(
             session,
             "database.create",
@@ -1336,22 +1379,42 @@ async def apply_saved_template(
         if linked:
             row = await session.get_one(DatabaseRow, row_id)
             row.values = {**row.values, **linked}
-    # Views that filter on rows or pages point at their copies.
-    for view in created_views:
-        view.config = _remap_known(view.config, ids, parts)
+    # Views that filter on rows or pages point at their copies; one that names a part left
+    # out would show what it was meant to leave out, and is not kept.
+    left: set[uuid.UUID] = set()
+    for old, view in created_views:
+        if _missing(view.config, parts, set(ids)):
+            views.pop(old)
+            await session.delete(view)
+        else:
+            view.config = _remap(view.config, ids)
+            left.add(view.database_id)
+    # A database keeps at least one view: the table every new database starts with.
+    for database_id in {view.database_id for _, view in created_views} - left:
+        session.add(
+            DatabaseView(
+                database_id=database_id,
+                name="Table",
+                layout=DatabaseViewLayout.TABLE,
+                position=0,
+                config=database_views.default_config(),
+                created_by_id=access.user_id,
+            )
+        )
+    await session.flush()
 
     # The views the blocks of a page show, then the text of every page.
     for page_id, node, _ in written:
         for view in node.get("views", []):
             database = ids.get(view["database"])
-            if database is None:
+            if database is None or _missing(view["config"], parts, set(ids)):
                 continue
             new = DatabaseView(
                 database_id=uuid.UUID(database),
                 page_id=page_id,
                 name=view["name"],
                 layout=view["layout"],
-                config=_remap_known(copy.deepcopy(view["config"]), ids, parts),
+                config=_remap(copy.deepcopy(view["config"]), ids),
                 created_by_id=access.user_id,
             )
             session.add(new)

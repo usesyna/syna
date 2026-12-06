@@ -3,13 +3,13 @@
 import json
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.automations.models import AutomationRule
 from syna.databases.models import Database, DatabaseRow, DatabaseView
 from syna.pages import dependencies
-from syna.pages.models import Page
+from syna.pages.models import ContentDependency, Page
 
 from .automation_support import create_rule
 from .conftest import Actor, Api, World
@@ -437,29 +437,54 @@ async def test_parts_follow_their_originals_as_they_are_now(
     assert refused["code"] == "project_template.private_content"
 
 
+def heading(text: str) -> dict:
+    return {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [{"type": "heading", "attrs": {"level": 2}, "content": [t(text)]}],
+    }
+
+
 async def test_text_built_from_other_content_goes_only_where_its_sources_are_read(
     world: World, api: Api, db: AsyncSession
 ) -> None:
     project, parts = await source_project(api, world)
     vault = (await api.create_project(world.owner, world.acme, "Vault", visibility="private"))["id"]
     memo = await create(world.owner, vault, "Vault memo", level_rank=0)
+    handbook = await create(world.owner, world.general, "Handbook", level_rank=0)
     digest = await create(world.owner, project, "Digest", level_rank=0)
-    await store(digest["id"], paragraph(t("Digest text")))
-    original = await db.get(Page, uuid.UUID(memo["id"]))
-    assert original is not None
-    await dependencies.inherit(db, original, uuid.UUID(digest["id"]))
+    await store(digest["id"], heading("Vault plan"), paragraph(t("Digest text")))
+    summary = await create(world.owner, project, "Summary", level_rank=0)
+    await store(summary["id"], paragraph(t("Summary text")))
+    for source, target in [(memo, digest), (handbook, summary)]:
+        original = await db.get(Page, uuid.UUID(source["id"]))
+        assert original is not None
+        await dependencies.inherit(db, original, uuid.UUID(target["id"]))
     brief = await db.get(Page, uuid.UUID(parts["brief"]["id"]))
     assert brief is not None
     brief.has_inserted_answer = True
     await db.commit()
     template = await save(world.owner, project, "Studio full", include_content=True)
 
+    # Whether such text comes is known only when the project is made: the preview leaves it out.
+    offered = (await gallery(world.owner, world.acme))[template["id"]]
+    assert next(page for page in offered["pages"] if page["title"] == "Digest")["sections"] == []
+
     pages = await tree(db, await start(world.owner, world.acme, template["id"]))
     # The vault's readers are not the new project's: the digest arrives empty.
     assert "Digest text" not in await content(world.owner, pages["Digest"])
+    assert "Summary text" in await content(world.owner, pages["Summary"])
     assert "See" in await content(world.owner, pages["Brief"])
     assert pages["Brief"].has_inserted_answer is True
     assert pages["Notes"].has_inserted_answer is False
+
+    # An input withdrawn since the save took its text out of the original: it stays behind.
+    await db.execute(
+        delete(ContentDependency).where(ContentDependency.target_id == uuid.UUID(summary["id"]))
+    )
+    await db.commit()
+    pages = await tree(db, await start(world.owner, world.acme, template["id"]))
+    assert "Summary text" not in await content(world.owner, pages["Summary"])
 
 
 async def test_views_that_filter_on_rows_point_at_the_copies(
@@ -496,5 +521,8 @@ async def test_views_that_filter_on_rows_point_at_the_copies(
         )
     }
     assert views["Rossi only"].config["filter"]["value"] == str(pages["Rossi"].id)
-    # The admin did not receive the secret row: the filter no longer names it.
-    assert views["Secret only"].config["filter"]["value"] is None
+    # The admin did not receive the secret row: unfiltered, the view would show every row.
+    assert "Secret only" not in views
+    offered = (await gallery(world.admin, world.acme))[template["id"]]
+    deals = next(item for item in offered["databases"] if item["title"] == "Deals")
+    assert "Secret only" not in [view["name"] for view in deals["views"]]
