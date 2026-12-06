@@ -395,11 +395,21 @@ async def test_agents_list_and_start_from_saved_templates(
         missing = await call(
             client, "create_project", workspace_id=world.acme, name="X", template="nothing"
         )
+        # A template without rules has none to leave out.
+        bare = await ok(
+            client,
+            "create_project",
+            workspace_id=world.acme,
+            name="Agent bare",
+            template=template["id"],
+            skip_automations=True,
+        )
     assert missing.error["code"] == "project_template.not_found"
     project_out = made.data["project"]
     # Started from a template without choosing, the project is private until people are added.
     assert project_out["visibility"] == "private"
     assert set(await tree(db, project_out["id"])) == {"Brief", "Notes", "Clients", "Deals"}
+    assert set(await tree(db, bare.data["project"]["id"])) == {"Brief", "Notes", "Clients", "Deals"}
     _, viewer = await api.token(world.viewer)
     async with connect(viewer["token"]) as client:
         listed = await ok(client, "list_project_templates", workspace_id=world.acme)

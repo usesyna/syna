@@ -1217,7 +1217,8 @@ async def apply_saved_template(
     )
     if template is None:
         raise _not_found()
-    if unknown := skip - ({"automations"} if template.snapshot.get("automations") else set()):
+    # Leaving out the rules of a template without any leaves out nothing.
+    if unknown := skip - {"automations"}:
         raise ApiError(
             422,
             "project_template.part",
