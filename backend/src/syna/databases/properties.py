@@ -111,14 +111,25 @@ ROLLUP_FUNCTIONS = (
     "count",
     "count_values",
     "count_unique",
+    "count_empty",
+    "count_not_empty",
+    "percent_empty",
+    "percent_not_empty",
     "sum",
     "average",
+    "median",
+    "range",
     "min",
     "max",
     "earliest",
     "latest",
+    "date_range",
+    "count_checked",
+    "count_unchecked",
     "percent_checked",
+    "percent_unchecked",
     "show_original",
+    "show_unique",
 )
 MAX_TEXT = 10_000
 MAX_URL_LENGTH = 2048
@@ -349,6 +360,9 @@ def clean_config(
         }
     if kind is T.ROLLUP:
         function = config.get("function", before.get("function", "count"))
+        tree = config.get("filter", before.get("filter"))
+        if tree is not None and not isinstance(tree, dict):
+            raise invalid("A rollup filter must be an object or null")
         if function not in ROLLUP_FUNCTIONS:
             raise invalid(f"Rollup functions are {', '.join(ROLLUP_FUNCTIONS)}")
         return {
@@ -359,6 +373,7 @@ def clean_config(
                 "target_property_id", before.get("target_property_id")
             ),
             "function": function,
+            "filter": tree,
         }
     return {}
 

@@ -32,8 +32,15 @@ class DatabasePropertyOut(BaseModel):
     ``{options: [{id, name, color, group}], default_option_id}``; ``date``:
     ``{date_format, time_format}``; ``relation``: ``{database_id, two_way,
     related_property_id}``; ``rollup``: ``{relation_property_id,
-    target_property_id, function}``; ``formula``: ``{expression}``;
+    target_property_id, function, filter}``; ``formula``: ``{expression}``;
     ``unique_id``: ``{prefix}``; the others: ``{}``.
+
+    A rollup's optional filter uses the view filter tree (and/or groups and
+    property/operator/value conditions) with property ids of the related database.
+    Functions are count, count_values, count_unique, count_empty, count_not_empty,
+    percent_empty, percent_not_empty, sum, average, median, range, min, max,
+    earliest, latest, date_range, count_checked, count_unchecked, percent_checked,
+    percent_unchecked, show_original and show_unique.
     """
 
     id: str
@@ -199,7 +206,7 @@ class DatabasePropertyConversion(BaseModel):
         description="Token for applying this preview if still current."
     )
     affected_rollups: list[str] = Field(
-        description="Rollup names that depend on the source relation."
+        description="Readable rollups affected by the new relation, target or filter type."
     )
 
 

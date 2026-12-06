@@ -167,8 +167,12 @@ RestorableRow = Annotated[RowAccess, Depends(_row(Role.EDITOR, in_trash=None))]
 PurgeableRow = Annotated[RowAccess, Depends(_row(Role.ADMIN, in_trash=True))]
 
 
-def _property(prop: Property) -> DatabasePropertyOut:
-    return DatabasePropertyOut.model_validate(prop.dump())
+async def _property(
+    session: SessionDep, found: DatabaseAccess, prop: Property
+) -> DatabasePropertyOut:
+    computer = Computer(session, Reader(found.principal))
+    shown = await views.visible_rollup_property(computer, Schema(found.database.properties), prop)
+    return DatabasePropertyOut.model_validate(shown.dump())
 
 
 async def _view(
@@ -212,6 +216,8 @@ async def _database_out(
     found = await get_database(session, principal, database_id, in_trash=None)
     page, schema = found.page, Schema(found.database.properties)
     effective, _, _ = await display.resolve(session, page)
+    computer = Computer(session, Reader(principal))
+    shown = [await views.visible_rollup_property(computer, schema, prop) for prop in schema.all]
     return DatabaseOut(
         id=page.id,
         workspace_id=page.workspace_id,
@@ -222,8 +228,12 @@ async def _database_out(
         level_rank=page.level_rank,
         description=found.database.description,
         task_settings=found.database.task_settings or {},
-        properties=[_property(prop) for prop in schema.active],
-        deleted_properties=[_property(prop) for prop in schema.all if prop.deleted_at],
+        properties=[
+            DatabasePropertyOut.model_validate(prop.dump()) for prop in shown if not prop.deleted_at
+        ],
+        deleted_properties=[
+            DatabasePropertyOut.model_validate(prop.dump()) for prop in shown if prop.deleted_at
+        ],
         schema_version=found.database.schema_version,
         views=await _views(session, found, schema),
         templates=[
@@ -398,7 +408,7 @@ async def add_database_property(
         before_id=payload.before_id,
     )
     await session.commit()
-    return _property(prop)
+    return await _property(session, found, prop)
 
 
 @router.patch("/databases/{database_id}/properties/{property_id}")
@@ -414,7 +424,7 @@ async def update_database_property(
         session, principal, found, property_id, name=payload.name, config=payload.config
     )
     await session.commit()
-    return _property(prop)
+    return await _property(session, found, prop)
 
 
 @router.post("/databases/{database_id}/properties/{property_id}/move")
@@ -423,7 +433,7 @@ async def move_database_property(
 ) -> DatabasePropertyOut:
     prop = await service.move_property(session, found, property_id, payload.before_id)
     await session.commit()
-    return _property(prop)
+    return await _property(session, found, prop)
 
 
 @router.post("/databases/{database_id}/properties/{property_id}/convert")
@@ -458,7 +468,7 @@ async def convert_database_property(
         emptied=outcome.emptied,
         templates_lost=outcome.templates_lost,
         blocked=outcome.blocked,
-        property=_property(outcome.property),
+        property=await _property(session, found, outcome.property),
         undo_id=outcome.undo_id,
         preview_token=outcome.preview_token,
         affected_rollups=outcome.affected_rollups,
@@ -476,7 +486,7 @@ async def undo_database_property_conversion(
     """Restore the property type and values saved by a mapped conversion."""
     prop = await service.undo_conversion(session, principal, found, property_id, payload.undo_id)
     await session.commit()
-    return _property(prop)
+    return await _property(session, found, prop)
 
 
 UNDO_HEADER = {
@@ -516,7 +526,7 @@ async def delete_database_property(
         )
         await replay.save()
     await session.commit()
-    return _property(prop)
+    return await _property(session, found, prop)
 
 
 @router.post(
@@ -548,7 +558,7 @@ async def restore_database_property(
         )
         await replay.save()
     await session.commit()
-    return _property(prop)
+    return await _property(session, found, prop)
 
 
 @router.post("/databases/{database_id}/formula/check")

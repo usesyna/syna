@@ -738,6 +738,17 @@ ROLLUPS = [
     ("count_unique", "Tags", {"type": "number", "value": 2}),
     ("sum", "Hours", {"type": "number", "value": 5}),
     ("average", "Hours", {"type": "number", "value": 2.5}),
+    ("median", "Hours", {"type": "number", "value": 2.5}),
+    ("range", "Hours", {"type": "number", "value": 1}),
+    ("count_empty", "Hours", {"type": "number", "value": 1}),
+    ("count_not_empty", "Tags", {"type": "number", "value": 2}),
+    ("percent_empty", "Hours", {"type": "number", "value": 33.33}),
+    ("percent_not_empty", "Tags", {"type": "number", "value": 66.67}),
+    ("count_checked", "Done", {"type": "number", "value": 2}),
+    ("count_unchecked", "Done", {"type": "number", "value": 1}),
+    ("percent_unchecked", "Done", {"type": "number", "value": 33.33}),
+    ("date_range", "Due", {"type": "text", "value": "2026-11-01 -> 2026-12-01"}),
+    ("show_unique", "Tags", {"type": "list", "value": ["a", "b"]}),
     ("min", "Hours", {"type": "number", "value": 2}),
     ("max", "Hours", {"type": "number", "value": 3}),
     ("earliest", "Due", {"type": "date", "value": "2026-11-01"}),
@@ -764,6 +775,182 @@ async def test_rollups(
 
     cell = (await get_row(world.editor, rollup_setup["alpha"]))["values"][prop["id"]]
     assert cell == expected
+
+
+async def test_rollup_filter_uses_related_properties(world: World, rollup_setup: dict) -> None:
+    tasks, projects = rollup_setup["tasks"], rollup_setup["projects"]
+    hours, done = (rollup_setup["props"][key]["id"] for key in ("Hours", "Done"))
+    stage = await add_property(world.editor, tasks, "Stage", "select", options=[{"name": "Ready"}])
+    ratio = await add_property(
+        world.editor, tasks, "Ratio", "formula", expression='6 / prop("Hours")'
+    )
+    rows = (await run_query(world.editor, tasks))["rows"]
+    for row in rows:
+        if row["title"] != "T3":
+            await update_row(world.editor, row, values={stage["id"]: "Ready"})
+    tree = {
+        "and": [
+            {"property": stage["id"], "operator": "equals", "value": "Ready"},
+            {"property": hours, "operator": "greater_than", "value": 1},
+            {
+                "or": [
+                    {"property": done, "operator": "equals", "value": True},
+                    {"property": ratio["id"], "operator": "greater_than", "value": 2},
+                ]
+            },
+        ]
+    }
+    prop = await add_property(
+        world.editor,
+        projects,
+        "Selected",
+        "rollup",
+        relation_property_id=rollup_setup["partner"]["id"],
+        target_property_id="title",
+        function="show_original",
+        filter=tree,
+    )
+    url = f"/databases/{projects['id']}/properties/{prop['id']}"
+    assert prop["config"]["filter"]["and"][0]["value"] == option_id(stage, "Ready")
+
+    async def cell() -> dict:
+        return (await get_row(world.editor, rollup_setup["alpha"]))["values"][prop["id"]]
+
+    assert await cell() == {"type": "list", "value": ["T1"]}
+    response = await world.editor.client.patch(url, json={"config": {"function": "count"}})
+    assert response.status_code == 200
+    assert await cell() == {"type": "number", "value": 1}
+    for leaf, expected in (
+        ({"property": stage["id"], "operator": "is_any_of", "value": ["Ready"]}, 2),
+        ({"property": done, "operator": "equals", "value": False}, 1),
+        ({"property": hours, "operator": "less_than", "value": 2}, 0),
+        ({"property": ratio["id"], "operator": "equals", "value": 3}, 1),
+    ):
+        response = await world.editor.client.patch(url, json={"config": {"filter": leaf}})
+        assert response.status_code == 200
+        assert (await cell())["value"] == expected
+    assert (
+        await world.editor.client.patch(url, json={"config": {"filter": tree}})
+    ).status_code == 200
+    bad = {"property": done, "operator": "before", "value": "today"}
+    assert (
+        await world.editor.client.patch(url, json={"config": {"filter": bad}})
+    ).status_code == 422
+    await world.editor.client.delete(f"/databases/{tasks['id']}/properties/{stage['id']}")
+    assert await cell() == {
+        "error": "The filter of this rollup reads a property that no longer exists"
+    }
+    assert (
+        await world.editor.client.patch(url, json={"config": {"filter": None}})
+    ).status_code == 200
+    assert await cell() == {"type": "number", "value": 3}
+
+
+async def test_rollup_filter_skips_computed_errors(world: World, rollup_setup: dict) -> None:
+    broken = await add_property(
+        world.editor,
+        rollup_setup["tasks"],
+        "Broken",
+        "formula",
+        expression='if(prop("Done"), 1 / 0, 3)',
+    )
+    prop = await add_property(
+        world.editor,
+        rollup_setup["projects"],
+        "Matching",
+        "rollup",
+        relation_property_id=rollup_setup["partner"]["id"],
+        target_property_id="title",
+        function="show_unique",
+        filter={"property": broken["id"], "operator": "does_not_equal", "value": 4},
+    )
+    values = (await get_row(world.editor, rollup_setup["alpha"]))["values"]
+    assert values[prop["id"]] == {"type": "list", "value": ["T2"]}
+
+
+async def test_rollup_filter_matches_dates_and_reader_ids(world: World, rollup_setup: dict) -> None:
+    tasks, projects = rollup_setup["tasks"], rollup_setup["projects"]
+    due = rollup_setup["props"]["Due"]["id"]
+    author = await add_property(world.editor, tasks, "Author", "created_by")
+    created = await add_property(world.editor, tasks, "Created", "created_time")
+    row = next(
+        row for row in (await run_query(world.editor, tasks))["rows"] if row["title"] == "T1"
+    )
+    await update_row(world.editor, row, values={due: {"start": "2026-11-01", "end": "2026-11-15"}})
+    roll = await add_property(
+        world.editor,
+        projects,
+        "Selected dates",
+        "rollup",
+        relation_property_id=rollup_setup["partner"]["id"],
+        target_property_id=due,
+        function="date_range",
+        filter={
+            "and": [
+                {"property": author["id"], "operator": "equals", "value": "me"},
+                {
+                    "property": created["id"],
+                    "operator": "between",
+                    "value": ["yesterday", "tomorrow"],
+                },
+                {"property": due, "operator": "overlaps", "value": ["2026-11-10", "2026-11-12"]},
+            ]
+        },
+    )
+    result = (await get_row(world.editor, rollup_setup["alpha"]))["values"][roll["id"]]
+    assert result == {"type": "text", "value": "2026-11-01 -> 2026-11-15"}
+    other = (await get_row(world.owner, rollup_setup["alpha"]))["values"][roll["id"]]
+    assert other["value"] is None
+    response = await world.editor.client.patch(
+        f"/databases/{projects['id']}/properties/{roll['id']}",
+        json={
+            "config": {
+                "function": "count",
+                "filter": {
+                    "property": due,
+                    "operator": "between",
+                    "value": ["2026-11-10", "2026-11-12"],
+                },
+            }
+        },
+    )
+    assert response.status_code == 200
+    assert (await get_row(world.editor, rollup_setup["alpha"]))["values"][roll["id"]]["value"] == 0
+
+
+async def test_rollup_filter_reports_an_incompatible_conversion(
+    world: World, rollup_setup: dict
+) -> None:
+    hours = rollup_setup["props"]["Hours"]["id"]
+    prop = await add_property(
+        world.editor,
+        rollup_setup["projects"],
+        "Selected",
+        "rollup",
+        relation_property_id=rollup_setup["partner"]["id"],
+        target_property_id="title",
+        function="count",
+        filter={"property": hours, "operator": "greater_than", "value": 0},
+    )
+    url = f"/databases/{rollup_setup['tasks']['id']}/properties/{hours}/convert"
+    preview = await world.editor.client.post(url, json={"type": "text", "dry_run": True})
+    assert preview.json()["affected_rollups"] == ["Selected"]
+    saved = await world.editor.client.post(
+        url, json={"type": "text", "preview_token": preview.json()["preview_token"]}
+    )
+    assert saved.status_code == 200
+    cell = (await get_row(world.editor, rollup_setup["alpha"]))["values"][prop["id"]]
+    assert cell == {"error": "The filter of this rollup reads a property that changed type"}
+
+
+def test_rollup_empty_percentages_and_ignored_values() -> None:
+    for fn in ("percent_empty", "percent_not_empty", "percent_unchecked", "percent_checked"):
+        assert compute.rollup(fn, []) == (None, 0)
+    assert compute.rollup("count_not_empty", [False, 0, [], "", None]) == (2, 0)
+    assert compute.rollup("count_unchecked", [True, False, None, "no"]) == (1, 1)
+    assert compute.rollup("range", [1, [4, 8], "no"]) == (7, 1)
+    assert compute.rollup("median", [1, [4, 8], "no"]) == (4, 1)
+    assert compute.aggregate("median", [1, [4, 8], "no"]) == 4
 
 
 async def test_a_rollup_can_sum_a_formula(world: World, rollup_setup: dict) -> None:

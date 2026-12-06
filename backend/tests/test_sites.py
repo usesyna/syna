@@ -990,6 +990,19 @@ async def test_relations_and_rollups_stay_within_confirmed_rows_and_visible_colu
         target_property_id=confidential["id"],
         function="sum",
     )
+    filtered_counts = [
+        await add_property(
+            editor,
+            totals,
+            name,
+            "rollup",
+            relation_property_id=relation["id"],
+            target_property_id="title",
+            function="count",
+            filter={"property": column["id"], "operator": "less_than", "value": 0},
+        )
+        for name, column in (("Negative", amount), ("Hidden condition", confidential))
+    ]
     item = await create_row(
         editor,
         inputs,
@@ -1022,6 +1035,9 @@ async def test_relations_and_rollups_stay_within_confirmed_rows_and_visible_colu
     assert summary[relation["id"]][0]["target"] == item["id"]
     assert summary[rollup["id"]][0]["text"] == "42"
     assert summary[hidden_rollup["id"]][0]["placeholder"]
+
+    assert summary[filtered_counts[0]["id"]][0]["text"] == "0"
+    assert summary[filtered_counts[1]["id"]][0]["placeholder"]
 
     public_inputs = await anon.get(f"{PUBLIC}/items/{inputs['id']}")
     assert public_inputs.status_code == 200, public_inputs.text

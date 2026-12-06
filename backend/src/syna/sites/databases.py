@@ -5,6 +5,7 @@ from collections import OrderedDict, defaultdict
 from collections.abc import AsyncIterator, Collection, Iterable, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass
+from enum import Enum
 from hashlib import sha256
 from itertools import islice
 from typing import Any
@@ -101,6 +102,10 @@ def _search_values(values: Iterable[Value]) -> list[str]:
     return shown
 
 
+class _Filtered(Enum):
+    OUT = "out"
+
+
 def _rollup_partial(function: str, value: Value, *, for_search: bool) -> Value:
     if function in ("count_unique", "show_original"):
         present = aggregate("show_original", [value])
@@ -115,9 +120,28 @@ def _rollup_partial(function: str, value: Value, *, for_search: bool) -> Value:
         if for_search:
             return _search_values(present)
         return [_short_display(item) for item in present[: ROLLUP_DISPLAY_VALUES + 1]]
-    if function == "percent_checked":
-        if not isinstance(value, bool):
-            raise FormulaError("Percent checked needs a checkbox")
+    if function == "show_unique":
+        items = aggregate(function, [value])
+        assert isinstance(items, list)
+        limit = ROLLUP_SEARCH_VALUES if for_search else ROLLUP_DISPLAY_VALUES + 1
+        return [
+            (
+                sha256(item.encode()).digest() if isinstance(item, str) else item,
+                format_value(item)[:ROLLUP_SEARCH_LENGTH] if for_search else _short_display(item),
+            )
+            for item in items[:limit]
+        ]
+    if function in ("count_empty", "count_not_empty", "percent_empty", "percent_not_empty"):
+        return None if query.is_empty(value) else True
+    if function in (
+        "percent_checked",
+        "percent_unchecked",
+        "count_checked",
+        "count_unchecked",
+        "median",
+        "range",
+        "date_range",
+    ):
         return value
     return aggregate(function, [value])
 
@@ -160,7 +184,9 @@ class Cells:
         self.eligible: dict[uuid.UUID, _Target | None] = {}
         self.computer = Computer(session, self.reader)
         # One compact contribution per rollup property and target row.
-        self.rollup_cache: OrderedDict[tuple[uuid.UUID, str, uuid.UUID], Value] = OrderedDict()
+        self.rollup_cache: OrderedDict[tuple[uuid.UUID, str, uuid.UUID], Value | _Filtered] = (
+            OrderedDict()
+        )
 
     def targets(
         self, row: RowData, relation: Property
@@ -220,17 +246,29 @@ class Cells:
         if target is None or target.id not in found.eligible or target.type not in _FILTERS:
             return hidden
         function = prop.config.get("function", "count")
-        if function == "count":
+        tree = prop.config.get("filter")
+        for leaf in query._leaves(tree):
+            column = found.schema.get(leaf["property"])
+            if (
+                column is None
+                or column.id not in found.eligible
+                or column.type not in _FILTERS
+                or leaf["operator"] not in query.OPERATORS[column.type]
+            ):
+                return hidden
+        if function == "count" and tree is None:
             # The confirmed tree already checked every target's parent, kind and access.
             return SiteCell(text=format_value(float(len(targets))))
         values = await self._target_values(
-            row.database_id, prop.id, function, target_db, target, targets
+            row.database_id, prop.id, function, target_db, target, targets, tree
         )
         if values is None:
             return hidden
         self.computer.charge(sum(len(value) for value in values if isinstance(value, list)))
-        if function == "show_original":
+        if function in ("show_original", "show_unique"):
             items = (item for part in values if isinstance(part, list) for item in part)
+            if function == "show_unique":
+                items = (display for _, display in dict.fromkeys(items))
             if self.for_search:
                 return SiteCell(text=format_value(_search_values(items)))
             shown = list(islice(items, ROLLUP_DISPLAY_VALUES + 1))
@@ -248,6 +286,7 @@ class Cells:
         database: uuid.UUID,
         prop: Property,
         targets: list[uuid.UUID],
+        tree: dict | None,
     ) -> list[Value] | None:
         ids = set(targets)
         cache = self.rollup_cache
@@ -255,14 +294,14 @@ class Cells:
             key: cache[source, rollup_id, key] for key in ids if (source, rollup_id, key) in cache
         }
         missing = ids - values.keys()
-        if prop.type == T.TITLE:
+        if prop.type == T.TITLE and tree is None:
             # Titles are public: every target is a page of the scope.
             for key in missing:
                 values[key] = _rollup_partial(
                     function, self.scope.nodes[key].title, for_search=self.for_search
                 )
         elif missing:
-            await self._exposed_values(database, prop, function, missing, values)
+            await self._exposed_values(database, prop, function, missing, values, tree)
         if len(values) != len(ids):
             return None
         for key in targets:
@@ -271,7 +310,7 @@ class Cells:
             cache.move_to_end(cache_key)
             if len(cache) > ROLLUP_CACHE_SIZE:
                 cache.popitem(last=False)
-        return [values[key] for key in targets]
+        return [value for key in targets if (value := values[key]) is not _Filtered.OUT]
 
     async def _exposed_values(
         self,
@@ -279,7 +318,8 @@ class Cells:
         prop: Property,
         function: str,
         missing: set[uuid.UUID],
-        values: dict[uuid.UUID, Value],
+        values: dict[uuid.UUID, Value | _Filtered],
+        tree: dict | None,
     ) -> None:
         """The values of ``prop`` for the rows a view of their database shows it for.
 
@@ -301,9 +341,14 @@ class Cells:
                 _view_rows(self, found.database, view, group_by, show_groups, missing)
             ) as rows:
                 async for row, _ in rows:
-                    # These properties are stored scalars and options. Converting
-                    # directly avoids the computer's consumed-row tracking.
-                    value = await self.computer._stored_value(row, prop)
+                    if tree is not None and not await self.computer.passes_filter(
+                        row, found.schema, tree
+                    ):
+                        values[row.id] = _Filtered.OUT
+                        continue
+                    value = await self.computer._stored_value(
+                        row, prop, date_range=function == "date_range"
+                    )
                     items = len(value) if isinstance(value, list) else 1
                     self.computer.charge(items + output_size(value) // 64)
                     values[row.id] = _rollup_partial(function, value, for_search=self.for_search)

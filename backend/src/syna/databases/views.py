@@ -39,6 +39,7 @@ it.
 import uuid
 from collections.abc import Callable, Mapping
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -284,7 +285,12 @@ def _filter_leaves(node: Any) -> list[dict[str, Any]]:
 
 
 async def _hidden_conditions(
-    computer: Computer, schema: Schema, node: Any, project_id: uuid.UUID
+    computer: Computer,
+    schema: Schema,
+    node: Any,
+    project_id: uuid.UUID | None,
+    *,
+    check_stale: bool = False,
 ) -> list[dict[str, Any]]:
     """The conditions of a saved filter that name a row or a page the reader cannot read: a
     relation or page condition, and a condition awaiting repair whose operand is the id of
@@ -307,8 +313,15 @@ async def _hidden_conditions(
             operands.setdefault(prop.id, []).append(leaf)
         elif prop is not None and prop.type is T.PAGE:
             linked.append(leaf)
+        elif (
+            check_stale
+            and leaf.get("operator") in ("contains", "does_not_contain")
+            and _uuids([value])
+        ):
+            # A rollup keeps its filter when a property is converted or removed.
+            suspended.append(leaf)
     hidden: list[dict[str, Any]] = []
-    if linked:
+    if linked and project_id is not None:
         pages = await computer.linked_pages([leaf["value"] for leaf in linked], project_id)
         readable = {str(page.id) for page in pages}
         hidden.extend(leaf for leaf in linked if leaf["value"] not in readable)
@@ -318,6 +331,8 @@ async def _hidden_conditions(
         rows = await computer.related_rows(prop, _uuids([leaf["value"] for leaf in leaves]))
         readable = {str(row.id) for row in rows}
         hidden.extend(leaf for leaf in leaves if leaf["value"] not in readable)
+    if project_id is None:
+        hidden.extend(linked)
     if suspended:
         ids = _uuids([leaf["value"] for leaf in suspended])
         await computer.load_rows(ids)
@@ -327,7 +342,11 @@ async def _hidden_conditions(
         for row in readable_rows:
             computer.consume(row)
         shown = {str(row.id) for row in readable_rows}
-        pages = await computer.linked_pages([leaf["value"] for leaf in suspended], project_id)
+        pages = (
+            await computer.linked_pages([leaf["value"] for leaf in suspended], project_id)
+            if project_id is not None
+            else []
+        )
         shown.update(str(page.id) for page in pages)
         # A condition suspended with the type it was written for names a row or a page: hidden
         # unless readable, even once its target is gone. One suspended before that names one
@@ -353,15 +372,43 @@ def _hidden_marker(schema: Schema, leaf: Mapping[str, Any]) -> str:
     return HIDDEN_PAGE if prop is not None and prop.type is T.PAGE else HIDDEN_ROW
 
 
+async def visible_rollup_property(computer: Computer, schema: Schema, prop: Property) -> Property:
+    """Hide reference operands in the configuration just as in a saved view."""
+    tree = prop.config.get("filter")
+    if prop.type is not T.ROLLUP or not any(
+        _uuids([leaf.get("value")]) and leaf.get("operator") in ("contains", "does_not_contain")
+        for leaf in query._leaves(tree)
+    ):
+        return prop
+    relation = schema.get(prop.config.get("relation_property_id"), deleted=True)
+    databases = _uuids([relation.config.get("database_id")]) if relation else []
+    related_schema = await computer.schema(databases[0]) if databases else Schema([])
+    project = await computer.session.scalar(select(Page.project_id).where(Page.id.in_(databases)))
+    visible = await visible_filter(
+        computer, related_schema, tree, project_id=project, check_stale=True
+    )
+    return replace(prop, config={**prop.config, "filter": visible})
+
+
 async def visible_filter(
-    computer: Computer, schema: Schema, node: Any, *, project_id: uuid.UUID
+    computer: Computer,
+    schema: Schema,
+    node: Any,
+    *,
+    project_id: uuid.UUID | None,
+    check_stale: bool = False,
 ) -> Any:
     """``node`` with each operand naming a row or a page the reader cannot read replaced by
     :data:`HIDDEN_ROW` or :data:`HIDDEN_PAGE`, for showing it only: saved back, the
     condition is kept as it was (:func:`keep_hidden_conditions`)."""
     if not node:
         return node
-    hidden = {id(leaf) for leaf in await _hidden_conditions(computer, schema, node, project_id)}
+    hidden = {
+        id(leaf)
+        for leaf in await _hidden_conditions(
+            computer, schema, node, project_id, check_stale=check_stale
+        )
+    }
 
     def redact(current: dict[str, Any]) -> dict[str, Any]:
         for join in ("and", "or"):
@@ -375,12 +422,22 @@ async def visible_filter(
 
 
 async def restore_hidden_conditions(
-    computer: Computer, schema: Schema, saved: Any, edited: Any, *, project_id: uuid.UUID
+    computer: Computer,
+    schema: Schema,
+    saved: Any,
+    edited: Any,
+    *,
+    project_id: uuid.UUID,
+    check_stale: bool = False,
 ) -> tuple[Any, bool]:
     """``edited``, a filter in place of ``saved``, with each condition the reader was shown as
     :data:`HIDDEN_ROW` or :data:`HIDDEN_PAGE` put back as saved; and whether every condition
     of ``saved`` naming a row or a page the reader cannot read came back so."""
-    hidden = await _hidden_conditions(computer, schema, saved, project_id) if saved else []
+    hidden = (
+        await _hidden_conditions(computer, schema, saved, project_id, check_stale=check_stale)
+        if saved
+        else []
+    )
     if not hidden:
         return edited, True
     waiting: dict[tuple[Any, Any, bool], list[dict[str, Any]]] = {}

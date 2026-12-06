@@ -30,9 +30,10 @@ error ``too_large``, and so is every cell reading it.
 
 import itertools
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from statistics import median
 from typing import Any
 
 from sqlalchemy import Select, func, literal, select, tuple_
@@ -181,10 +182,10 @@ def fitting_value(row: RowData, prop: Property) -> Any:
     return value if fits(prop, value) else None
 
 
-def _date_value(value: Any) -> date | None:
+def _date_value(value: Any, key: str = "start") -> date | None:
     if not value:
         return None
-    start = value.get("start")
+    start = value.get(key)
     if not start:
         return None
     if len(start) == 10:
@@ -204,27 +205,42 @@ def _present(value: Any) -> bool:
 
 
 def _hashable(value: Any) -> Any:
-    return tuple(value) if isinstance(value, list) else value
+    if isinstance(value, list):
+        return tuple(_hashable(item) for item in value)
+    return (bool, value) if isinstance(value, bool) else value
 
 
-def aggregate(function: str, values: list[Any]) -> formula.Value:
-    """A rollup function over the values of the readable related rows."""
+_EMPTY_FUNCTIONS = {"count_empty", "count_not_empty", "percent_empty", "percent_not_empty"}
+_CHECKBOX_FUNCTIONS = {"count_checked", "count_unchecked", "percent_checked", "percent_unchecked"}
+
+
+def _count_or_percent(function: str, count: int, total: int) -> float | None:
+    if function.startswith("percent_"):
+        return round(100 * count / total, 2) if total else None
+    return float(count)
+
+
+def _aggregate(function: str, values: list[Any]) -> formula.Value:
+    """Aggregate values already checked for compatibility with the function."""
     if function == "count":
         return float(len(values))
+    if function in _EMPTY_FUNCTIONS:
+        count = sum(_present(value) for value in values)
+        if function in ("count_empty", "percent_empty"):
+            count = len(values) - count
+        return _count_or_percent(function, count, len(values))
+    if function in _CHECKBOX_FUNCTIONS:
+        count = values.count(function in ("count_checked", "percent_checked"))
+        return _count_or_percent(function, count, len(values))
     flat = [value for value in _flat(values) if _present(value)]
     if function == "count_values":
         return float(len(flat))
-    if function == "count_unique":
-        return float(len({_hashable(value) for value in flat}))
+    if function in ("count_unique", "show_unique"):
+        unique = {_hashable(value): value for value in flat}
+        return float(len(unique)) if function == "count_unique" else list(unique.values())
     if function == "show_original":
         return flat
-    if function == "percent_checked":
-        if not values:
-            return None
-        if not all(isinstance(value, bool) for value in values):
-            raise FormulaError("Percent checked needs a checkbox")
-        return round(100 * sum(values) / len(values), 2)
-    if function in ("earliest", "latest") or (
+    if function in ("earliest", "latest", "date_range") or (
         function in ("min", "max") and flat and all(isinstance(v, date) for v in flat)
     ):
         if not all(isinstance(value, date) for value in flat):
@@ -232,6 +248,9 @@ def aggregate(function: str, values: list[Any]) -> formula.Value:
         if not flat:
             return None
         key = formula.as_datetime
+        if function == "date_range":
+            start, end = min(flat, key=key), max(flat, key=key)
+            return f"{formula.format_value(start)} -> {formula.format_value(end)}"
         return (min if function in ("earliest", "min") else max)(flat, key=key)
     if not all(isinstance(value, int | float) and not isinstance(value, bool) for value in flat):
         raise FormulaError("This rollup needs numbers")
@@ -242,6 +261,10 @@ def aggregate(function: str, values: list[Any]) -> formula.Value:
         return None
     if function == "average":
         return sum(numbers) / len(numbers)
+    if function == "median":
+        return median(numbers)
+    if function == "range":
+        return max(numbers) - min(numbers)
     return min(numbers) if function == "min" else max(numbers)
 
 
@@ -256,24 +279,35 @@ def _is_date(value: Any) -> bool:
 def rollup(function: str, values: list[Any]) -> tuple[formula.Value, int]:
     """A rollup over the values of the readable related rows, with how many related values
     were left out because their type does not suit the function (empty ones are not)."""
-    if function in ("count", "count_values", "count_unique", "show_original"):
-        return aggregate(function, values), 0
-    if function == "percent_checked":
+    if function in _EMPTY_FUNCTIONS or function in (
+        "count",
+        "count_values",
+        "count_unique",
+        "show_original",
+        "show_unique",
+    ):
+        return _aggregate(function, values), 0
+    if function in _CHECKBOX_FUNCTIONS:
         usable = [value for value in values if isinstance(value, bool)]
-        return aggregate(function, usable), sum(
+        return _aggregate(function, usable), sum(
             1 for value in values if _present(value) and not isinstance(value, bool)
         )
     present = [item for value in values for item in _flat([value]) if _present(item)]
     # min and max compare dates or numbers, as the first value that is either says.
     first = next((item for item in present if _is_date(item) or _is_number(item)), None)
-    dates = function in ("earliest", "latest") or (
+    dates = function in ("earliest", "latest", "date_range") or (
         function in ("min", "max") and first is not None and _is_date(first)
     )
     accepts = _is_date if dates else _is_number
     usable = [
         value for value in values if all(accepts(item) for item in _flat([value]) if _present(item))
     ]
-    return aggregate(function, usable), len(values) - len(usable)
+    return _aggregate(function, usable), len(values) - len(usable)
+
+
+def aggregate(function: str, values: list[Any]) -> formula.Value:
+    """The same aggregate as a rollup cell, without its ignored count."""
+    return rollup(function, values)[0]
 
 
 def output_size(value: Any) -> int:
@@ -791,6 +825,64 @@ class Computer:
         self._produce(result)
         return result
 
+    async def passes_filter(
+        self,
+        row: RowData,
+        schema: Schema,
+        tree: Mapping[str, Any],
+        chain: tuple[tuple[uuid.UUID, str], ...] = (),
+    ) -> bool:
+        from syna.databases import query
+
+        for join in ("and", "or"):
+            if join in tree:
+                conditions = [
+                    await self.passes_filter(row, schema, child, chain) for child in tree[join]
+                ]
+                return all(conditions) if join == "and" else not conditions or any(conditions)
+
+        prop = schema.require(tree["property"])
+        operator, target = tree["operator"], tree.get("value")
+        today = self.now.date()
+        if prop.type in COMPUTED:
+            value = await self.value(row, schema, prop, chain)
+            return query.matches(operator, value, target, today)
+
+        if prop.type in (T.RELATION, T.PAGE, T.FILES, T.SUB_PAGES):
+            value = [item["id"] for item in await self.cell(row, schema, prop)]
+        elif prop.type is T.TITLE:
+            value = row.title
+        elif prop.type is T.CHECKBOX:
+            value = bool(fitting_value(row, prop))
+        elif prop.type in (
+            T.CREATED_BY,
+            T.LAST_EDITED_BY,
+            T.CREATED_TIME,
+            T.LAST_EDITED_TIME,
+            T.UNIQUE_ID,
+        ):
+            value = await self.cell(row, schema, prop)
+        else:
+            value = fitting_value(row, prop)
+        if prop.type in (T.PERSON, T.CREATED_BY, T.LAST_EDITED_BY) and target == "me":
+            target = str(self.reader.principal.user_id) if self.reader.principal else None
+        if prop.type in (T.SELECT, T.STATUS):
+            if operator in ("is_any_of", "is_none_of"):
+                return (value in target) == (operator == "is_any_of")
+            if operator in ("equals", "does_not_equal"):
+                return (value == target) == (operator == "equals")
+        if isinstance(value, list) and operator in ("contains", "does_not_contain"):
+            return (target in value) == (operator == "contains")
+        if value and prop.type in (T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME):
+            start = value["start"] if isinstance(value, dict) else value
+            end = (value.get("end") or start) if isinstance(value, dict) else start
+            value = date.fromisoformat(start[:10])
+            if operator in ("between", "overlaps"):
+                low, high = (query._resolve_day(day, today) for day in target)
+                last = date.fromisoformat(end[:10]) if operator == "overlaps" else value
+                return value <= high and last >= low
+        return query.matches(operator, value, target, today)
+
     async def _rollup(
         self,
         row: RowData,
@@ -809,12 +901,38 @@ class Computer:
         target = target_schema.get(prop.config.get("target_property_id") or "")
         if target is None:
             raise FormulaError("The property this rollup reads no longer exists")
+        tree = prop.config.get("filter")
+        if tree is not None:
+            from syna.databases import query
+
+            for leaf in query._leaves(tree):
+                column = target_schema.get(leaf["property"])
+                if column is None:
+                    raise FormulaError(
+                        "The filter of this rollup reads a property that no longer exists"
+                    )
+                if leaf["operator"] not in query.OPERATORS[column.type]:
+                    raise FormulaError(
+                        "The filter of this rollup reads a property that changed type"
+                    )
+        function = prop.config.get("function", "count")
         values = []
         size = 0
         for item in await self.related(row, relation):
             self._spend(1)
+            if tree is not None:
+                try:
+                    if not await self.passes_filter(item, target_schema, tree, chain):
+                        continue
+                except FormulaError as error:
+                    if error.code == TOO_LARGE:
+                        raise
+                    continue
             try:
-                value = await self.value(item, target_schema, target, chain)
+                if function == "date_range" and target.type is T.DATE:
+                    value = await self._stored_value(item, target, date_range=True)
+                else:
+                    value = await self.value(item, target_schema, target, chain)
             except FormulaError as error:
                 if error.code == TOO_LARGE:
                     raise
@@ -826,12 +944,14 @@ class Computer:
             self._spend(count)
             self._produce(value)
             values.append(value)
-        result, ignored = rollup(prop.config.get("function", "count"), values)
+        result, ignored = rollup(function, values)
         if ignored:
             self.ignored[chain[-1]] = ignored
         return result
 
-    async def _stored_value(self, row: RowData, prop: Property) -> formula.Value:
+    async def _stored_value(
+        self, row: RowData, prop: Property, *, date_range: bool = False
+    ) -> formula.Value:
         stored = fitting_value(row, prop)
         kind = prop.type
         if kind is T.TITLE:
@@ -846,6 +966,8 @@ class Computer:
         if kind is T.MULTI_SELECT:
             return [o["name"] for o in (prop.option(item) for item in stored or []) if o]
         if kind is T.DATE:
+            if date_range and stored and stored.get("end"):
+                return [_date_value(stored), _date_value(stored, "end")]
             return _date_value(stored)
         if kind is T.CHECKBOX:
             return bool(stored)
@@ -871,7 +993,7 @@ class Computer:
             return await self.name(row.created_by_id)
         if kind is T.LAST_EDITED_BY:
             return await self.name(row.updated_by_id)
-        if row.number is None:
+        if kind is not T.UNIQUE_ID or row.number is None:
             return None
         prefix = prop.config.get("prefix")
         return f"{prefix}-{row.number}" if prefix else float(row.number)

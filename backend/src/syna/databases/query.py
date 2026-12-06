@@ -626,7 +626,10 @@ def matches(operator: str, value: Any, target: Any, today: date) -> bool:
         and isinstance(target, str)
         and (target in RELATIVE_DATES or _DAY.fullmatch(target))
     ):
-        target_day = _resolve_day(target, today)
+        try:
+            target_day = _resolve_day(target, today)
+        except ValueError:
+            return False
         return {
             "equals": day == target_day,
             "before": day < target_day,
@@ -643,6 +646,17 @@ def matches(operator: str, value: Any, target: Any, today: date) -> bool:
             any(_equal(item, target) for item in value)
             if isinstance(value, list)
             else _equal(value, target)
+        )
+    if (
+        operator in ("starts_with", "ends_with")
+        and isinstance(value, str)
+        and isinstance(target, str)
+    ):
+        text = value.casefold()
+        return (
+            text.startswith(target.casefold())
+            if operator == "starts_with"
+            else text.endswith(target.casefold())
         )
     if operator == "contains":
         if isinstance(value, list):

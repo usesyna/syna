@@ -40,12 +40,14 @@ async def _config(context: SampleContext, schema: Schema, spec: Json) -> Json:
             context.principal(spec.get("by", "admin")),
             uuid.UUID(relation.config["database_id"]),
         )
-        target = Schema(other.database.properties).by_name(spec["target"])
+        related = Schema(other.database.properties)
+        target = related.by_name(spec["target"])
         assert target is not None, spec["target"]
         config.update(
             relation_property_id=relation.id,
             target_property_id=target.id,
             function=spec["function"],
+            filter=_filter_ids(related, spec["filter"]) if spec.get("filter") else None,
         )
     return config
 
@@ -65,6 +67,15 @@ def _listed(value: Any) -> list[Any]:
     return value if isinstance(value, list) else [value]
 
 
+def _filter_ids(schema: Schema, node: Json) -> Json:
+    for join in ("and", "or"):
+        if join in node:
+            return {join: [_filter_ids(schema, child) for child in node[join]]}
+    prop = schema.by_name(node["property"])
+    assert prop is not None, node["property"]
+    return {**node, "property": prop.id}
+
+
 def _view_config(schema: Schema, config: Json) -> Json:
     """The configuration of a view of the data, with property names turned into ids."""
 
@@ -74,6 +85,8 @@ def _view_config(schema: Schema, config: Json) -> Json:
         return prop.id
 
     result = dict(config)
+    if result.get("filter"):
+        result["filter"] = _filter_ids(schema, result["filter"])
     for key in ("group_by", "date_property"):
         if result.get(key):
             result[key] = named(result[key])

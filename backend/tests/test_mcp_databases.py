@@ -2593,10 +2593,13 @@ def test_rollup_rules_are_the_same_in_every_description() -> None:
     for text in (
         tools.TOOLS["get_database"].description,
         tools.TOOLS["add_property"].description,
+        tools.TOOLS["update_property"].description,
         config,
     ):
         assert "earliest reads created_time, date, last_edited_time" in text
         assert "min reads created_time, date, last_edited_time, number" in text
+        assert "median reads number" in text
+        assert "property ids of the related database" in text
         assert "sum reads number" in text
         assert "percent_checked reads checkbox" in text
         assert '"ignored" count' in text

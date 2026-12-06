@@ -568,6 +568,9 @@ async def _database(call: Call, found: DatabaseAccess) -> Outcome:
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     saved = await views.list_views(call.session, page.id)
     computer = Computer(call.session, Reader(call.principal))
+    schema.all = [
+        await views.visible_rollup_property(computer, schema, prop) for prop in schema.all
+    ]
     level = names.level_name(page.workspace_id, page.level_rank)
     data = {
         "database": {
@@ -731,6 +734,8 @@ async def list_my_tasks(call: Call, args: ListMyTasks) -> Outcome:
 
 PROPERTY_TYPES = ", ".join(kind.value for kind in PropertyType)
 ROLLUP_HELP = (
+    'Optional rollup "filter" uses the view filter shape (and/or groups of '
+    "property/operator/value conditions) with property ids of the related database. "
     "Rollup functions: "
     + ", ".join(ROLLUP_FUNCTIONS)
     + ". When a rollup is configured its target must be of these types, or a formula or "
@@ -1545,7 +1550,9 @@ CONFIG_HELP = (
     'with a "group" (to_do, in_progress, complete) and "default_option_id"; number: '
     '{"format", "precision"}; date: {"date_format", "time_format"}; relation: '
     '{"database_id", "two_way", "related_property_name"}; rollup: {"relation_property_id", '
-    '"target_property_id" (ids or names), "function"}; ' + ROLLUP_HELP + " Formula: "
+    '"target_property_id" (ids or names), "function", optional "filter"}; '
+    + ROLLUP_HELP
+    + " Formula: "
     '{"expression"}, see the formula language in add_property; unique_id: '
     '{"prefix"}. To change options give the whole list: keep the "id" of an option to keep '
     "it; an option left out is removed from every row."
@@ -1725,6 +1732,9 @@ async def _property_outcome(
     schema = Schema((await load_database(call.session, found.id)).properties)
     prop = schema.get(property_id, deleted=True)
     assert prop is not None
+    computer = Computer(call.session, Reader(call.principal))
+    prop = await views.visible_rollup_property(computer, schema, prop)
+    _depend_on_related(call, computer, found.page.workspace_id)
     return Outcome(
         {"database_id": found.id, "property": _property(prop), **(extra or {})},
         f"{verb} the property:\n{_property_line(prop)}",
@@ -1819,7 +1829,7 @@ class UpdateProperty(Arguments):
         "change rewrites every row and loses values that do not fit, and needs access to "
         "every row: preview it with dry_run, then pass the preview_token (and confirm_loss "
         "when the preview shows losses). mapping assigns option values to people or other "
-        "options; the returned undo_id takes the conversion back."
+        "options; the returned undo_id takes the conversion back. " + ROLLUP_HELP
     ),
 )
 async def update_property(call: Call, args: UpdateProperty) -> Outcome:

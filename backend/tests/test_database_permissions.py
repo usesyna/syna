@@ -353,6 +353,59 @@ async def linked(world: World) -> dict:
     }
 
 
+async def test_rollup_filter_only_counts_readable_matches(world: World, linked: dict) -> None:
+    prop = await add_property(
+        world.owner,
+        linked["tasks"],
+        "Matching",
+        "rollup",
+        relation_property_id=linked["relation"]["id"],
+        target_property_id="title",
+        function="count",
+        filter={"property": "title", "operator": "ends_with", "value": "falcon"},
+    )
+    for actor, expected in ((world.owner, 1), (world.editor, 0)):
+        values = (await get_row(actor, linked["task"]))["values"]
+        assert values[prop["id"]] == {"type": "number", "value": expected}
+
+
+async def test_rollup_filter_hides_unreadable_reference_operands(
+    world: World, linked: dict
+) -> None:
+    tasks, projects = linked["tasks"], linked["projects"]
+    peers = await add_property(
+        world.owner, projects, "Peers", "relation", database_id=projects["id"]
+    )
+    secret = linked["falcon"]["id"]
+    await update_row(world.owner, linked["alpha"], values={peers["id"]: [secret]})
+    prop = await add_property(
+        world.owner,
+        tasks,
+        "Matching",
+        "rollup",
+        relation_property_id=linked["relation"]["id"],
+        target_property_id="title",
+        function="count",
+        filter={"property": peers["id"], "operator": "contains", "value": secret},
+    )
+    for actor, expected in ((world.owner, 1), (world.editor, 0)):
+        values = (await get_row(actor, linked["task"]))["values"]
+        assert values[prop["id"]] == {"type": "number", "value": expected}
+    db_url = f"/databases/{tasks['id']}"
+    visible = (await world.editor.client.get(db_url)).json()
+    config = next(item["config"] for item in visible["properties"] if item["id"] == prop["id"])
+    assert config["filter"]["value"] == "(hidden row)"
+    url = f"{db_url}/properties/{prop['id']}"
+    saved = await world.editor.client.patch(url, json={"config": config})
+    assert saved.status_code == 200
+    assert secret not in saved.text
+    assert (await get_row(world.owner, linked["task"]))["values"][prop["id"]]["value"] == 1
+    await world.owner.client.patch(
+        url, json={"config": {"filter": {"property": peers["id"], "operator": "is_empty"}}}
+    )
+    assert (await get_row(world.editor, linked["task"]))["values"][prop["id"]]["value"] == 1
+
+
 async def test_relations_and_rollups_only_use_readable_rows(world: World, linked: dict) -> None:
     rollups = linked["rollups"]
     mine = (await get_row(world.editor, linked["task"]))["values"]

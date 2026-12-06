@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import change_history, events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
-from syna.databases import formula, views
+from syna.databases import formula, query, views
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -40,6 +40,7 @@ from syna.databases.access import (
     not_found,
     recheck_schema_edit,
 )
+from syna.databases.compute import Computer
 from syna.databases.models import (
     Database,
     DatabaseRow,
@@ -338,11 +339,17 @@ def _check_formula(schema: Schema, expression: str, own_name: str) -> None:
 ROLLUP_TARGETS = {
     "sum": {T.NUMBER},
     "average": {T.NUMBER},
+    "median": {T.NUMBER},
+    "range": {T.NUMBER},
     "min": {T.NUMBER, T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME},
     "max": {T.NUMBER, T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME},
     "earliest": {T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME},
     "latest": {T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME},
+    "date_range": {T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME},
     "percent_checked": {T.CHECKBOX},
+    "percent_unchecked": {T.CHECKBOX},
+    "count_checked": {T.CHECKBOX},
+    "count_unchecked": {T.CHECKBOX},
 }
 
 
@@ -387,7 +394,24 @@ async def _complete_config(
         target = await _related_database(
             session, principal, uuid.UUID(relation.config["database_id"])
         )
-        target_prop = Schema(target.database.properties).get(str(cleaned.get("target_property_id")))
+        target_schema = Schema(target.database.properties)
+        if (
+            previous is not None
+            and previous.type is T.ROLLUP
+            and previous.config.get("relation_property_id") == relation.id
+            and query._shows_hidden(cleaned["filter"])
+        ):
+            cleaned["filter"], _ = await views.restore_hidden_conditions(
+                Computer(session, Reader(principal)),
+                target_schema,
+                previous.config.get("filter"),
+                cleaned["filter"],
+                project_id=target.page.project_id,
+                check_stale=True,
+            )
+        if cleaned["filter"] is not None:
+            cleaned["filter"] = query.clean_filter(cleaned["filter"], target_schema)
+        target_prop = target_schema.get(str(cleaned.get("target_property_id")))
         if target_prop is None:
             raise invalid("A rollup needs a property of the related database")
         allowed = ROLLUP_TARGETS.get(cleaned["function"])
@@ -855,6 +879,55 @@ def _sign_impact(digest: hmac.HMAC, *impact: Any) -> None:
     digest.update(b"\n")
 
 
+async def _affected_rollups(
+    session: AsyncSession, found: DatabaseAccess, schema: Schema, old: Property, new: Property
+) -> list[str]:
+    names = [
+        prop.name
+        for prop in schema.active
+        if old.type is T.RELATION
+        and prop.type is T.ROLLUP
+        and prop.config.get("relation_property_id") == old.id
+    ]
+    # Only name incoming rollups whose database this editor can read.
+    reader = Reader(found.principal)
+    incoming = await session.scalars(
+        select(Database.properties)
+        .join(Page, Page.id == Database.id)
+        .where(
+            Database.properties.contains(
+                [{"type": "relation", "config": {"database_id": str(found.id)}}]
+            ),
+            Page.trashed_at.is_(None),
+            reader.page_visible(Page.id, Page.project_id, Page.level_rank, Page.audience_id),
+        )
+        .order_by(Database.id)
+    )
+    for properties in incoming:
+        other = Schema(properties)
+        relations = {
+            prop.id
+            for prop in other.active
+            if prop.type is T.RELATION and prop.config.get("database_id") == str(found.id)
+        }
+        for prop in other.active:
+            if (
+                prop.type is not T.ROLLUP
+                or prop.config.get("relation_property_id") not in relations
+            ):
+                continue
+            if (
+                prop.config.get("target_property_id") == old.id
+                and (allowed := ROLLUP_TARGETS.get(prop.config["function"]))
+                and new.type not in allowed | COMPUTED
+            ) or any(
+                leaf["property"] == old.id and leaf["operator"] not in query.OPERATORS[new.type]
+                for leaf in query._leaves(prop.config.get("filter"))
+            ):
+                names.append(prop.name)
+    return list(dict.fromkeys(names))
+
+
 async def convert_property(
     session: AsyncSession,
     principal: Principal,
@@ -978,13 +1051,7 @@ async def convert_property(
             "yet: name the options yourself, knowing that every reader of the database "
             "sees them"
         )
-    affected_rollups = [
-        prop.name
-        for prop in schema.active
-        if old.type is T.RELATION
-        and prop.type is T.ROLLUP
-        and prop.config.get("relation_property_id") == old.id
-    ]
+    affected_rollups = await _affected_rollups(session, found, schema, old, new)
     # New options receive fresh IDs on each request. Use their positions to compare previews.
     old_ids = {option["id"] for option in old.options}
     new_ids: dict[str | None, int] = {
