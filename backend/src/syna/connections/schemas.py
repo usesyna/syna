@@ -800,7 +800,9 @@ class UnroutedItemOut(BaseModel):
 
     id: uuid.UUID
     connection_id: uuid.UUID
-    connection_name: str
+    connection_name: str | None = Field(
+        description="Null for a personal connection of someone else: its name is theirs."
+    )
     connector: str
     workspace_id: uuid.UUID = Field(description="Where it waits; it is filed there or nowhere.")
     rule_id: uuid.UUID | None = Field(
@@ -830,6 +832,7 @@ class UnroutedItemOut(BaseModel):
     @classmethod
     def of(
         cls,
+        principal: Principal,
         waiting: rules.Waiting,
         suggestion: suggestions.Suggestion | None = None,
         *,
@@ -839,7 +842,7 @@ class UnroutedItemOut(BaseModel):
         return cls(
             id=row.id,
             connection_id=connection.id,
-            connection_name=connection.name,
+            connection_name=rules.source_name(connection, principal),
             connector=connection.connector_key,
             workspace_id=row.workspace_id,
             rule_id=row.rule_id,
@@ -873,7 +876,12 @@ class UnroutedItemOut(BaseModel):
                     row.connection_id, row.workspace_id, row.item, one.minimum
                 )
             listed.append(
-                cls.of(one, suggestion, manageable=await suggester.manages(one.connection))
+                cls.of(
+                    principal,
+                    one,
+                    suggestion,
+                    manageable=await suggester.manages(one.connection),
+                )
             )
         return listed
 

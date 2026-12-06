@@ -837,6 +837,14 @@ async def _visible(
     return seen if limit is None else seen[:limit]
 
 
+def source_name(connection: Connection, principal: Principal) -> str | None:
+    """The name of the connection, or None for a personal connection of someone else: its
+    name is theirs, as is what it says about them."""
+    if connection.scope is ConnectionScope.PERSONAL and connection.owner_id != principal.user_id:
+        return None
+    return connection.name
+
+
 @dataclass(frozen=True, slots=True)
 class PendingRule:
     rule: RoutingRule
@@ -901,10 +909,7 @@ async def awaiting_decision(
         PendingRule(
             rule,
             connection,
-            None
-            if connection.scope is ConnectionScope.PERSONAL
-            and connection.owner_id != principal.user_id
-            else connection.name,
+            source_name(connection, principal),
             author,
             held.get(rule.id, 0),
         )

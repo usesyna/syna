@@ -362,3 +362,15 @@ async def test_what_a_rule_made_private_holds_is_hidden_at_once(
         f"/unrouted-items/{shown['id']}/file", json={"project_id": world.general}
     )
     assert response.status_code == 404
+
+
+async def test_what_waits_from_a_personal_source_leaves_it_unnamed_to_others(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    await _pending_personal_rule(db, world, monkeypatch)
+
+    routing = (await world.admin.client.get("/me/inbox/routing")).json()
+    assert [row["connection_name"] for row in routing["items"]] == [None, None]
+    assert [found["connection_name"] for found in routing["rules"]] == [None]
+    listed = await world.admin.client.get(f"/workspaces/{world.acme}/unrouted-items")
+    assert {row["connection_name"] for row in listed.json()} == {None}
