@@ -358,8 +358,14 @@ async def _sync_two_way(
     row_id: uuid.UUID,
     before: Mapping[str, Any],
     after: Mapping[str, Any],
+    related: dict[uuid.UUID, int] | None = None,
 ) -> None:
-    """Mirror the changes of two-way relations on the related rows."""
+    """Mirror the changes of two-way relations on the related rows.
+
+    Each related row written moves to its next version. With ``related``, every
+    one is noted there with its version before the first of these changes, so
+    a caller can tell which rows it moved on and from where.
+    """
     for prop in schema.active:
         partner = prop.config.get("related_property_id")
         if prop.type is not T.RELATION or not prop.config.get("two_way") or not partner:
@@ -375,7 +381,7 @@ async def _sync_two_way(
                 ),
                 {"targets": added},
             )
-            await session.execute(
+            written = await session.execute(
                 text(
                     """
                     UPDATE database_rows SET version = version + 1, values = jsonb_set(
@@ -385,12 +391,14 @@ async def _sync_two_way(
                     WHERE id = ANY(CAST(:targets AS uuid[]))
                     AND NOT COALESCE(values -> CAST(:pid AS text), '[]'::jsonb)
                         @> jsonb_build_array(CAST(:row AS text))
+                    RETURNING id, version
                     """
                 ),
                 {**params, "targets": added},
             )
+            _note_related(related, written)
         if removed:
-            await session.execute(
+            written = await session.execute(
                 text(
                     """
                     UPDATE database_rows SET version = version + 1, values = jsonb_set(
@@ -401,10 +409,19 @@ async def _sync_two_way(
                         ), '[]'::jsonb))
                     WHERE id = ANY(CAST(:targets AS uuid[]))
                     AND values -> CAST(:pid AS text) @> jsonb_build_array(CAST(:row AS text))
+                    RETURNING id, version
                     """
                 ),
                 {**params, "targets": removed},
             )
+            _note_related(related, written)
+
+
+def _note_related(related: dict[uuid.UUID, int] | None, written: Iterable[Any]) -> None:
+    """Note related rows a mirror wrote, each with its version before the first write."""
+    if related is not None:
+        for row_id, version in written:
+            related.setdefault(row_id, version - 1)
 
 
 def two_way_targets(schema: Schema) -> set[uuid.UUID]:
@@ -857,6 +874,7 @@ async def create_row(
     public_form_submission: bool = False,
     apply_status_defaults: bool = True,
     copied: bool = False,
+    related: dict[uuid.UUID, int] | None = None,
 ) -> uuid.UUID:
     """Create a row; returns its id.
 
@@ -864,7 +882,8 @@ async def create_row(
     defaults for the title, icon, values and body; what is passed wins. The row
     takes the level of the database unless a higher one is given. ``copied`` values are
     those stored in a row being copied: their links, checked again, are taken past the
-    limit of what one chooses at a time, like those a template gives.
+    limit of what one chooses at a time, like those a template gives. The rows a two-way
+    relation changes are noted in ``related`` when given (see :func:`_sync_two_way`).
     """
     permissions.ensure_role(found.access, Role.EDITOR)
     if found.page.trashed_at is not None:
@@ -940,7 +959,7 @@ async def create_row(
         )
     )
     await session.flush()
-    await _sync_two_way(session, schema, page.id, {}, stored)
+    await _sync_two_way(session, schema, page.id, {}, stored, related)
     if body:
         await _store_body(session, page.id, body, found.access.user_id)
     await events.emit(
@@ -966,6 +985,7 @@ async def create_rows(
     defer_mirror: bool = False,
     announce: bool = True,
     keep_null_status: bool = False,
+    related: dict[uuid.UUID, int] | None = None,
 ) -> list[uuid.UUID]:
     """Create rows ``(title, values)`` after the others, in a few writes; returns their ids.
 
@@ -978,7 +998,8 @@ async def create_rows(
     each row emits the same events. With ``defer_mirror`` the rows are marked
     for the memory mirror instead of being mirrored one by one, which the
     sweeper then does (the import of a CSV). A caller that still writes after the
-    rows passes ``announce=False`` and calls :func:`announce_batch` as its last step.
+    rows passes ``announce=False`` and calls :func:`announce_batch` as its last step. The
+    rows a two-way relation changes are noted in ``related`` when given.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
     if found.page.trashed_at is not None:
@@ -1034,7 +1055,7 @@ async def create_rows(
         database.next_number += 1
     await session.flush()
     for page, stored in zip(created, stored_rows, strict=True):
-        await _sync_two_way(session, schema, page.id, {}, stored)
+        await _sync_two_way(session, schema, page.id, {}, stored, related)
         await events.emit(
             session,
             "database_row.create",
@@ -1077,12 +1098,14 @@ async def update_row(
     base_version: int | None = None,
     base_schema_version: int | None = None,
     file_upload: tuple[str, Callable[[], Awaitable[uuid.UUID]]] | None = None,
+    related: dict[uuid.UUID, int] | None = None,
 ) -> DatabaseRowRevision:
     """Change values, the title or the icon of a row; returns the previous revision.
 
     With ``base_version``, the write is refused (409) when the row changed since
     that version. Values are keyed by property id (or exact name); ``None``
     empties a value. A file upload runs after locking and validating the destination cell.
+    The rows a two-way relation changes are noted in ``related`` when given.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
     if found.page.trashed_at is not None:
@@ -1148,7 +1171,7 @@ async def update_row(
     row.values = after
     row.version += 1
     await session.flush()
-    await _sync_two_way(session, schema, row.id, before, after)
+    await _sync_two_way(session, schema, row.id, before, after, related)
     if page_changes:
         # The version moved on above, once for the values and the title together.
         await pages.update_page(session, found.page_access, page_changes, advance_row_version=False)
@@ -1375,12 +1398,18 @@ async def copyable_values(
 
 
 async def duplicate_row(
-    session: AsyncSession, principal: Principal, found: RowAccess, database: DatabaseAccess
+    session: AsyncSession,
+    principal: Principal,
+    found: RowAccess,
+    database: DatabaseAccess,
+    *,
+    related: dict[uuid.UUID, int] | None = None,
 ) -> uuid.UUID:
     """Copy a row, as the caller sees it, right after the original: values, title, cover and
     body.
 
-    References the caller cannot read are not copied. Flush the realtime room
+    References the caller cannot read are not copied. The rows a two-way relation changes
+    are noted in ``related`` when given. Flush the realtime room
     of the source first so that its body is current.
     """
     from syna.pages.duplicate import copy_cover
@@ -1404,6 +1433,7 @@ async def duplicate_row(
         level_rank=level,
         after_id=found.id,
         copied=True,
+        related=related,
     )
     # Creating the copy locked the tree: the source as it is now decides.
     now = await get_row(session, principal, found.id, Role.EDITOR)
