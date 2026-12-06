@@ -361,7 +361,8 @@ NAMES_NO_CONTENT = {
     "attachments", "attempts",
     "audience_after", "audience_before", "audience_id", "auth", "bot_id", "bot_user_id",
     "cause", "changed", "changes", "decision", "channels", "clearance_rank", "client_name", "code",
-    "columns", "connection_id", "connector", "conversation_id", "count", "counts", "created_at",
+    "columns", "connection_id", "connector", "content_hash", "conversation_id", "count", "counts",
+    "created_at",
     "default_level_rank",
     "degraded", "detail", "edited", "elements", "email", "embeddings", "enabled", "ended_sessions",
     "error_code", "exclude_from_memory", "expires_at", "failures", "fields", "file_as",
@@ -377,15 +378,17 @@ NAMES_NO_CONTENT = {
     "passkey_id", "presented_sign_count", "previous", "previous_host", "previous_owner_id",
     "private", "project_id", "project_ids", "projects", "proposal_id", "provider",
     "public", "purged", "queued", "raised_descendants", "rank", "reach", "read", "read_only",
-    "reason", "recovery_codes_left", "removed", "resolution", "review_status", "revision",
-    "revocation", "revoked", "revoked_tokens", "role", "rows", "run_id", "scope", "scopes",
+    "reason", "recovery_codes_left", "removed", "resolution", "review_status", "reviewer_id",
+    "revision",
+    "revocation", "revoked", "revoked_tokens", "role", "rollback_of", "rows", "run_id", "scope",
+    "scopes",
     "secrets",
     "session_id", "size_bytes",
     "skipped", "slot", "source_type", "state", "status", "stored_sign_count", "subpages", "synced",
     "target", "target_project_id", "target_type", "target_workspace_id", "thread_deleted", "to",
     "token",
     "token_id", "token_name", "tool", "trigger", "two_step", "type", "unsent_scheduled_messages",
-    "user_id", "verification_days", "verification_reset_on_edit", "via", "visibility",
+    "user_id", "verification_days", "verification_reset_on_edit", "version", "via", "visibility",
     "webhook_id", "widening", "written",
 }  # fmt: skip
 # Keys that name a part of what the event targets or references, and go with it: a message
@@ -395,6 +398,7 @@ NAMES_NO_CONTENT = {
 NAMES_PART_OF_TARGET = {
     "block_id", "derived_elements", "message_id", "rule_id", "rule_ids", "scheduled_message_id",
     "thread_id",
+    "comment_id", "version_id",
     "property_id", "property_ids", "view_id",
 }  # fmt: skip
 

@@ -68,6 +68,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
             "sample_workspace",
             "search",
             "single_sign_on",
+            "skills",
             "two_step_verification",
             "whiteboards",
             "workspace_settings",

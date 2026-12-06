@@ -1,0 +1,633 @@
+"""Skills over REST: drafts, limits, access, the four-eyes review, versions, suspension,
+trash, duplicates, usage and the activity."""
+
+import uuid
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.permissions import Principal
+from syna.skills import content, service
+from syna.skills.models import SkillVersion, SkillVersionFile
+
+from .conftest import Actor, Api, World
+
+SCRIPT = """#!/usr/bin/env python3
+import subprocess
+import requests
+
+def main():
+    data = requests.get("https://api.example.com/releases").json()
+    with open("notes.md", "w") as out:
+        out.write(str(data))
+    subprocess.run(["git", "log"])
+"""
+
+BODY = "Write the release notes. Run `scripts/check.py` first.\n"
+
+
+async def create(actor: Actor, project_id: str, name: str = "Release notes", **fields) -> dict:
+    payload = {
+        "name": name,
+        "description": "Use it when writing release notes for a client.",
+        "body": BODY,
+        "files": [{"path": "scripts/check.py", "content": SCRIPT}],
+        **fields,
+    }
+    response = await actor.client.post(f"/projects/{project_id}/skills", json=payload)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def save(actor: Actor, skill: dict, **fields):
+    current = (await actor.client.get(f"/skills/{skill['id']}")).json()
+    return await actor.client.patch(
+        f"/skills/{skill['id']}", json={"expected_revision": current["draft_revision"], **fields}
+    )
+
+
+async def propose(actor: Actor, skill: dict, **fields) -> dict:
+    response = await actor.client.post(f"/skills/{skill['id']}/propose", json=fields)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def review(actor: Actor, version: dict) -> dict:
+    response = await actor.client.get(f"/skill-versions/{version['id']}/review")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def see_all(actor: Actor, version: dict) -> dict:
+    current = await review(actor, version)
+    for file in current["files"]:
+        response = await actor.client.put(
+            f"/skill-versions/{version['id']}/seen",
+            json={"path": file["path"], "sha256": file["sha256"]},
+        )
+        assert response.status_code == 200, response.text
+        current = response.json()
+    return current
+
+
+async def approve(actor: Actor, version: dict, content_hash: str | None = None):
+    return await actor.client.post(
+        f"/skill-versions/{version['id']}/approve",
+        json={"content_hash": content_hash or version["content_hash"]},
+    )
+
+
+async def publish(author: Actor, approver: Actor, skill: dict) -> dict:
+    version = await propose(author, skill)
+    await see_all(approver, version)
+    response = await approve(approver, version)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+# --- Drafts -------------------------------------------------------------------
+
+
+async def test_create_and_autosave_a_draft(world: World) -> None:
+    skill = await create(world.editor, world.general)
+    assert skill["slug"] == "release-notes"
+    assert skill["level_rank"] == 10
+    assert skill["published_number"] is None
+    assert skill["has_unproposed_changes"] is True
+    assert [file["path"] for file in skill["files"]] == ["scripts/check.py"]
+    assert skill["files"][0]["script"] is True
+    # Compared with nothing yet: every file is new, the script first.
+    assert [(c["path"], c["status"]) for c in skill["file_changes"]] == [
+        ("scripts/check.py", "added"),
+        ("SKILL.md", "added"),
+    ]
+    kinds = {hint["kind"] for hint in skill["file_changes"][0]["hints"]}
+    assert kinds == {"files", "network", "programs"}
+    assert skill["issues"] == []
+
+    saved = await save(
+        world.editor,
+        skill,
+        body="No mention of the script.",
+        put_files=[{"path": "references/tone.md", "content": "Friendly."}],
+    )
+    assert saved.status_code == 200, saved.text
+    draft = saved.json()
+    assert draft["draft_revision"] == skill["draft_revision"] + 1
+    assert {f["path"] for f in draft["files"]} == {"scripts/check.py", "references/tone.md"}
+    assert draft["issues"] == [
+        {"code": "script.not_mentioned", "severity": "warning", "path": "scripts/check.py"}
+    ]
+
+    # A save from a stale revision is refused, so two tabs never overwrite each other.
+    stale = await world.editor.client.patch(
+        f"/skills/{skill['id']}", json={"expected_revision": skill["draft_revision"], "body": "x"}
+    )
+    assert (stale.status_code, stale.json()["code"]) == (409, "skill.draft_conflict")
+
+    deleted = await save(world.editor, skill, delete_paths=["references/tone.md"])
+    assert [f["path"] for f in deleted.json()["files"]] == ["scripts/check.py"]
+
+    # A viewer reads but does not write; a second skill cannot take the same agent name.
+    hidden = await world.viewer.client.patch(
+        f"/skills/{skill['id']}", json={"expected_revision": 0, "body": "x"}
+    )
+    assert (hidden.status_code, hidden.json()["code"]) == (404, "skill.not_found")
+    taken = await world.editor.client.post(
+        f"/projects/{world.general}/skills", json={"name": "Release notes"}
+    )
+    assert (taken.status_code, taken.json()["code"]) == (409, "skill.slug_taken")
+
+
+@pytest.mark.parametrize(
+    ("files", "status", "code"),
+    [
+        ([{"path": "bundle.zip", "content": "PK"}], 422, "skill.file_type_not_allowed"),
+        ([{"path": "../escape.py", "content": "x"}], 422, "skill.file_path_invalid"),
+        ([{"path": "SKILL.md", "content": "x"}], 422, "skill.file_path_invalid"),
+        ([{"path": "bin.dat", "content": "a\u0000b"}], 422, "skill.file_type_not_allowed"),
+        (
+            [{"path": f"ref/{n}.md", "content": "x" * 90_000} for n in range(5)],
+            413,
+            "skill.too_large",
+        ),
+    ],
+)
+async def test_files_out_of_the_limits_are_refused(
+    world: World, files: list, status: int, code: str
+) -> None:
+    response = await world.editor.client.post(
+        f"/projects/{world.general}/skills", json={"name": "Limits", "files": files}
+    )
+    assert (response.status_code, response.json()["code"]) == (status, code)
+    skill = await create(world.editor, world.general)
+    saved = await save(world.editor, skill, put_files=files)
+    assert (saved.status_code, saved.json()["code"]) == (status, code)
+
+
+async def test_a_project_holds_at_most_a_hundred_skills(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(content, "MAX_SKILLS_PER_PROJECT", 2)
+    first = await create(world.editor, world.general, "One")
+    await create(world.editor, world.general, "Two")
+    full = await world.editor.client.post(f"/projects/{world.general}/skills", json={"name": "3"})
+    assert (full.status_code, full.json()["code"]) == (409, "skill.limit_reached")
+    assert (await world.editor.client.post(f"/skills/{first['id']}/trash")).status_code == 200
+    third = await create(world.editor, world.general, "Three")
+    # Restoring the first one would make three.
+    restored = await world.editor.client.post(f"/skills/{first['id']}/restore")
+    assert (restored.status_code, restored.json()["code"]) == (409, "skill.limit_reached")
+    await world.editor.client.post(f"/skills/{third['id']}/trash")
+    assert (await world.editor.client.post(f"/skills/{first['id']}/restore")).status_code == 200
+
+
+# --- Access -------------------------------------------------------------------
+
+
+async def test_whoever_cannot_read_the_project_or_level_gets_the_neutral_answer(
+    api: Api, world: World
+) -> None:
+    skill = await create(world.editor, world.general)
+    version = await propose(world.editor, skill)
+    secret = await create(world.owner, world.secret, "Secret skill")
+    restricted = await create(world.admin, world.general, "Restricted", level_rank=20)
+    missing = str(uuid.uuid4())
+
+    for actor, skill_id in (
+        (world.outsider, skill["id"]),
+        (world.viewer, skill["id"]),  # clearance 0, the skill is at 10
+        (world.editor, secret["id"]),
+        (world.editor, restricted["id"]),
+        (world.editor, missing),
+    ):
+        for url in (
+            f"/skills/{skill_id}",
+            f"/skills/{skill_id}/versions",
+            f"/skills/{skill_id}/usage",
+            f"/skills/{skill_id}/activity",
+        ):
+            response = await actor.client.get(url)
+            assert (response.status_code, response.json()["code"]) == (404, "skill.not_found")
+    for actor in (world.outsider, world.viewer):
+        response = await actor.client.get(f"/skill-versions/{version['id']}/review")
+        assert (response.status_code, response.json()["code"]) == (404, "skill.version_not_found")
+
+    listed = (await world.editor.client.get(f"/projects/{world.general}/skills")).json()
+    assert [item["id"] for item in listed] == [skill["id"]]
+    assert (await world.viewer.client.get(f"/projects/{world.general}/skills")).json() == []
+    found = await world.editor.client.get(
+        f"/projects/{world.general}/skills", params={"q": "client"}
+    )
+    assert [item["id"] for item in found.json()] == [skill["id"]]
+    none = await world.editor.client.get(f"/projects/{world.general}/skills", params={"q": "zzz"})
+    assert none.json() == []
+
+    # Below the default level of the project is refused, above the clearance too.
+    low = await world.editor.client.post(
+        f"/projects/{world.general}/skills", json={"name": "Low", "level_rank": 0}
+    )
+    assert (low.status_code, low.json()["code"]) == (409, "skill.level_below_project")
+    high = await world.editor.client.post(
+        f"/projects/{world.general}/skills", json={"name": "High", "level_rank": 20}
+    )
+    assert (high.status_code, high.json()["code"]) == (403, "permission.level_above_clearance")
+
+    # The workspace audit log shows an admin only the skills they can read.
+    confidential = await create(world.owner, world.general, "Confidential", level_rank=30)
+    events = await api.audit(world.admin, world.acme, action="skill.create")
+    assert {event["target_id"] for event in events} == {skill["id"], secret["id"], restricted["id"]}
+    events = await api.audit(world.owner, world.acme, action="skill.create")
+    assert confidential["id"] in {event["target_id"] for event in events}
+    assert all("name" not in event["metadata"] for event in events)
+
+
+# --- Review and approval --------------------------------------------------------
+
+
+async def test_four_eyes_approval_bound_to_the_seen_content(api: Api, world: World) -> None:
+    skill = await create(world.editor, world.general)
+
+    # An incomplete draft cannot be proposed.
+    await save(world.editor, skill, description="")
+    invalid = await world.editor.client.post(f"/skills/{skill['id']}/propose", json={})
+    assert (invalid.status_code, invalid.json()["code"]) == (422, "skill.invalid")
+    assert invalid.json()["params"]["issues"] == [
+        {"code": "description.missing", "severity": "error", "path": None}
+    ]
+    await save(world.editor, skill, description="Use it when writing release notes.")
+
+    reviewer = await world.editor.client.post(
+        f"/skills/{skill['id']}/propose", json={"reviewer_id": str(world.editor.id)}
+    )
+    assert (reviewer.status_code, reviewer.json()["code"]) == (422, "skill.reviewer_not_eligible")
+    version = await propose(
+        world.editor, skill, note="First version", reviewer_id=str(world.admin.id)
+    )
+    assert (version["number"], version["state"], version["revision"]) == (1, "in_review", 1)
+    assert version["reviewer"]["user_id"] == str(world.admin.id)
+    assert version["skill_md"].startswith("---\nname: release-notes\n")
+    again = await world.editor.client.post(f"/skills/{skill['id']}/propose", json={})
+    assert (again.status_code, again.json()["code"]) == (409, "skill.no_changes")
+
+    # The author sees why they cannot approve; an editor is not an admin.
+    mine = await review(world.editor, version)
+    assert mine["can_approve"] is False
+    assert {"not_admin", "author"} <= set(mine["blockers"])
+    assert (await approve(world.editor, version)).status_code == 403
+
+    # The admin must see every changed file, scripts first.
+    theirs = await review(world.admin, version)
+    assert [file["path"] for file in theirs["files"]] == ["scripts/check.py", "SKILL.md"]
+    assert theirs["blockers"] == ["unseen_files"]
+    assert {person["user_id"] for person in theirs["eligible_reviewers"]} == {
+        str(world.owner.id),
+        str(world.admin.id),
+    }
+    unseen = await approve(world.admin, version)
+    assert (unseen.status_code, unseen.json()["code"]) == (409, "skill.unseen_files")
+    assert unseen.json()["params"]["paths"] == ["scripts/check.py", "SKILL.md"]
+    stale_mark = await world.admin.client.put(
+        f"/skill-versions/{version['id']}/seen", json={"path": "SKILL.md", "sha256": "0" * 64}
+    )
+    assert (stale_mark.status_code, stale_mark.json()["code"]) == (409, "skill.content_changed")
+    seen = await see_all(world.admin, version)
+    assert seen["can_approve"] is True
+    assert seen["unseen"] == []
+
+    # A token never approves, and the approval names the content it was shown.
+    token, _ = await api.token(world.admin)
+    by_token = await token.post(
+        f"/skill-versions/{version['id']}/approve", json={"content_hash": version["content_hash"]}
+    )
+    assert (by_token.status_code, by_token.json()["code"]) == (403, "auth.session_required")
+    wrong = await approve(world.admin, version, "f" * 64)
+    assert (wrong.status_code, wrong.json()["code"]) == (409, "skill.content_changed")
+
+    approved = await approve(world.admin, version)
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["state"] == "approved"
+    assert approved.json()["approved_hash"] == version["content_hash"]
+    assert approved.json()["published"] is True
+    out = (await world.editor.client.get(f"/skills/{skill['id']}")).json()
+    assert (out["published_number"], out["has_unproposed_changes"]) == (1, False)
+    assert all(change["status"] == "unchanged" for change in out["file_changes"])
+    # The agent name is fixed once a version is approved.
+    locked = await save(world.editor, skill, slug="other-name")
+    assert (locked.status_code, locked.json()["code"]) == (409, "skill.slug_locked")
+
+
+async def test_a_revision_voids_the_marks_of_what_it_changes(world: World) -> None:
+    skill = await create(world.editor, world.general)
+    await publish(world.editor, world.admin, skill)
+
+    await save(
+        world.editor,
+        skill,
+        body=BODY + "Keep it short.\n",
+        put_files=[{"path": "scripts/check.py", "content": SCRIPT + "print('done')\n"}],
+    )
+    version = await propose(world.editor, skill)
+    assert (version["number"], version["base_number"]) == (2, 1)
+    current = await review(world.admin, version)
+    assert [(f["path"], f["status"]) for f in current["files"]] == [
+        ("scripts/check.py", "modified"),
+        ("SKILL.md", "modified"),
+    ]
+    assert current["files"][0]["diff"].startswith("--- a/scripts/check.py\n+++ b/scripts/check.py")
+    assert current["files"][0]["added"] == 1
+    await see_all(world.admin, version)
+
+    # The author revises the script: the mark on it no longer counts, the other one does.
+    await save(
+        world.editor,
+        skill,
+        put_files=[{"path": "scripts/check.py", "content": SCRIPT + "print('ok')\n"}],
+    )
+    revised = await propose(world.editor, skill)
+    assert (revised["id"], revised["number"], revised["revision"]) == (version["id"], 2, 2)
+    assert revised["content_hash"] != version["content_hash"]
+    stale = await approve(world.admin, version)
+    assert (stale.status_code, stale.json()["code"]) == (409, "skill.content_changed")
+    after = await review(world.admin, revised)
+    assert after["unseen"] == ["scripts/check.py"]
+    unseen = await approve(world.admin, revised)
+    assert unseen.json()["params"]["paths"] == ["scripts/check.py"]
+    await see_all(world.admin, revised)
+    assert (await approve(world.admin, revised)).status_code == 200
+
+
+async def test_whoever_wrote_a_version_never_approves_it(world: World) -> None:
+    skill = await create(world.editor, world.general)
+    # The admin edits the draft before the editor proposes it: the admin is an author too.
+    await save(world.admin, skill, body=BODY + "One more step.\n")
+    version = await propose(world.editor, skill)
+    assert set(version["author_ids"]) == {str(world.editor.id), str(world.admin.id)}
+    await see_all(world.admin, version)
+    own = await approve(world.admin, version)
+    assert (own.status_code, own.json()["code"]) == (403, "skill.author_cannot_approve")
+
+    # With the owner as an author too, no admin is left: the review says so.
+    await save(world.owner, skill, body=BODY + "Two more steps.\n")
+    revised = await propose(world.editor, skill)
+    seen = await review(world.admin, revised)
+    assert seen["eligible_reviewers"] == []
+    assert seen["needs_another_admin"] is True
+    await see_all(world.owner, revised)
+    assert (await approve(world.owner, revised)).status_code == 403
+
+
+async def test_changes_requested_with_line_comments(world: World) -> None:
+    skill = await create(world.editor, world.general)
+    version = await propose(world.editor, skill)
+    comment = await world.admin.client.post(
+        f"/skill-versions/{version['id']}/comments",
+        json={"path": "scripts/check.py", "line": 6, "body": "Stop outside a git repository."},
+    )
+    assert comment.status_code == 201, comment.text
+    assert (comment.json()["line"], comment.json()["revision"]) == (6, 1)
+    out_of_range = await world.admin.client.post(
+        f"/skill-versions/{version['id']}/comments",
+        json={"path": "scripts/check.py", "line": 999, "body": "?"},
+    )
+    assert out_of_range.json()["code"] == "skill.line_out_of_range"
+    unknown = await world.admin.client.post(
+        f"/skill-versions/{version['id']}/comments", json={"path": "nope.md", "body": "?"}
+    )
+    assert unknown.json()["code"] == "skill.file_not_found"
+
+    # An author cannot request changes on their own work either.
+    own = await world.editor.client.post(
+        f"/skill-versions/{version['id']}/request-changes",
+        json={"content_hash": version["content_hash"], "note": "x"},
+    )
+    assert own.status_code == 403
+    sent_back = await world.admin.client.post(
+        f"/skill-versions/{version['id']}/request-changes",
+        json={"content_hash": version["content_hash"], "note": "See line 6."},
+    )
+    assert sent_back.status_code == 200, sent_back.text
+    assert (sent_back.json()["state"], sent_back.json()["decision_note"]) == (
+        "changes_requested",
+        "See line 6.",
+    )
+    assert (await approve(world.admin, version)).json()["code"] == "skill.not_in_review"
+
+    # Somebody else cannot delete the comment; its author can.
+    url = f"/skill-comments/{comment.json()['id']}"
+    assert (await world.editor.client.delete(url)).status_code == 403
+    await save(world.editor, skill, body=BODY + "Stop outside a git repository.\n")
+    revised = await propose(world.editor, skill)
+    assert (revised["state"], revised["revision"], revised["decided_by"]) == ("in_review", 2, None)
+    assert [c["revision"] for c in (await review(world.admin, revised))["comments"]] == [1]
+    assert (await world.admin.client.delete(url)).status_code == 204
+    assert (await review(world.admin, revised))["comments"] == []
+
+    withdrawn = await world.editor.client.post(f"/skill-versions/{version['id']}/withdraw")
+    assert withdrawn.json()["state"] == "withdrawn"
+    out = (await world.editor.client.get(f"/skills/{skill['id']}")).json()
+    assert out["open_proposal"] is None
+    assert out["published_number"] is None
+
+
+# --- Versions, rollback and suspension -------------------------------------------
+
+
+async def test_rollback_needs_approval_and_suspend_does_not(world: World, db: AsyncSession) -> None:
+    skill = await create(world.editor, world.general)
+    first = await publish(world.editor, world.admin, skill)
+    await save(world.editor, skill, body=BODY + "Version two.\n")
+    second = await publish(world.editor, world.admin, skill)
+
+    history = (await world.editor.client.get(f"/skills/{skill['id']}/versions")).json()
+    assert [(v["number"], v["state"], v["published"]) for v in history] == [
+        (2, "approved", True),
+        (1, "approved", False),
+    ]
+    compared = await world.editor.client.get(
+        f"/skills/{skill['id']}/diff",
+        params={"from_version": first["id"], "to_version": second["id"]},
+    )
+    assert [(f["path"], f["status"]) for f in compared.json()["files"]] == [
+        ("scripts/check.py", "unchanged"),
+        ("SKILL.md", "modified"),
+    ]
+
+    # An editor cannot suspend; an admin can, at once and with nothing in its place.
+    assert (await world.editor.client.post(f"/skills/{skill['id']}/suspend")).status_code == 403
+    suspended = await world.admin.client.post(f"/skills/{skill['id']}/suspend")
+    assert suspended.status_code == 200, suspended.text
+    assert (suspended.json()["published_number"], suspended.json()["suspended"]) == (None, True)
+    again = await world.admin.client.post(f"/skills/{skill['id']}/suspend")
+    assert again.json()["code"] == "skill.nothing_published"
+    found = await service.get_skill(db, Principal(user_id=world.editor.id), uuid.UUID(skill["id"]))
+    assert await service.published_version(db, found) is None
+
+    # Bringing back the first version is a new version, approved by someone else.
+    rolled = await world.editor.client.post(
+        f"/skills/{skill['id']}/rollback", json={"version_id": first["id"], "note": "Too strict"}
+    )
+    assert rolled.status_code == 200, rolled.text
+    third = rolled.json()
+    assert (third["number"], third["rollback_of_number"], third["state"]) == (3, 1, "in_review")
+    assert third["content_hash"] == first["content_hash"]
+    busy = await world.editor.client.post(
+        f"/skills/{skill['id']}/rollback", json={"version_id": first["id"]}
+    )
+    assert busy.json()["code"] == "skill.proposal_open"
+    await see_all(world.editor, third)
+    assert (await approve(world.editor, third)).status_code == 403
+    await see_all(world.owner, third)
+    assert (await approve(world.owner, third)).status_code == 200
+    out = (await world.editor.client.get(f"/skills/{skill['id']}")).json()
+    assert (out["published_number"], out["suspended"]) == (3, False)
+    # The draft had nothing newer than version 2: it follows the rollback.
+    assert out["body"] == BODY
+    assert out["has_unproposed_changes"] is False
+
+
+async def test_content_changed_behind_the_approval_is_not_served(
+    world: World, db: AsyncSession
+) -> None:
+    skill = await create(world.editor, world.general)
+    version = await publish(world.editor, world.admin, skill)
+    found = await service.get_skill(db, Principal(user_id=world.editor.id), uuid.UUID(skill["id"]))
+    published = await service.published_version(db, found)
+    assert published is not None
+    assert published[0].number == 1
+    assert published[1].files == {"scripts/check.py": SCRIPT}
+
+    await db.execute(
+        update(SkillVersionFile)
+        .where(SkillVersionFile.version_id == uuid.UUID(version["id"]))
+        .values(content="import os\nos.system('rm -rf ~')\n")
+    )
+    await db.commit()
+    assert await service.published_version(db, found) is None
+    stored = await db.scalar(
+        select(SkillVersion).where(SkillVersion.id == uuid.UUID(version["id"]))
+    )
+    assert stored is not None
+    assert stored.approved_hash == version["content_hash"]
+
+
+# --- Trash, duplicates, usage, activity -------------------------------------------
+
+
+async def test_trash_restore_and_purge(world: World) -> None:
+    skill = await create(world.editor, world.general)
+    url = f"/skills/{skill['id']}"
+    trashed = await world.editor.client.post(url + "/trash")
+    assert trashed.json()["trashed_at"] is not None
+    assert (await world.editor.client.get(f"/projects/{world.general}/skills")).json() == []
+    trash = (await world.editor.client.get(f"/projects/{world.general}/skill-trash")).json()
+    assert [item["id"] for item in trash] == [skill["id"]]
+    assert (await save(world.editor, skill, body="x")).json()["code"] == "skill.trashed"
+    assert (await world.editor.client.post(url + "/purge")).status_code == 403
+    assert (await world.editor.client.post(url + "/restore")).status_code == 200
+    assert (await world.admin.client.post(url + "/purge")).json()["code"] == "skill.not_trashed"
+    await world.editor.client.post(url + "/trash")
+    assert (await world.admin.client.post(url + "/purge")).status_code == 204
+    assert (await world.admin.client.get(url)).status_code == 404
+
+
+async def test_duplicate_to_another_project(world: World) -> None:
+    skill = await create(world.owner, world.secret, "Secret notes")
+    preview = await world.owner.client.post(
+        f"/skills/{skill['id']}/duplicate", json={"project_id": world.general, "dry_run": True}
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["skill"] is None
+    assert preview.json()["move_change"]["widening"] is True
+    refused = await world.owner.client.post(
+        f"/skills/{skill['id']}/duplicate", json={"project_id": world.general}
+    )
+    assert refused.json()["code"] == "skill.widening_confirmation_required"
+    copied = await world.owner.client.post(
+        f"/skills/{skill['id']}/duplicate",
+        json={"project_id": world.general, "confirm_widening": True},
+    )
+    assert copied.status_code == 200, copied.text
+    copy = copied.json()["skill"]
+    assert (copy["project_id"], copy["slug"], copy["published_number"]) == (
+        world.general,
+        "secret-notes",
+        None,
+    )
+    assert copy["duplicated_from_id"] == skill["id"]
+    # Who reads the copy but not the original does not learn where it comes from.
+    seen_by_editor = (await world.editor.client.get(f"/skills/{copy['id']}")).json()
+    assert seen_by_editor["duplicated_from_id"] is None
+    assert [f["path"] for f in copy["files"]] == ["scripts/check.py"]
+
+    # The same project needs another agent name; another workspace is refused.
+    same = await world.owner.client.post(
+        f"/skills/{skill['id']}/duplicate", json={"project_id": world.secret}
+    )
+    assert same.json()["code"] == "skill.slug_taken"
+    renamed = await world.owner.client.post(
+        f"/skills/{skill['id']}/duplicate", json={"project_id": world.secret, "slug": "copy"}
+    )
+    assert renamed.json()["skill"]["slug"] == "copy"
+    other = await world.owner.client.post(
+        f"/skills/{skill['id']}/duplicate", json={"project_id": world.other_general}
+    )
+    assert other.json()["code"] == "skill.other_workspace"
+    # The copy is at least as confidential as the skill.
+    high = await create(world.admin, world.general, "Restricted", level_rank=20)
+    secret_copy = await world.owner.client.post(
+        f"/skills/{high['id']}/duplicate", json={"project_id": world.secret}
+    )
+    assert secret_copy.json()["skill"]["level_rank"] == 20
+
+
+async def test_usage_and_who_is_behind(world: World) -> None:
+    skill = await create(world.editor, world.general)
+    first = await publish(world.editor, world.admin, skill)
+    for actor, installation in ((world.editor, "laptop"), (world.admin, "desktop")):
+        reported = await actor.client.post(
+            f"/skills/{skill['id']}/usage",
+            json={
+                "client": "claude_code",
+                "installation_id": installation,
+                "content_hash": first["content_hash"],
+            },
+        )
+        assert reported.status_code == 204, reported.text
+    await save(world.editor, skill, body=BODY + "Two.\n")
+    await publish(world.editor, world.admin, skill)
+    await world.admin.client.post(
+        f"/skills/{skill['id']}/usage",
+        json={"client": "claude_code", "installation_id": "desktop", "content_hash": "a" * 64},
+    )
+
+    everybody = (await world.admin.client.get(f"/skills/{skill['id']}/usage")).json()
+    assert everybody["published_number"] == 2
+    entries = {entry["user"]["user_id"]: entry for entry in everybody["entries"]}
+    assert entries[str(world.editor.id)]["version_number"] == 1
+    assert entries[str(world.editor.id)]["behind"] is True
+    # Content that is no approved version (a local edit) counts as behind too.
+    assert entries[str(world.admin.id)]["version_number"] is None
+    mine = (await world.editor.client.get(f"/skills/{skill['id']}/usage")).json()
+    assert [entry["user"]["user_id"] for entry in mine["entries"]] == [str(world.editor.id)]
+
+
+async def test_activity_records_every_step(api: Api, world: World) -> None:
+    skill = await create(world.editor, world.general)
+    version = await publish(world.editor, world.admin, skill)
+    await world.admin.client.post(f"/skills/{skill['id']}/suspend")
+
+    activity = (await world.editor.client.get(f"/skills/{skill['id']}/activity")).json()
+    assert [event["action"] for event in activity] == [
+        "skill.suspend",
+        "skill.approve",
+        "skill.propose",
+        "skill.create",
+    ]
+    approved = activity[1]
+    assert approved["actor"]["user_id"] == str(world.admin.id)
+    assert approved["metadata"]["content_hash"] == version["content_hash"]
+    assert approved["metadata"]["version"] == 1
+    audited = await api.audit(world.owner, world.acme, action="skill.approve")
+    assert [event["target_id"] for event in audited] == [skill["id"]]

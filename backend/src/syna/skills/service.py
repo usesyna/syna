@@ -1,0 +1,1707 @@
+"""Skills: drafts, versions, review and approval, suspension, trash, duplicates and usage.
+
+Functions add and flush; the caller commits. Who reads or changes a skill is
+decided by ``syna.permissions``: every query that returns skills joins the access
+scope of the caller through :func:`visible_skills`, so a skill out of reach is
+answered exactly like one that does not exist.
+
+Four eyes: a version is approved only by an admin of the project who did not
+write it (``SkillVersion.author_ids``: whoever changed the draft since the last
+proposal, and the proposer), at a browser, after marking every changed file as
+seen, and for the exact content hash shown. Removing is immediate (suspend,
+trash); adding back always goes through an approval (a rollback is a new
+version).
+"""
+
+import uuid
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from sqlalchemy import ColumnElement, Select, Text, cast, delete, func, or_, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, permissions
+from syna.audit import router as audit
+from syna.audit.models import AuditEvent
+from syna.auth.models import User
+from syna.errors import ApiError, raise_on_unique
+from syna.pages.service import TRASH_RETENTION
+from syna.permissions import Principal, ProjectAccess
+from syna.skills import content
+from syna.skills.content import ContentError, Snapshot
+from syna.skills.models import (
+    Skill,
+    SkillClient,
+    SkillDraftFile,
+    SkillReviewComment,
+    SkillReviewMark,
+    SkillUsage,
+    SkillVersion,
+    SkillVersionFile,
+    SkillVersionState,
+)
+from syna.skills.schemas import (
+    SkillActivity,
+    SkillCommentOut,
+    SkillCreate,
+    SkillDiff,
+    SkillDraftUpdate,
+    SkillFileChange,
+    SkillFileOut,
+    SkillHint,
+    SkillIssue,
+    SkillOut,
+    SkillPerson,
+    SkillReview,
+    SkillReviewFile,
+    SkillSummary,
+    SkillTrashed,
+    SkillUsageEntry,
+    SkillUsageOut,
+    SkillVersionOut,
+    SkillVersionSummary,
+)
+from syna.workspaces.models import Project, Role
+from syna.workspaces.schemas import ContentMoveChange
+from syna.workspaces.service import ensure_level_exists, ensure_widening_confirmed, move_change
+
+OPEN_STATES = (SkillVersionState.IN_REVIEW, SkillVersionState.CHANGES_REQUESTED)
+
+
+@dataclass(frozen=True, slots=True)
+class SkillAccess:
+    """A skill the caller can read, with the caller's role and clearance in its project."""
+
+    skill: Skill
+    access: ProjectAccess
+    principal: Principal
+
+
+def _not_found() -> ApiError:
+    return ApiError(404, "skill.not_found", "Skill not found")
+
+
+def _version_not_found() -> ApiError:
+    return ApiError(404, "skill.version_not_found", "Version not found")
+
+
+def _conflict(code: str, detail: str, **params: object) -> ApiError:
+    return ApiError(409, code, detail, params=params)
+
+
+def _slug_taken() -> ApiError:
+    return _conflict("skill.slug_taken", "Another skill of the project has this agent name")
+
+
+@contextmanager
+def _content_rules() -> Iterator[None]:
+    try:
+        yield
+    except ContentError as error:
+        raise ApiError(error.status, error.code, error.detail, params=error.params) from error
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+# --- Reading ----------------------------------------------------------------
+
+
+def visible_skills(principal: Principal, *, project_id: uuid.UUID | None = None) -> Select:
+    """``SELECT Skill, role, clearance_rank`` for the skills the caller can read.
+
+    Trashed skills are included: filter on ``Skill.trashed_at``.
+    """
+    scope = permissions.access_scope_cte(principal, project_id=project_id)
+    return select(Skill, scope.c.role, scope.c.clearance_rank).join(
+        scope, permissions.content_visible(principal, scope, Skill.project_id, Skill.level_rank)
+    )
+
+
+def _found(principal: Principal, row) -> SkillAccess:
+    skill: Skill = row.Skill
+    access = ProjectAccess(
+        principal.user_id, skill.workspace_id, skill.project_id, row.role, row.clearance_rank
+    )
+    return SkillAccess(skill, access, principal)
+
+
+async def find_skill(
+    session: AsyncSession, principal: Principal, skill_id: uuid.UUID, *, lock: bool = False
+) -> SkillAccess | None:
+    stmt = (
+        visible_skills(principal)
+        .where(Skill.id == skill_id)
+        .execution_options(populate_existing=True)
+    )
+    if lock:
+        stmt = stmt.with_for_update(of=Skill)
+    row = (await session.execute(stmt)).one_or_none()
+    return None if row is None else _found(principal, row)
+
+
+def _check_trash(skill: Skill, in_trash: bool | None) -> None:
+    if in_trash is False and skill.trashed_at is not None:
+        raise _conflict("skill.trashed", "This skill is in the trash")
+    if in_trash is True and skill.trashed_at is None:
+        raise _conflict("skill.not_trashed", "This skill is not in the trash")
+
+
+async def get_skill(
+    session: AsyncSession,
+    principal: Principal,
+    skill_id: uuid.UUID,
+    minimum: Role = Role.VIEWER,
+    *,
+    in_trash: bool | None = None,
+    lock: bool = False,
+) -> SkillAccess:
+    """The skill, or 404 ``skill.not_found`` when the caller cannot read it."""
+    found = await find_skill(session, principal, skill_id, lock=lock)
+    if found is None:
+        raise _not_found()
+    permissions.ensure_role(found.access, minimum)
+    _check_trash(found.skill, in_trash)
+    return found
+
+
+async def get_version(
+    session: AsyncSession,
+    principal: Principal,
+    version_id: uuid.UUID,
+    minimum: Role = Role.VIEWER,
+    *,
+    lock: bool = False,
+) -> tuple[SkillAccess, SkillVersion]:
+    """A version and its skill; 404 ``skill.version_not_found`` when the caller cannot read it.
+
+    Changing a version needs its skill out of the trash.
+    """
+    skill_id = await session.scalar(
+        select(SkillVersion.skill_id).where(SkillVersion.id == version_id)
+    )
+    found = None if skill_id is None else await find_skill(session, principal, skill_id, lock=lock)
+    if found is None:
+        raise _version_not_found()
+    permissions.ensure_role(found.access, minimum)
+    if minimum is not Role.VIEWER:
+        _check_trash(found.skill, False)
+    stmt = select(SkillVersion).where(SkillVersion.id == version_id)
+    if lock:
+        stmt = stmt.with_for_update()
+    version = await session.scalar(stmt.execution_options(populate_existing=True))
+    if version is None:
+        raise _version_not_found()
+    return found, version
+
+
+async def _draft_files(session: AsyncSession, skill_id: uuid.UUID) -> list[SkillDraftFile]:
+    return list(
+        await session.scalars(
+            select(SkillDraftFile)
+            .where(SkillDraftFile.skill_id == skill_id)
+            .order_by(SkillDraftFile.path)
+        )
+    )
+
+
+async def _version_files(session: AsyncSession, version_id: uuid.UUID) -> dict[str, str]:
+    rows = await session.execute(
+        select(SkillVersionFile.path, SkillVersionFile.content).where(
+            SkillVersionFile.version_id == version_id
+        )
+    )
+    return dict(sorted((path, text) for path, text in rows))
+
+
+async def draft_snapshot(session: AsyncSession, skill: Skill) -> Snapshot:
+    files = await _draft_files(session, skill.id)
+    return Snapshot(
+        skill.slug,
+        skill.name,
+        skill.description,
+        skill.body,
+        {row.path: row.content for row in files},
+    )
+
+
+async def version_snapshot(session: AsyncSession, version: SkillVersion) -> Snapshot:
+    return Snapshot(
+        version.slug,
+        version.name,
+        version.description,
+        version.body,
+        await _version_files(session, version.id),
+    )
+
+
+async def _versions(session: AsyncSession, skill_id: uuid.UUID) -> list[SkillVersion]:
+    """Every version of a skill, newest first."""
+    return list(
+        await session.scalars(
+            select(SkillVersion)
+            .where(SkillVersion.skill_id == skill_id)
+            .order_by(SkillVersion.number.desc())
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
+def _latest_approved(versions: list[SkillVersion]) -> SkillVersion | None:
+    return next((v for v in versions if v.state is SkillVersionState.APPROVED), None)
+
+
+def _open(versions: list[SkillVersion]) -> SkillVersion | None:
+    return next((v for v in versions if v.state in OPEN_STATES), None)
+
+
+def _is_published(version: SkillVersion | None) -> bool:
+    return (
+        version is not None
+        and version.state is SkillVersionState.APPROVED
+        and version.suspended_at is None
+        and version.approved_hash == version.content_hash
+    )
+
+
+async def published_version(
+    session: AsyncSession, found: SkillAccess
+) -> tuple[SkillVersion, Snapshot] | None:
+    """What clients receive: the last approved version, unless it is suspended, the skill is
+    in the trash, or its stored content no longer has the hash that was approved."""
+    if found.skill.trashed_at is not None:
+        return None
+    latest = _latest_approved(await _versions(session, found.skill.id))
+    if not _is_published(latest):
+        return None
+    assert latest is not None
+    snapshot = await version_snapshot(session, latest)
+    if content.content_hash(snapshot) != latest.approved_hash:
+        return None
+    return latest, snapshot
+
+
+async def _people(
+    session: AsyncSession, user_ids: Collection[uuid.UUID | None]
+) -> dict[uuid.UUID, str | None]:
+    ids = {user_id for user_id in user_ids if user_id is not None}
+    if not ids:
+        return {}
+    rows = await session.execute(select(User.id, User.name).where(User.id.in_(ids)))
+    return dict(rows.all())
+
+
+def _person(people: dict[uuid.UUID, str | None], user_id: uuid.UUID | None) -> SkillPerson | None:
+    if user_id is None:
+        return None
+    return SkillPerson(user_id=user_id, name=people.get(user_id))
+
+
+def _version_people(version: SkillVersion) -> list[uuid.UUID | None]:
+    return [
+        version.proposed_by_id,
+        version.reviewer_id,
+        version.decided_by_id,
+        version.suspended_by_id,
+    ]
+
+
+def _summary(
+    version: SkillVersion,
+    numbers: dict[uuid.UUID, int],
+    people: dict[uuid.UUID, str | None],
+    published_id: uuid.UUID | None,
+) -> SkillVersionSummary:
+    return SkillVersionSummary(
+        id=version.id,
+        number=version.number,
+        revision=version.revision,
+        state=version.state,
+        content_hash=version.content_hash,
+        note=version.note,
+        rollback_of_number=numbers.get(version.rollback_of_id) if version.rollback_of_id else None,
+        base_number=numbers.get(version.base_version_id) if version.base_version_id else None,
+        proposed_by=_person(people, version.proposed_by_id),
+        proposed_at=version.proposed_at,
+        reviewer=_person(people, version.reviewer_id),
+        decided_by=_person(people, version.decided_by_id),
+        decided_at=version.decided_at,
+        decision_note=version.decision_note,
+        approved_hash=version.approved_hash,
+        suspended_at=version.suspended_at,
+        suspended_by=_person(people, version.suspended_by_id),
+        published=version.id == published_id,
+    )
+
+
+def _hints(change: content.FileChange, new: str | None) -> list[SkillHint]:
+    if not change.script or new is None:
+        return []
+    return [
+        SkillHint(kind=hint.kind, line=hint.line, match=hint.match)  # type: ignore[arg-type]
+        for hint in content.touches(change.path, new)
+    ]
+
+
+def _file_changes(old: dict[str, str], new: dict[str, str]) -> list[SkillFileChange]:
+    return [
+        SkillFileChange(
+            path=change.path,
+            status=change.status,  # type: ignore[arg-type]
+            sha256=change.sha256,
+            old_sha256=change.old_sha256,
+            script=change.script,
+            added=change.added,
+            removed=change.removed,
+            diff=change.diff,
+            hints=_hints(change, new.get(change.path)),
+        )
+        for change in content.compare(old, new)
+    ]
+
+
+def _files_out(files: dict[str, str]) -> list[SkillFileOut]:
+    return [
+        SkillFileOut(
+            path=path,
+            content=text,
+            sha256=content.sha256(text),
+            size=content.size_of(text),
+            script=content.is_script(path, text),
+        )
+        for path, text in sorted(files.items())
+    ]
+
+
+def _summary_fields(
+    found: SkillAccess,
+    versions: list[SkillVersion],
+    people: dict[uuid.UUID, str | None],
+) -> dict:
+    skill = found.skill
+    numbers = {version.id: version.number for version in versions}
+    latest = _latest_approved(versions)
+    published = latest if _is_published(latest) and skill.trashed_at is None else None
+    proposal = _open(versions)
+    reference = proposal or latest
+    return {
+        "id": skill.id,
+        "workspace_id": skill.workspace_id,
+        "project_id": skill.project_id,
+        "level_rank": skill.level_rank,
+        "slug": skill.slug,
+        "name": skill.name,
+        "description": skill.description,
+        "published_number": published.number if published else None,
+        "published_at": published.decided_at if published else None,
+        "suspended": latest is not None and latest.suspended_at is not None,
+        "open_proposal": (
+            _summary(proposal, numbers, people, published.id if published else None)
+            if proposal
+            else None
+        ),
+        "has_unproposed_changes": reference is None or skill.draft_hash != reference.content_hash,
+        "updated_at": skill.updated_at,
+        "trashed_at": skill.trashed_at,
+        "role": found.access.role,
+    }
+
+
+async def skill_out(session: AsyncSession, found: SkillAccess) -> SkillOut:
+    skill = found.skill
+    versions = await _versions(session, skill.id)
+    proposal = _open(versions)
+    people = await _people(session, _version_people(proposal) if proposal else [])
+    snapshot = await draft_snapshot(session, skill)
+    latest = _latest_approved(versions)
+    old = content.all_files(await version_snapshot(session, latest)) if latest else {}
+    # Where it was copied from, only for whoever can read that skill.
+    source = (
+        await find_skill(session, found.principal, skill.duplicated_from_id)
+        if skill.duplicated_from_id is not None
+        else None
+    )
+    return SkillOut(
+        **_summary_fields(found, versions, people),
+        draft_revision=skill.draft_revision,
+        draft_hash=skill.draft_hash,
+        body=skill.body,
+        skill_md=content.render_skill_md(skill.slug, skill.description, skill.body),
+        files=_files_out(dict(snapshot.files)),
+        issues=[
+            SkillIssue(code=issue.code, severity=issue.severity, path=issue.path)  # type: ignore[arg-type]
+            for issue in content.validate(snapshot)
+        ],
+        file_changes=_file_changes(old, content.all_files(snapshot)),
+        created_by_id=skill.created_by_id,
+        created_at=skill.created_at,
+        duplicated_from_id=source.skill.id if source is not None else None,
+    )
+
+
+async def list_skills(
+    session: AsyncSession, principal: Principal, project_id: uuid.UUID, query: str | None = None
+) -> list[SkillSummary]:
+    """The skills of a project the caller can read, by name; ``query`` searches the name,
+    the description and the instructions of the draft."""
+    stmt = (
+        visible_skills(principal, project_id=project_id)
+        .where(Skill.trashed_at.is_(None))
+        .order_by(func.lower(Skill.name), Skill.id)
+    )
+    if query and query.strip():
+        pattern = (
+            "%" + query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        )
+        stmt = stmt.where(
+            Skill.name.ilike(pattern) | Skill.description.ilike(pattern) | Skill.body.ilike(pattern)
+        )
+    found = [_found(principal, row) for row in await session.execute(stmt)]
+    if not found:
+        return []
+    versions: dict[uuid.UUID, list[SkillVersion]] = {item.skill.id: [] for item in found}
+    for version in await session.scalars(
+        select(SkillVersion)
+        .where(SkillVersion.skill_id.in_(versions))
+        .order_by(SkillVersion.number.desc())
+    ):
+        versions[version.skill_id].append(version)
+    people = await _people(
+        session,
+        [
+            user
+            for item in versions.values()
+            for version in item
+            if version.state in OPEN_STATES
+            for user in _version_people(version)
+        ],
+    )
+    return [
+        SkillSummary(**_summary_fields(item, versions[item.skill.id], people)) for item in found
+    ]
+
+
+async def list_versions(session: AsyncSession, found: SkillAccess) -> list[SkillVersionSummary]:
+    versions = await _versions(session, found.skill.id)
+    numbers = {version.id: version.number for version in versions}
+    people = await _people(session, [u for v in versions for u in _version_people(v)])
+    latest = _latest_approved(versions)
+    published = latest.id if _is_published(latest) and found.skill.trashed_at is None else None
+    return [_summary(version, numbers, people, published) for version in versions]
+
+
+async def version_out(
+    session: AsyncSession, found: SkillAccess, version: SkillVersion
+) -> SkillVersionOut:
+    versions = await _versions(session, found.skill.id)
+    version = next(v for v in versions if v.id == version.id)
+    numbers = {v.id: v.number for v in versions}
+    people = await _people(session, _version_people(version))
+    latest = _latest_approved(versions)
+    published = latest.id if _is_published(latest) and found.skill.trashed_at is None else None
+    snapshot = await version_snapshot(session, version)
+    return SkillVersionOut(
+        **_summary(version, numbers, people, published).model_dump(),
+        skill_id=version.skill_id,
+        slug=version.slug,
+        name=version.name,
+        description=version.description,
+        body=version.body,
+        skill_md=content.render_skill_md(version.slug, version.description, version.body),
+        files=_files_out(dict(snapshot.files)),
+        author_ids=list(version.author_ids),
+    )
+
+
+async def diff(
+    session: AsyncSession,
+    found: SkillAccess,
+    from_id: uuid.UUID | None,
+    to_id: uuid.UUID | None,
+) -> SkillDiff:
+    """Two versions of the skill compared, or a version with the draft (``to_id`` None).
+    A missing ``from_id`` compares with nothing."""
+    versions = {version.id: version for version in await _versions(session, found.skill.id)}
+    for version_id in (from_id, to_id):
+        if version_id is not None and version_id not in versions:
+            raise _version_not_found()
+    old = (
+        content.all_files(await version_snapshot(session, versions[from_id]))
+        if from_id is not None
+        else {}
+    )
+    new = content.all_files(
+        await version_snapshot(session, versions[to_id])
+        if to_id is not None
+        else await draft_snapshot(session, found.skill)
+    )
+    return SkillDiff(
+        from_number=versions[from_id].number if from_id is not None else None,
+        to_number=versions[to_id].number if to_id is not None else None,
+        files=_file_changes(old, new),
+    )
+
+
+# --- Creating and editing the draft -------------------------------------------
+
+
+async def _lock_project(session: AsyncSession, project_id: uuid.UUID) -> Project:
+    project = await session.scalar(
+        select(Project)
+        .where(Project.id == project_id, permissions.active_project(Project.id))
+        .with_for_update()
+    )
+    if project is None:
+        raise ApiError(404, "project.not_found", "Project not found")
+    return project
+
+
+async def _ensure_room(session: AsyncSession, project_id: uuid.UUID) -> None:
+    count = await session.scalar(
+        select(func.count())
+        .select_from(Skill)
+        .where(Skill.project_id == project_id, Skill.trashed_at.is_(None))
+    )
+    if (count or 0) >= content.MAX_SKILLS_PER_PROJECT:
+        raise _conflict(
+            "skill.limit_reached",
+            "A project has at most 100 skills",
+            limit=content.MAX_SKILLS_PER_PROJECT,
+        )
+
+
+async def _ensure_slug_free(
+    session: AsyncSession, project_id: uuid.UUID, slug: str, except_id: uuid.UUID | None = None
+) -> None:
+    stmt = select(Skill.id).where(Skill.project_id == project_id, Skill.slug == slug)
+    if except_id is not None:
+        stmt = stmt.where(Skill.id != except_id)
+    if await session.scalar(stmt) is not None:
+        raise _slug_taken()
+
+
+def _check_limits(snapshot: Snapshot) -> str:
+    with _content_rules():
+        content.check_snapshot(snapshot)
+    return content.content_hash(snapshot)
+
+
+def _with_editor(editor_ids: list[uuid.UUID], user_id: uuid.UUID) -> list[uuid.UUID]:
+    return editor_ids if user_id in editor_ids else [*editor_ids, user_id]
+
+
+async def _new_skill(
+    session: AsyncSession,
+    access: ProjectAccess,
+    project: Project,
+    snapshot: Snapshot,
+    level_rank: int,
+    duplicated_from_id: uuid.UUID | None = None,
+) -> Skill:
+    await _ensure_room(session, project.id)
+    with _content_rules():
+        content.check_slug(snapshot.slug)
+    await _ensure_slug_free(session, project.id, snapshot.slug)
+    draft_hash = _check_limits(snapshot)
+    skill = Skill(
+        workspace_id=project.workspace_id,
+        project_id=project.id,
+        level_rank=level_rank,
+        slug=snapshot.slug,
+        name=snapshot.name,
+        description=snapshot.description,
+        body=snapshot.body,
+        draft_hash=draft_hash,
+        draft_editor_ids=[access.user_id],
+        duplicated_from_id=duplicated_from_id,
+        created_by_id=access.user_id,
+        updated_by_id=access.user_id,
+    )
+    session.add(skill)
+    with raise_on_unique({"uq_skills_project_id_slug": _slug_taken}):
+        await session.flush()
+    session.add_all(
+        SkillDraftFile(
+            skill_id=skill.id,
+            path=path,
+            content=text,
+            sha256=content.sha256(text),
+            size=content.size_of(text),
+        )
+        for path, text in snapshot.files.items()
+    )
+    await session.flush()
+    return skill
+
+
+def _level_below_project() -> ApiError:
+    return _conflict(
+        "skill.level_below_project",
+        "A skill cannot be less confidential than the default level of its project",
+    )
+
+
+async def create_skill(session: AsyncSession, access: ProjectAccess, payload: SkillCreate) -> Skill:
+    """A new skill with its draft, at the default level of the project unless told a higher one."""
+    project = await _lock_project(session, access.project_id)
+    level_rank = payload.level_rank
+    if level_rank is None:
+        level_rank = project.default_level_rank
+    else:
+        if level_rank < project.default_level_rank:
+            raise _level_below_project()
+        await ensure_level_exists(session, access.workspace_id, level_rank)
+    permissions.ensure_can_assign_level(access, level_rank)
+    files: dict[str, str] = {}
+    for file in payload.files:
+        files[file.path] = file.content
+    snapshot = Snapshot(
+        payload.slug if payload.slug is not None else content.slugify(payload.name),
+        payload.name,
+        payload.description,
+        payload.body,
+        files,
+    )
+    skill = await _new_skill(session, access, project, snapshot, level_rank)
+    await events.emit(
+        session,
+        "skill.create",
+        workspace_id=skill.workspace_id,
+        target_type="skill",
+        target_id=skill.id,
+        metadata={"project_id": skill.project_id, "level_rank": level_rank},
+        payload={"name": skill.name, "slug": skill.slug},
+    )
+    return skill
+
+
+async def update_draft(
+    session: AsyncSession, found: SkillAccess, payload: SkillDraftUpdate
+) -> None:
+    """Save the draft (autosave). Nothing a client receives changes until a version is approved."""
+    found = await get_skill(
+        session, found.principal, found.skill.id, Role.EDITOR, in_trash=False, lock=True
+    )
+    skill = found.skill
+    if payload.expected_revision != skill.draft_revision:
+        raise _conflict(
+            "skill.draft_conflict",
+            "The draft was saved by somebody else in the meantime",
+            draft_revision=skill.draft_revision,
+        )
+    rows = {row.path: row for row in await _draft_files(session, skill.id)}
+    files = {path: row.content for path, row in rows.items()}
+    for path in payload.delete_paths:
+        files.pop(path, None)
+    with _content_rules():
+        for file in payload.put_files:
+            content.check_file(file.path, file.content)
+            files[file.path] = file.content
+    slug = skill.slug
+    if payload.slug is not None and payload.slug != skill.slug:
+        versions = await _versions(session, skill.id)
+        if _latest_approved(versions) is not None:
+            raise _conflict(
+                "skill.slug_locked", "The agent name is fixed once a version is approved"
+            )
+        with _content_rules():
+            content.check_slug(payload.slug)
+        await _ensure_slug_free(session, skill.project_id, payload.slug, skill.id)
+        slug = payload.slug
+    snapshot = Snapshot(
+        slug,
+        payload.name if payload.name is not None else skill.name,
+        payload.description if payload.description is not None else skill.description,
+        payload.body if payload.body is not None else skill.body,
+        files,
+    )
+    draft_hash = _check_limits(snapshot)
+    if draft_hash == skill.draft_hash:
+        return
+    for path, row in rows.items():
+        if path not in files:
+            await session.delete(row)
+        elif files[path] != row.content:
+            row.content = files[path]
+            row.sha256 = content.sha256(row.content)
+            row.size = content.size_of(row.content)
+    session.add_all(
+        SkillDraftFile(
+            skill_id=skill.id,
+            path=path,
+            content=text,
+            sha256=content.sha256(text),
+            size=content.size_of(text),
+        )
+        for path, text in files.items()
+        if path not in rows
+    )
+    skill.slug = snapshot.slug
+    skill.name = snapshot.name
+    skill.description = snapshot.description
+    skill.body = snapshot.body
+    skill.draft_hash = draft_hash
+    skill.draft_revision += 1
+    skill.draft_editor_ids = _with_editor(list(skill.draft_editor_ids), found.principal.user_id)
+    skill.updated_by_id = found.principal.user_id
+    skill.updated_at = _now()
+    with raise_on_unique({"uq_skills_project_id_slug": _slug_taken}):
+        await session.flush()
+    await events.emit(
+        session,
+        "skill.change_draft",
+        workspace_id=skill.workspace_id,
+        target_type="skill",
+        target_id=skill.id,
+        metadata={"draft_revision": skill.draft_revision},
+        audit=False,
+    )
+
+
+# --- Proposals and decisions --------------------------------------------------
+
+
+async def eligible_reviewers(
+    session: AsyncSession, skill: Skill, author_ids: Collection[uuid.UUID]
+) -> list[uuid.UUID]:
+    """The admins of the project who read the skill and did not write the version."""
+    overview = permissions.workspace_access_overview(skill.workspace_id).subquery()
+    rows = await session.scalars(
+        select(overview.c.user_id)
+        .where(
+            overview.c.project_id == skill.project_id,
+            overview.c.role.in_((Role.ADMIN, Role.OWNER)),
+            overview.c.clearance_rank >= skill.level_rank,
+        )
+        .order_by(overview.c.user_id)
+    )
+    candidates = [user_id for user_id in rows if user_id not in set(author_ids)]
+    readers = await permissions.readers_of(
+        session, skill.workspace_id, skill.project_id, skill.level_rank, candidates
+    )
+    return [user_id for user_id in candidates if user_id in readers]
+
+
+async def _check_reviewer(
+    session: AsyncSession, skill: Skill, reviewer_id: uuid.UUID | None, authors: list[uuid.UUID]
+) -> None:
+    if reviewer_id is None:
+        return
+    if reviewer_id not in await eligible_reviewers(session, skill, authors):
+        raise ApiError(
+            422,
+            "skill.reviewer_not_eligible",
+            "The reviewer must be an admin of the project who did not write this version",
+        )
+
+
+def _store_files(session: AsyncSession, version_id: uuid.UUID, files: dict[str, str]) -> None:
+    session.add_all(
+        SkillVersionFile(
+            version_id=version_id,
+            path=path,
+            content=text,
+            sha256=content.sha256(text),
+            size=content.size_of(text),
+        )
+        for path, text in files.items()
+    )
+
+
+def _take_snapshot(version: SkillVersion, snapshot: Snapshot, content_hash: str) -> None:
+    version.slug = snapshot.slug
+    version.name = snapshot.name
+    version.description = snapshot.description
+    version.body = snapshot.body
+    version.content_hash = content_hash
+
+
+def _invalid(issues: list[content.Issue]) -> ApiError:
+    return ApiError(
+        422,
+        "skill.invalid",
+        "The skill is not ready to be proposed",
+        params={
+            "issues": [
+                {"code": issue.code, "severity": issue.severity, "path": issue.path}
+                for issue in issues
+            ]
+        },
+    )
+
+
+async def propose(
+    session: AsyncSession,
+    found: SkillAccess,
+    *,
+    expected_revision: int | None,
+    note: str,
+    reviewer_id: uuid.UUID | None,
+) -> SkillVersion:
+    """Propose the draft as a new version, or revise the open proposal with it."""
+    found = await get_skill(
+        session, found.principal, found.skill.id, Role.EDITOR, in_trash=False, lock=True
+    )
+    skill = found.skill
+    user_id = found.principal.user_id
+    if expected_revision is not None and expected_revision != skill.draft_revision:
+        raise _conflict(
+            "skill.draft_conflict",
+            "The draft was saved by somebody else in the meantime",
+            draft_revision=skill.draft_revision,
+        )
+    snapshot = await draft_snapshot(session, skill)
+    errors = [issue for issue in content.validate(snapshot) if issue.severity == "error"]
+    if errors:
+        raise _invalid(errors)
+    draft_hash = _check_limits(snapshot)
+    versions = await _versions(session, skill.id)
+    latest = _latest_approved(versions)
+    proposal = _open(versions)
+    authors = _with_editor(list(skill.draft_editor_ids), user_id)
+    if proposal is not None:
+        if proposal.content_hash == draft_hash and proposal.state is SkillVersionState.IN_REVIEW:
+            raise _conflict("skill.no_changes", "The proposal already has this content")
+        authors = list(dict.fromkeys([*proposal.author_ids, *authors]))
+        await _check_reviewer(session, skill, reviewer_id, authors)
+        if reviewer_id is not None:
+            proposal.reviewer_id = reviewer_id
+        elif proposal.reviewer_id in authors:
+            proposal.reviewer_id = None
+        if proposal.content_hash != draft_hash:
+            await session.execute(
+                delete(SkillVersionFile).where(SkillVersionFile.version_id == proposal.id)
+            )
+            _store_files(session, proposal.id, dict(snapshot.files))
+        _take_snapshot(proposal, snapshot, draft_hash)
+        proposal.revision += 1
+        proposal.state = SkillVersionState.IN_REVIEW
+        proposal.rollback_of_id = None
+        proposal.author_ids = authors
+        proposal.proposed_by_id = user_id
+        proposal.proposed_at = _now()
+        proposal.decided_by_id = None
+        proposal.decided_at = None
+        proposal.decision_note = ""
+        if note:
+            proposal.note = note
+        version = proposal
+        action = "skill.revise"
+    else:
+        if latest is not None and latest.content_hash == draft_hash and latest.suspended_at is None:
+            raise _conflict("skill.no_changes", "The approved version already has this content")
+        await _check_reviewer(session, skill, reviewer_id, authors)
+        version = SkillVersion(
+            skill_id=skill.id,
+            number=(versions[0].number if versions else 0) + 1,
+            state=SkillVersionState.IN_REVIEW,
+            base_version_id=latest.id if latest else None,
+            note=note,
+            author_ids=authors,
+            proposed_by_id=user_id,
+            proposed_at=_now(),
+            reviewer_id=reviewer_id,
+        )
+        _take_snapshot(version, snapshot, draft_hash)
+        session.add(version)
+        await session.flush()
+        _store_files(session, version.id, dict(snapshot.files))
+        action = "skill.propose"
+    skill.draft_editor_ids = []
+    await session.flush()
+    await events.emit(
+        session,
+        action,
+        workspace_id=skill.workspace_id,
+        target_type="skill",
+        target_id=skill.id,
+        metadata={
+            "version": version.number,
+            "version_id": version.id,
+            "revision": version.revision,
+            "content_hash": version.content_hash,
+            "reviewer_id": version.reviewer_id,
+        },
+        payload={"note": note},
+    )
+    return version
+
+
+async def rollback(
+    session: AsyncSession,
+    found: SkillAccess,
+    *,
+    version_id: uuid.UUID,
+    note: str,
+    reviewer_id: uuid.UUID | None,
+) -> SkillVersion:
+    """Propose an approved version again, as a new version that needs an approval."""
+    found = await get_skill(
+        session, found.principal, found.skill.id, Role.EDITOR, in_trash=False, lock=True
+    )
+    skill = found.skill
+    versions = await _versions(session, skill.id)
+    target = next((version for version in versions if version.id == version_id), None)
+    if target is None:
+        raise _version_not_found()
+    if target.state is not SkillVersionState.APPROVED:
+        raise _conflict("skill.rollback_not_approved", "Only an approved version is brought back")
+    if _open(versions) is not None:
+        raise _conflict(
+            "skill.proposal_open", "Withdraw or decide the open proposal before rolling back"
+        )
+    latest = _latest_approved(versions)
+    assert latest is not None
+    if latest.content_hash == target.content_hash and latest.suspended_at is None:
+        raise _conflict("skill.no_changes", "The approved version already has this content")
+    snapshot = await version_snapshot(session, target)
+    content_hash = _check_limits(snapshot)
+    authors = [found.principal.user_id]
+    await _check_reviewer(session, skill, reviewer_id, authors)
+    version = SkillVersion(
+        skill_id=skill.id,
+        number=versions[0].number + 1,
+        state=SkillVersionState.IN_REVIEW,
+        base_version_id=latest.id,
+        rollback_of_id=target.id,
+        note=note,
+        author_ids=authors,
+        proposed_by_id=found.principal.user_id,
+        proposed_at=_now(),
+        reviewer_id=reviewer_id,
+    )
+    _take_snapshot(version, snapshot, content_hash)
+    session.add(version)
+    await session.flush()
+    _store_files(session, version.id, dict(snapshot.files))
+    await session.flush()
+    await events.emit(
+        session,
+        "skill.rollback",
+        workspace_id=skill.workspace_id,
+        target_type="skill",
+        target_id=skill.id,
+        metadata={
+            "version": version.number,
+            "version_id": version.id,
+            "revision": version.revision,
+            "content_hash": version.content_hash,
+            "rollback_of": target.number,
+            "reviewer_id": reviewer_id,
+        },
+        payload={"note": note},
+    )
+    return version
+
+
+async def _changes(session: AsyncSession, version: SkillVersion) -> list[content.FileChange]:
+    """The files the version changes against the version it was compared with."""
+    base = (
+        await session.get(SkillVersion, version.base_version_id)
+        if version.base_version_id
+        else None
+    )
+    old = content.all_files(await version_snapshot(session, base)) if base else {}
+    new = content.all_files(await version_snapshot(session, version))
+    return [change for change in content.compare(old, new) if change.status != "unchanged"]
+
+
+async def _marks(
+    session: AsyncSession, version_id: uuid.UUID, user_id: uuid.UUID
+) -> dict[str, str | None]:
+    rows = await session.execute(
+        select(SkillReviewMark.path, SkillReviewMark.sha256).where(
+            SkillReviewMark.version_id == version_id, SkillReviewMark.user_id == user_id
+        )
+    )
+    return dict(rows.all())
+
+
+def _unseen(changes: list[content.FileChange], marks: dict[str, str | None]) -> list[str]:
+    return [
+        change.path
+        for change in changes
+        if change.path not in marks or marks[change.path] != change.sha256
+    ]
+
+
+def _at_browser(principal: Principal) -> bool:
+    return principal.token_id is None and principal.session_id is not None
+
+
+def _blockers(
+    found: SkillAccess, version: SkillVersion, unseen: list[str], *, decide_only: bool = False
+) -> list[str]:
+    blockers = []
+    if version.state is not SkillVersionState.IN_REVIEW:
+        blockers.append("not_open")
+    if not found.access.role.at_least(Role.ADMIN):
+        blockers.append("not_admin")
+    if found.principal.user_id in version.author_ids:
+        blockers.append("author")
+    if not _at_browser(found.principal):
+        blockers.append("browser_session_required")
+    if unseen and not decide_only:
+        blockers.append("unseen_files")
+    return blockers
+
+
+async def _decide(
+    session: AsyncSession, principal: Principal, version_id: uuid.UUID, content_hash: str
+) -> tuple[SkillAccess, SkillVersion]:
+    """The checks an approval and a request for changes share."""
+    found, version = await get_version(session, principal, version_id, Role.ADMIN, lock=True)
+    if not _at_browser(principal):
+        raise ApiError(403, "auth.session_required", "This endpoint requires a browser session")
+    if version.state is not SkillVersionState.IN_REVIEW:
+        raise _conflict("skill.not_in_review", "This version is not waiting for a review")
+    if principal.user_id in version.author_ids:
+        raise ApiError(
+            403,
+            "skill.author_cannot_approve",
+            "A version is decided by an admin who did not write it",
+        )
+    if content_hash != version.content_hash:
+        raise _conflict(
+            "skill.content_changed",
+            "The proposal changed since you opened it",
+            content_hash=version.content_hash,
+        )
+    return found, version
+
+
+async def approve(
+    session: AsyncSession, principal: Principal, version_id: uuid.UUID, content_hash: str, note: str
+) -> tuple[SkillAccess, SkillVersion]:
+    """Approve a proposal for the exact content the reviewer saw: it becomes what clients get."""
+    found, version = await _decide(session, principal, version_id, content_hash)
+    if content.content_hash(await version_snapshot(session, version)) != version.content_hash:
+        raise _conflict(
+            "skill.content_changed",
+            "The proposal changed since you opened it",
+            content_hash=version.content_hash,
+        )
+    unseen = _unseen(
+        await _changes(session, version), await _marks(session, version.id, principal.user_id)
+    )
+    if unseen:
+        raise _conflict(
+            "skill.unseen_files", "Mark every changed file as seen before approving", paths=unseen
+        )
+    skill = found.skill
+    base = (
+        await session.get(SkillVersion, version.base_version_id)
+        if version.base_version_id
+        else None
+    )
+    version.state = SkillVersionState.APPROVED
+    version.decided_by_id = principal.user_id
+    version.decided_at = _now()
+    version.decision_note = note
+    version.approved_hash = version.content_hash
+    if base is not None and skill.draft_hash == base.content_hash:
+        # The draft had nothing newer than what this version replaces (a rollback): it
+        # follows, so the editor starts from what clients now receive.
+        await _replace_draft(session, skill, await version_snapshot(session, version))
+    await session.flush()
+    await events.emit(
+        session,
+        "skill.approve",
+        workspace_id=skill.workspace_id,
+        target_type="skill",
+        target_id=skill.id,
+        metadata={
+            "version": version.number,
+            "version_id": version.id,
+            "revision": version.revision,
+            "content_hash": version.content_hash,
+        },
+    )
+    return found, version
+
+
+async def _replace_draft(session: AsyncSession, skill: Skill, snapshot: Snapshot) -> None:
+    await session.execute(delete(SkillDraftFile).where(SkillDraftFile.skill_id == skill.id))
+    session.add_all(
+        SkillDraftFile(
+            skill_id=skill.id,
+            path=path,
+            content=text,
+            sha256=content.sha256(text),
+            size=content.size_of(text),
+        )
+        for path, text in snapshot.files.items()
+    )
+    skill.name = snapshot.name
+    skill.description = snapshot.description
+    skill.body = snapshot.body
+    skill.draft_hash = content.content_hash(snapshot)
+    skill.draft_revision += 1
+
+
+async def request_changes(
+    session: AsyncSession, principal: Principal, version_id: uuid.UUID, content_hash: str, note: str
+) -> tuple[SkillAccess, SkillVersion]:
+    found, version = await _decide(session, principal, version_id, content_hash)
+    version.state = SkillVersionState.CHANGES_REQUESTED
+    version.decided_by_id = principal.user_id
+    version.decided_at = _now()
+    version.decision_note = note
+    await session.flush()
+    await events.emit(
+        session,
+        "skill.request_changes",
+        workspace_id=found.skill.workspace_id,
+        target_type="skill",
+        target_id=found.skill.id,
+        metadata={
+            "version": version.number,
+            "version_id": version.id,
+            "revision": version.revision,
+            "content_hash": version.content_hash,
+        },
+        payload={"note": note},
+    )
+    return found, version
+
+
+async def withdraw(
+    session: AsyncSession, principal: Principal, version_id: uuid.UUID
+) -> tuple[SkillAccess, SkillVersion]:
+    """Withdraw an open proposal: its authors and the admins can."""
+    found, version = await get_version(session, principal, version_id, Role.EDITOR, lock=True)
+    if version.state not in OPEN_STATES:
+        raise _conflict("skill.not_open", "This version is not an open proposal")
+    if principal.user_id not in version.author_ids and not found.access.role.at_least(Role.ADMIN):
+        raise ApiError(
+            403,
+            "permission.role_required",
+            "This action requires the admin role",
+            params={"role": "admin"},
+        )
+    version.state = SkillVersionState.WITHDRAWN
+    version.decided_by_id = principal.user_id
+    version.decided_at = _now()
+    await session.flush()
+    await events.emit(
+        session,
+        "skill.withdraw",
+        workspace_id=found.skill.workspace_id,
+        target_type="skill",
+        target_id=found.skill.id,
+        metadata={
+            "version": version.number,
+            "version_id": version.id,
+            "revision": version.revision,
+            "content_hash": version.content_hash,
+        },
+    )
+    return found, version
+
+
+async def suspend(session: AsyncSession, found: SkillAccess) -> SkillVersion:
+    """Take the published version away from every client at once, without an approval.
+
+    Nothing older comes back in its place: that is a rollback, which is approved.
+    """
+    found = await get_skill(session, found.principal, found.skill.id, Role.ADMIN, lock=True)
+    latest = _latest_approved(await _versions(session, found.skill.id))
+    if latest is None or latest.suspended_at is not None:
+        raise _conflict("skill.nothing_published", "No published version to suspend")
+    latest.suspended_at = _now()
+    latest.suspended_by_id = found.principal.user_id
+    await session.flush()
+    await events.emit(
+        session,
+        "skill.suspend",
+        workspace_id=found.skill.workspace_id,
+        target_type="skill",
+        target_id=found.skill.id,
+        metadata={
+            "version": latest.number,
+            "version_id": latest.id,
+            "revision": latest.revision,
+            "content_hash": latest.content_hash,
+        },
+    )
+    return latest
+
+
+# --- Review -------------------------------------------------------------------
+
+
+async def _open_version(
+    session: AsyncSession, principal: Principal, version_id: uuid.UUID, *, lock: bool = False
+) -> tuple[SkillAccess, SkillVersion]:
+    found, version = await get_version(session, principal, version_id, Role.EDITOR, lock=lock)
+    if version.state not in OPEN_STATES:
+        raise _conflict("skill.not_open", "This version is not an open proposal")
+    return found, version
+
+
+async def mark_seen(
+    session: AsyncSession,
+    principal: Principal,
+    version_id: uuid.UUID,
+    path: str,
+    sha256: str | None,
+    seen: bool,
+) -> tuple[SkillAccess, SkillVersion]:
+    """Mark a changed file as seen by the caller, as it is now (or take the mark back)."""
+    found, version = await _open_version(session, principal, version_id, lock=True)
+    change = next((c for c in await _changes(session, version) if c.path == path), None)
+    if change is None:
+        raise ApiError(404, "skill.file_not_found", "This version does not change that file")
+    if seen and change.sha256 != sha256:
+        raise _conflict(
+            "skill.content_changed",
+            "The file changed since you opened it",
+            sha256=change.sha256,
+        )
+    where = (
+        SkillReviewMark.version_id == version.id,
+        SkillReviewMark.user_id == principal.user_id,
+        SkillReviewMark.path == path,
+    )
+    await session.execute(delete(SkillReviewMark).where(*where))
+    if seen:
+        session.add(
+            SkillReviewMark(
+                version_id=version.id, user_id=principal.user_id, path=path, sha256=sha256
+            )
+        )
+    await session.flush()
+    return found, version
+
+
+async def add_comment(
+    session: AsyncSession,
+    principal: Principal,
+    version_id: uuid.UUID,
+    path: str,
+    line: int | None,
+    body: str,
+) -> tuple[SkillAccess, SkillReviewComment]:
+    found, version = await _open_version(session, principal, version_id)
+    files = content.all_files(await version_snapshot(session, version))
+    base = (
+        await session.get(SkillVersion, version.base_version_id)
+        if version.base_version_id
+        else None
+    )
+    old = content.all_files(await version_snapshot(session, base)) if base else {}
+    text = files.get(path, old.get(path))
+    if text is None:
+        raise ApiError(404, "skill.file_not_found", "This version has no such file")
+    if line is not None and line > max(1, len(text.splitlines())):
+        raise ApiError(
+            422, "skill.line_out_of_range", "The file has no such line", params={"line": line}
+        )
+    comment = SkillReviewComment(
+        version_id=version.id,
+        revision=version.revision,
+        path=path,
+        line=line,
+        body=body,
+        author_id=principal.user_id,
+    )
+    session.add(comment)
+    await session.flush()
+    await events.emit(
+        session,
+        "skill.comment",
+        workspace_id=found.skill.workspace_id,
+        target_type="skill",
+        target_id=found.skill.id,
+        metadata={"version": version.number, "version_id": version.id, "comment_id": comment.id},
+        payload={"body": body, "path": path, "line": line},
+    )
+    return found, comment
+
+
+async def delete_comment(
+    session: AsyncSession, principal: Principal, comment_id: uuid.UUID
+) -> None:
+    """Delete a comment: only its author does."""
+    version_id = await session.scalar(
+        select(SkillReviewComment.version_id).where(SkillReviewComment.id == comment_id)
+    )
+    if version_id is None:
+        raise ApiError(404, "skill.comment_not_found", "Comment not found")
+    try:
+        await get_version(session, principal, version_id, Role.EDITOR)
+    except ApiError as error:
+        if error.status_code == 404:
+            raise ApiError(404, "skill.comment_not_found", "Comment not found") from error
+        raise
+    comment = await session.get(SkillReviewComment, comment_id)
+    assert comment is not None
+    if comment.author_id != principal.user_id:
+        raise ApiError(403, "skill.not_comment_author", "Only its author deletes a comment")
+    await session.delete(comment)
+    await session.flush()
+
+
+async def _comments(session: AsyncSession, version_id: uuid.UUID) -> list[SkillCommentOut]:
+    rows = list(
+        await session.scalars(
+            select(SkillReviewComment)
+            .where(SkillReviewComment.version_id == version_id)
+            .order_by(SkillReviewComment.created_at, SkillReviewComment.id)
+        )
+    )
+    people = await _people(session, [row.author_id for row in rows])
+    return [
+        SkillCommentOut(
+            id=row.id,
+            version_id=row.version_id,
+            revision=row.revision,
+            path=row.path,
+            line=row.line,
+            body=row.body,
+            author=_person(people, row.author_id),
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+
+
+async def review(session: AsyncSession, found: SkillAccess, version: SkillVersion) -> SkillReview:
+    """A proposal as its reviewer sees it: changed files scripts first, with their diff,
+    what each script seems to touch and whether the caller saw it, the comments, and
+    whether the caller can approve it now."""
+    versions = await _versions(session, found.skill.id)
+    version = next(v for v in versions if v.id == version.id)
+    numbers = {v.id: v.number for v in versions}
+    latest = _latest_approved(versions)
+    published = latest.id if _is_published(latest) and found.skill.trashed_at is None else None
+    base = next((v for v in versions if v.id == version.base_version_id), None)
+    old = content.all_files(await version_snapshot(session, base)) if base else {}
+    new = content.all_files(await version_snapshot(session, version))
+    changes = content.compare(old, new)
+    changed = [change for change in changes if change.status != "unchanged"]
+    marks = await _marks(session, version.id, found.principal.user_id)
+    unseen = _unseen(changed, marks)
+    eligible = await eligible_reviewers(session, found.skill, version.author_ids)
+    people = await _people(session, [*_version_people(version), *eligible])
+    blockers = _blockers(found, version, unseen)
+    return SkillReview(
+        version=_summary(version, numbers, people, published),
+        skill_id=found.skill.id,
+        name=version.name,
+        base_name=base.name if base else None,
+        files=[
+            SkillReviewFile(
+                path=change.path,
+                status=change.status,  # type: ignore[arg-type]
+                sha256=change.sha256,
+                old_sha256=change.old_sha256,
+                script=change.script,
+                added=change.added,
+                removed=change.removed,
+                diff=change.diff,
+                hints=_hints(change, new.get(change.path)),
+                seen=change.path not in unseen,
+            )
+            for change in changed
+        ],
+        unchanged=[change.path for change in changes if change.status == "unchanged"],
+        comments=await _comments(session, version.id),
+        can_approve=not blockers,
+        blockers=blockers,
+        unseen=unseen,
+        eligible_reviewers=[
+            SkillPerson(user_id=user_id, name=people.get(user_id)) for user_id in eligible
+        ],
+        needs_another_admin=not eligible,
+    )
+
+
+# --- Trash --------------------------------------------------------------------
+
+
+async def trash_skill(session: AsyncSession, found: SkillAccess) -> None:
+    """Move a skill to the trash: clients lose it at the next sync, like a suspension."""
+    found = await get_skill(
+        session, found.principal, found.skill.id, Role.EDITOR, in_trash=False, lock=True
+    )
+    found.skill.trashed_at = _now()
+    await session.flush()
+    await events.emit(
+        session,
+        "skill.trash",
+        workspace_id=found.skill.workspace_id,
+        target_type="skill",
+        target_id=found.skill.id,
+    )
+
+
+async def restore_skill(session: AsyncSession, found: SkillAccess) -> None:
+    """Take a skill out of the trash. Its last approved version is served again: it was
+    approved and taking it to the trash changed nothing in it."""
+    found = await get_skill(
+        session, found.principal, found.skill.id, Role.EDITOR, in_trash=True, lock=True
+    )
+    await _lock_project(session, found.skill.project_id)
+    await _ensure_room(session, found.skill.project_id)
+    found.skill.trashed_at = None
+    await session.flush()
+    await events.emit(
+        session,
+        "skill.restore",
+        workspace_id=found.skill.workspace_id,
+        target_type="skill",
+        target_id=found.skill.id,
+    )
+
+
+async def list_trash(
+    session: AsyncSession, principal: Principal, project_id: uuid.UUID
+) -> list[SkillTrashed]:
+    rows = await session.execute(
+        visible_skills(principal, project_id=project_id)
+        .where(Skill.trashed_at.is_not(None))
+        .order_by(Skill.trashed_at.desc(), Skill.id)
+    )
+    return [
+        SkillTrashed(
+            id=skill.id,
+            project_id=skill.project_id,
+            name=skill.name,
+            slug=skill.slug,
+            level_rank=skill.level_rank,
+            trashed_at=skill.trashed_at,
+            purge_at=skill.trashed_at + TRASH_RETENTION,
+        )
+        for skill in (row.Skill for row in rows)
+        if skill.trashed_at is not None
+    ]
+
+
+async def _record_purge(
+    session: AsyncSession, workspace_id: uuid.UUID, skill_id: uuid.UUID, reason: str
+) -> None:
+    await events.emit(
+        session,
+        "skill.purge",
+        workspace_id=workspace_id,
+        target_type="skill",
+        target_id=skill_id,
+        metadata={"reason": reason},
+    )
+
+
+async def purge_skill(session: AsyncSession, found: SkillAccess) -> None:
+    """Delete a trashed skill for good, with its versions, reviews and usage."""
+    found = await get_skill(
+        session, found.principal, found.skill.id, Role.ADMIN, in_trash=True, lock=True
+    )
+    await session.execute(delete(Skill).where(Skill.id == found.skill.id))
+    await _record_purge(session, found.skill.workspace_id, found.skill.id, "manual")
+
+
+async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = None) -> int:
+    """Delete the skills trashed more than ``TRASH_RETENTION`` ago. For a scheduler."""
+    cutoff = (now or _now()) - TRASH_RETENTION
+    rows = (
+        await session.execute(
+            delete(Skill)
+            .where(Skill.trashed_at < cutoff, permissions.active_project(Skill.project_id))
+            .returning(Skill.id, Skill.workspace_id)
+        )
+    ).all()
+    for row in rows:
+        await _record_purge(session, row.workspace_id, row.id, "expired")
+    return len(rows)
+
+
+# --- Duplicates ---------------------------------------------------------------
+
+
+async def duplicate(
+    session: AsyncSession,
+    found: SkillAccess,
+    *,
+    project_id: uuid.UUID,
+    slug: str | None,
+    dry_run: bool,
+    confirm_widening: bool,
+) -> tuple[Skill | None, ContentMoveChange]:
+    """Copy the draft of a skill into a project of the same workspace, as a new draft.
+
+    The copy is independent and is approved there. Its level is the skill's, raised to
+    the default level of the target project when that is higher; when the copy lets
+    more people read the skill, it is previewed and confirmed at a browser.
+    """
+    principal = found.principal
+    skill = found.skill
+    target_access = await permissions.require_project_access(
+        session, principal, project_id, Role.EDITOR
+    )
+    if target_access.workspace_id != skill.workspace_id:
+        raise ApiError(
+            422, "skill.other_workspace", "A skill is duplicated within its own workspace"
+        )
+    project = await _lock_project(session, project_id)
+    level_rank = max(skill.level_rank, project.default_level_rank)
+    permissions.ensure_can_assign_level(target_access, level_rank)
+    change = await move_change(
+        session, skill.workspace_id, skill.project_id, project_id, [level_rank], 1
+    )
+    if dry_run:
+        return None, change
+    ensure_widening_confirmed(
+        principal, change, confirm_widening, "skill.widening_confirmation_required"
+    )
+    source = await draft_snapshot(session, skill)
+    snapshot = Snapshot(
+        slug if slug is not None else skill.slug,
+        source.name,
+        source.description,
+        source.body,
+        source.files,
+    )
+    copy = await _new_skill(session, target_access, project, snapshot, level_rank, skill.id)
+    await events.emit(
+        session,
+        "skill.duplicate",
+        workspace_id=copy.workspace_id,
+        target_type="skill",
+        target_id=copy.id,
+        metadata={
+            "project_id": copy.project_id,
+            "level_rank": level_rank,
+            "from_project_id": skill.project_id,
+        },
+        payload={"name": copy.name, "slug": copy.slug},
+    )
+    return copy, change
+
+
+# --- Usage ----------------------------------------------------------------------
+
+
+async def report_usage(
+    session: AsyncSession,
+    found: SkillAccess,
+    *,
+    client: SkillClient,
+    installation_id: str,
+    content_hash: str,
+) -> None:
+    """Record which content of the skill a client of the caller has now."""
+    version_id = await session.scalar(
+        select(SkillVersion.id)
+        .where(
+            SkillVersion.skill_id == found.skill.id,
+            SkillVersion.state == SkillVersionState.APPROVED,
+            SkillVersion.approved_hash == content_hash,
+        )
+        .order_by(SkillVersion.number.desc())
+        .limit(1)
+    )
+    values = {
+        "skill_id": found.skill.id,
+        "user_id": found.principal.user_id,
+        "client": client,
+        "installation_id": installation_id,
+        "version_id": version_id,
+        "content_hash": content_hash,
+        "reported_at": func.now(),
+    }
+    await session.execute(
+        insert(SkillUsage)
+        .values(**values)
+        .on_conflict_do_update(
+            constraint="uq_skill_usage_skill_id_user_id_client_installation_id",
+            set_={
+                "version_id": version_id,
+                "content_hash": content_hash,
+                "reported_at": func.now(),
+            },
+        )
+    )
+
+
+async def usage(session: AsyncSession, found: SkillAccess) -> SkillUsageOut:
+    """Who has which version: everybody for the admins, only themselves for the others."""
+    versions = await _versions(session, found.skill.id)
+    numbers = {version.id: version.number for version in versions}
+    latest = _latest_approved(versions)
+    published = latest.number if _is_published(latest) and found.skill.trashed_at is None else None
+    stmt = select(SkillUsage).where(SkillUsage.skill_id == found.skill.id)
+    if not found.access.role.at_least(Role.ADMIN):
+        stmt = stmt.where(SkillUsage.user_id == found.principal.user_id)
+    rows = list(await session.scalars(stmt.order_by(SkillUsage.reported_at.desc())))
+    people = await _people(session, [row.user_id for row in rows])
+    entries = []
+    for row in rows:
+        number = numbers.get(row.version_id) if row.version_id else None
+        entries.append(
+            SkillUsageEntry(
+                user=SkillPerson(user_id=row.user_id, name=people.get(row.user_id)),
+                client=row.client,
+                installation_id=row.installation_id,
+                version_number=number,
+                reported_at=row.reported_at,
+                behind=number != published,
+            )
+        )
+    return SkillUsageOut(published_number=published, entries=entries)
+
+
+# --- Activity -------------------------------------------------------------------
+
+
+async def activity(session: AsyncSession, found: SkillAccess) -> list[SkillActivity]:
+    """What happened to the skill, newest first, from the audit log."""
+    rows = (
+        await session.execute(
+            select(AuditEvent, User.name)
+            .outerjoin(User, User.id == AuditEvent.actor_user_id)
+            .where(
+                AuditEvent.workspace_id == found.skill.workspace_id,
+                AuditEvent.target_type == "skill",
+                AuditEvent.target_id == str(found.skill.id),
+            )
+            .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+            .limit(200)
+        )
+    ).all()
+    return [
+        SkillActivity(
+            id=event.id,
+            occurred_at=event.created_at,
+            action=event.action,
+            actor=(
+                SkillPerson(user_id=event.actor_user_id, name=name)
+                if event.actor_user_id is not None
+                else None
+            ),
+            metadata=event.details,
+        )
+        for event, name in rows
+    ]
+
+
+async def _audited_skill(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    _include_deleted: bool = False,
+) -> ColumnElement[bool]:
+    # The events of a purged skill stay readable: they hold no content.
+    visible = (
+        visible_skills(principal)
+        .where(Skill.workspace_id == workspace_id)
+        .with_only_columns(cast(Skill.id, Text))
+    )
+    existing = select(cast(Skill.id, Text)).where(Skill.workspace_id == workspace_id)
+    return or_(AuditEvent.target_id.in_(visible), AuditEvent.target_id.not_in(existing))
+
+
+audit.restrict_to_readers("skill", _audited_skill)
