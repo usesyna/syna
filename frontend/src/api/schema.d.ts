@@ -13359,6 +13359,11 @@ export interface components {
     ChartResult: {
       /** Axis Name */
       axis_name: string | null
+      /**
+       * Axis Overlaps
+       * @default false
+       */
+      axis_overlaps: boolean
       /** Buckets */
       buckets: components['schemas']['ChartBucket'][]
       /** Comparison Delta */

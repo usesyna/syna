@@ -7239,6 +7239,11 @@
             ],
             "title": "Axis Name"
           },
+          "axis_overlaps": {
+            "default": false,
+            "title": "Axis Overlaps",
+            "type": "boolean"
+          },
           "buckets": {
             "items": {
               "$ref": "#/components/schemas/ChartBucket"
@@ -7334,6 +7339,7 @@
           "axis_name",
           "split_name",
           "split_overlaps",
+          "axis_overlaps",
           "value_name",
           "number_format",
           "precision",
