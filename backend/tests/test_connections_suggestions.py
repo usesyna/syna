@@ -298,3 +298,67 @@ async def test_a_level_given_as_a_floor_rises_to_the_project_level_now(
         json={"level_rank": 0, "at_least_project_level": True},
     )
     assert response.json()["level_rank"] == 20
+
+
+async def _pending_personal_rule(
+    db: AsyncSession, world: World, monkeypatch, *, private: bool = False, **rule
+) -> tuple[uuid.UUID, dict]:
+    """The editor's personal connection, with a rule into General that waits for the admins
+    of Acme, and the items it holds there."""
+    install(
+        monkeypatch,
+        Scenario(pages=[[item(1, labels=("ops",)), item(2), item(3, labels=("ops",))]]),
+    )
+    response = await world.editor.client.post(
+        f"/workspaces/{world.acme}/connections",
+        json={
+            "connector": "fake",
+            "name": "Mine",
+            "scope": "personal",
+            "private": private,
+            "secrets": {"token": TOKEN},
+        },
+    )
+    assert response.status_code == 201, response.text
+    connection_id = uuid.UUID(response.json()["id"])
+    await service.activate(db, world.editor.principal, connection_id)
+    await db.commit()
+    response = await world.owner.client.post(
+        f"/projects/{world.general}/members",
+        json={"user_id": str(world.editor.id), "role": "admin"},
+    )
+    assert response.status_code == 201, response.text
+    created = await add_rule(
+        world.editor,
+        connection_id,
+        conditions=rule.get("conditions", {"labels": ["ops"]}),
+        project_id=world.general,
+        level_rank=rule.get("level_rank"),
+    )
+    assert created["state"] == "pending"
+    await sync(connection_id)
+    return connection_id, created
+
+
+async def test_what_a_rule_made_private_holds_is_hidden_at_once(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    connection_id, rule = await _pending_personal_rule(db, world, monkeypatch)
+    routing = (await world.admin.client.get("/me/inbox/routing")).json()
+    assert len(routing["items"]) == 2
+    shown = routing["items"][0]
+
+    response = await world.editor.client.patch(
+        f"/connections/{connection_id}/routing-rules/{rule['id']}", json={"private": True}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["private"] is True
+
+    # Before any job files what waits again, the admins no longer see it, count it or file it.
+    routing = (await world.admin.client.get("/me/inbox/routing")).json()
+    assert routing["items"] == []
+    assert [found["waiting"] for found in routing["rules"]] == [0]
+    response = await world.admin.client.post(
+        f"/unrouted-items/{shown['id']}/file", json={"project_id": world.general}
+    )
+    assert response.status_code == 404

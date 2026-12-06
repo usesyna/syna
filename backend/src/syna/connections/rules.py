@@ -728,9 +728,10 @@ async def _floors(
     """What the caller may see of these: the content of an item that waits has no level
     yet, so it is shown to the admins of its workspace cleared for the lowest level it may
     be filed at there (the top one when the source restricts it, or when nothing says),
-    and, when the connection or the rule that held it keeps it private, to the owner of
-    the connection alone. That level is the highest of what the item was held with, the
-    connection's level now and the level of its rule now, when it files there."""
+    and, when it was held private or its connection or the rule that holds it keeps it
+    private now, to the owner of the connection alone. That level is the highest of what
+    the item was held with, the connection's level now and the level of its rule now, when
+    it files there."""
     accesses: dict[uuid.UUID, Any] = {}
     tops: dict[uuid.UUID, int] = {}
     sends: dict[uuid.UUID, bool] = {}
@@ -753,10 +754,16 @@ async def _floors(
         access = accesses[workspace_id]
         if access is None or not access.role.at_least(Role.ADMIN):
             continue
-        private = row.private or connection.audience_id is not None
+        rule = rules.get(row.rule_id) if row.rule_id else None
+        # The strictest of what it was held with and what its connection and rule keep now:
+        # a rule made private since keeps what it holds for the owner before any job runs.
+        private = (
+            row.private
+            or connection.audience_id is not None
+            or (rule is not None and rule.audience_id is not None)
+        )
         if private and connection.owner_id != principal.user_id:
             continue
-        rule = rules.get(row.rule_id) if row.rule_id else None
         if rule is not None and not row.home and workspace_id != connection.workspace_id:
             # Held where its rule files: only while that rule may still send it there.
             if rule.id not in sends:
