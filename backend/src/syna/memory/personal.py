@@ -11,7 +11,8 @@ the lowest level of the workspace (:func:`level`).
 The person adds entries in Settings, or from the chat once they confirm what Ask proposed
 (``remember_about_me``), and changes or deletes them in Settings; a deleted entry is purged.
 Ask gives the entries of the one workspace that answers to its model with what it knows
-about the person (``syna.ask.asker``), within that workspace's processing ceiling.
+about the person when they ask about themselves (``syna.ask.asker``), within that
+workspace's processing ceiling.
 
 Functions flush; the caller commits.
 """

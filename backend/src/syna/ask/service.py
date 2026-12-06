@@ -1198,7 +1198,13 @@ async def stream(
         filters = dataclasses.replace(filters, written_by_user_id=principal.user_id)
 
     found = (
-        await asker.about(session, principal, workspace_ids=workspace_ids, project_ids=project_ids)
+        await asker.about(
+            session,
+            principal,
+            workspace_ids=workspace_ids,
+            project_ids=project_ids,
+            notes=asker.gives_memory(question),
+        )
         if mode == "answer"
         else None
     )

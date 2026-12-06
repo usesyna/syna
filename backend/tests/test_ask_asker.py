@@ -348,3 +348,24 @@ def test_whose_writing_each_part_of_a_question_names_decides() -> None:
         "Compare my notes from June with the plan from July",
     ):
         assert not asker.asks_about_own_writing(question), question
+
+
+def test_what_the_asker_asked_to_remember_goes_only_with_questions_about_them() -> None:
+    for question in (
+        "Who am I?",
+        "Cosa devo fare io?",
+        "What are my tasks?",
+        "How do I submit expenses?",
+        "what do i have to do today",
+        "Mi riassumi il piano?",
+        "Please also remember that I work part time",
+    ):
+        assert asker.gives_memory(question), question
+    for question in (
+        "Where does the falcon nest?",
+        "Quali sono i clienti B2B?",
+        "Summarize the launch plan",
+        "Create a page titled Meeting agenda",
+        "Crea una pagina con le mie note",
+    ):
+        assert not asker.gives_memory(question), question

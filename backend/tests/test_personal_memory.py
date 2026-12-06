@@ -18,6 +18,8 @@ from .search_support import note, run_jobs, search
 
 BLOCK = re.compile(r"<about-the-person-asking>\n(.*?)\n</about-the-person-asking>", re.DOTALL)
 B2B = "I am the contact person for the B2B customers"
+# A question of the person about themselves: what they asked Syna to remember goes with it.
+MY_FALCON = "Where does the falcon nest? I want to visit it."
 
 
 @pytest.fixture
@@ -140,13 +142,13 @@ async def test_ask_knows_what_the_asker_asked_it_to_remember_and_nobody_else_doe
     await remember(world.editor, world.other, "Secret of the other workspace")
     fake.reply = "On the tower [1]."
 
-    await ask(world.editor.client, "Where does the falcon nest?", workspace_id=world.acme)
+    await ask(world.editor.client, MY_FALCON, workspace_id=world.acme)
     block = block_of(fake)
     assert f"- {B2B}" in block
     assert "Secret of the other workspace" not in block
 
     fake.requests.clear()
-    await ask(world.owner.client, "Where does the falcon nest?", workspace_id=world.acme)
+    await ask(world.owner.client, MY_FALCON, workspace_id=world.acme)
     assert B2B not in block_of(fake)
     assert not fake.sent(B2B)
 
@@ -171,7 +173,7 @@ async def test_a_memory_above_the_ceiling_is_not_given_to_the_model(
     assert response.status_code == 200, response.text
     fake.reply = "On the tower [1]."
 
-    await ask(world.editor.client, "Where does the falcon nest?", workspace_id=world.acme)
+    await ask(world.editor.client, MY_FALCON, workspace_id=world.acme)
 
     assert not fake.sent(B2B)
     assert f"- {kept['text']}" in block_of(fake)
@@ -243,3 +245,25 @@ async def test_a_down_vote_on_an_answer_given_a_memory_stays_with_its_person(
         feed = await reader.client.get(f"/workspaces/{world.acme}/ask/unanswered")
         assert feed.status_code == 200, feed.text
         assert feed.json()["items"] == []
+
+
+async def test_an_answer_for_others_is_made_without_the_memories(
+    db: AsyncSession, world: World, fake: FakeChat
+) -> None:
+    """Only a question of the person about themselves is given what they asked Syna to
+    remember: any other answer can still be saved where others read it."""
+    await note(
+        db, world.owner, world.general, "Falcon nesting", "It nests on the tower.", level_rank=0
+    )
+    await run_jobs()
+    await remember(world.editor, world.acme, B2B)
+    fake.reply = "On the tower [1]."
+
+    shared = await ask(world.editor.client, "Where does the falcon nest?", workspace_id=world.acme)
+    assert not fake.sent(B2B)
+    assert (await save_as_page(world.editor, shared, world.general)).status_code == 200
+
+    mine = await ask(world.editor.client, MY_FALCON, workspace_id=world.acme)
+    assert fake.sent(B2B)
+    refused = await save_as_page(world.editor, mine, world.general)
+    assert refused.status_code == 422, refused.text

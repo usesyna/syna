@@ -917,6 +917,7 @@ class AgentTurn:
             self.principal,
             workspace_ids=[self.workspace_id],
             project_ids=[self.project_id] if self.project_id else None,
+            notes=asker.gives_memory(self.question),
         )
         if found is not None:
             self.about = found.block

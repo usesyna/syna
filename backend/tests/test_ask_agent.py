@@ -2754,6 +2754,27 @@ async def _memory_project(item_id: str) -> MemoryItem:
         return await session.get_one(MemoryItem, uuid.UUID(item_id))
 
 
+async def test_a_change_for_others_is_proposed_without_the_memories(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """A change the person asks for is work for others: what they asked Syna to remember is
+    not given to the model, and does not hold back where the change may go."""
+    added = await world.editor.client.post(
+        "/me/memory", json={"workspace_id": world.acme, "text": "I look after Northwind"}
+    )
+    assert added.status_code == 201, added.text
+    page = {"project_id": world.general, "title": "Meeting agenda"}
+    agent.script = [("", [("create_page", page)]), "I proposed the page."]
+
+    events = await ask_stream(
+        world.editor.client, "Create a page titled Meeting agenda", workspace_id=world.acme
+    )
+
+    [proposal] = _events(events, "proposal")
+    assert (proposal["tool"], proposal["status"]) == ("create_page", "pending")
+    assert all("Northwind" not in json.dumps(request) for request in agent.requests)
+
+
 async def test_nothing_given_a_memory_goes_where_others_read_it(
     db: AsyncSession, world: World, agent: ScriptedAgent
 ) -> None:
