@@ -289,6 +289,7 @@ async def _save(
             project_id=ask.project_id,
             kind="not_covered",
             question=result.question,
+            steps=result.steps,
         )
         turn.logged_unanswered = entry_id is not None
         await session.flush()
@@ -747,6 +748,7 @@ async def set_ask_feedback(
             question=turn.question,
             reason=payload.reason or None,
             restrictions=restrictions,
+            steps=turn.steps,
         )
     await session.flush()
     [shown] = await conversations.turns_out(

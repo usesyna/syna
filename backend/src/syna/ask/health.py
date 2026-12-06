@@ -25,9 +25,10 @@ question comes back; a dismissed one stays dismissed and keeps counting.
 
 import re
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import status
 from sqlalchemy import ColumnElement, Uuid, case, cast, func, literal, literal_column, or_, select
@@ -46,6 +47,8 @@ from syna.search.text import fold
 NORMALIZED_LENGTH = 500
 QUESTION_LENGTH = 1000
 _NOT_WORD = re.compile(r"[\W_]+")
+# The tool of Ask that remembers something about the person (``syna.ask.proposals``).
+REMEMBER_TOOL = "remember_about_me"
 
 
 def normalize(question: str) -> str:
@@ -131,15 +134,19 @@ async def log(
     question: str,
     reason: str | None = None,
     restrictions: Restrictions = Restrictions(),
+    steps: Iterable[Mapping[str, Any]] = (),
 ) -> uuid.UUID | None:
-    """Count a question in the feed of its scope, unless it must not be logged."""
+    """Count a question in the feed of its scope, unless it must not be logged. ``steps``
+    are the tools the turn called (``AskTurn.steps``)."""
     normalized = normalize(question)
     if (
         workspace_id is None
         or not normalized
         or action_request(question) is not None
-        # What the person says about themselves is for them alone, proposed or not.
+        # What the person says about themselves is for them alone, proposed or not: asked in
+        # words Syna recognises, or taken as such by the model, refused or not.
         or remember_request(question)
+        or any(step.get("tool") == REMEMBER_TOOL for step in steps)
         or not await logs_questions(session, user_id)
     ):
         return None

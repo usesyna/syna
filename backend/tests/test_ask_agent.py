@@ -1748,6 +1748,31 @@ async def test_asking_to_be_remembered_never_feeds_knowledge_health(
         assert feed.json()["items"] == []
 
 
+async def test_an_attempt_to_remember_never_feeds_knowledge_health(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """Said in words Syna does not recognise, the request is still the person's own once the
+    model takes it as one, even when what it proposed is refused."""
+    question = "My manager wants Syna to know that I work part time"
+    await note(db, world.editor, world.general, "Customers", "Northwind is a B2B customer.")
+    await run_jobs()
+    agent.script = [
+        ("", [("search", {"query": "B2B customer"})]),
+        ("", [("remember_about_me", {"text": "I work part time"})]),
+        "[NOT_COVERED]",
+    ]
+    client = world.editor.client
+    events = await ask_stream(client, question, workspace_id=world.acme)
+    assert _events(events, "proposal") == []
+    turn = _result(events)
+
+    assert turn["outcome"] == "not_covered"
+    assert turn["logged_unanswered"] is False
+    url = f"/ask/conversations/{turn['conversation_id']}/turns/{turn['id']}/feedback"
+    assert (await client.put(url, json={"vote": "down"})).status_code == 200
+    assert not await db.scalar(select(AskUnanswered.id))
+
+
 async def test_stopping_a_turn_discards_its_proposals(
     db: AsyncSession, world: World, agent: ScriptedAgent
 ) -> None:
