@@ -1711,6 +1711,8 @@ async def test_move_and_edit_requests_do_not_feed_knowledge_health(
         "Ricordati: seguo il progetto Northwind",
         "Please also remember that I work part time",
         "Vorrei che tu ricordassi che lavoro part time",
+        "Syna, please remember that I work part time",
+        "Syna, ricordati che lavoro part time",
     ],
 )
 @pytest.mark.parametrize("path", ["not_proposed", "refused", "no_tools", "answer_mode"])

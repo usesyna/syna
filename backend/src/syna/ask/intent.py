@@ -14,6 +14,17 @@ def straight(text: str) -> str:
     return text.translate(_APOSTROPHES)
 
 
+# Syna addressed by name before the request: "Syna, please ...", "Hey @Syna ...".
+_ADDRESS = re.compile(r"^(?:(?:hey|hi|hello|ok|okay|ciao|ehi|ehy)\s+)?@?syna\b\s*")
+
+
+def _words(question: str, punctuation: str) -> str:
+    """The question folded, on one line, without ``punctuation`` and without Syna addressed
+    by name before it."""
+    text = " ".join(re.sub(punctuation, " ", fold(straight(question))).split())
+    return _ADDRESS.sub("", text, count=1)
+
+
 _ENGLISH = re.compile(
     r"^(?:(?:ok(?:ay)?|yes|and|then|now|please)\s+)*"
     r"(?:(?:can|could|would|will) you(?: please)?\s+|i(?: would|'d) like you to\s+)?"
@@ -88,7 +99,7 @@ _REMEMBER_AFTER = re.compile(
 
 def remember_request(question: str) -> bool:
     """Whether the person asks Syna to remember something about them, in English or Italian."""
-    text = " ".join(re.sub(r"[,!:;.]", " ", fold(question)).split())
+    text = _words(question, r"[,!:;.]")
     return bool(_REMEMBER.match(text) or _REMEMBER_AFTER.search(text))
 
 
@@ -103,7 +114,7 @@ class ActionRequest:
 
 
 def action_request(question: str) -> ActionRequest | None:
-    text = " ".join(re.sub(r"[,!:]", " ", fold(question)).split())
+    text = _words(question, r"[,!:]")
     for language, pattern in (("en", _ENGLISH), ("it", _ITALIAN)):
         match = pattern.match(text)
         if match:
