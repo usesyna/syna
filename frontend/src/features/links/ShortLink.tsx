@@ -48,6 +48,7 @@ function Unreadable({ error, onRetry }: { error: unknown; onRetry: () => void })
 /** /pages/:id → the page under its workspace and project. */
 export function PageLink() {
   const { id } = useParams()
+  const { search } = useLocation()
   const workspaces = useMe().data?.workspaces ?? []
   const page = usePage(id)
   const workspace = workspaces.find((item) => item.id === page.data?.workspace_id)
@@ -60,7 +61,7 @@ export function PageLink() {
   if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />
   if (projects.isPending) return <Opening />
   // The page route follows a page to its project, so a project that is not listed still lands.
-  const target = pageDestination(workspace.slug, project?.slug ?? '-', page.data.id)
+  const target = pageDestination(workspace.slug, project?.slug ?? '-', page.data.id, search)
   return <Navigate to={target} replace />
 }
 

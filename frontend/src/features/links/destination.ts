@@ -6,8 +6,9 @@ export function pageDestination(
   workspaceSlug: string,
   projectSlug: string,
   pageId: string,
+  search = '',
 ): string {
-  return pagePaths.page(workspaceSlug, projectSlug, pageId)
+  return pagePaths.page(workspaceSlug, projectSlug, pageId) + search
 }
 
 /** The full address of a memory item: memories belong to a workspace, not to a project path. */
