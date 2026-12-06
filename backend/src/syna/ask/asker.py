@@ -28,6 +28,7 @@ from syna.auth.principal import Principal
 from syna.memory import personal
 from syna.memory.models import MemoryItem
 from syna.notifications import preferences
+from syna.search.text import fold
 from syna.workspaces.models import Project, Workspace
 from syna.workspaces.settings import get_settings
 
@@ -95,6 +96,29 @@ _OWN_WRITING = re.compile(
 )
 # A part of the question that is the person's: their writing, or something of theirs.
 _MINE = re.compile(r"\b(?:my|mine|mie|miei|mio|mia)\b", re.IGNORECASE)
+# What is someone else's though it says "my": "those of my manager", "quelle di mia madre",
+# "my manager's".
+_SOMEONE_ELSES = re.compile(
+    r"\b(?:of|by|from|di|da|dal|dalla|dallo|del|della|dello|dei|delle|degli) "
+    r"(?:my|mio|mia|miei|mie)\b|\bmy \w+'s\b",
+    re.IGNORECASE,
+)
+# A part that only says when: it qualifies the writing it is joined to ("my notes from June
+# and July"), whoever wrote that.
+_WHEN = re.compile(
+    r"(?:\s*\b(?:"
+    r"january|february|march|april|may|june|july|august|september|october|november|december|"
+    r"jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|"
+    r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend|"
+    r"today|yesterday|last|this|next|past|previous|weeks?|months?|years?|quarter|"
+    r"morning|afternoon|evening|the|of|in|on|from|during|since|until|at|"
+    r"gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|"
+    r"dicembre|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|"
+    r"oggi|ieri|scors[aeio]|quest[ao]|prossim[ao]|settiman[ae]|mesi?|ann[oi]|trimestre|"
+    r"mattina|pomeriggio|sera|il|lo|la|i|gli|le|l|di|del|della|dello|dei|delle|degli|"
+    r"da|dal|dalla|nel|nella|a|al|alla|su|sul|sulla|\d{1,4}(?:st|nd|rd|th)?"
+    r")\b[\s'?!.]*)+"
+)
 # A part that speaks of writing, someone's or the person's.
 _WRITING = re.compile(
     r"\b(?:notes?|pages?|docs?|documents?|drafts?|writings?|those|ones|theirs|his|hers|"
@@ -121,17 +145,24 @@ def asks_about_own_writing(question: str) -> bool:
 
     Every part of the question that speaks of writing must be theirs ("my notes from June
     and my notes from July"); one that is someone else's ("and those by Alice") leaves the
-    filter out. Things set side by side must all be theirs: "compare my notes with the
-    plan" needs the plan too."""
+    filter out, as does one of someone of theirs ("and those of my manager"). Things set side
+    by side must all be theirs: "compare my notes with the plan" needs the plan too. A part
+    that only says when ("my notes from June and July") is of the writing it qualifies."""
     if not _OWN_WRITING.search(question):
         return False
     compared = bool(_COMPARED.search(question))
     for part in _JOINED.split(question):
-        if not part.strip() or _OWN_WRITING.search(part) or _MINE.search(part):
+        if not part.strip() or _OWN_WRITING.search(part) or _when(part):
+            continue
+        if _MINE.search(part) and not _SOMEONE_ELSES.search(part):
             continue
         if compared or _WRITING.search(part):
             return False
     return True
+
+
+def _when(part: str) -> bool:
+    return bool(_WHEN.fullmatch(fold(part)))
 
 
 def _plain(text: str) -> str:

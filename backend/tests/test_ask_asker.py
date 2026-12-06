@@ -332,6 +332,9 @@ def test_whose_writing_each_part_of_a_question_names_decides() -> None:
         "Confronta le mie pagine di giugno con le mie pagine di luglio",
         "What did I write about Alice and Bob?",
         "Cosa ho scritto su Alice e Bob?",
+        "Compare my notes from June and July?",
+        "Confronta le mie note di giugno e luglio",
+        "Summarize my notes from last week and yesterday",
     ):
         assert asker.asks_about_own_writing(question), question
     for question in (
@@ -339,5 +342,9 @@ def test_whose_writing_each_part_of_a_question_names_decides() -> None:
         "Summarize my notes and Alice's",
         "Riassumi le mie note e quelle di Alice",
         "Riassumi le mie note e le note di Marco",
+        "Riassumi le mie note e quelle di mia madre",
+        "Summarize my notes and those of my manager",
+        "Summarize my notes and my manager's",
+        "Compare my notes from June with the plan from July",
     ):
         assert not asker.asks_about_own_writing(question), question
