@@ -103,6 +103,7 @@
     "refuse": "Refuse",
     "accepted": "Rule accepted: it files from now on",
     "refused": "Rule refused and removed",
+    "changed": "This rule changed since you opened it: here it is as it is now.",
     "itemHeading": "To sort",
     "itemLead": "No rule could file it. It is not in the memory, in search, in chat or for agents until someone puts it in a project.",
     "itemNote": "A suggestion only says where and why: it files nothing by itself and never picks a level below the project’s.",

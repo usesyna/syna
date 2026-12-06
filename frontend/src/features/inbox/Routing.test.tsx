@@ -147,7 +147,36 @@ it('accepts a rule into the workspace, saying who asked and what waits for it', 
 
   await waitFor(() => expect(done).toHaveBeenCalled())
   const request = fetch.mock.calls.map(([call]) => call).find((call) => call.method === 'POST')!
-  expect(new URL(request.url).pathname).toBe('/api/v1/connections/github/routing-rules/r1/accept')
+  const url = new URL(request.url)
+  expect(url.pathname).toBe('/api/v1/connections/github/routing-rules/r1/accept')
+  // As it was seen.
+  expect(url.searchParams.get('expected_updated_at')).toBe(at)
+})
+
+it('refuses a rule only as it was seen and while it waits', async () => {
+  const { user, fetch, done } = await setup(0)
+
+  await user.click(screen.getByRole('button', { name: 'Refuse' }))
+
+  await waitFor(() => expect(done).toHaveBeenCalled())
+  const request = fetch.mock.calls.map(([call]) => call).find((call) => call.method === 'DELETE')!
+  const url = new URL(request.url)
+  expect(url.pathname).toBe('/api/v1/connections/github/routing-rules/r1')
+  expect(Object.fromEntries(url.searchParams)).toEqual({ expected_updated_at: at, pending: 'true' })
+})
+
+it('shows a rule changed since it was opened again instead of deciding on it', async () => {
+  const { user, fetch, done } = await setup(0)
+  fetch.mockImplementation(async () =>
+    Response.json({ detail: 'This rule changed since you saw it' }, { status: 409 }),
+  )
+
+  await user.click(screen.getByRole('button', { name: 'Accept' }))
+
+  expect(
+    await screen.findByText('This rule changed since you opened it: here it is as it is now.'),
+  ).toBeVisible()
+  expect(done).not.toHaveBeenCalled()
 })
 
 it('never puts an item below the level its project has now', async () => {

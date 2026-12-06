@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Split, Waypoints } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import type { Workspace } from '@/api/hooks'
 import { Count } from '@/components/ui/Badge'
@@ -216,15 +217,24 @@ function RuleDecision({
     void queryClient.invalidateQueries({ queryKey: ['connections'] })
     onDone()
   }
-  const failed = (error: Error) =>
+  const failed = (error: Error) => {
+    // Changed since it was shown (edited, accepted or refused by someone else): show it
+    // again as it is now, for a new decision.
+    if (isApiError(error, 409)) {
+      notify({ title: t('routing.changed') })
+      void queryClient.invalidateQueries({ queryKey: ['connections'] })
+      return
+    }
     notify({ tone: 'error', title: t('failed'), description: errorMessage(error) })
+  }
+  // Both decisions are about the rule as shown: its revision goes with them.
   const accept = useMutation({
-    mutationFn: () => acceptRoutingRule(rule.connection_id, rule.id),
+    mutationFn: () => acceptRoutingRule(rule.connection_id, rule.id, rule.updated_at),
     onSuccess: () => done(t('routing.accepted')),
     onError: failed,
   })
   const refuse = useMutation({
-    mutationFn: () => deleteRoutingRule(rule.connection_id, rule.id),
+    mutationFn: () => deleteRoutingRule(rule.connection_id, rule.id, rule.updated_at),
     onSuccess: () => done(t('routing.refused')),
     onError: failed,
   })

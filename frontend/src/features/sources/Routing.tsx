@@ -208,7 +208,8 @@ export function RulesSection({
     onError: failed,
   })
   const accept = useMutation({
-    mutationFn: (rule: RoutingRule) => acceptRoutingRule(connection.id, rule.id),
+    // As it was seen: a rule changed since is not accepted, and shows again as it is now.
+    mutationFn: (rule: RoutingRule) => acceptRoutingRule(connection.id, rule.id, rule.updated_at),
     onSuccess: () => notify({ title: t('routing.accepted') }),
     onSettled: refresh,
     onError: failed,
@@ -1206,7 +1207,8 @@ export function WorkspaceRulesSection({ rules }: { rules: RoutingRule[] }) {
   const failed = (error: Error) =>
     notify({ tone: 'error', title: t('routing.failed'), description: errorMessage(error) })
   const accept = useMutation({
-    mutationFn: (rule: RoutingRule) => acceptRoutingRule(rule.connection_id, rule.id),
+    mutationFn: (rule: RoutingRule) =>
+      acceptRoutingRule(rule.connection_id, rule.id, rule.updated_at),
     onSuccess: () => notify({ title: t('routing.accepted') }),
     onSettled: refresh,
     onError: failed,

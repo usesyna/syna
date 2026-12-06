@@ -522,18 +522,29 @@ export function reorderRoutingRules(connectionId: string, ruleIds: string[]) {
   )
 }
 
-export function acceptRoutingRule(connectionId: string, ruleId: string) {
+/** Accept a rule; given its revision, only as it was seen (409 once it changed). */
+export function acceptRoutingRule(connectionId: string, ruleId: string, seen?: string) {
   return unwrap(
     api.POST('/api/v1/connections/{connection_id}/routing-rules/{rule_id}/accept', {
-      params: { path: { connection_id: connectionId, rule_id: ruleId } },
+      params: {
+        path: { connection_id: connectionId, rule_id: ruleId },
+        query: seen ? { expected_updated_at: seen } : {},
+      },
     }),
   )
 }
 
-export function deleteRoutingRule(connectionId: string, ruleId: string) {
+/**
+ * Remove a rule. A refusal names the revision seen and holds only while the rule waits to
+ * be accepted (409 otherwise).
+ */
+export function deleteRoutingRule(connectionId: string, ruleId: string, refusing?: string) {
   return unwrap(
     api.DELETE('/api/v1/connections/{connection_id}/routing-rules/{rule_id}', {
-      params: { path: { connection_id: connectionId, rule_id: ruleId } },
+      params: {
+        path: { connection_id: connectionId, rule_id: ruleId },
+        query: refusing ? { expected_updated_at: refusing, pending: true } : {},
+      },
     }),
   )
 }
