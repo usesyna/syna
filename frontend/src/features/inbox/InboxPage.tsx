@@ -150,6 +150,7 @@ function Queue({
     [routing.data, workspaces, routeScope],
   )
   const routes = showsRouting ? allRoutes : []
+  const routingLoading = showsRouting && routing.isPending
   totals.sort = routeTotals.items + routeTotals.rules
   totals.all += totals.sort
   const showsPairs = tab === 'all' || tab === 'review'
@@ -165,6 +166,9 @@ function Queue({
   )
   const pairsLoading = showsPairs && pairQuery.isPending
   const pairsError = showsPairs && pairQuery.isError
+  // "Caught up" only once everything listed here has been read: a list that failed says so
+  // instead, with a retry.
+  const settled = !loading && !pairsLoading && !pairsError && (!showsRouting || routing.isSuccess)
   // The facts alone head their own group: the pairs head theirs.
   const facts = totals.review
   if (pairCount !== undefined) {
@@ -394,7 +398,7 @@ function Queue({
               </Button>
             </div>
           )}
-          {tab === 'sort' && routing.isError && (
+          {showsRouting && routing.isError && (
             <div role="alert" className="flex flex-wrap items-center gap-2 px-1 pt-3 text-sm">
               <span>{t('routing.error')}</span>
               <Button size="xs" onClick={() => void routing.refetch()}>
@@ -402,9 +406,7 @@ function Queue({
               </Button>
             </div>
           )}
-          {(loading || pairsLoading || (tab === 'sort' && routing.isPending)) && (
-            <ListLoading className="px-6" />
-          )}
+          {(loading || pairsLoading || routingLoading) && <ListLoading className="px-6" />}
           {pairsError && (
             <div role="alert" className="flex flex-wrap items-center gap-2 px-1 pt-3 text-sm">
               <span>{t('review:contradictions.inbox.error')}</span>
@@ -509,14 +511,14 @@ function Queue({
               </section>
             )
           })}
-          {phone && !loading && !pairsLoading && !pairsError && !current && !pair && !route && (
+          {phone && settled && !current && !pair && !route && (
             <EmptyState title={t('caughtUp')} description={t('empty')} className="p-6" />
           )}
         </div>
         {!phone && (
           <div className="min-w-0 overflow-y-auto">
             {(pair ? pairDetail : (detail ?? routeDetail)) ??
-              (!loading && !pairsLoading && !pairsError && (
+              (settled && (
                 <EmptyState title={t('caughtUp')} description={t('empty')} className="p-8" />
               ))}
           </div>

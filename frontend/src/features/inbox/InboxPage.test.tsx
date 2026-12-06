@@ -123,6 +123,7 @@ async function show(
   vi.stubGlobal('fetch', async (request: Request) => {
     const path = new URL(request.url).pathname
     if (path.includes('/memory/contradictions')) return pairs(new URL(request.url))
+    if (path.includes('/me/inbox/routing')) return noRouting(new URL(request.url))
     if (request.method === 'GET' && path.endsWith('/memory/items/fact'))
       return loadFact?.() ?? Response.json(detail)
     if (path.includes('/inbox/publications/')) {
@@ -903,6 +904,45 @@ it('drops what waits for a routing decision when access is revoked', async () =>
     }
   } finally {
     subscription.mockRestore()
+    client.clear()
+  }
+})
+
+it('says on "All" when the items to sort could not load, instead of "caught up"', async () => {
+  await i18n.changeLanguage('en')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [workspace] })
+  let failed = true
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    if (url.pathname.includes('/memory/contradictions')) return noPairs(url)
+    if (url.pathname.endsWith('/me/inbox/routing')) {
+      return failed ? Response.json({}, { status: 503 }) : noRouting(url)
+    }
+    if (url.pathname.includes('/me/inbox/routing')) return noRouting(url)
+    if (url.pathname.endsWith('/counts')) return Response.json([])
+    return Response.json({ ...feed, facts: [], notices: [], tasks: [] })
+  })
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/w/studio/inbox']}>
+        <ShellPageContext.Provider value={shell}>
+          <InboxProvider workspaceId={undefined}>
+            <InboxPage />
+          </InboxProvider>
+        </ShellPageContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  try {
+    expect(await screen.findByRole('alert')).toHaveTextContent('Items to sort couldn’t load.')
+    expect(screen.queryByText("You're up to date")).toBeNull()
+    failed = false
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(await screen.findAllByText("You're up to date")).not.toHaveLength(0)
+  } finally {
+    view.unmount()
     client.clear()
   }
 })
