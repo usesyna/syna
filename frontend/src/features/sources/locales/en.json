@@ -918,7 +918,9 @@
     "project": "Project to file it in",
     "file": "File",
     "filed": "Filed in {{project}}",
-    "failed": "Couldn't file the item"
+    "failed": "Couldn't file the item",
+    "count_one": "{{formatted}} to sort",
+    "count_other": "{{formatted}} to sort"
   },
   "reroute": {
     "note": "Changing the rules applies to what comes next. What was already imported can be re-routed, but only within its workspace: an item never moves from one workspace to another.",

@@ -180,6 +180,7 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
     : []
   const asked = search.get('tab') as Tab | null
   const tab = asked && tabs.includes(asked) ? asked : tabs[0]
+  const waiting = unrouted.data?.length ?? 0
 
   return (
     <SourcesFrame
@@ -234,6 +235,17 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
             </Meta>
           ) : null}
           <Meta label={t('meta.itemsLabel')}>{formatNumber(health.item_count, i18n.language)}</Meta>
+          {waiting ? (
+            <Meta label={t('unrouted.title')}>
+              <button
+                type="button"
+                className="font-semibold text-secondary-text hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+                onClick={() => setSearch({ tab: 'unrouted' }, { replace: true })}
+              >
+                {formatNumber(waiting, i18n.language)}
+              </button>
+            </Meta>
+          ) : null}
           {pull ? (
             <Meta label={t('interval.label')}>
               {t('interval.every', { count: connection.sync_interval_minutes })}

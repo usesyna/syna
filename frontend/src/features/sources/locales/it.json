@@ -918,7 +918,9 @@
     "project": "Progetto in cui metterlo",
     "file": "Metti lì",
     "filed": "Messo in {{project}}",
-    "failed": "Impossibile mettere l'elemento"
+    "failed": "Impossibile mettere l'elemento",
+    "count_one": "{{formatted}} da smistare",
+    "count_other": "{{formatted}} da smistare"
   },
   "reroute": {
     "note": "Cambiare le regole vale per i prossimi elementi. Quelli già importati puoi rismistarli, ma solo dentro il loro spazio: un elemento non passa mai da uno spazio all'altro.",

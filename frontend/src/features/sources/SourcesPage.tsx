@@ -16,7 +16,7 @@ import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceConte
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
 import { useConnections, useOverview, useWorkspaceRoutingRules, useWorkspaceUnrouted } from './api'
-import type { Connection, Overview } from './api'
+import type { Connection, Overview, UnroutedItem } from './api'
 import { canManage } from './access'
 import { Catalogue } from './CatalogPage'
 import { ConnectionActions } from './ConnectionActions'
@@ -98,7 +98,11 @@ export function SourcesPage() {
         ) : (
           <>
             {isAdmin && !scope && overview.data ? <AdminOverview overview={overview.data} /> : null}
-            <ConnectionGroups connections={list} scoped={Boolean(scope)} />
+            <ConnectionGroups
+              connections={list}
+              scoped={Boolean(scope)}
+              waiting={waitingBy(unrouted.data)}
+            />
           </>
         )}
         {/* What sources of the whole instance, or of other workspaces, send here. */}
@@ -203,7 +207,24 @@ const columns =
   'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 @3xl:grid-cols-[minmax(0,1fr)_7.5rem_10rem_7.5rem_auto]'
 const row = 'col-span-full grid grid-cols-subgrid'
 
-function ConnectionGroups({ connections, scoped }: { connections: Connection[]; scoped: boolean }) {
+/** How many items of each source wait to be sorted here. */
+function waitingBy(items: UnroutedItem[] | undefined): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const item of items ?? []) {
+    counts.set(item.connection_id, (counts.get(item.connection_id) ?? 0) + 1)
+  }
+  return counts
+}
+
+function ConnectionGroups({
+  connections,
+  scoped,
+  waiting,
+}: {
+  connections: Connection[]
+  scoped: boolean
+  waiting: Map<string, number>
+}) {
   const { t } = useTranslation('sources')
   const workspace = useCurrentWorkspace()
   const userId = useMe().data?.user.id
@@ -242,6 +263,7 @@ function ConnectionGroups({ connections, scoped }: { connections: Connection[]; 
             now={now}
             manage={canManage(connection, viewer)}
             scoped={scoped}
+            waiting={waiting.get(connection.id) ?? 0}
           />
         ))}
       </ul>
@@ -315,9 +337,19 @@ interface ConnectionRowProps {
   manage: boolean
   /** On a project's tab: the project goes without saying. */
   scoped: boolean
+  /** Items of it that wait to be sorted. */
+  waiting: number
 }
 
-function ConnectionRow({ connection, projects, levels, now, manage, scoped }: ConnectionRowProps) {
+function ConnectionRow({
+  connection,
+  projects,
+  levels,
+  now,
+  manage,
+  scoped,
+  waiting,
+}: ConnectionRowProps) {
   const { t, i18n } = useTranslation('sources')
   const workspace = useCurrentWorkspace()
   const connectorName = useConnectorName()
@@ -385,7 +417,20 @@ function ConnectionRow({ connection, projects, levels, now, manage, scoped }: Co
           {level ? <LevelTag level={level} plain /> : null}
         </span>
         <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @max-3xl:order-first @3xl:col-start-3 @3xl:row-start-1 @3xl:grid @3xl:gap-0">
-          <HealthLabel connection={connection} />
+          <span className="flex items-center gap-2">
+            <HealthLabel connection={connection} />
+            {waiting ? (
+              <Link
+                to={`${href}?tab=unrouted`}
+                className="relative text-xs font-medium whitespace-nowrap text-secondary-text hover:underline"
+              >
+                {t('unrouted.count', {
+                  count: waiting,
+                  formatted: formatNumber(waiting, i18n.language),
+                })}
+              </Link>
+            ) : null}
+          </span>
           <span className="truncate">{next ?? items}</span>
         </span>
         {last || connection.state !== 'draft' ? (
