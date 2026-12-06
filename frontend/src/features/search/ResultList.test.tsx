@@ -43,6 +43,7 @@ const fact = {
     { text: '**', match: false },
   ],
   score: 1,
+  contradictions: [] as SearchHit['contradictions'],
 } as SearchHit
 
 it('titles a fact by its statement instead of calling it untitled', async () => {
@@ -92,4 +93,66 @@ it('reads a fact out where it is when there is no link to it', async () => {
   expect(screen.queryByRole('link')).toBeNull()
   const statement = screen.getByText('offline', { selector: 'mark' }).closest('[aria-hidden]')
   expect(statement).toBeNull()
+})
+
+it('names the older fact next to a newer hit, though the older one is on no page shown', async () => {
+  await i18n.changeLanguage('en')
+  const hrefFor = vi.fn((target: { item_id: string }) => `/fact/${target.item_id}`)
+  render(
+    <MemoryRouter>
+      <TooltipProvider>
+        <ResultList
+          hits={[
+            {
+              ...fact,
+              contradictions: [
+                { item_id: 'f0', title: null, relation: 'contradict', newer: false },
+              ],
+            },
+          ]}
+          words={['offline']}
+          hrefFor={hrefFor}
+          selectedId={null}
+          showWorkspace={false}
+          onOpen={() => {}}
+          inputRef={createRef()}
+          listRef={createRef()}
+        />
+      </TooltipProvider>
+    </MemoryRouter>,
+  )
+  expect(screen.getByText('An older fact said otherwise.')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'See the older fact' })).toHaveAttribute(
+    'href',
+    '/fact/f0',
+  )
+})
+
+it('says a newer fact may update a hit, in the language of the person', async () => {
+  await i18n.changeLanguage('it')
+  render(
+    <MemoryRouter>
+      <TooltipProvider>
+        <ResultList
+          hits={[
+            {
+              ...fact,
+              contradictions: [{ item_id: 'f2', title: null, relation: 'update', newer: true }],
+            },
+          ]}
+          words={['offline']}
+          hrefFor={() => null}
+          selectedId={null}
+          showWorkspace={false}
+          onOpen={() => {}}
+          inputRef={createRef()}
+          listRef={createRef()}
+        />
+      </TooltipProvider>
+    </MemoryRouter>,
+  )
+  expect(screen.getByText('Un fatto più recente potrebbe aggiornare questo.')).toBeInTheDocument()
+  // Without a place to open it the other fact is told, not linked.
+  expect(screen.queryByRole('link')).toBeNull()
+  await i18n.changeLanguage('en')
 })

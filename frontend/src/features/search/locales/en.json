@@ -51,7 +51,15 @@
     "count_other": "{{count}} results",
     "announce_one": "{{count}} result",
     "announce_other": "{{count}} results",
-    "access": "Results depend on what you can access."
+    "access": "Results depend on what you can access.",
+    "contradiction": {
+      "contradictNewer": "A newer fact says otherwise.",
+      "contradictOlder": "An older fact said otherwise.",
+      "updateNewer": "A newer fact may update this one.",
+      "updateOlder": "This fact may update an older one.",
+      "seeNewer": "See the newer fact",
+      "seeOlder": "See the older fact"
+    }
   },
   "notice": {
     "noModel": "Matching words only: search by meaning needs an embedding model, and none is set up.",

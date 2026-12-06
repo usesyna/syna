@@ -51,7 +51,15 @@
     "count_other": "{{count}} risultati",
     "announce_one": "{{count}} risultato",
     "announce_other": "{{count}} risultati",
-    "access": "I risultati dipendono da ciò a cui hai accesso."
+    "access": "I risultati dipendono da ciò a cui hai accesso.",
+    "contradiction": {
+      "contradictNewer": "Un fatto più recente dice il contrario.",
+      "contradictOlder": "Un fatto più vecchio diceva il contrario.",
+      "updateNewer": "Un fatto più recente potrebbe aggiornare questo.",
+      "updateOlder": "Questo fatto potrebbe aggiornarne uno più vecchio.",
+      "seeNewer": "Vedi il fatto più recente",
+      "seeOlder": "Vedi il fatto più vecchio"
+    }
   },
   "notice": {
     "noModel": "Solo parole esatte: per cercare in base al significato serve un modello di embedding, e non ce n'è uno configurato.",

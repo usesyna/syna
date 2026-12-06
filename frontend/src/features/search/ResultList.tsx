@@ -1,4 +1,4 @@
-import { ArrowUpRight, Lock } from 'lucide-react'
+import { ArrowUpRight, GitCompareArrows, Lock } from 'lucide-react'
 import type { KeyboardEvent, RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -83,6 +83,9 @@ export function ResultList({
           index={index}
           words={words}
           href={hrefFor(hit)}
+          hrefOf={(itemId) =>
+            hrefFor({ ...hit, item_id: itemId, page_id: null, whiteboard_id: null })
+          }
           selected={hit.item_id === selectedId}
           showWorkspace={showWorkspace}
           onOpen={onOpen}
@@ -97,6 +100,7 @@ function ResultRow({
   index,
   words,
   href,
+  hrefOf,
   selected,
   showWorkspace,
   onOpen,
@@ -105,6 +109,8 @@ function ResultRow({
   index: number
   words: string[]
   href: string | null
+  /** Where another fact of the same place leads. */
+  hrefOf: (itemId: string) => string | null
   selected: boolean
   showWorkspace: boolean
   onOpen: () => void
@@ -219,6 +225,31 @@ function ResultRow({
               <TrustMark item={hit} />
             )}
           </p>
+          {hit.contradictions.length ? (
+            // Of two facts that disagree, the newer ranks first: each names the other, even
+            // when it is on a page further down.
+            <ul className="mt-1.5 grid gap-0.5 text-xs text-fg-muted">
+              {hit.contradictions.map((entry) => {
+                const other = hrefOf(entry.item_id)
+                const side = entry.newer ? 'Newer' : 'Older'
+                return (
+                  <li key={entry.item_id} className="flex flex-wrap items-center gap-x-1.5">
+                    <GitCompareArrows aria-hidden className={cn(iconXs, 'shrink-0')} />
+                    <span>{t(`results.contradiction.${entry.relation}${side}`)}</span>
+                    {other ? (
+                      <Link
+                        to={other}
+                        onClick={onOpen}
+                        className="pointer-events-auto relative font-semibold text-secondary-text hover:underline"
+                      >
+                        {t(`results.contradiction.see${side}`)}
+                      </Link>
+                    ) : null}
+                  </li>
+                )
+              })}
+            </ul>
+          ) : null}
         </div>
         <div className="flex flex-col items-end gap-1.5">
           <time
