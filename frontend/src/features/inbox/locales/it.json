@@ -109,6 +109,7 @@
     "itemLead": "Nessuna regola lo ha potuto mettere. Non è in memoria, nella ricerca, in Chiedi a Syna né per gli agenti finché qualcuno non lo mette in un progetto.",
     "itemNote": "Il suggerimento dice solo dove metterlo e perché: non mette niente da solo e non sceglie mai un livello più basso di quello del progetto.",
     "error": "Impossibile caricare gli elementi da smistare.",
+    "countsError": "Impossibile contare gli elementi da smistare.",
     "aSource": "una fonte personale",
     "personalSource": "Fonte personale"
   }

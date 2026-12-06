@@ -175,12 +175,13 @@ function Queue({
     totals.all += pairCount
     totals.review += pairCount
   }
+  // Totals only once every count they add up is in: a count that failed is not zero.
   const counted = (kind: keyof typeof totals) =>
     kind === 'sort'
-      ? !routingCounts.isPending
+      ? routingCounts.isSuccess
       : Boolean(counts) &&
         ((kind !== 'all' && kind !== 'review') || pairCount !== undefined) &&
-        (kind !== 'all' || !routingCounts.isPending)
+        (kind !== 'all' || routingCounts.isSuccess)
   const list = useRef<HTMLDivElement>(null)
   const actions = useInboxActions(hide)
   const { grouped, ordered } = useMemo(() => {
@@ -360,7 +361,7 @@ function Queue({
               [
                 'all',
                 ...kinds,
-                ...(totals.sort || tab === 'sort' ? (['sort'] as const) : []),
+                ...(totals.sort || tab === 'sort' || allRoutes.length ? (['sort'] as const) : []),
               ] as const
             ).map((kind) => (
               <button
@@ -394,6 +395,14 @@ function Queue({
             <div role="alert" className="flex flex-wrap items-center gap-2 px-1 pt-3 text-sm">
               <span>{t('review:contradictions.inbox.countError')}</span>
               <Button size="xs" onClick={() => void pairCountQuery.refetch()}>
+                {common('load.retry')}
+              </Button>
+            </div>
+          )}
+          {routingCounts.isError && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 px-1 pt-3 text-sm">
+              <span>{t('routing.countsError')}</span>
+              <Button size="xs" onClick={() => void routingCounts.refetch()}>
                 {common('load.retry')}
               </Button>
             </div>
@@ -442,7 +451,7 @@ function Queue({
           {routes.length > 0 && (
             <RoutingSection
               entries={routes}
-              totals={routeTotals}
+              totals={routingCounts.isSuccess ? routeTotals : undefined}
               selected={route?.id}
               onSelect={(id) => {
                 setPairId(null)

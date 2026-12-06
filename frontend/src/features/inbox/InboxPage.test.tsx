@@ -946,3 +946,72 @@ it('says on "All" when the items to sort could not load, instead of "caught up"'
     client.clear()
   }
 })
+
+it('keeps the items to sort it lists and no total when they could not be counted', async () => {
+  await i18n.changeLanguage('en')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [workspace] })
+  const waiting = {
+    id: 'w1',
+    connection_id: 'github',
+    connection_name: 'GitHub',
+    connector: 'github',
+    workspace_id: 'studio',
+    rule_id: null,
+    external_id: '1',
+    type: 'issue',
+    title: 'Rotate the keys',
+    url: null,
+    fields: {},
+    min_level_rank: 0,
+    restricted: false,
+    private: false,
+    suggestion: null,
+    manageable: true,
+    created_at: at,
+    last_seen_at: at,
+  }
+  let failed = true
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    if (url.pathname.includes('/memory/contradictions')) return noPairs(url)
+    if (url.pathname.endsWith('/me/inbox/routing/counts')) {
+      return failed
+        ? Response.json({}, { status: 503 })
+        : Response.json({
+            items: [{ workspace_id: 'studio', connection_id: 'github', count: 1 }],
+            rules: [],
+          })
+    }
+    if (url.pathname.endsWith('/me/inbox/routing')) {
+      return Response.json({ items: [waiting], rules: [], next_cursor: null })
+    }
+    if (url.pathname.endsWith('/counts')) return Response.json([])
+    return Response.json({ ...feed, facts: [], notices: [], tasks: [] })
+  })
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/w/studio/inbox']}>
+        <ShellPageContext.Provider value={shell}>
+          <InboxProvider workspaceId={undefined}>
+            <InboxPage />
+          </InboxProvider>
+        </ShellPageContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  try {
+    expect(await screen.findByText('Items to sort couldn’t be counted.')).toBeVisible()
+    expect(await screen.findAllByText('Rotate the keys')).not.toHaveLength(0)
+    // Listed, so its tab stays; counted short, so no total is shown.
+    expect(screen.getByRole('button', { name: 'To sort' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'All' })).toBeVisible()
+    failed = false
+    fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]!)
+    await waitFor(() => expect(screen.queryByText('Items to sort couldn’t be counted.')).toBeNull())
+    expect(screen.getByRole('button', { name: 'To sort 1' })).toBeVisible()
+  } finally {
+    view.unmount()
+    client.clear()
+  }
+})
