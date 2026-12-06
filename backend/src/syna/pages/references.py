@@ -10,6 +10,7 @@ References are resolved in the scope of whoever reads them. Unreadable targets
 are omitted from both structured content and reference lists.
 """
 
+import itertools
 import uuid
 from typing import Any
 
@@ -56,6 +57,9 @@ __all__ = [
 
 # A page that cites more is cut: the content is written by clients.
 MAX_REFERENCES = 1000
+
+# Ids per statement: one takes at most 65,535 parameters.
+_BATCH = 10_000
 
 
 # --- Extraction -------------------------------------------------------------
@@ -183,7 +187,6 @@ async def _gone(
     ids = set(ids)
     if not ids:
         return set()
-    present = set(await session.scalars(select(model.id).where(model.id.in_(ids))))
     scope = permissions.access_scope(
         principal, workspace_id=workspace_id, include_trashed_projects=True
     ).cte()
@@ -197,12 +200,18 @@ async def _gone(
             model.level_rank,
             audience_id=getattr(model, "audience_id", None),
         )
-    trashed = await session.scalars(
-        select(model.id)
-        .join(scope, reachable)
-        .where(model.id.in_(ids), ~permissions.active_project(model.project_id))
-    )
-    return (ids - present) | set(trashed)
+    present: set[uuid.UUID] = set()
+    gone: set[uuid.UUID] = set()
+    for batch in itertools.batched(ids, _BATCH):
+        present.update(await session.scalars(select(model.id).where(model.id.in_(batch))))
+        gone.update(
+            await session.scalars(
+                select(model.id)
+                .join(scope, reachable)
+                .where(model.id.in_(batch), ~permissions.active_project(model.project_id))
+            )
+        )
+    return (ids - present) | gone
 
 
 async def _citations(

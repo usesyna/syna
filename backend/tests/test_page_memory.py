@@ -900,6 +900,20 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
     assert by_item(result)[purged_item["id"]]["item"]["state"] == "removed"
 
 
+async def test_gone_references_are_looked_up_in_batches(db: AsyncSession, world: World) -> None:
+    # More ids than one statement takes parameters: a page can hold any number of them.
+    unknown = [uuid.uuid4() for _ in range(70_000)]
+    for model in (MemoryItem, Page):
+        gone = await references._gone(
+            db,
+            world.editor.principal,
+            model,
+            unknown,
+            workspace_id=uuid.UUID(world.acme),
+        )
+        assert gone == set(unknown)
+
+
 async def test_a_citation_of_a_page_mirror_names_the_page(db: AsyncSession, world: World) -> None:
     page = await create(world.owner, world.general, "Citing", level_rank=0)
     cited = await create(world.owner, world.general, "Cited page", level_rank=0)
