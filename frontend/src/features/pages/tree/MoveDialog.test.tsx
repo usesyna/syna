@@ -208,10 +208,29 @@ describe('MoveDialog', () => {
     }
   })
 
+  it('says what goes along to another project when every file moves', async () => {
+    const staying = change.files_staying
+    change.files_staying = []
+    try {
+      renderDialog()
+      expect(screen.queryByText(/Files these pages show/)).toBeNull()
+      await userEvent.click(screen.getByText('Top level of Lab'))
+      expect(
+        await screen.findByText(
+          'Files these pages show go to Lab with them, together with their sources, the facts drawn from them and the evidence of those facts.',
+        ),
+      ).toBeVisible()
+      expect(screen.queryByText(/stay in General/)).toBeNull()
+    } finally {
+      change.files_staying = staying
+    }
+  })
+
   it('says nothing about files within the same project', async () => {
     renderDialog()
     await userEvent.click(screen.getByText('Top level of General'))
     expect(screen.queryByText(/stay in General/)).toBeNull()
+    expect(screen.queryByText(/Files these pages show/)).toBeNull()
     expect(screen.queryByText(/published site/)).toBeNull()
   })
 

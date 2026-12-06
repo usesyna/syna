@@ -78,6 +78,7 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
 
   const targets = (projects.data ?? []).filter(canEditIn)
   const crossing = choice !== null && choice.projectId !== project.id
+  const destinationProject = targets.find((entry) => entry.id === choice?.projectId)?.name ?? ''
   const target = choice
     ? {
         projectId: crossing ? choice.projectId : undefined,
@@ -195,6 +196,11 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
                 loading={preview.isPending}
                 error={preview.error}
               />
+            ) : null}
+            {crossing && !isBoard ? (
+              <p className="text-sm text-fg-muted">
+                {tPages('move.carries', { project: destinationProject })}
+              </p>
             ) : null}
             {crossing ? <FilesStaying workspaceId={workspace.id} change={change} /> : null}
             <SiteGoingOffline projectId={project.id} site={site} />

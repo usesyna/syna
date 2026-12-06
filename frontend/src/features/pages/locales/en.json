@@ -151,6 +151,7 @@
     "topLevel": "Top level of {{project}}",
     "current": "Here now",
     "raised": "The page it goes into is {{level}}, so this page and anything inside it become {{level}} too. Fewer people may be able to open them.",
+    "carries": "Files these pages show go to {{project}} with them, together with their sources, the facts drawn from them and the evidence of those facts.",
     "filesStay_one": "{{count}} file stays in {{project}} because other pages or sources there use it, or because moving it would show it to more people. People who can't open {{project}} won't open it from these pages:",
     "filesStay_other": "{{count}} files stay in {{project}} because other pages or sources there use them, or because moving them would show them to more people. People who can't open {{project}} won't open them from these pages:",
     "privateFile": "a private file",
