@@ -928,6 +928,9 @@ async def test_visibility_and_level_cannot_be_chosen_through_mcp(
         "workspace_id",
         "name",
         "icon",
+        "template",
+        "language",
+        "skip_automations",
         "idempotency_key",
     }
     assert refused.error["code"] == "request.invalid"

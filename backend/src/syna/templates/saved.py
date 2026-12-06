@@ -57,6 +57,7 @@ from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
 from syna.storage import service as storage
 from syna.storage.backend import BlobNotFound, get_storage
 from syna.storage.models import Attachment, AttachmentPurpose
+from syna.templates import project_catalog
 from syna.templates.models import SavedProjectTemplate
 from syna.workspaces.models import ConfidentialityLevel, Project, ProjectVisibility, Role
 
@@ -667,6 +668,23 @@ async def usable_templates(
     return [
         (template, _readable(template.snapshot, await _admits(session, template, access)))
         for template in await session.scalars(_usable(access.workspace_id))
+    ]
+
+
+async def catalog(
+    session: AsyncSession, access: WorkspaceAccess
+) -> list[project_catalog.ProjectTemplateOut]:
+    """The plan of each saved template the caller may use, as they would receive it."""
+    return [
+        project_catalog.saved_plan(
+            str(template.id),
+            template.name,
+            template.description,
+            instance_wide=template.instance_wide,
+            include_content=template.include_content,
+            snapshot=received,
+        )
+        for template, received in await usable_templates(session, access)
     ]
 
 

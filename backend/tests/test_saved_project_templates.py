@@ -13,6 +13,7 @@ from syna.pages.models import Page
 from .automation_support import create_rule
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row, update_row
+from .mcp_support import call, connect, ok
 from .test_database_view_block import view_block
 from .test_pages import create
 from .test_sharing import attachment_url, image, link_to, paragraph, person, store, t
@@ -340,3 +341,35 @@ async def test_only_an_instance_admin_offers_a_template_to_every_workspace(
     narrowed = await world.admin.client.patch(url, json={"instance_wide": False})
     assert narrowed.status_code == 200, narrowed.text
     assert template["id"] not in await gallery(world.owner, world.other)
+
+
+async def test_agents_list_and_start_from_saved_templates(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, _ = await source_project(api, world)
+    template = await save(world.owner, project, "Studio kit")
+    _, created = await api.token(world.admin)
+    async with connect(created["token"]) as client:
+        listed = await ok(client, "list_project_templates", workspace_id=world.acme)
+        offered = {item["id"]: item for item in listed.data["templates"]}
+        assert offered[template["id"]]["scope"] == "workspace"
+        assert offered[template["id"]]["databases"] == ["Clients", "Deals"]
+        made = await ok(
+            client,
+            "create_project",
+            workspace_id=world.acme,
+            name="Agent studio",
+            template=template["id"],
+        )
+        missing = await call(
+            client, "create_project", workspace_id=world.acme, name="X", template="nothing"
+        )
+    assert missing.error["code"] == "project_template.not_found"
+    project_out = made.data["project"]
+    # Started from a template without choosing, the project is private until people are added.
+    assert project_out["visibility"] == "private"
+    assert set(await tree(db, project_out["id"])) == {"Brief", "Notes", "Clients", "Deals"}
+    _, viewer = await api.token(world.viewer)
+    async with connect(viewer["token"]) as client:
+        listed = await ok(client, "list_project_templates", workspace_id=world.acme)
+    assert template["id"] not in {item["id"] for item in listed.data["templates"]}

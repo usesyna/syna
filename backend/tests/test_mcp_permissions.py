@@ -267,6 +267,7 @@ async def test_resources_out_of_reach_are_not_found(api: Api, world: World, corp
 INTERNAL_TOOLS = {
     "ask",
     "list_page_templates",
+    "list_project_templates",
     "create_page_from_template",
     "create_database_from_preset",
     "list_workspaces",

@@ -12,12 +12,14 @@ import uuid
 from typing import Annotated
 
 from fastapi import status
-from pydantic import Field, StringConstraints
-from sqlalchemy import select
+from pydantic import Field, StringConstraints, ValidationError
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.auth.models import User
+from syna.automations import envelope
+from syna.automations.models import AutomationRule
 from syna.errors import ApiError
 from syna.mcp.tools import (
     Arguments,
@@ -26,15 +28,19 @@ from syna.mcp.tools import (
     Names,
     Outcome,
     PageIcon,
+    ToolError,
     _audit_write,
     _lines,
     _with_icon,
     tool,
 )
+from syna.pages.template_catalog import Language
 from syna.permissions import Role
+from syna.templates import project_catalog, saved
+from syna.templates.projects import apply_project_template
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import FactReviewMode, Project, ProjectVisibility
-from syna.workspaces.schemas import ProjectOut
+from syna.workspaces.schemas import ProjectOut, UseProjectTemplate
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
@@ -221,6 +227,82 @@ class CreateProject(Arguments):
     icon: PageIcon | None = Field(
         default=None, description="A standard emoji for the project, such as 📚. Omit for none."
     )
+    template: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Start from a template: an id from list_project_templates, built-in or "
+        "saved from a project. Omit for an empty project.",
+    )
+    language: Language = Field(default="en", description="The language of a built-in template.")
+    skip_automations: bool = Field(
+        default=False, description="Leave out the automations of the template."
+    )
+
+
+class ListProjectTemplates(Arguments):
+    workspace_id: Id
+    language: Language = "en"
+
+
+@tool(
+    "list_project_templates",
+    ListProjectTemplates,
+    target="workspace",
+    description=(
+        "List the templates a new project can start from, with their IDs: the built-in ones and, "
+        "for the admins of the workspace, those saved from projects, with the pages, databases "
+        "and automations you would receive. Pass an ID to create_project."
+    ),
+)
+async def list_project_templates(call: Call, args: ListProjectTemplates) -> Outcome:
+    access = await permissions.require_workspace_access(
+        call.session, call.principal, args.workspace_id
+    )
+
+    async def current() -> list[dict]:
+        return [
+            {
+                "id": item.id,
+                "name": item.name,
+                "scope": item.scope,
+                "description": item.description,
+                "pages": [page.title for page in item.pages],
+                "databases": [
+                    database.title
+                    for database in [*([item.database] if item.database else []), *item.databases]
+                ],
+                "automations": len(item.automations)
+                + (len(item.database.automations) if item.database else 0),
+                "include_content": item.include_content,
+            }
+            for item in [
+                *project_catalog.catalog(args.language),
+                *await saved.catalog(call.session, access),
+            ]
+        ]
+
+    templates = await current()
+
+    async def check() -> None:
+        if await current() != templates:
+            raise ToolError(
+                "project_template.changed", "The available templates changed: try again"
+            )
+
+    call.authorization.guard(check)
+    return Outcome(
+        {"templates": templates},
+        _lines(
+            "Project templates:",
+            [
+                f"- {item['name']} [{item['scope']}] id={item['id']}: "
+                f"{len(item['pages'])} pages, {len(item['databases'])} databases, "
+                f"{item['automations']} automations"
+                for item in templates
+            ],
+            "No project template you can use.",
+        ),
+    )
 
 
 @tool(
@@ -230,17 +312,30 @@ class CreateProject(Arguments):
     writes=True,
     replay={"project": {"id": "project", "workspace": {"id": "workspace"}}},
     description=(
-        "Create a project in a workspace you administer (owner or admin). It is visible to the "
-        "whole workspace, its default confidentiality level is the workspace's default (the one "
-        "of its General project) and its facts are saved approved: no tool changes visibility, "
-        "level or fact review, which stay with a person in Syna. Projects have a name and an "
-        "icon, no description."
+        "Create a project in a workspace you administer (owner or admin). Its default "
+        "confidentiality level is the workspace's default (the one of its General project) and "
+        "its facts are saved approved. It is visible to the whole workspace, or, started from a "
+        "template (list_project_templates), private until a person adds people, with the "
+        "template's automations paused. No tool changes visibility, level or fact review, which "
+        "stay with a person in Syna. Projects have a name and an icon, no description."
     ),
 )
 async def create_project(call: Call, args: CreateProject) -> Outcome:
     access = await permissions.require_workspace_access(
         call.session, call.principal, args.workspace_id, Role.ADMIN
     )
+    template = None
+    if args.template is not None:
+        try:
+            template = UseProjectTemplate(
+                id=args.template,  # type: ignore[arg-type]
+                language=args.language,
+                skip=["automations"] if args.skip_automations else [],
+            )
+        except ValidationError as error:
+            raise ApiError(
+                404, "project_template.not_found", "Project template not found"
+            ) from error
     # What a person gets who creates a project without choosing: the level of the workspace's
     # default project, which the API form starts from too.
     level = await call.session.scalar(
@@ -253,11 +348,26 @@ async def create_project(call: Call, args: CreateProject) -> Outcome:
         access,
         name=args.name,
         slug=None,
-        visibility=ProjectVisibility.WORKSPACE,
+        # What a person gets who starts from a template without choosing: people are added
+        # once it is ready.
+        visibility=ProjectVisibility.PRIVATE if template else ProjectVisibility.WORKSPACE,
         default_level_rank=level if level is not None else workspaces.DEFAULT_PROJECT_LEVEL_RANK,
         fact_review_mode=FactReviewMode.AUTO,
         icon=args.icon,
     )
+    if template is not None:
+        project_access = await permissions.require_project_access(
+            call.session, call.principal, project.id, Role.EDITOR
+        )
+        await apply_project_template(call.session, call.principal, project_access, template)
+        if call.principal.token_id is not None:
+            # The rules a template brings keep the limits of the token that wrote them.
+            limits = await envelope.of(call.session, call.principal)
+            await call.session.execute(
+                update(AutomationRule)
+                .where(AutomationRule.project_id == project.id, AutomationRule.envelope.is_(None))
+                .values(envelope=limits)
+            )
     await _audit_write(
         call, workspace_id=project.workspace_id, target_type="project", target_id=project.id
     )

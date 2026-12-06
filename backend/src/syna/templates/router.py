@@ -4,7 +4,6 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
@@ -40,23 +39,7 @@ async def list_project_templates(
 ) -> list[project_catalog.ProjectTemplateOut]:
     """The templates a new project can start from: the built-in ones, then, for the admins of
     the workspace, those saved from projects, with what the caller would receive of them."""
-    return [*project_catalog.catalog(language), *await saved_catalog(session, access)]
-
-
-async def saved_catalog(
-    session: AsyncSession, access: WorkspaceAccess
-) -> list[project_catalog.ProjectTemplateOut]:
-    return [
-        project_catalog.saved_plan(
-            str(template.id),
-            template.name,
-            template.description,
-            instance_wide=template.instance_wide,
-            include_content=template.include_content,
-            snapshot=received,
-        )
-        for template, received in await saved.usable_templates(session, access)
-    ]
+    return [*project_catalog.catalog(language), *await saved.catalog(session, access)]
 
 
 @router.post(
