@@ -20,7 +20,7 @@ from typing import Any
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
@@ -126,7 +126,8 @@ class Suggester:
         admin = await self._projects()
         folded = {value.casefold() for value in values}
         # Labelled, so that it is grouped by as selected: the field is a bound parameter.
-        text = MemoryItem.meta[field].astext.label("value")
+        found_text = MemoryItem.meta[field].astext
+        text = found_text.label("value")
         rows = (
             await self.session.execute(
                 memory_access.readable_items(self.principal, workspace_id=workspace_id)
@@ -139,9 +140,12 @@ class Suggester:
                 .where(
                     MemoryItem.connection_id == connection_id,
                     MemoryItem.kind == MemoryKind.SOURCE,
-                    # Narrowed in the database, compared exactly below.
-                    func.lower(MemoryItem.meta[field].astext).in_(
-                        folded | {value.lower() for value in values}
+                    # Narrowed in the database, compared exactly below. lower() there is
+                    # casefold() for ASCII text only: text that is not ASCII is compared
+                    # below alone, where "Straße" is "STRASSE" as a rule reads it.
+                    or_(
+                        func.lower(found_text).in_(folded | {value.lower() for value in values}),
+                        func.octet_length(found_text) != func.length(found_text),
                     ),
                 )
                 .group_by(text, MemoryItem.project_id, MemoryItem.level_rank)

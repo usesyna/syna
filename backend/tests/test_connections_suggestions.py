@@ -614,6 +614,20 @@ async def test_a_suggestion_ignores_case_as_a_rule_does(
     assert (suggestion["project_id"], suggestion["count"]) == (world.secret, 1)
 
 
+async def test_a_suggestion_folds_case_beyond_ascii_as_a_rule_does(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[_infra(1, "acme/Straße"), _infra(2, "ACME/STRASSE")]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    waiting = await _waiting(world.owner.client, connection_id)
+    await _file(world.owner.client, waiting["1"], world.secret, 20)
+
+    suggestion = (await _waiting(world.owner.client, connection_id))["2"]["suggestion"]
+
+    assert (suggestion["project_id"], suggestion["count"]) == (world.secret, 1)
+
+
 async def test_no_rule_is_suggested_when_what_it_would_take_goes_to_different_places(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
