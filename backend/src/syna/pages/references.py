@@ -168,11 +168,32 @@ async def _readers(session: AsyncSession, page: Page, item: MemoryItem) -> int:
     return await session.scalar(stmt) or 0
 
 
+async def _gone(session: AsyncSession, model, ids) -> set[uuid.UUID]:
+    """The ids of ``model`` rows that are purged, or of a project or workspace in the trash.
+
+    A reference to one is no concern of confidentiality: the page keeps it, and shows it as
+    deleted, whatever the reader may read (see :func:`visible_snapshot`).
+    """
+    ids = set(ids)
+    if not ids:
+        return set()
+    alive = await session.scalars(
+        select(model.id).where(model.id.in_(ids), permissions.active_project(model.project_id))
+    )
+    return ids - set(alive)
+
+
 async def _citations(
     session: AsyncSession, principal: Principal, found: PageAccess, item_ids: list[uuid.UUID]
 ) -> list[PageCitation]:
     resolved = await access.resolve_references(
         session, principal, item_ids, workspace_id=found.page.workspace_id
+    )
+    # An id of no item at all is a purged one, which the page keeps (see ``visible_snapshot``).
+    gone = await _gone(
+        session,
+        MemoryItem,
+        (i for i, ref in resolved.items() if ref.state == ReferenceState.RESTRICTED),
     )
     editor = found.access.role.at_least(Role.EDITOR)
     readers: dict[tuple, int] = {}
@@ -181,7 +202,9 @@ async def _citations(
         reference = resolved[item_id]
         item = reference.item
         if reference.state == ReferenceState.RESTRICTED:
-            continue
+            if item_id not in gone:
+                continue
+            reference = access.REMOVED
         count = None
         if editor and item is not None:
             key = (item.workspace_id, item.project_id, item.level_rank, item.audience_id)
@@ -203,7 +226,10 @@ async def _citations(
 async def visible_snapshot(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, snapshot
 ):
-    """Remove structured references the reader cannot open, including their attributes."""
+    """Remove structured references the reader cannot open, including their attributes.
+
+    A reference to something in the trash or purged is no concern of confidentiality: it stays,
+    for the page to keep its shared document and stay writable."""
     items, pages = document.references(snapshot)
     boards = document.embedded_whiteboards(snapshot)
     if not (items or pages or boards):
@@ -220,25 +246,28 @@ async def visible_snapshot(
                 .where(Page.id.in_(pages), Page.workspace_id == workspace_id)
             )
         )
-        existing = set(await session.scalars(select(Page.id).where(Page.id.in_(pages))))
-        ids |= pages - existing
+        ids |= await _gone(session, Page, pages)
         visible[document.PAGE_MENTION] = (document.MENTION_ATTRIBUTE, ids)
         visible[document.DATABASE_VIEW_BLOCK] = (document.DATABASE_ATTRIBUTE, ids)
         visible[document.HTML_PAGE_BLOCK] = (document.HTML_PAGE_ATTRIBUTE, ids)
     if items:
-        ids = set(
-            await session.scalars(
-                access.readable_items(principal, workspace_id=workspace_id)
-                .with_only_columns(MemoryItem.id)
-                .where(MemoryItem.id.in_(items))
-            )
+        # Same for an item in the trash the reader can reach, or one purged for good.
+        resolved = await access.resolve_references(
+            session, principal, items, workspace_id=workspace_id
         )
+        ids = {
+            item_id
+            for item_id, reference in resolved.items()
+            if reference.state != ReferenceState.RESTRICTED
+        }
+        ids |= await _gone(session, MemoryItem, items - ids)
         visible[document.MEMORY_CITATION] = (document.CITATION_ATTRIBUTE, ids)
     if boards:
+        # And a whiteboard in the trash the reader can open, or one purged for good.
         found = await readable_whiteboards(session, principal, boards, workspace_id=workspace_id)
         visible[document.WHITEBOARD_BLOCK] = (
             document.WHITEBOARD_ATTRIBUTE,
-            {b.id for b in found.values() if b.trashed_at is None},
+            found.keys() | await _gone(session, Whiteboard, set(boards) - found.keys()),
         )
 
     def keep(node):
@@ -283,9 +312,7 @@ async def resolve_mentions(
         visible_pages(principal).where(Page.id.in_(page_ids), Page.workspace_id == workspace_id)
     )
     readable = {row.Page.id: row.Page for row in rows}
-    existing: set[uuid.UUID] = set()
-    if deleted:
-        existing = set(await session.scalars(select(Page.id).where(Page.id.in_(page_ids))))
+    gone = await _gone(session, Page, page_ids) if deleted else set()
     mentions = []
     for page_id in page_ids:
         target = readable.get(page_id)
@@ -304,7 +331,7 @@ async def resolve_mentions(
         elif target is not None:
             title = target.title if deleted else None
             mentions.append(PageMention(page_id=page_id, state=ReferenceState.REMOVED, title=title))
-        elif deleted and page_id not in existing:
+        elif page_id in gone:
             mentions.append(PageMention(page_id=page_id, state=ReferenceState.REMOVED))
     return mentions
 
@@ -347,15 +374,18 @@ async def resolve_whiteboards(
     whiteboard_ids: list[uuid.UUID],
     *,
     workspace_id: uuid.UUID,
+    deleted: bool = False,
 ) -> list[PageWhiteboard]:
     """Embedded whiteboards as the caller may see them, in the order given.
 
     ``AVAILABLE`` with the title, ``REMOVED`` for one in a trash the caller can
-    read. Other targets are omitted.
+    read. Other targets are omitted. With ``deleted``, as the page editor keeps
+    them (see :func:`visible_snapshot`), an id of no whiteboard at all is ``REMOVED`` too.
     """
     readable = await readable_whiteboards(
         session, principal, whiteboard_ids, workspace_id=workspace_id, include_icon=True
     )
+    gone = await _gone(session, Whiteboard, whiteboard_ids) if deleted else set()
     resolved = []
     for board_id in whiteboard_ids:
         board = readable.get(board_id)
@@ -372,7 +402,7 @@ async def resolve_whiteboards(
                     has_preview=board.preview_type is not None,
                 )
             )
-        elif board is not None:
+        elif board is not None or board_id in gone:
             resolved.append(PageWhiteboard(whiteboard_id=board_id, state=ReferenceState.REMOVED))
     return resolved
 
@@ -418,7 +448,7 @@ async def resolve(session: AsyncSession, principal: Principal, found: PageAccess
             session, principal, pages, workspace_id=page.workspace_id, deleted=True
         ),
         whiteboards=await resolve_whiteboards(
-            session, principal, boards, workspace_id=page.workspace_id
+            session, principal, boards, workspace_id=page.workspace_id, deleted=True
         ),
         page_readers=audience,
     )

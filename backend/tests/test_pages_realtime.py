@@ -1752,3 +1752,125 @@ async def test_sync_keeps_mentions_of_deleted_pages_and_stays_writable(world, se
     assert hidden["id"].encode() not in peer.doc.get_update()
     assert gone.encode() in peer.doc.get_update()
     await peer.leave()
+
+
+async def test_sync_keeps_citations_and_boards_that_are_trashed_or_purged_and_stays_writable(
+    world, server, db
+):
+    from syna.memory import service as memory
+
+    from .test_page_memory import note, settle
+    from .test_whiteboards_embedding import board, embed, paragraph
+    from .test_whiteboards_embedding import store as store_blocks
+
+    owner, editor = world.owner.client, world.editor
+    trashed_note = await note(editor, world.general, "Old note")
+    purged_note = await note(editor, world.general, "Gone note")
+    trashed_board = await board(editor, world.general, "Old board")
+    purged_board = await board(editor, world.general, "Gone board")
+    hidden_note = await note(world.owner, world.general, "Secret note", level_rank=30)
+    hidden_board = await board(world.owner, world.general, "Secret board", level_rank=30)
+    assert (await editor.client.delete(f"/memory/items/{trashed_note['id']}")).is_success
+    assert (await editor.client.delete(f"/memory/items/{purged_note['id']}")).is_success
+    await memory.purge_item(db, uuid.UUID(purged_note["id"]))
+    await db.commit()
+    for target, purge in ((trashed_board, False), (purged_board, True)):
+        assert (await editor.client.delete(f"/whiteboards/{target['id']}")).is_success
+        if purge:
+            assert (await owner.post(f"/whiteboards/{target['id']}/purge")).is_success
+    endpoint = "?capability=1&identity=1"
+
+    async def joined(host: dict, *targets: dict) -> tuple[bool, list[bool]]:
+        peer = await Collaborator.join(server, world.admin, host["id"] + endpoint)
+        await peer.delivered()
+        update = peer.doc.get_update()
+        found = [target["id"].encode() in update for target in targets]
+        writable = peer.writable
+        await peer.leave()
+        await eventually(lambda: uuid.UUID(host["id"]) not in rooms.open_pages)
+        return writable, found
+
+    # An item in the trash or purged, and a whiteboard likewise: the shared document, as it is.
+    items = await create(editor, world.general, "Cites")
+    await settle(
+        items["id"],
+        ["Text", ("cite", trashed_note["id"]), ("cite", purged_note["id"])],
+    )
+    assert await joined(items, trashed_note, purged_note) == (True, [True, True])
+    boards = await create(editor, world.general, "Embeds")
+    await store_blocks(
+        boards["id"], paragraph("Text"), embed(trashed_board["id"]), embed(purged_board["id"])
+    )
+    assert await joined(boards, trashed_board, purged_board) == (True, [True, True])
+
+    # What the reader could never open stays hidden.
+    secret = await create(editor, world.general, "Secrets")
+    await settle(secret["id"], ["Text", ("cite", hidden_note["id"])])
+    assert await joined(secret, hidden_note) == (False, [False])
+    secret_boards = await create(editor, world.general, "Secret boards")
+    await store_blocks(secret_boards["id"], paragraph("Text"), embed(hidden_board["id"]))
+    assert await joined(secret_boards, hidden_board) == (False, [False])
+
+
+async def test_an_agent_edit_keeps_mentions_of_trashed_and_purged_pages_and_the_page_writable(
+    world, api, server
+):
+    from .test_page_memory import settle
+
+    trashed = await create(world.editor, world.general, "Old plan")
+    purged = await create(world.editor, world.general, "Gone plan")
+    host = await create(world.editor, world.general, "Handbook")
+    await settle(host["id"], ["Shared", ("mention", trashed["id"]), ("mention", purged["id"])])
+    for target in (trashed, purged):
+        assert (await world.editor.client.delete(f"/pages/{target['id']}")).is_success
+    assert (await world.owner.client.post(f"/pages/{purged['id']}/purge")).is_success
+
+    _, token = await api.token(world.editor)
+    async with connect_mcp(token["token"]) as client:
+        await ok(client, "update_page", id=host["id"], markdown="Agent line", mode="append")
+    peer = await Collaborator.join(server, world.admin, host["id"] + "?capability=1&identity=1")
+    await peer.delivered()
+    assert peer.writable is True
+    assert peer.document_identity == "shared"
+    update = peer.doc.get_update()
+    assert trashed["id"].encode() in update
+    assert purged["id"].encode() in update
+    assert "Agent line" in peer.text
+    await peer.leave()
+
+
+async def test_sync_keeps_references_into_a_trashed_project_and_stays_writable(world, server, api):
+    from .test_page_memory import note, settle
+    from .test_whiteboards_embedding import board, embed, paragraph
+    from .test_whiteboards_embedding import store as store_blocks
+
+    side = (await api.create_project(world.owner, world.acme, "Side"))["id"]
+    page = await create(world.owner, side, "Side page")
+    item = await note(world.owner, side, "Side note")
+    sketch = await board(world.owner, side, "Side board")
+    mentioning = await create(world.editor, world.general, "Mentions")
+    citing = await create(world.editor, world.general, "Cites")
+    embedding = await create(world.editor, world.general, "Embeds")
+    await settle(mentioning["id"], ["Text", ("mention", page["id"])])
+    await settle(citing["id"], ["Text", ("cite", item["id"])])
+    await store_blocks(embedding["id"], paragraph("Text"), embed(sketch["id"]))
+    trashed = await world.owner.client.post(f"/trash/project/{side}", json={"name": "Side"})
+    assert trashed.status_code == 200, trashed.text
+
+    for host, target, kind in (
+        (mentioning, page, "mentions"),
+        (citing, item, "citations"),
+        (embedding, sketch, "whiteboards"),
+    ):
+        peer = await Collaborator.join(server, world.admin, host["id"] + "?capability=1&identity=1")
+        await peer.delivered()
+        assert peer.writable is True
+        assert target["id"].encode() in peer.doc.get_update()
+        await peer.leave()
+        await eventually(lambda host=host: uuid.UUID(host["id"]) not in rooms.open_pages)
+        references = (await world.admin.client.get(f"/pages/{host['id']}/references")).json()
+        [shown] = references[kind]
+        assert (shown.get("page_id") or shown.get("item_id") or shown["whiteboard_id"]) == target[
+            "id"
+        ]
+        assert (shown.get("item") or shown)["state"] == "removed"

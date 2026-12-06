@@ -145,20 +145,29 @@ async def test_references_resolve_an_embedded_whiteboard_for_who_may_read_it(
         "version": 0,
         "has_preview": False,
     }
-    assert seen[1:] == []
+    # What the viewer may not open is left out, an id of no whiteboard is a removed one.
+    assert [(entry["whiteboard_id"], entry["state"]) for entry in seen[1:]] == [
+        (missing, "removed")
+    ]
     # The owner reads the ones of this workspace, never the foreign one.
     owner_view = await embedded(world.owner, host["id"])
     assert [entry["state"] for entry in owner_view] == [
         "available",
         "available",
         "available",
+        "removed",
     ]
-    # A trashed whiteboard reads as removed to who can see the trash; purged, as restricted.
+    # A trashed whiteboard reads as removed to who can see the trash; purged, as removed too,
+    # for the page to keep the block.
     await world.owner.client.delete(f"/whiteboards/{open_board['id']}")
     removed = (await embedded(world.viewer, host["id"]))[0]
     assert (removed["state"], removed["icon"]) == ("removed", None)
     await world.owner.client.post(f"/whiteboards/{open_board['id']}/purge")
-    assert await embedded(world.viewer, host["id"]) == []
+    purged = await embedded(world.viewer, host["id"])
+    assert [(entry["whiteboard_id"], entry["state"]) for entry in purged] == [
+        (open_board["id"], "removed"),
+        (missing, "removed"),
+    ]
 
 
 async def test_a_whiteboard_lists_the_pages_that_embed_it_to_who_can_open_them(

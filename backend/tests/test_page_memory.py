@@ -859,9 +859,11 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
     # A page id of no page at all is a deleted page without a title: the page keeps it.
     never_there = by_page(result)[str(never)]
     assert (never_there["state"], never_there["title"]) == ("removed", None)
-    # Purged, never there, above the reader's clearance or in another workspace: one
-    # placeholder, so that a reference never tells whether something exists.
-    for item_id in (purged_item["id"], str(never), hidden_item["id"], elsewhere_item["id"]):
+    # Purged or never there: removed, with nothing to name, as the page keeps the citation.
+    for item_id in (purged_item["id"], str(never)):
+        assert by_item(result)[item_id]["item"]["state"] == "removed"
+    # Above the reader's clearance or in another workspace: not in the references.
+    for item_id in (hidden_item["id"], elsewhere_item["id"]):
         assert item_id not in by_item(result)
     # A page above the reader's clearance stays hidden, in the trash too, as does one of
     # another workspace.
@@ -877,6 +879,12 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
         if node["type"] == document.PAGE_MENTION
     }
     assert shown == {mentioned["id"], str(never)}
+    cited_ids = {
+        node["attrs"]["itemId"]
+        for node in document.nodes(content)
+        if node["type"] == document.MEMORY_CITATION
+    }
+    assert cited_ids == {cited["id"], purged_item["id"], str(never)}
     # Even for the person who can read the other workspace.
     seen_by_owner = await references_of_page(world.owner, page["id"])
     assert elsewhere["id"] not in by_page(seen_by_owner)
@@ -888,8 +896,8 @@ async def test_citations_of_removed_items_say_so(db: AsyncSession, world: World)
     result = await references_of_page(world.editor, page["id"])
     assert by_item(result)[cited["id"]]["item"]["title"] == "Soon gone"
     assert by_page(result)[mentioned["id"]]["title"] == "Mentioned page"
-    # Purged for good, the page still holds the id and shows a placeholder.
-    assert purged_item["id"] not in by_item(result)
+    # Purged for good, the page still holds the id and shows it as removed.
+    assert by_item(result)[purged_item["id"]]["item"]["state"] == "removed"
 
 
 async def test_a_citation_of_a_page_mirror_names_the_page(db: AsyncSession, world: World) -> None:
