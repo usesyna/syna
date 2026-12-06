@@ -51,10 +51,12 @@ from sqlalchemy import (
 from sqlalchemy import text as sql_text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import with_expression
 
 from syna import crypto, events, permissions
 from syna.ask import router as ask_router
 from syna.ask import service as ask_service
+from syna.auth.models import User
 from syna.auth.principal import still_valid
 from syna.contradictions.models import Relation
 from syna.contradictions.service import (
@@ -105,7 +107,7 @@ from syna.whiteboards import service as whiteboards
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.realtime import rooms as board_rooms
 from syna.workspaces import service as workspaces
-from syna.workspaces.models import ConfidentialityLevel, Project, Workspace
+from syna.workspaces.models import ConfidentialityLevel, Project, Workspace, WorkspaceMember
 
 # The client the assistant's calls are recorded with.
 ASSISTANT_CLIENT_NAME = "Ask Syna"
@@ -2103,9 +2105,48 @@ def _change_kind(entry: ChangeEntry, since: datetime | None, after: int) -> str:
     return "created" if created else "updated"
 
 
+def _change_writer(entry: ChangeEntry) -> tuple[uuid.UUID | None, bool, str | None]:
+    if isinstance(entry, MemoryItem):
+        agent = entry.created_by_token_id is not None or entry.source_type in (
+            memory.MCP_SOURCE_TYPE,
+            memory.ASSISTANT_SOURCE_TYPE,
+        )
+        return entry.created_by_user_id, agent, entry.client_name
+    if isinstance(entry, Page) and entry.updated_by_agent:
+        writer = entry.updated_by_agent
+        user_id = uuid.UUID(writer["user_id"]) if writer.get("user_id") else entry.updated_by_id
+        return user_id, True, writer.get("client_name")
+    return entry.updated_by_id, False, None
+
+
+async def _change_authors(call: Call, entries: list[ChangeEntry]) -> dict[ChangeEntry, Json]:
+    writers = {entry: _change_writer(entry) for entry in entries}
+    members = {(e.workspace_id, user_id) for e, (user_id, _, _) in writers.items() if user_id}
+    names = {}
+    if members:
+        scope = permissions.workspace_scope(call.principal).subquery()
+        roster = permissions.workspace_members_with_access(scope.c.workspace_id)
+        query = (
+            roster.with_only_columns(
+                WorkspaceMember.workspace_id, WorkspaceMember.user_id, User.name
+            )
+            .join_from(WorkspaceMember, scope, WorkspaceMember.workspace_id == scope.c.workspace_id)
+            .join_from(WorkspaceMember, User, WorkspaceMember.user_id == User.id)
+            .where(tuple_(WorkspaceMember.workspace_id, WorkspaceMember.user_id).in_(members))
+        )
+        rows = (await call.session.execute(query)).all()
+        call.authorization.recheck(query, rows)
+        names = {(workspace_id, user_id): name for workspace_id, user_id, name in rows}
+    return {
+        entry: {"name": names.get((entry.workspace_id, user_id)), "agent": agent, "client": client}
+        for entry, (user_id, agent, client) in writers.items()
+    }
+
+
 def _compact_changes(
     entries: list[ChangeEntry],
     names: Names,
+    authors: dict[ChangeEntry, Json],
     args: RecentChanges,
     after: int,
     more: bool,
@@ -2114,12 +2155,23 @@ def _compact_changes(
     workspace_indices: dict[uuid.UUID, int] = {}
     project_indices: dict[uuid.UUID, int] = {}
     changes: list[list[Any]] = []
+    people: list[Json] = []
     places: dict[str, list[tuple[uuid.UUID, str]]] = {"workspaces": [], "projects": []}
 
     def page_outcome(has_more: bool) -> Outcome:
         data = {
-            "columns": ["id", "kind", "title", "updated_at", "change", "workspace", "project"],
+            "columns": [
+                "id",
+                "kind",
+                "title",
+                "updated_at",
+                "change",
+                "workspace",
+                "project",
+                "by",
+            ],
             "places": places,
+            "people": people,
             "changes": changes,
             **_changes_page_info(entries, len(changes), has_more, checkpoint),
         }
@@ -2128,7 +2180,7 @@ def _compact_changes(
             text = (
                 f"{len(changes)} recent changes. "
                 "The workspace and project columns are zero-based indices into the corresponding "
-                "lists of [id, name] pairs in places."
+                "lists of [id, name] pairs in places. The by column indexes people."
             )
             if has_more:
                 text += f" {_CHANGES_CONTINUATION}"
@@ -2145,6 +2197,11 @@ def _compact_changes(
         # Memory titles can be arbitrarily long. Always leave room for at least one row.
         if title and len(title) > 255:
             title = title[:254] + "…"
+        by = authors[entry]
+        known = any(by.values())
+        new_person = known and by not in people
+        if new_person:
+            people.append(by)
         row = [
             entry.id,
             "whiteboard" if isinstance(entry, Whiteboard) else entry.kind,
@@ -2153,6 +2210,7 @@ def _compact_changes(
             _change_kind(entry, args.since, after),
             workspace_index,
             project_index,
+            people.index(by) if known else None,
         ]
         new_workspace = workspace_id not in workspace_indices
         new_project = project_id not in project_indices
@@ -2171,6 +2229,8 @@ def _compact_changes(
         )
         if size + _WIRE_ENVELOPE > _COMPACT_CHANGES_BUDGET:
             changes.pop()
+            if new_person:
+                people.pop()
             if new_workspace:
                 places["workspaces"].pop()
             if new_project:
@@ -2188,8 +2248,9 @@ def _compact_changes(
     RecentChanges,
     target="project",
     description=(
-        "What was created or updated since a time, newest first: memory items, pages and "
-        "whiteboards you can read, in a project, a workspace or everywhere. Start with since; "
+        "What was created or updated since a time and who made each change, newest first: "
+        "memory items, pages and whiteboards you can read, in a project, a workspace or "
+        "everywhere. Start with since; "
         "follow next_cursor with the same filters until the last page returns a checkpoint, "
         "then pass it in place of since on the next poll with the same filters."
     ),
@@ -2244,10 +2305,32 @@ async def _read_recent_changes(call: Call, args: RecentChanges) -> Outcome:
         sources.append((MemoryItem, stmt))
     page_kinds = [kind for kind in PageKind if args.kinds is None or kind in args.kinds]
     if page_kinds:
-        stmt = select(Page).where(
-            permissions.content_visible(call.principal, scope, Page.project_id, Page.level_rank),
-            Page.trashed_at.is_(None),
-            Page.kind.in_(page_kinds),
+        written_at = Page.updated_by_agent["level_rank"].as_integer()
+        writer_visible = permissions.content_visible(
+            call.principal, scope, Page.project_id, written_at
+        )
+        stmt = (
+            select(Page)
+            .options(
+                with_expression(
+                    Page.updated_by_agent, case((writer_visible, Page.updated_by_agent))
+                ),
+                with_expression(
+                    Page.updated_by_id,
+                    case((Page.updated_by_agent.is_(None) | writer_visible, Page.updated_by_id)),
+                ),
+            )
+            .where(
+                permissions.content_visible(
+                    call.principal,
+                    scope,
+                    Page.project_id,
+                    Page.level_rank,
+                    audience_id=Page.audience_id,
+                ),
+                Page.trashed_at.is_(None),
+                Page.kind.in_(page_kinds),
+            )
         )
         sources.append((Page, stmt))
     if args.kinds is None or "whiteboard" in args.kinds:
@@ -2321,56 +2404,65 @@ async def _read_recent_changes(call: Call, args: RecentChanges) -> Outcome:
     # The next row also contributes to the response through `more`.
     candidates = entries[: args.limit + 1]
     for model, stmt in sources:
-        ids = [entry.id for entry in candidates if isinstance(entry, model)]
-        if ids:
+        matching = [entry for entry in candidates if isinstance(entry, model)]
+        if not matching:
+            continue
+        query = stmt.where(model.id.in_([entry.id for entry in matching]))
+        if model is Page:
+            # The page can be readable at a lower level than its last agent edit.
             call.authorization.recheck(
-                stmt.with_only_columns(model.id).where(model.id.in_(ids)),
-                [(entry_id,) for entry_id in ids],
+                query.with_only_columns(Page.id, case((writer_visible, written_at))),
+                [
+                    (p.id, p.updated_by_agent["level_rank"] if p.updated_by_agent else None)
+                    for p in matching
+                ],
+            )
+        else:
+            call.authorization.recheck(
+                query.with_only_columns(model.id), [(e.id,) for e in matching]
             )
     entries = entries[: args.limit]
     names = await Names.load(
         call.session, {e.workspace_id for e in entries}, {e.project_id for e in entries}
     )
+    authors = await _change_authors(call, entries)
     if isinstance(call.actor, McpActor) and (
         args.compact is True or (args.compact is None and args.limit >= _COMPACT_CHANGES_LIMIT)
     ):
-        return _compact_changes(entries, names, args, after, more, checkpoint)
+        return _compact_changes(entries, names, authors, args, after, more, checkpoint)
     changes, lines = [], []
     for entry in entries:
         at = _change_time(entry)
         change = _change_kind(entry, args.since, after)
         if isinstance(entry, Whiteboard):
             uri = content.whiteboard_uri(entry.id)
-            changes.append(
-                {
-                    "type": "whiteboard",
-                    "id": entry.id,
-                    "kind": "whiteboard",
-                    "title": entry.title,
-                    "change": change,
-                    "at": at,
-                    "uri": uri,
-                    **names.where(entry.workspace_id, entry.project_id),
-                    "level": names.level(entry.workspace_id, entry.level_rank),
-                }
-            )
-            lines.append(f"- {at.isoformat()} {change}: {entry.title or '(untitled)'} {uri}")
+            summary = {
+                "type": "whiteboard",
+                "id": entry.id,
+                "kind": "whiteboard",
+                "title": entry.title,
+                "uri": uri,
+                **names.where(entry.workspace_id, entry.project_id),
+                "level": names.level(entry.workspace_id, entry.level_rank),
+            }
+            line = f"{entry.title or '(untitled)'} {uri}"
         elif isinstance(entry, Page):
-            changes.append(
-                {
-                    "type": "page",
-                    "change": change,
-                    "at": at,
-                    **await _readable_summary(call, entry, names),
-                    "updated_at": at,
-                }
-            )
-            lines.append(f"- {at.isoformat()} {change}: {_page_line(entry, names)}")
+            summary = {
+                "type": "page",
+                **await _readable_summary(call, entry, names),
+                "updated_at": at,
+            }
+            line = _page_line(entry, names)
         else:
-            changes.append(
-                {"type": "memory_item", "change": change, "at": at, **_item_summary(entry, names)}
-            )
-            lines.append(f"- {at.isoformat()} {change}: {_item_line(entry, names)}")
+            summary = {"type": "memory_item", **_item_summary(entry, names)}
+            line = _item_line(entry, names)
+        by = authors[entry]
+        changes.append({**summary, "change": change, "at": at, "by": by})
+        if by["agent"]:
+            line += f" by {by['name'] or by['client'] or 'unknown'} (agent)"
+        elif by["name"]:
+            line += f" by {by['name']}"
+        lines.append(f"- {at.isoformat()} {change}: {line}")
     page_info = _changes_page_info(entries, len(changes), more, checkpoint)
     if more:
         lines.append(f"{_CHANGES_CONTINUATION} next_cursor = {page_info['next_cursor']}")

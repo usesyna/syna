@@ -190,6 +190,7 @@ async def test_recent_changes_compact_response_fits_client_budget(
                 kind=PageKind.DOC,
                 level_rank=10,
                 title=f"Release planning item {index:03d}",
+                updated_by_id=world.editor.id if index < 100 else None,
             )
         )
     await db.commit()
@@ -213,7 +214,9 @@ async def test_recent_changes_compact_response_fits_client_budget(
         "change",
         "workspace",
         "project",
+        "by",
     ]
+    assert text["people"] == [{"name": "Editor", "agent": False, "client": None}]
     assert text["places"] == {
         "workspaces": [[world.acme, "Acme"]],
         "projects": [[world.general, "General"]],
@@ -230,8 +233,10 @@ async def test_recent_changes_compact_response_fits_client_budget(
         "created",
         0,
         0,
+        None,
     ]
     assert rows[1][4] == "created"
+    assert all(row[-1] == 0 for row in rows[1:])
     assert detailed.data["more"] is True
     assert "uri" in detailed.data["changes"][0]
     assert compact.text.startswith(content.UNTRUSTED_PREFACE)
@@ -259,6 +264,12 @@ async def test_recent_changes_budgets_escaped_names_titles_and_cursor(
             kind=PageKind.DOC,
             level_rank=10,
             title='"' * length,
+            updated_by_agent={
+                "agent": "mcp",
+                "user_id": str(world.editor.id),
+                "client_name": f'Client "{index}"',
+                "level_rank": 10,
+            },
             created_at=since,
         )
         for index, length in enumerate([255] * (count - 2) + [121, 255])
@@ -277,7 +288,7 @@ async def test_recent_changes_budgets_escaped_names_titles_and_cursor(
         first = await ok(client, "recent_changes", **options)
         assert _compact_size(first) <= 14_000
         payload = _compact_text(first)
-        assert len(payload["changes"]) == 10
+        assert 0 < len(payload["changes"]) < options["limit"]
         assert payload["more"] is True
         cursor = payload["next_cursor"]
         assert cursor.split("|")[1] == payload["changes"][-1][0]
@@ -285,6 +296,11 @@ async def test_recent_changes_budgets_escaped_names_titles_and_cursor(
 
     assert _compact_size(last) <= 14_000
     rest = _compact_text(last)
+    for batch in (payload, rest):
+        assert [row[-1] for row in batch["changes"]] == list(range(len(batch["people"])))
+        for row, person in zip(batch["changes"], batch["people"], strict=True):
+            index = count - uuid.UUID(row[0]).int
+            assert person == {"name": "Editor", "agent": True, "client": f'Client "{index}"'}
     assert rest["more"] is False
     assert "next_cursor" not in rest
     assert [row[0] for row in payload["changes"] + rest["changes"]] == [
@@ -394,6 +410,8 @@ async def test_recent_changes_filters_before_limiting_and_respects_scope(
         [board.data["whiteboard"]["id"], "whiteboard"]
     ]
     assert boards.data["more"] is False
+    assert boards.data["people"] == [{"name": "Olivia Owner", "agent": False, "client": None}]
+    assert boards.data["changes"][0][-1] == 0
     assert "Secret board" not in boards.dump()
     assert "Hidden project note" not in continued.dump()
     assert [entry["kind"] for entry in rows.data["changes"]] == ["row", "row"]
@@ -402,6 +420,54 @@ async def test_recent_changes_filters_before_limiting_and_respects_scope(
     assert empty.data["more"] is False
     assert empty.data["checkpoint"]
     assert invalid.error["code"] == "request.invalid"
+
+
+async def test_recent_changes_names_writers_in_each_workspace(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    since = datetime.now(UTC).isoformat()
+    visible = await note(db, world.outsider, world.other_general, "Visible writer", level_rank=0)
+    hidden = await note(db, world.owner, world.general, "Former member", level_rank=0)
+    hidden.created_by_user_id = world.outsider.id
+    hidden.created_by_token_id = uuid.uuid4()
+    hidden.client_name = "Import client"
+    fields = {
+        "workspace_id": uuid.UUID(world.acme),
+        "project_id": uuid.UUID(world.general),
+        "kind": PageKind.DOC,
+        "level_rank": 0,
+        "updated_by_id": world.editor.id,
+    }
+    manual = Page(title="Manual edit", **fields)
+    writer = {"agent": "mcp", "user_id": str(world.admin.id), "client_name": "Page client"}
+    agent = Page(title="Agent edit", updated_by_agent={**writer, "level_rank": 0}, **fields)
+    restricted = Page(
+        title="Lowered level", updated_by_agent={**writer, "level_rank": 30}, **fields
+    )
+    db.add_all([manual, agent, restricted])
+    await db.commit()
+
+    _, credential = await api.token(world.editor)
+    async with connect(credential["token"]) as client:
+        detailed = await ok(client, "recent_changes", since=since, compact=False)
+        compact = await ok(client, "recent_changes", since=since, compact=True)
+
+    unknown = {"name": None, "agent": False, "client": None}
+    expected = {
+        str(visible.id): {"name": "Outsider", "agent": False, "client": None},
+        str(hidden.id): {"name": None, "agent": True, "client": "Import client"},
+        str(manual.id): {"name": "Editor", "agent": False, "client": None},
+        str(agent.id): {"name": "Admin", "agent": True, "client": "Page client"},
+        str(restricted.id): unknown,
+    }
+    assert {row["id"]: row["by"] for row in detailed.data["changes"]} == expected
+    assert {
+        row[0]: compact.data["people"][row[-1]] if row[-1] is not None else unknown
+        for row in compact.data["changes"]
+    } == expected
+    assert " by Editor" in detailed.text
+    assert " by Admin (agent)" in detailed.text
+    assert " by Import client (agent)" in detailed.text
 
 
 @pytest.mark.parametrize(
