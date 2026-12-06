@@ -265,6 +265,10 @@ def saved_plan(
         depths[node["id"]] = depth
         if "database" in node:
             databases.append(_saved_database(node, depth, position))
+            # The pages under a row sit under its database.
+            depths.update((row["id"], depth + 1) for row in node["database"]["rows"])
+            # The pages under a row sit under its database.
+            depths.update((row["id"], depth + 1) for row in node["database"]["rows"])
         else:
             pages.append(
                 ProjectTemplatePageOut(

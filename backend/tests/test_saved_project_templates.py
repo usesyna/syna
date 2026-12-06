@@ -856,3 +856,29 @@ async def test_image_covers_come_as_the_copies_own(
     bare = await save(world.owner, project, "Studio kit")
     pages = await tree(db, await start(world.admin, world.acme, bare["id"]))
     assert pages["Brief"].cover_attachment_id is None
+
+
+async def test_the_pages_under_a_row_come_with_it(world: World, api: Api, db: AsyncSession) -> None:
+    project, parts = await source_project(api, world)
+    rossi = await db.scalar(
+        select(Page.id).where(
+            Page.parent_id == uuid.UUID(parts["clients"]["id"]), Page.title == "Rossi"
+        )
+    )
+    notes = await create(world.owner, project, "Call notes", parent_id=str(rossi))
+    await store(notes["id"], paragraph(t("Called Rossi")))
+    await create(world.owner, project, "Follow-up", parent_id=notes["id"])
+    template = await save(world.owner, project, "Studio full", include_content=True)
+
+    offered = (await gallery(world.admin, world.acme))[template["id"]]
+    depths = {page["title"]: page["depth"] for page in offered["pages"]}
+    assert (depths["Call notes"], depths["Follow-up"]) == (2, 3)
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    assert pages["Call notes"].parent_id == pages["Rossi"].id
+    assert pages["Follow-up"].parent_id == pages["Call notes"].id
+    assert "Called Rossi" in await content(world.admin, pages["Call notes"])
+    # Without the rows, nothing under them either.
+    bare = await tree(
+        db, await start(world.admin, world.acme, (await save(world.owner, project, "Kit"))["id"])
+    )
+    assert "Call notes" not in bare
