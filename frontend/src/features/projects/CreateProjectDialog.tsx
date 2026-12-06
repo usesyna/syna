@@ -66,14 +66,12 @@ export const isSaved = (template: ProjectTemplate) => template.scope !== 'built_
 /** What creating the project from a template makes, given the parts left out. */
 export function creationPlan(template: ProjectTemplate, skip: ReadonlySet<string>): PlanItem[] {
   const saved = isSaved(template)
-  const items: PlanItem[] = template.pages
+  // Each page, and each database with its views, at its place in the tree.
+  const blocks: { position: number; items: PlanItem[] }[] = template.pages
     .filter((page, index) => saved || index === 0 || !skip.has(page.id))
     .map((page) => ({
-      key: `page:${page.id}`,
-      title: page.title,
-      kind: 'page',
-      depth: page.depth,
-      page,
+      position: page.position,
+      items: [{ key: `page:${page.id}`, title: page.title, kind: 'page', depth: page.depth, page }],
     }))
   const databases = template.database
     ? skip.has(DATABASE)
@@ -83,13 +81,15 @@ export function creationPlan(template: ProjectTemplate, skip: ReadonlySet<string
   databases.forEach((database, place) => {
     // The built-in database keeps its short keys: one per template.
     const prefix = template.database ? '' : `${place}:`
-    items.push({
-      key: template.database ? DATABASE : `database:${place}`,
-      title: database.title,
-      kind: 'database',
-      depth: database.depth,
-      database,
-    })
+    const items: PlanItem[] = [
+      {
+        key: template.database ? DATABASE : `database:${place}`,
+        title: database.title,
+        kind: 'database',
+        depth: database.depth,
+        database,
+      },
+    ]
     database.views.forEach((view, index) =>
       items.push({
         key: `view:${prefix}${index}`,
@@ -109,7 +109,11 @@ export function creationPlan(template: ProjectTemplate, skip: ReadonlySet<string
         }),
       )
     }
+    blocks.push({ position: database.position, items })
   })
+  const items = (saved ? blocks.sort((a, b) => a.position - b.position) : blocks).flatMap(
+    (block) => block.items,
+  )
   if (!skip.has(AUTOMATIONS)) {
     template.automations.forEach((title, index) =>
       items.push({ key: `rule:${index}`, title, kind: 'automation', depth: 0 }),

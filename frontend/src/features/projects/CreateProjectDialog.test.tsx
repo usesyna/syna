@@ -40,8 +40,14 @@ const client: components['schemas']['ProjectTemplateOut'] = {
   name: 'Client project',
   description: 'A one-pager, kickoff notes and a decision log.',
   pages: [
-    { id: 'project', title: 'Project one-pager', sections: ['Goal', 'Scope'], depth: 0 },
-    { id: 'meeting-notes', title: 'Meeting notes', sections: [], depth: 0 },
+    {
+      id: 'project',
+      title: 'Project one-pager',
+      sections: ['Goal', 'Scope'],
+      depth: 0,
+      position: 0,
+    },
+    { id: 'meeting-notes', title: 'Meeting notes', sections: [], depth: 0, position: 0 },
   ],
   database: {
     title: 'Decisions',
@@ -75,6 +81,7 @@ const client: components['schemas']['ProjectTemplateOut'] = {
     automations: ['On the review date, notify the decision maker.'],
     rows: 0,
     depth: 0,
+    position: 0,
   },
   ...builtIn,
 }
@@ -82,7 +89,7 @@ const release: components['schemas']['ProjectTemplateOut'] = {
   id: 'release',
   name: 'Product release',
   description: 'A launch plan and the issues to close.',
-  pages: [{ id: 'launch', title: 'Launch plan', sections: [], depth: 0 }],
+  pages: [{ id: 'launch', title: 'Launch plan', sections: [], depth: 0, position: 0 }],
   database: null,
   ...builtIn,
 }
@@ -92,8 +99,8 @@ const studio: components['schemas']['ProjectTemplateOut'] = {
   name: 'Studio kit',
   description: '',
   pages: [
-    { id: 'p-brief', title: 'Brief', sections: ['Goal'], depth: 0 },
-    { id: 'p-notes', title: 'Notes', sections: [], depth: 1 },
+    { id: 'p-brief', title: 'Brief', sections: ['Goal'], depth: 0, position: 0 },
+    { id: 'p-notes', title: 'Notes', sections: [], depth: 1, position: 2 },
   ],
   database: null,
   databases: [
@@ -104,6 +111,7 @@ const studio: components['schemas']['ProjectTemplateOut'] = {
       automations: [],
       rows: 2,
       depth: 1,
+      position: 1,
     },
   ],
   automations: ['Welcome new clients'],
@@ -183,16 +191,16 @@ describe('creationPlan', () => {
       creationPlan(studio, new Set(skip)).map((item) => [item.kind, item.title, item.depth])
     expect(plan([])).toEqual([
       ['page', 'Brief', 0],
-      ['page', 'Notes', 1],
       ['database', 'Clients', 1],
       ['view', 'All', 2],
+      ['page', 'Notes', 1],
       ['automation', 'Welcome new clients', 0],
     ])
     expect(plan(['automations']).map(([, title]) => title)).toEqual([
       'Brief',
-      'Notes',
       'Clients',
       'All',
+      'Notes',
     ])
   })
 })
