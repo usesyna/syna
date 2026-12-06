@@ -1434,6 +1434,50 @@ async def test_import_csv_reports_then_creates_rows(api: Api, world: World, task
     assert event["metadata"]["rows"] == 2
 
 
+async def test_import_csv_returns_the_versions_of_the_rows_a_two_way_relation_changed(
+    api: Api, world: World
+) -> None:
+    projects = await create_database(world.editor, world.general, "Projects")
+    tasks = await create_database(world.editor, world.general, "Tasks")
+    await add_property(
+        world.editor,
+        tasks,
+        "Project",
+        "relation",
+        database_id=projects["id"],
+        two_way=True,
+        related_property_name="Tasks",
+    )
+    alpha = await create_row(world.editor, projects, "Alpha")
+    csv = "Name,Project\nDesign,Alpha\n"
+    async with connect(await token(api, world.editor)) as client:
+        assert (await ok(client, "get_row", row_id=alpha["id"])).data["row"]["version"] == 0
+        imported = await ok(
+            client,
+            "import_csv",
+            database_id=tasks["id"],
+            csv=csv,
+            dry_run=False,
+            idempotency_key="import",
+        )
+        assert imported.data["related_rows"] == [
+            {"id": alpha["id"], "previous_version": 0, "version": 1}
+        ]
+        assert f"{alpha['id']} (version 0 before, now 1)" in imported.text
+        again = await ok(
+            client,
+            "import_csv",
+            database_id=tasks["id"],
+            csv=csv,
+            dry_run=False,
+            idempotency_key="import",
+        )
+        assert again.data["related_rows"] == [{"id": alpha["id"]}]
+        stale = await call(client, "update_row", row_id=alpha["id"], base_version=0, title="A")
+        assert stale.error["code"] == "database.conflict"
+        await ok(client, "update_row", row_id=alpha["id"], base_version=1, title="Alpha 2")
+
+
 async def test_a_text_client_gets_the_ids_of_the_rows_it_creates_in_order(
     api: Api, world: World, tasks: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:

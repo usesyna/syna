@@ -347,8 +347,10 @@ async def import_csv(
     create_missing: bool = False,
     people: Mapping[str, str] | None = None,
     dry_run: bool = True,
+    related: dict[uuid.UUID, int] | None = None,
 ) -> ImportOutcome:
-    """Create one row per CSV record. Options missing from a select are added."""
+    """Create one row per CSV record. Options missing from a select are added. The rows a
+    two-way relation changes are noted in ``related`` when given (see ``rows.create_rows``)."""
     permissions.ensure_role(found.access, Role.EDITOR)
     header, body = _read(csv_text)
     schema = Schema(found.database.properties)
@@ -446,7 +448,7 @@ async def import_csv(
                 values[prop.id] = value
         entries.append((title, values))
     created_rows = await rows.create_rows(
-        session, principal, refreshed, entries, defer_mirror=True, announce=False
+        session, principal, refreshed, entries, defer_mirror=True, announce=False, related=related
     )
     await events.emit(
         session,

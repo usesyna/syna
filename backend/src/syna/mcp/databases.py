@@ -2263,6 +2263,7 @@ class ImportCsv(Arguments):
         "database_id": "page",
         "row_ids": ["page"],
         "columns": [{"property_id": "part"}],
+        "related_rows": [{"id": "page"}],
     },
     description=(
         "Add rows to a database you can edit from CSV text given here. With dry_run (the "
@@ -2278,6 +2279,7 @@ async def import_csv(call: Call, args: ImportCsv) -> Outcome:
         column: _property_id(schema, target) if target else None
         for column, target in args.mapping.items()
     }
+    related: dict[uuid.UUID, int] = {}
     outcome = await csvio.import_csv(
         call.session,
         call.principal,
@@ -2286,6 +2288,7 @@ async def import_csv(call: Call, args: ImportCsv) -> Outcome:
         mapping=mapping,
         create_missing=args.create_missing,
         dry_run=args.dry_run,
+        related=related,
     )
     if outcome.applied:
         await _audit_write(
@@ -2321,6 +2324,7 @@ async def import_csv(call: Call, args: ImportCsv) -> Outcome:
         if outcome.applied
         else f"Nothing written yet: {outcome.rows} rows would be imported."
     )
+    changed = await _related_rows(call, related, outcome.created)
     return Outcome(
         {
             "database_id": found.id,
@@ -2329,6 +2333,7 @@ async def import_csv(call: Call, args: ImportCsv) -> Outcome:
             "created": len(outcome.created),
             "row_ids": outcome.created,
             "columns": columns,
+            "related_rows": changed,
         },
-        "\n".join([head, "Columns:", *lines]),
+        "\n".join([head, "Columns:", *lines]) + _related_line(changed),
     )
