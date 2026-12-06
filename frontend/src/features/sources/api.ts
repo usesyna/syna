@@ -551,21 +551,19 @@ export function acceptRoutingRule(connectionId: string, ruleId: string, seen: st
 }
 
 /**
- * Remove a rule. Given the revision seen, only as it was (409 once it changed); a refusal
- * also holds only while the rule waits to be accepted.
+ * Remove a rule, only as it was in the revision seen (409 once it changed); a refusal also
+ * holds only while the rule waits to be accepted.
  */
 export function deleteRoutingRule(
   connectionId: string,
   ruleId: string,
-  seen?: { revision: string; refusing?: boolean },
+  seen: { revision: string; refusing?: boolean },
 ) {
   return unwrap(
     api.DELETE('/api/v1/connections/{connection_id}/routing-rules/{rule_id}', {
       params: {
         path: { connection_id: connectionId, rule_id: ruleId },
-        query: seen
-          ? { expected_updated_at: seen.revision, ...(seen.refusing ? { pending: true } : {}) }
-          : {},
+        query: { expected_updated_at: seen.revision, ...(seen.refusing ? { pending: true } : {}) },
       },
     }),
   )

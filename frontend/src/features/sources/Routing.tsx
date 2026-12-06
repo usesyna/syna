@@ -198,18 +198,28 @@ export function RulesSection({
     onSettled: refresh,
     onError: failed,
   })
+  // Changed since it was listed (edited, accepted or refused by someone else): listed again
+  // as it is now, for a new decision.
+  const undecided = (error: Error) =>
+    isApiError(error, 409) ? notify({ title: t('routing.changed') }) : failed(error)
+  // Both decisions are about the rule as listed: its revision goes with them, and removing
+  // one that waits is a refusal, which holds only while it still waits.
   const remove = useMutation({
-    mutationFn: (rule: RoutingRule) => deleteRoutingRule(connection.id, rule.id),
-    onSuccess: () => notify({ title: t('routing.removed') }),
+    mutationFn: (rule: RoutingRule) =>
+      deleteRoutingRule(connection.id, rule.id, {
+        revision: rule.updated_at,
+        refusing: rule.state === 'pending',
+      }),
+    onSuccess: (_, rule) =>
+      notify({ title: rule.state === 'pending' ? t('routing.refused') : t('routing.removed') }),
     onSettled: refresh,
-    onError: failed,
+    onError: undecided,
   })
   const accept = useMutation({
-    // As it was seen: a rule changed since is not accepted, and shows again as it is now.
     mutationFn: (rule: RoutingRule) => acceptRoutingRule(connection.id, rule.id, rule.updated_at),
     onSuccess: () => notify({ title: t('routing.accepted') }),
     onSettled: refresh,
-    onError: failed,
+    onError: undecided,
   })
   const busy = reorder.isPending || remove.isPending || accept.isPending
   const list = rules.data ?? []
