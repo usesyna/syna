@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useMe, useReadsWorkspace } from '@/api/hooks'
@@ -677,9 +677,16 @@ export function useRuleSuggestions(connectionId: string, enabled = true) {
   })
 }
 
+/** How often what waits for a decision is read again while it is shown. */
+export const ROUTING_POLL = 60_000
+
 /**
  * Items to sort and rules to accept in the workspaces the person administers, or in the
  * one given, newest first, a page at a time.
+ *
+ * Read again while shown, as the counts are, and at once when the counts change. Counts
+ * read after the list drop at once what they no longer count (a source or rule made
+ * private since, a rule decided elsewhere) instead of showing it until the list is in.
  */
 export function useInboxRouting(enabled: boolean, workspaceId?: string) {
   const userId = useMe().data?.user.id ?? ''
@@ -695,17 +702,38 @@ export function useInboxRouting(enabled: boolean, workspaceId?: string) {
     getNextPageParam: (page) => page.next_cursor ?? undefined,
     enabled: enabled && Boolean(userId),
     staleTime: 15_000,
+    refetchInterval: ROUTING_POLL,
     refetchOnWindowFocus: true,
   })
+  const counts = useRoutingCounts(enabled)
+  const { refetch } = query
+  const lastCounts = useRef(counts.data)
+  useEffect(() => {
+    // Kept as they were by the cache when nothing changed: a new object is a change.
+    if (enabled && lastCounts.current && counts.data !== lastCounts.current) void refetch()
+    lastCounts.current = counts.data
+  }, [enabled, counts.data, refetch])
   const pages = query.data?.pages
-  const data = useMemo(
-    () =>
-      pages && {
-        items: pages.flatMap((page) => page.items),
-        rules: pages.flatMap((page) => page.rules),
-      },
-    [pages],
-  )
+  const newer = counts.isSuccess && counts.dataUpdatedAt > query.dataUpdatedAt
+  const countsData = newer ? counts.data : undefined
+  const data = useMemo(() => {
+    if (!pages) return undefined
+    const items = pages.flatMap((page) => page.items)
+    const rules = pages.flatMap((page) => page.rules)
+    if (!countsData) return { items, rules }
+    const sources = new Set(
+      countsData.items
+        .filter((row) => row.count > 0)
+        .map((row) => `${row.workspace_id}:${row.connection_id}`),
+    )
+    const workspaces = new Set(
+      countsData.rules.filter((row) => row.count > 0).map((row) => row.workspace_id),
+    )
+    return {
+      items: items.filter((item) => sources.has(`${item.workspace_id}:${item.connection_id}`)),
+      rules: rules.filter((rule) => workspaces.has(rule.rule.workspace_id)),
+    }
+  }, [pages, countsData])
   return {
     data,
     isPending: query.isPending,
