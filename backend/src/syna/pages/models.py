@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    ColumnElement,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -18,6 +19,8 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    or_,
+    select,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
@@ -280,6 +283,19 @@ class PageRevision(Base):
     agent_token_id: Mapped[uuid.UUID | None] = mapped_column(deferred=True, deferred_group="agent")
     agent_client: Mapped[str | None] = mapped_column(
         String(120), deferred=True, deferred_group="agent"
+    )
+
+
+def written_by(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """Whether the person created the page or edited its content, as far as it is known: the
+    page's own authors, or the author of one of its kept revisions."""
+    return or_(
+        Page.created_by_id == user_id,
+        Page.updated_by_id == user_id,
+        Page.content_author_id == user_id,
+        select(PageRevision.id)
+        .where(PageRevision.page_id == Page.id, PageRevision.content_author_id == user_id)
+        .exists(),
     )
 
 

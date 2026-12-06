@@ -36,7 +36,6 @@ from pydantic_core import to_json
 from sqlalchemy import (
     CTE,
     BigInteger,
-    ColumnElement,
     Select,
     String,
     Uuid,
@@ -88,7 +87,7 @@ from syna.pages import document, reading
 from syna.pages import references as page_references
 from syna.pages import service as pages
 from syna.pages.markdown import CALLOUT_OPTIONS, mark_inserted_answer, take_inserted_answer
-from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision, PageRevisionAgent
+from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevisionAgent, written_by
 from syna.pages.realtime import (
     DocumentTooLarge,
     DraftChange,
@@ -1668,18 +1667,6 @@ class ListMyPages(Arguments):
 _MY_PAGE_KINDS = (PageKind.DOC, PageKind.HTML, PageKind.DATABASE)
 
 
-def wrote(user_id: uuid.UUID) -> ColumnElement[bool]:
-    """Whether the person created the page or edited its content, as far as it is known."""
-    return or_(
-        Page.created_by_id == user_id,
-        Page.updated_by_id == user_id,
-        Page.content_author_id == user_id,
-        select(PageRevision.id)
-        .where(PageRevision.page_id == Page.id, PageRevision.content_author_id == user_id)
-        .exists(),
-    )
-
-
 @tool(
     "list_my_pages",
     ListMyPages,
@@ -1698,7 +1685,7 @@ async def list_my_pages(call: Call, args: ListMyPages) -> Outcome:
         .where(
             Page.trashed_at.is_(None),
             Page.kind.in_(_MY_PAGE_KINDS),
-            wrote(call.principal.user_id),
+            written_by(call.principal.user_id),
         )
         .order_by(Page.updated_at.desc(), Page.id)
         .offset(args.offset)
