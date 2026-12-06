@@ -97,6 +97,7 @@ class Principal:
     # The OAuth access token a call was admitted with (its hash): the call lasts only as long
     # as that very token (:func:`oauth_access_holds`). Not part of what the credential allows.
     oauth_access_hash: str | None = field(default=None, compare=False)
+    token_name: str | None = field(default=None, compare=False)
 
 
 # --- Callers limited to a list of routes --------------------------------------------------
@@ -392,6 +393,7 @@ def _token_principal(
         workspace_id=pat.workspace_id,
         read_only=pat.read_only,
         token_id=pat.id,
+        token_name=pat.name,
         project_ids=frozenset(pat.project_ids) if pat.project_ids is not None else None,
         max_level_rank=pat.max_level_rank,
         include_conversations=pat.include_conversations,
@@ -476,6 +478,10 @@ async def optional_principal(
         raise ApiError(
             status.HTTP_403_FORBIDDEN, "auth.token_read_only", "This access token is read-only"
         )
+    if principal.token_id is not None and request.method not in _SAFE_METHODS:
+        from syna.pages.service import AgentRevision
+
+        session.info[AgentRevision] = AgentRevision.for_token(principal)
     events.set_actor(principal.user_id, principal.token_id)
     return principal
 

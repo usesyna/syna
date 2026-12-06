@@ -541,8 +541,7 @@ class Room:
 
     def note_editor(self, editor_id: uuid.UUID | None) -> None:
         self._mark_agent_revision_unknown()
-        if editor_id is not None:
-            self.last_editor_id = editor_id
+        self.last_editor_id = editor_id
         if self.kind in DOCUMENT_KINDS:
             self.content_editors.add(editor_id)
 
@@ -1135,7 +1134,13 @@ class RoomManager:
         return version
 
     async def update_text(
-        self, page_id: uuid.UUID, text: str, *, base_version: int, editor_id: uuid.UUID
+        self,
+        page_id: uuid.UUID,
+        text: str,
+        *,
+        base_version: int,
+        editor_id: uuid.UUID,
+        agent_revision: service.AgentRevision | None = None,
     ) -> int:
         """Replace the content of a doc page with plain text; returns the new version.
 
@@ -1146,7 +1151,13 @@ class RoomManager:
             document.replace_content(doc, document.from_text(text))
             return True
 
-        return await self.write(page_id, replace, base_version=base_version, editor_id=editor_id)
+        return await self.write(
+            page_id,
+            replace,
+            base_version=base_version,
+            editor_id=editor_id,
+            agent_revision=agent_revision,
+        )
 
     async def restore(
         self,
@@ -1191,6 +1202,7 @@ class RoomManager:
                         draft,
                         found.access.user_id if revision_id is not None else None,
                         restored_from_id=source.id,
+                        agent_revision=service.AgentRevision.for_token(found.principal),
                     )
 
     async def pull(self, page_id: uuid.UUID) -> None:

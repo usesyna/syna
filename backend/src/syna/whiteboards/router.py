@@ -19,6 +19,7 @@ from syna.pages import realtime as pages_realtime
 from syna.pages import references
 from syna.pages.move_history import MoveHistory
 from syna.pages.schemas import PageBacklink
+from syna.pages.service import AgentRevision
 from syna.permissions import ProjectAccess, require_project_role
 from syna.storage import service as storage
 from syna.storage.models import Attachment, AttachmentPurpose
@@ -385,6 +386,7 @@ async def replace_whiteboard_scene(
             files,
             base_version=payload.base_version,
             editor_id=found.access.user_id,
+            agent_revision=session.info.get(AgentRevision),
         )
     except pages_realtime.VersionConflict as conflict:
         raise HTTPException(

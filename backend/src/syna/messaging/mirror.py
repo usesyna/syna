@@ -72,7 +72,7 @@ from sqlalchemy.orm import aliased
 from syna import events, jobs, permissions
 from syna.auth.models import User
 from syna.memory import service as memory
-from syna.memory.content import Author, SourceItem
+from syna.memory.content import Author, Provenance, SourceItem
 from syna.memory.errors import RuleViolation
 from syna.memory.models import MemoryItem
 from syna.messaging.models import (
@@ -137,6 +137,7 @@ async def _on_message(session: AsyncSession, event: events.Event) -> None:
             uuid.UUID(event.metadata["conversation_id"]),
             uuid.UUID(str(event.target_id)),
             withdrawn=event.action == "message.delete",
+            writer=Provenance(event.actor_user_id, event.actor_token_id),
         )
     # Text that was changed or deleted must not stay findable: no waiting for more.
     await enqueue(
@@ -147,7 +148,12 @@ async def _on_message(session: AsyncSession, event: events.Event) -> None:
 
 
 async def _forget_items_of(
-    session: AsyncSession, conversation_id: uuid.UUID, message_id: uuid.UUID, *, withdrawn: bool
+    session: AsyncSession,
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    *,
+    withdrawn: bool,
+    writer: Provenance,
 ) -> None:
     """Take the items that may hold the text of a message out of the memory at once,
     with the facts derived from them: the job writes again what remains."""
@@ -168,13 +174,16 @@ async def _forget_items_of(
             external_id=external_id,
             purge=True,
             reason="source_withdrawn" if withdrawn else "source_deleted",
+            writer=writer,
         )
 
 
-async def _forget_conversations(session: AsyncSession, conversation_ids: list[uuid.UUID]) -> None:
+async def _forget_conversations(
+    session: AsyncSession, conversation_ids: list[uuid.UUID], writer: Provenance
+) -> None:
     """Take everything these conversations have in the memory out of it at once."""
     for conversation_id in conversation_ids:
-        await memory.purge_connection_items(session, conversation_id)
+        await memory.purge_connection_items(session, conversation_id, writer=writer)
 
 
 # --- Changes of who reads ---------------------------------------------------
@@ -191,24 +200,27 @@ async def _on_placement_change(session: AsyncSession, event: events.Event) -> No
     """The conversation is locked by the change (``conversations.update``), so the job
     writes no item with the previous level or audience meanwhile."""
     conversation = await session.get_one(Conversation, uuid.UUID(str(event.target_id)))
+    writer = Provenance(event.actor_user_id, event.actor_token_id)
     if event.action == "conversation.change_level" and not event.metadata["widening"]:
         for item_id in await _item_ids(session, conversation.id):
-            await memory.restrict_source_item(session, item_id, conversation.level_rank)
+            await memory.restrict_source_item(
+                session, item_id, conversation.level_rank, writer=writer
+            )
     elif event.action == "conversation.change_visibility":
         audience_id = conversation.audience_id if conversation.is_private else None
         try:
             async with session.begin_nested():
                 await memory.set_audience(
-                    session, await _item_ids(session, conversation.id), audience_id
+                    session, await _item_ids(session, conversation.id), audience_id, writer=writer
                 )
         except RuleViolation:
             # A fact rests on these items and on those of another private audience.
-            await memory.purge_connection_items(session, conversation.id)
+            await memory.purge_connection_items(session, conversation.id, writer=writer)
             await request_rebuild(session, [conversation.id])
     else:
         # A lower level or a change of ``exclude_from_memory``: what is excluded goes at once.
         if event.action == "conversation.change_memory" and conversation.exclude_from_memory:
-            await _forget_conversations(session, [conversation.id])
+            await _forget_conversations(session, [conversation.id], writer)
         await request_rebuild(session, [conversation.id])
 
 
@@ -225,7 +237,9 @@ async def _on_settings_change(session: AsyncSession, event: events.Event) -> Non
         )
     )
     if not event.metadata["changes"]["index_direct_messages"]["to"]:
-        await _forget_conversations(session, direct)
+        await _forget_conversations(
+            session, direct, Provenance(event.actor_user_id, event.actor_token_id)
+        )
     await request_rebuild(session, direct)
 
 

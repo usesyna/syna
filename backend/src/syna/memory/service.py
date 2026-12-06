@@ -37,6 +37,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from syna import derived, events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
+from syna.db import has_change_writers
 from syna.errors import ApiError
 from syna.memory.access import (
     CONVERSATION_SOURCE_TYPE,
@@ -49,7 +50,7 @@ from syna.memory.access import (
     reachable,
     readable_items,
 )
-from syna.memory.content import Provenance, SourceItem, content_hash
+from syna.memory.content import UNKNOWN_WRITER, Provenance, SourceItem, content_hash
 from syna.memory.errors import Conflict, Forbidden, ItemNotFound, RuleViolation
 from syna.memory.models import (
     WHITEBOARD_SOURCE_TYPE,
@@ -123,14 +124,11 @@ _FACT_TEXT_FIELDS = frozenset({"title", "body"})
 # --- Building blocks --------------------------------------------------------
 
 
-_UNKNOWN_WRITER = Provenance()
-
-
 def _record_changer(
-    item: MemoryItem, writer: Provenance = _UNKNOWN_WRITER, *, agent: bool = False
+    item: MemoryItem, writer: Provenance = UNKNOWN_WRITER, *, agent: bool = False
 ) -> None:
     item.updated_by_user_id = writer.user_id
-    item.updated_by_is_agent = agent or writer.token_id is not None
+    item.updated_by_is_agent = agent or writer.is_agent or writer.token_id is not None
     item.updated_by_client = writer.client_name
 
 
@@ -282,13 +280,16 @@ async def _derived_facts(
     derived = select(FactEvidence.fact_id).where(matches_ids(FactEvidence.source_id, source_ids))
     return list(
         await session.scalars(
-            select(MemoryItem).where(MemoryItem.id.in_(derived)).with_for_update()
+            select(MemoryItem)
+            .where(MemoryItem.id.in_(derived))
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
     )
 
 
 async def _refresh_evidence_changed(
-    session: AsyncSession, source_ids: Collection[uuid.UUID]
+    session: AsyncSession, source_ids: Collection[uuid.UUID], writer: Provenance = UNKNOWN_WRITER
 ) -> None:
     """Flag the facts whose evidence no longer has the content they were derived from."""
     facts = await _derived_facts(session, source_ids)
@@ -308,7 +309,7 @@ async def _refresh_evidence_changed(
     for fact in facts:
         changed = fact.evidence_needs_confirmation or fact.id in outdated
         if changed != fact.evidence_changed:
-            _record_changer(fact)
+            _record_changer(fact, writer)
             fact.evidence_changed = changed
     await session.flush()
 
@@ -400,7 +401,7 @@ async def _trash(
 
 
 async def _restore(
-    session: AsyncSession, item: MemoryItem, writer: Provenance = _UNKNOWN_WRITER
+    session: AsyncSession, item: MemoryItem, writer: Provenance = UNKNOWN_WRITER
 ) -> None:
     """Take an item out of the trash with its descendants and facts that went with it."""
     tree = [item.id, *await _descendant_ids(session, [item.id])]
@@ -430,6 +431,7 @@ async def _detach_derived_facts(
     reason: str,
     *,
     keep: Collection[uuid.UUID] = (),
+    writer: Provenance = UNKNOWN_WRITER,
 ) -> int:
     """These items stop being evidence: purge their unverified auto facts, flag the others.
 
@@ -454,7 +456,7 @@ async def _detach_derived_facts(
         ):
             doomed.append(fact.id)
         elif not fact.evidence_lost:
-            _record_changer(fact)
+            _record_changer(fact, writer)
             fact.evidence_lost = True
     await session.flush()
     await session.execute(
@@ -473,13 +475,21 @@ async def _delete(session: AsyncSession, item_ids: Collection[uuid.UUID], reason
     return len(items)
 
 
-async def _purge(session: AsyncSession, item_ids: Collection[uuid.UUID], reason: str) -> int:
+async def _purge(
+    session: AsyncSession,
+    item_ids: Collection[uuid.UUID],
+    reason: str,
+    writer: Provenance = UNKNOWN_WRITER,
+) -> int:
     """Delete items for good, with what was derived from them. Returns how many rows went."""
     item_ids = set(item_ids)
     if not item_ids:
         return 0
     facts = await _detach_derived_facts(
-        session, item_ids, reason if reason == "source_withdrawn" else "evidence_purged"
+        session,
+        item_ids,
+        reason if reason == "source_withdrawn" else "evidence_purged",
+        writer=writer,
     )
     return facts + await _delete(session, item_ids, reason)
 
@@ -728,7 +738,7 @@ async def _update_source(
         # The source has it again: the deletion that trashed it is undone.
         await _restore(session, existing, writer)
     if outcome is UpsertOutcome.UPDATED:
-        await _refresh_evidence_changed(session, [existing.id])
+        await _refresh_evidence_changed(session, [existing.id], writer)
         if existing.trashed_at is None:
             await _emit(session, "update", existing, changed=["content"])
     return outcome
@@ -799,6 +809,7 @@ async def delete_source_item(
     purge: bool = False,
     prefix: bool = False,
     reason: str = "source_deleted",
+    writer: Provenance = UNKNOWN_WRITER,
 ) -> int:
     """The source deleted an item: remove it with its descendants (by parent).
 
@@ -830,7 +841,7 @@ async def delete_source_item(
         return 0
     item_ids = [*roots, *await _descendant_ids(session, roots)]
     if purge:
-        return await _purge(session, item_ids, reason)
+        return await _purge(session, item_ids, reason, writer)
     return await _trash(session, item_ids, TrashReason.SOURCE)
 
 
@@ -858,15 +869,23 @@ async def sweep_connection(
     return await _trash(session, unseen, TrashReason.SOURCE)
 
 
-async def purge_connection_items(session: AsyncSession, connection_id: uuid.UUID) -> int:
+async def purge_connection_items(
+    session: AsyncSession, connection_id: uuid.UUID, *, writer: Provenance = UNKNOWN_WRITER
+) -> int:
     """Delete for good everything a connection imported (removing a connection with purge)."""
     imported = await session.scalars(
         select(MemoryItem.id).where(MemoryItem.connection_id == connection_id)
     )
-    return await _purge(session, list(imported), "connection_removed")
+    return await _purge(session, list(imported), "connection_removed", writer)
 
 
-async def restrict_source_item(session: AsyncSession, item_id: uuid.UUID, level_rank: int) -> bool:
+async def restrict_source_item(
+    session: AsyncSession,
+    item_id: uuid.UUID,
+    level_rank: int,
+    *,
+    writer: Provenance = UNKNOWN_WRITER,
+) -> bool:
     """The source now restricts an imported item: raise it to ``level_rank``.
 
     For the connector engine. It only ever raises (lowering stays with
@@ -876,13 +895,13 @@ async def restrict_source_item(session: AsyncSession, item_id: uuid.UUID, level_
     item = await session.get(MemoryItem, item_id, with_for_update=True)
     if item is None or item.level_rank >= level_rank:
         return False
-    _record_changer(item)
+    _record_changer(item, writer)
     previous, item.level_rank = item.level_rank, level_rank
     await session.flush()
     await _emit(
         session, "raise_level", item, **{"from": previous, "to": level_rank}, cause="source"
     )
-    await _raise_derived_facts(session, item)
+    await _raise_derived_facts(session, item, writer)
     return True
 
 
@@ -1100,9 +1119,10 @@ async def update_item(
     if "labels" in changed:
         _track_labels(item, before, user_id=principal.user_id)
     if changed:
-        _record_changer(item, Provenance.of(principal))
+        writer = Provenance.of(principal)
+        _record_changer(item, writer)
         await session.flush()
-        await _refresh_evidence_changed(session, [item.id])
+        await _refresh_evidence_changed(session, [item.id], writer)
         await _emit(session, "update", item, changed=changed)
     return item
 
@@ -1582,7 +1602,8 @@ async def raise_level(
     permissions.ensure_can_assign_level(access, level_rank)
     audience = await _audience_change(session, item, level_rank)
     item.level_rank = level_rank
-    _record_changer(item, Provenance.of(principal))
+    writer = Provenance.of(principal)
+    _record_changer(item, writer)
     await session.flush()
     await _emit(
         session,
@@ -1592,14 +1613,16 @@ async def raise_level(
         audience_before=audience.before,
         audience_after=audience.after,
     )
-    await _raise_derived_facts(session, item)
+    await _raise_derived_facts(session, item, writer)
     return LevelChange(item, audience)
 
 
-async def _raise_derived_facts(session: AsyncSession, evidence: MemoryItem) -> None:
+async def _raise_derived_facts(
+    session: AsyncSession, evidence: MemoryItem, writer: Provenance
+) -> None:
     for fact in await _derived_facts(session, [evidence.id]):
         if fact.level_rank < evidence.level_rank:
-            _record_changer(fact)
+            _record_changer(fact, writer)
             previous, fact.level_rank = fact.level_rank, evidence.level_rank
             await session.flush()
             await _emit(
@@ -1657,6 +1680,7 @@ async def set_audience(
     audience_id: uuid.UUID | None,
     *,
     retire_conflicts: bool = False,
+    writer: Provenance = UNKNOWN_WRITER,
 ) -> int:
     """Restrict source or page items to an audience, or clear it with ``None``.
 
@@ -1670,13 +1694,19 @@ async def set_audience(
     """
     items = list(
         await session.scalars(
-            select(MemoryItem).where(MemoryItem.id.in_(item_ids)).with_for_update()
+            select(MemoryItem)
+            .where(MemoryItem.id.in_(item_ids))
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
     )
     if any(item.kind is MemoryKind.FACT for item in items):
         raise RuleViolation("A fact takes the audience of its evidence")
     changes = [(item, item.audience_id) for item in items if item.audience_id != audience_id]
+    record_writer = await has_change_writers(session)
     for item, _ in changes:
+        if record_writer:
+            _record_changer(item, writer)
         item.audience_id = audience_id
     await session.flush()
     source = aliased(MemoryItem)
@@ -1700,6 +1730,8 @@ async def set_audience(
         inherited = audiences.pop() if audiences else None
         if fact.audience_id != inherited:
             changes.append((fact, fact.audience_id))
+            if record_writer:
+                _record_changer(fact, writer)
             fact.audience_id = inherited
     await session.flush()
     for item, previous in changes:
@@ -1928,6 +1960,8 @@ async def move_planned(
     source_id: uuid.UUID,
     target_id: uuid.UUID,
     levels: Mapping[uuid.UUID, int],
+    *,
+    writer: Provenance = UNKNOWN_WRITER,
 ) -> list[uuid.UUID]:
     """Move the items of a :func:`plan_sources_move` to their project and level, with their
     evidence. A page mirror among them leaves the facts that stay as moving its page would
@@ -1942,7 +1976,7 @@ async def move_planned(
             )
         )
     )
-    await _detach_derived_facts(session, mirrors, "evidence_moved", keep=set(levels))
+    await _detach_derived_facts(session, mirrors, "evidence_moved", keep=set(levels), writer=writer)
     moved = await move_project_items(session, source_id, target_id, item_levels=levels)
     await publish_project_move(session, moved, source_id)
     return moved
@@ -1969,6 +2003,7 @@ async def mirror_page(
     updated_at: datetime | None = None,
     source_type: str = PAGE_SOURCE_TYPE,
     item_type: str = "page",
+    writer: Provenance = UNKNOWN_WRITER,
     audience_id: uuid.UUID | None = None,
 ) -> MemoryItem:
     """Create or refresh the memory item that mirrors a page (kind ``page``).
@@ -2013,12 +2048,12 @@ async def mirror_page(
         return mirror
 
     if mirror.audience_id != audience_id:
-        await set_audience(session, [mirror.id], audience_id)
+        await set_audience(session, [mirror.id], audience_id, writer=writer)
     if mirror.workspace_id != project.workspace_id:
         raise RuleViolation("Content cannot be moved across workspaces")
     changed = []
     if mirror.project_id != project.id:
-        await _detach_derived_facts(session, [mirror.id], "evidence_moved")
+        await _detach_derived_facts(session, [mirror.id], "evidence_moved", writer=writer)
         mirror.project_id = project.id
         changed.append("project")
     raised = level_rank > mirror.level_rank
@@ -2033,17 +2068,22 @@ async def mirror_page(
         mirror.source_updated_at = updated_at
     await session.flush()
     if mirror.trashed_at is not None:
-        await _restore(session, mirror)
+        await _restore(session, mirror, writer)
     if raised:
-        await _raise_derived_facts(session, mirror)
+        await _raise_derived_facts(session, mirror, writer)
     if changed:
-        await _refresh_evidence_changed(session, [mirror.id])
+        await _refresh_evidence_changed(session, [mirror.id], writer)
         await _emit(session, "update", mirror, changed=changed)
     return mirror
 
 
 async def remove_page_mirror(
-    session: AsyncSession, page_id: uuid.UUID, *, purge: bool = False, reason: str = "page_removed"
+    session: AsyncSession,
+    page_id: uuid.UUID,
+    *,
+    purge: bool = False,
+    reason: str = "page_removed",
+    writer: Provenance = UNKNOWN_WRITER,
 ) -> bool:
     """Take the mirror of a page out of the memory. False when the page has none.
 
@@ -2055,7 +2095,7 @@ async def remove_page_mirror(
     if mirror is None:
         return False
     if purge:
-        await _purge(session, [mirror.id], reason)
+        await _purge(session, [mirror.id], reason, writer)
     else:
         await _trash(session, [mirror.id], TrashReason.SOURCE)
     return True

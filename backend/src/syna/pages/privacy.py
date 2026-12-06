@@ -17,6 +17,7 @@ from syna.auth.models import User
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.memory import service as memory
+from syna.memory.content import Provenance
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation
 from syna.notifications import registry
@@ -226,7 +227,13 @@ async def change(
             MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id.in_([str(i) for i in ids])
         )
     )
-    await memory.set_audience(session, list(mirrors), audience_id, retire_conflicts=True)
+    await memory.set_audience(
+        session,
+        list(mirrors),
+        audience_id,
+        retire_conflicts=True,
+        writer=Provenance.of(found.principal),
+    )
     await events.emit(
         session,
         "page.change_privacy",

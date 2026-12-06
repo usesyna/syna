@@ -54,10 +54,14 @@ class Provenance:
     user_id: uuid.UUID | None = None
     token_id: uuid.UUID | None = None
     client_name: str | None = None
+    is_agent: bool = False
 
     @classmethod
     def of(cls, principal: Principal, client_name: str | None = None) -> Self:
         return cls(principal.user_id, principal.token_id, client_name)
+
+
+UNKNOWN_WRITER = Provenance()
 
 
 def content_hash(

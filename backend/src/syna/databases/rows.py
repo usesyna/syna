@@ -542,8 +542,7 @@ async def _touch(
     session: AsyncSession,
     row_ids: Sequence[uuid.UUID],
     user_id: uuid.UUID,
-    *,
-    writer: dict[str, Any] | None = None,
+    level_rank: int,
 ) -> None:
     await session.execute(
         update(Page)
@@ -551,7 +550,7 @@ async def _touch(
         .values(
             updated_at=datetime.now(UTC),
             updated_by_id=user_id,
-            updated_by_agent=writer,
+            updated_by_agent=pages.agent_writer(session, user_id, level_rank),
             updated_level_rank=Page.level_rank,
         )
         .execution_options(synchronize_session=False)
@@ -1186,12 +1185,7 @@ async def update_row(
     if page_changes:
         # The version moved on above, once for the values and the title together.
         await pages.update_page(session, found.page_access, page_changes, advance_row_version=False)
-    await _touch(
-        session,
-        [row.id],
-        found.access.user_id,
-        writer=pages.agent_writer(session, found.access.user_id, found.page.level_rank),
-    )
+    await _touch(session, [row.id], found.access.user_id, found.page.level_rank)
     version = await session.scalar(select(DatabaseRow.version).where(DatabaseRow.id == row.id))
     await events.emit(
         session,
@@ -1545,10 +1539,11 @@ async def bulk_update(
         project_id=database.page.project_id,
     )
     changed = []
+    by_level: dict[int, list[uuid.UUID]] = {}
     changed_properties: dict[str, list[str]] = {}
     previous_values: dict[str, dict[str, Any]] = {}
     next_values: dict[str, dict[str, Any]] = {}
-    for row in locked:
+    for row, page in zip(locked, rows_, strict=True):
         # A two-way relation inside the database may have changed it meanwhile.
         await session.refresh(row)
         before = dict(row.values)
@@ -1567,8 +1562,9 @@ async def bulk_update(
         await session.flush()
         await _sync_two_way(session, schema, row.id, before, after)
         changed.append(row.id)
-    if changed:
-        await _touch(session, changed, database.access.user_id)
+        by_level.setdefault(page.level_rank, []).append(row.id)
+    for level_rank, ids in by_level.items():
+        await _touch(session, ids, database.access.user_id, level_rank)
     await events.emit(
         session,
         "database_row.bulk_update",

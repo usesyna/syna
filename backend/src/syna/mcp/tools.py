@@ -2111,6 +2111,8 @@ def _change_writer(entry: ChangeEntry) -> tuple[uuid.UUID | None, bool, str | No
     if isinstance(entry, MemoryItem):
         if entry.updated_by_is_agent is not None:
             return entry.updated_by_user_id, entry.updated_by_is_agent, entry.updated_by_client
+        if entry.created_change_seq is None or entry.created_change_seq != entry.change_seq:
+            return None, False, None
         agent = entry.created_by_token_id is not None or entry.source_type in (
             memory.MCP_SOURCE_TYPE,
             memory.ASSISTANT_SOURCE_TYPE,
@@ -2350,8 +2352,6 @@ async def _read_recent_changes(call: Call, args: RecentChanges) -> Outcome:
         if model is Whiteboard and args.kinds is not None and "whiteboard" not in args.kinds:
             continue
         level = _visible_change_level(call, scope, model)
-        # Human edits predating write-time levels keep their original visibility.
-        legacy = model.updated_level_rank.is_(None) & model.updated_by_agent.is_(None)
         stmt = (
             select(model)
             .options(
@@ -2360,7 +2360,7 @@ async def _read_recent_changes(call: Call, args: RecentChanges) -> Outcome:
                     model.updated_by_agent, case((level.is_not(None), model.updated_by_agent))
                 ),
                 with_expression(
-                    model.updated_by_id, case((legacy | level.is_not(None), model.updated_by_id))
+                    model.updated_by_id, case((level.is_not(None), model.updated_by_id))
                 ),
             )
             .where(

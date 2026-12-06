@@ -1111,7 +1111,11 @@ async def insert_into_page(
 
     try:
         version = await rooms.write(
-            found.page.id, None, editor_id=found.access.user_id, draft_change=insert
+            found.page.id,
+            None,
+            editor_id=found.access.user_id,
+            agent_revision=session.info.get(pages.AgentRevision),
+            draft_change=insert,
         )
     except DocumentTooLarge as exc:
         raise ApiError(413, "page.too_large", f"The page would be too large: {exc}") from exc

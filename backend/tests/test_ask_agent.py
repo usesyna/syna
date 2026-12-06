@@ -633,6 +633,24 @@ async def test_recent_changes_holds_the_level_of_the_edit(
     assert "Olivia Owner" not in result
 
 
+async def test_recent_changes_omits_a_legacy_writer_without_a_level(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    since = datetime.now(UTC).isoformat()
+    page = await create_page(world.owner, world.general, "Published minutes", level_rank=0)
+    await db.execute(
+        update(Page).where(Page.id == uuid.UUID(page["id"])).values(updated_level_rank=None)
+    )
+    await db.commit()
+    read = ("recent_changes", {"since": since, "project_id": world.general, "kinds": ["doc"]})
+    agent.script = [("", [read]), "The minutes changed."]
+    events = await ask_stream(world.viewer.client, "What changed?", workspace_id=world.acme)
+    assert _result(events)["steps"][0]["outcome"] == "ok"
+    [result] = tool_results(agent.requests[-1])
+    assert "Published minutes" in result
+    assert "Olivia Owner" not in result
+
+
 async def test_a_calculation_over_rows_above_the_ceiling_is_left_out(
     db: AsyncSession, world: World, agent: ScriptedAgent
 ) -> None:

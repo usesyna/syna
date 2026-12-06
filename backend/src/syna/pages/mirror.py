@@ -36,10 +36,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, jobs, permissions
 from syna.memory import service as memory
+from syna.memory.content import UNKNOWN_WRITER, Provenance
 from syna.memory.models import MemoryItem, MemoryItemInputs, MemoryKind
 from syna.pages import references
 from syna.pages.models import Page, PageKind
-from syna.pages.service import _subtree
+from syna.pages.service import _subtree, memory_writer
 from syna.workspaces import service as workspaces
 
 __all__ = ["MIRROR_DELAY", "backfill", "sync_page"]
@@ -82,7 +83,7 @@ def sync_key(page_id: uuid.UUID) -> str:
     return f"page-memory:{page_id}"
 
 
-async def _mirror(session: AsyncSession, page: Any) -> None:
+async def _mirror(session: AsyncSession, page: Any, writer: Provenance = UNKNOWN_WRITER) -> None:
     """Make the mirror equal to the page, as the database has it now."""
     if page.trashed_at is not None:
         await memory.remove_page_mirror(session, page.id)
@@ -100,6 +101,7 @@ async def _mirror(session: AsyncSession, page: Any) -> None:
         title=page.title or None,
         body=body,
         author_user_id=page.created_by_id,
+        writer=writer,
         updated_at=page.updated_at,
     )
 
@@ -121,11 +123,13 @@ async def _mirror(session: AsyncSession, page: Any) -> None:
         await session.execute(delete(MemoryItemInputs).where(MemoryItemInputs.id == mirror.id))
 
 
-async def _mirror_pages(session: AsyncSession, page_ids: list[uuid.UUID]) -> None:
+async def _mirror_pages(
+    session: AsyncSession, page_ids: list[uuid.UUID], writer: Provenance
+) -> None:
     await session.flush()
     rows = await session.execute(select(*_COLUMNS).where(Page.id.in_(page_ids)).with_for_update())
     for page in rows.all():
-        await _mirror(session, page)
+        await _mirror(session, page, writer)
 
 
 async def sync_page(session: AsyncSession, page_id: uuid.UUID) -> bool:
@@ -218,11 +222,12 @@ async def _on_structure_change(session: AsyncSession, event: events.Event) -> No
             # The subtree went along: its mirrors change project with it.
             tree = _subtree(page_ids[0])
             page_ids = list(await session.scalars(select(tree.c.id)))
+    writer = memory_writer(session, event.actor_user_id, event.actor_token_id)
     if event.action == "page.purge":
         for page_id in page_ids:
-            await memory.remove_page_mirror(session, page_id, purge=True)
+            await memory.remove_page_mirror(session, page_id, purge=True, writer=writer)
         return
-    await _mirror_pages(session, [uuid.UUID(str(page_id)) for page_id in page_ids])
+    await _mirror_pages(session, [uuid.UUID(str(page_id)) for page_id in page_ids], writer)
 
 
 async def mark_for_sync(session: AsyncSession, page_ids: Collection[uuid.UUID]) -> None:

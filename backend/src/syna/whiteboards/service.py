@@ -25,6 +25,7 @@ from syna.auth.models import User
 from syna.db import after_outer_commit
 from syna.errors import ApiError
 from syna.memory import service as memory
+from syna.memory.content import UNKNOWN_WRITER, Provenance
 from syna.memory.models import WHITEBOARD_SOURCE_TYPE
 from syna.pages import dependencies
 from syna.pages import service as pages
@@ -258,7 +259,9 @@ async def _text(session: AsyncSession, board: Whiteboard) -> str:
     )
 
 
-async def _mirror(session: AsyncSession, board: Whiteboard, text: str) -> None:
+async def _mirror(
+    session: AsyncSession, board: Whiteboard, text: str, writer: Provenance = UNKNOWN_WRITER
+) -> None:
     """Make the memory item of the whiteboard equal to its current project, level and text.
 
     It follows every change of those in the transaction of the change, so the
@@ -272,6 +275,7 @@ async def _mirror(session: AsyncSession, board: Whiteboard, text: str) -> None:
         title=board.title or None,
         body=text,
         author_user_id=board.created_by_id,
+        writer=writer,
         updated_at=board.updated_at,
         source_type=MIRROR_SOURCE_TYPE,
         item_type=MIRROR_SOURCE_TYPE,
@@ -472,7 +476,12 @@ async def update_whiteboard(
     board.updated_by_agent = pages.agent_writer(session, found.access.user_id, board.level_rank)
     await session.flush()
     if renamed:
-        await _mirror(session, board, await _text(session, board))
+        await _mirror(
+            session,
+            board,
+            await _text(session, board),
+            pages.memory_writer(session, found.principal.user_id, found.principal.token_id),
+        )
         await events.emit(
             session,
             "whiteboard.rename",
@@ -622,7 +631,12 @@ async def move_whiteboard(
             level_rank=level,
         )
         if board.trashed_at is None:
-            await _mirror(session, board, await _text(session, board))
+            await _mirror(
+                session,
+                board,
+                await _text(session, board),
+                pages.memory_writer(session, found.principal.user_id, found.principal.token_id),
+            )
     if origin != {"project_id": target_project, "parent_page_id": parent_page_id}:
         await events.emit(
             session,
@@ -723,7 +737,12 @@ async def change_level(
         board.level_rank = level_rank
         await session.flush()
         await storage.set_attachment_level(session, images, level_rank=level_rank)
-        await _mirror(session, board, await _text(session, board))
+        await _mirror(
+            session,
+            board,
+            await _text(session, board),
+            pages.memory_writer(session, found.principal.user_id, found.principal.token_id),
+        )
         await events.emit(
             session,
             "whiteboard.change_level",
@@ -783,7 +802,12 @@ async def restore_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> 
             board.position = 0
     board.trashed_at = None
     await session.flush()
-    await _mirror(session, board, await _text(session, board))
+    await _mirror(
+        session,
+        board,
+        await _text(session, board),
+        pages.memory_writer(session, found.principal.user_id, found.principal.token_id),
+    )
     await events.emit(
         session,
         "whiteboard.restore",
@@ -826,9 +850,13 @@ async def list_trash(
 
 
 async def _record_purge(
-    session: AsyncSession, workspace_id: uuid.UUID, whiteboard_id: uuid.UUID, reason: str
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    whiteboard_id: uuid.UUID,
+    reason: str,
+    writer: Provenance = UNKNOWN_WRITER,
 ) -> None:
-    await memory.remove_page_mirror(session, whiteboard_id, purge=True)
+    await memory.remove_page_mirror(session, whiteboard_id, purge=True, writer=writer)
     await events.emit(
         session,
         "whiteboard.purge",
@@ -848,7 +876,13 @@ async def purge_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> No
     board = (await _fresh(session, found, Role.ADMIN, in_trash=True)).whiteboard
     images = await _image_ids(session, board.id)
     await session.execute(delete(Whiteboard).where(Whiteboard.id == board.id))
-    await _record_purge(session, board.workspace_id, board.id, "manual")
+    await _record_purge(
+        session,
+        board.workspace_id,
+        board.id,
+        "manual",
+        pages.memory_writer(session, found.principal.user_id, found.principal.token_id),
+    )
     await storage.purge_attachments(session, images)
 
 
@@ -922,15 +956,8 @@ async def store_content(
         "preview": None,
         "preview_type": None,
         "updated_at": datetime.now(UTC),
+        **await pages.content_writer(session, editor_id, board.level_rank, agent_revision),
     }
-    if editor_id is not None:
-        values.update(
-            updated_by_id=editor_id,
-            updated_level_rank=board.level_rank,
-            updated_by_agent=pages.agent_writer(
-                session, editor_id, board.level_rank, agent_revision
-            ),
-        )
     pending = text_changed and board.trashed_at is None
     if pending:
         values |= {"mirror_state": MirrorState.PENDING, "mirror_requested_at": func.now()}
@@ -1302,7 +1329,7 @@ async def get_preview(
 
 
 async def _purge_detached(
-    session: AsyncSession, whiteboard_ids: list[uuid.UUID], reason: str
+    session: AsyncSession, whiteboard_ids: list[uuid.UUID], reason: str, writer: Provenance
 ) -> None:
     """Delete the whiteboards a page purge detached, with their images and mirrors."""
     images = list(
@@ -1320,7 +1347,7 @@ async def _purge_detached(
         )
     ).all()
     for row in rows:
-        await _record_purge(session, row.workspace_id, row.id, reason)
+        await _record_purge(session, row.workspace_id, row.id, reason, writer)
     await storage.purge_attachments(session, images)
 
 
@@ -1334,8 +1361,9 @@ async def _follow_pages(session: AsyncSession, event: events.Event) -> None:
     ids = [uuid.UUID(str(value)) for value in event.payload.get("whiteboard_ids") or ()]
     if not ids:
         return
+    writer = pages.memory_writer(session, event.actor_user_id, event.actor_token_id)
     if event.action == "page.purge":
-        await _purge_detached(session, ids, str(event.metadata.get("reason") or "manual"))
+        await _purge_detached(session, ids, str(event.metadata.get("reason") or "manual"), writer)
         return
     await session.flush()
     boards = await session.scalars(
@@ -1354,7 +1382,7 @@ async def _follow_pages(session: AsyncSession, event: events.Event) -> None:
                 level_rank=board.level_rank,
             )
         if board.trashed_at is None:
-            await _mirror(session, board, await _text(session, board))
+            await _mirror(session, board, await _text(session, board), writer)
         else:
             await memory.remove_page_mirror(session, board.id)
 

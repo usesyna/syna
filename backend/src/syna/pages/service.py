@@ -56,10 +56,12 @@ from syna.audit.models import AuditEvent
 from syna.auth.models import User
 from syna.change_history import changed as history_changed
 from syna.config import get_settings
+from syna.db import has_change_writers
 from syna.errors import ApiError
 from syna.files.models import MemoryFile
 from syna.memory import access as memory_access
 from syna.memory import service as memory
+from syna.memory.content import Provenance
 from syna.memory.models import MemoryItem, MemoryKind, ReviewStatus
 from syna.pages import dependencies, display, document, verification
 from syna.pages.models import (
@@ -1137,6 +1139,7 @@ async def _carry_files(
     page_ids: Collection[uuid.UUID],
     source_id: uuid.UUID,
     target_id: uuid.UUID,
+    writer: Provenance,
 ) -> list[uuid.UUID]:
     """Move what :func:`_carried_files` found to the project of the pages: the files at
     least at the level given (no level goes down) and the memory items. An imported file
@@ -1168,7 +1171,7 @@ async def _carry_files(
             .values(purpose=AttachmentPurpose.PAGE)
             .execution_options(synchronize_session=False)
         )
-    moved = await memory.move_planned(session, source_id, target_id, carried.items)
+    moved = await memory.move_planned(session, source_id, target_id, carried.items, writer=writer)
     return [*carried.files, *moved]
 
 
@@ -1696,7 +1699,14 @@ async def move_page(
             session, page.workspace_id, origin["project_id"], target_project, affected
         )
     await _follow_covers(session, affected or raised)
-    sources = await _carry_files(session, carried, affected, origin["project_id"], target_project)
+    sources = await _carry_files(
+        session,
+        carried,
+        affected,
+        origin["project_id"],
+        target_project,
+        memory_writer(session, principal.user_id, principal.token_id),
+    )
     # What went to another project with its inputs, checked readable where it went at its
     # level there: neither the move nor the raise under the parent withdraws it.
     retained = [*sources, *affected, *boards_moved] if affected else []
@@ -2121,6 +2131,17 @@ class AgentRevision:
     token_id: uuid.UUID | None = None
     client_name: str | None = None
 
+    @classmethod
+    def for_token(cls, principal: Principal) -> "AgentRevision | None":
+        if principal.token_id is None:
+            return None
+        return cls(
+            PageRevisionAgent.MCP,
+            None,
+            token_id=principal.token_id,
+            client_name=principal.token_name,
+        )
+
     def writer(self, user_id: uuid.UUID | None, level_rank: int) -> dict[str, Any] | None:
         """What ``Page.updated_by_agent`` keeps of the change the agent makes."""
         if self.agent is None:
@@ -2134,6 +2155,15 @@ class AgentRevision:
         }
 
 
+def memory_writer(
+    session: AsyncSession, user_id: uuid.UUID | None, token_id: uuid.UUID | None
+) -> Provenance:
+    agent = session.info.get(AgentRevision)
+    if user_id is not None and agent and agent.agent is not None:
+        return Provenance(user_id, agent.token_id, agent.client_name, is_agent=True)
+    return Provenance(user_id, token_id)
+
+
 def agent_writer(
     session: AsyncSession,
     user_id: uuid.UUID | None,
@@ -2142,8 +2172,22 @@ def agent_writer(
 ) -> dict[str, Any] | None:
     # Nested writes (including CSV rows and templates) share the tool's session.
     # A realtime room writes in its own session and supplies the agent explicitly.
+    if user_id is None:
+        return None
     agent = agent or session.info.get(AgentRevision)
     return agent.writer(user_id, level_rank) if agent else None
+
+
+async def content_writer(
+    session: AsyncSession, editor_id: uuid.UUID | None, level_rank: int, agent: AgentRevision | None
+) -> dict[str, Any]:
+    values: dict[str, Any] = {"updated_by_id": editor_id}
+    if await has_change_writers(session):
+        values.update(
+            updated_level_rank=level_rank if editor_id is not None else None,
+            updated_by_agent=agent_writer(session, editor_id, level_rank, agent),
+        )
+    return values
 
 
 async def _add_revision(
@@ -2298,16 +2342,6 @@ async def store_content(
     ):
         title = agent_revision.title
         renamed_by_id = agent_revision.renamed_by_id
-    # A maintenance rewrite without an editor keeps the last writer at the level of that edit.
-    writer = (
-        {}
-        if editor_id is None
-        else {
-            "updated_by_id": editor_id,
-            "updated_level_rank": page.level_rank,
-            "updated_by_agent": agent_writer(session, editor_id, page.level_rank, agent_revision),
-        }
-    )
     await session.execute(
         update(Page)
         .where(Page.id == page_id)
@@ -2318,7 +2352,7 @@ async def store_content(
             content_json=snapshot,
             version=version,
             updated_at=now,
-            **writer,
+            **await content_writer(session, editor_id, page.level_rank, agent_revision),
             content_author_id=content_author_id,
             has_inserted_answer=Page.has_inserted_answer | has_inserted_answer,
         )

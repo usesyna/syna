@@ -15,10 +15,11 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import BigInteger, DateTime, Enum, MetaData, Uuid, func, text
+from sqlalchemy import BigInteger, DateTime, Enum, MetaData, Uuid, func, inspect, text
 from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
@@ -70,6 +71,14 @@ class ChangeSequence(ChangeStamp):
     created_change_seq: Mapped[int | None] = mapped_column(BigInteger)
     change_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_change_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+async def has_change_writers(session: AsyncSession) -> bool:
+    """Older data migrations run content withdrawals on their own connection."""
+    if not isinstance(session.bind, AsyncConnection):
+        return True
+    columns = await session.bind.run_sync(lambda conn: inspect(conn).get_columns("pages"))
+    return any(column["name"] == "updated_level_rank" for column in columns)
 
 
 def string_enum(enum_cls: type[enum.StrEnum], name: str, length: int = 16) -> Enum:

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -14,19 +15,28 @@ from syna.db import SessionLocal, engine
 from syna.mcp import content, tools
 from syna.mcp.tools import Call, Outcome, RecentChanges, recent_changes
 from syna.memory import service as memory
+from syna.memory.content import Provenance, SourceItem
 from syna.memory.models import MemoryItem, MemoryKind
+from syna.pages import document
+from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
+from syna.whiteboards import service as boards
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Project, Workspace
 
 from .conftest import Api, World
 from .database_support import add_property, create_database, create_row, update_row
 from .mcp_support import Result, call, connect, ok
+from .messaging import create_channel, post
 from .migration_support import historical_downgrade
 from .search_support import note
 from .test_mcp_conversations import revoke
 from .test_memory_service import Connection
+from .test_messaging_memory import items, mirror_now
 from .test_pages import create as create_page
+from .test_pages import write as write_page
+from .test_whiteboards import create as create_board
+from .test_whiteboards import put_scene, rectangle
 
 BEFORE_RECENT_CHANGES = "1a8e679fd821"
 
@@ -192,6 +202,7 @@ async def test_recent_changes_compact_response_fits_client_budget(
                 level_rank=10,
                 title=f"Release planning item {index:03d}",
                 updated_by_id=world.editor.id if index < 100 else None,
+                updated_level_rank=10,
             )
         )
     await db.commit()
@@ -521,15 +532,213 @@ async def test_browser_edits_replace_board_and_row_agents(api: Api, world: World
         assert again.data["changes"][0]["by"]["agent"] is True
 
 
+async def test_token_edits_stamp_the_token_and_each_objects_level(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    pat, credential = await api.token(world.owner, name="Publishing script")
+    actor = replace(world.owner, client=pat)
+    page = await create_page(world.owner, world.general, "Outline")
+    board = await create_board(world.owner, world.general)
+    database = await create_database(world.owner, world.general, level_rank=0)
+    prop = await add_property(world.owner, database, "Points", "number")
+    rows = [await create_row(world.owner, database, level_rank=rank) for rank in (0, 30)]
+    options = {"since": datetime.now(UTC).isoformat(), "project_id": world.general}
+    by = {"name": "Olivia Owner", "agent": True, "client": "Publishing script"}
+    async with connect(credential["token"]) as client:
+        await write_page(actor, page, "Revised outline")
+        renamed = await pat.patch(f"/whiteboards/{board['id']}", json={"title": "Design"})
+        assert renamed.status_code == 200, renamed.text
+        await update_row(actor, rows[0], {prop["id"]: 1})
+        result = await ok(client, "recent_changes", **options)
+        assert {entry["id"]: entry["by"] for entry in result.data["changes"]} == {
+            obj["id"]: by for obj in (page, board, rows[0])
+        }
+
+        scene = await put_scene(actor, board, [rectangle("r")])
+        assert scene.status_code == 200, scene.text
+        bulk = await pat.post(
+            f"/databases/{database['id']}/rows/bulk-update",
+            json={"row_ids": [r["id"] for r in rows], "values": {prop["id"]: 2}},
+        )
+        assert bulk.status_code == 200, bulk.text
+        result = await ok(client, "recent_changes", checkpoint=result.data["checkpoint"])
+        assert {entry["id"]: entry["by"] for entry in result.data["changes"]} == {
+            obj["id"]: by for obj in (board, *rows)
+        }
+    for row, rank in zip(rows, (0, 30), strict=True):
+        level, writer = (
+            await db.execute(
+                select(Page.updated_level_rank, Page.updated_by_agent).where(
+                    Page.id == uuid.UUID(row["id"])
+                )
+            )
+        ).one()
+        assert level == writer["level_rank"] == rank
+        assert writer["token_id"] == credential["id"]
+
+
+async def test_system_rewrites_publish_without_a_writer(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    pat, credential = await api.token(world.owner)
+    actor = replace(world.owner, client=pat)
+    page = await create_page(actor, world.general, "Document")
+    board = await create_board(actor, world.general)
+    since = datetime.now(UTC).isoformat()
+    for model, service, obj, snapshot in (
+        (Page, pages, page, None),
+        (Whiteboard, boards, board, {"elements": [], "files": {}}),
+    ):
+        obj_id = uuid.UUID(obj["id"])
+        await service.store_content(
+            db,
+            obj_id,
+            state=document.load(None).get_update(),
+            text="",
+            snapshot=snapshot,
+            editor_id=None,
+        )
+        assert (
+            await db.execute(
+                select(model.updated_by_id, model.updated_level_rank, model.updated_by_agent).where(
+                    model.id == obj_id
+                )
+            )
+        ).one() == (None, None, None)
+    await db.commit()
+    async with connect(credential["token"]) as client:
+        result = await ok(client, "recent_changes", since=since, project_id=world.general)
+    assert {row["id"]: row["by"] for row in result.data["changes"]} == {
+        obj["id"]: {"name": None, "agent": False, "client": None} for obj in (page, board)
+    }
+
+
+async def test_legacy_fact_verification_does_not_credit_creation(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    fact = await memory.create_fact(
+        db, world.editor.principal, body="Minutes", project_id=uuid.UUID(world.general)
+    )
+    await db.commit()
+    _, credential = await api.token(world.owner)
+    async with connect(credential["token"]) as client:
+        options = {"kinds": ["fact"], "project_id": world.general}
+        result = await ok(client, "recent_changes", since=fact.created_at.isoformat(), **options)
+        assert result.data["changes"][0]["by"]["name"] == "Editor"
+        await memory.set_verified(db, world.owner.principal, fact.id, True)
+        fact.updated_by_user_id = fact.updated_by_is_agent = None
+        await db.commit()
+        changed = await ok(
+            client, "recent_changes", checkpoint=result.data["checkpoint"], **options
+        )
+    [entry] = changed.data["changes"]
+    assert entry["id"] == str(fact.id)
+    assert entry["by"] == {"name": None, "agent": False, "client": None}
+
+
+async def test_evidence_changes_credit_the_editor_on_the_fact(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    source = await note(db, world.owner, world.general, "Agenda", "Draft")
+    fact = await memory.create_fact(
+        db, world.owner.principal, evidence_ids=[source.id], body="Minutes"
+    )
+    await db.commit()
+    pat, credential = await api.token(world.editor)
+    since = datetime.now(UTC).isoformat()
+    response = await pat.patch(f"/memory/items/{source.id}", json={"body": "Final"})
+    assert response.status_code == 200, response.text
+    await db.refresh(fact)
+    assert fact.evidence_changed
+    async with connect(credential["token"]) as client:
+        result = await ok(client, "recent_changes", since=since, project_id=world.general)
+    assert {row["id"]: row["by"] for row in result.data["changes"]} == {
+        str(obj.id): {"name": "Editor", "agent": True, "client": None} for obj in (source, fact)
+    }
+
+
+async def test_reimport_credits_the_client_that_changed_evidence(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    options = {
+        "connection_id": uuid.uuid4(),
+        "project_id": uuid.UUID(world.general),
+        "level_rank": 0,
+        "source_type": "import",
+    }
+    source = SourceItem(external_id="agenda", body="Draft")
+    created = await memory.upsert_source_item(db, item=source, **options)
+    fact = await memory.create_fact(
+        db, world.owner.principal, evidence_ids=[created.item.id], body="Minutes"
+    )
+    await db.commit()
+    _, credential = await api.token(world.editor)
+    since = datetime.now(UTC).isoformat()
+    await memory.upsert_source_item(
+        db,
+        item=source.model_copy(update={"body": "Final"}),
+        provenance=Provenance(world.editor.id, uuid.UUID(credential["id"]), "Importer"),
+        **options,
+    )
+    await db.commit()
+    async with connect(credential["token"]) as client:
+        result = await ok(client, "recent_changes", since=since, project_id=world.general)
+    assert {row["id"]: row["by"] for row in result.data["changes"]} == {
+        str(obj.id): {"name": "Editor", "agent": True, "client": "Importer"}
+        for obj in (created.item, fact)
+    }
+
+
+async def test_audience_changes_replace_the_writer_on_sources_and_facts(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Planning", level_rank=0)
+    await post(world.editor, channel, "Agenda")
+    await mirror_now(channel)
+    source = (await items(db, channel))["day"]
+    fact = await memory.create_fact(
+        db, world.owner.principal, evidence_ids=[source.id], body="Minutes"
+    )
+    await db.commit()
+    _, credential = await api.token(world.editor, include_conversations=True)
+    since = datetime.now(UTC).isoformat()
+    closed = await world.editor.client.patch(
+        f"/conversations/{channel['id']}", json={"is_private": True}
+    )
+    assert closed.status_code == 200, closed.text
+    async with connect(credential["token"]) as client:
+        result = await ok(client, "recent_changes", since=since, project_id=world.general)
+        assert {row["id"]: row["by"] for row in result.data["changes"]} == {
+            str(obj.id): {"name": "Editor", "agent": False, "client": None}
+            for obj in (source, fact)
+        }
+        await db.refresh(source)
+        assert await memory.set_audience(db, [source.id], None) == 2
+        await db.commit()
+        cleared = await ok(client, "recent_changes", checkpoint=result.data["checkpoint"])
+    assert {row["id"]: row["by"] for row in cleared.data["changes"]} == {
+        str(obj.id): {"name": None, "agent": False, "client": None} for obj in (source, fact)
+    }
+
+
 async def test_recent_changes_names_writers_in_each_workspace(
     api: Api, world: World, db: AsyncSession
 ) -> None:
     since = datetime.now(UTC).isoformat()
     visible = await note(db, world.outsider, world.other_general, "Visible writer", level_rank=0)
-    hidden = await note(db, world.owner, world.general, "Former member", level_rank=0)
-    hidden.created_by_user_id = world.outsider.id
-    hidden.created_by_token_id = uuid.uuid4()
-    hidden.client_name = "Import client"
+    hidden = MemoryItem(
+        kind=MemoryKind.SOURCE,
+        source_type="ingest",
+        item_type="note",
+        content_hash="",
+        title="Former member",
+        workspace_id=uuid.UUID(world.acme),
+        project_id=uuid.UUID(world.general),
+        level_rank=0,
+        created_by_user_id=world.outsider.id,
+        created_by_token_id=uuid.uuid4(),
+        client_name="Import client",
+    )
     fields = {
         "workspace_id": uuid.UUID(world.acme),
         "project_id": uuid.UUID(world.general),
@@ -537,13 +746,17 @@ async def test_recent_changes_names_writers_in_each_workspace(
         "level_rank": 0,
         "updated_by_id": world.editor.id,
     }
-    manual = Page(title="Manual edit", **fields)
+    manual = Page(title="Manual edit", updated_level_rank=0, **fields)
+    legacy = Page(title="Legacy edit", **fields)
+    legacy_board = Whiteboard(
+        title="Legacy board", **{k: v for k, v in fields.items() if k != "kind"}
+    )
     writer = {"agent": "mcp", "user_id": str(world.admin.id), "client_name": "Page client"}
     agent = Page(title="Agent edit", updated_by_agent={**writer, "level_rank": 0}, **fields)
     restricted = Page(
         title="Lowered level", updated_by_agent={**writer, "level_rank": 30}, **fields
     )
-    db.add_all([manual, agent, restricted])
+    db.add_all([hidden, manual, legacy, legacy_board, agent, restricted])
     await db.commit()
 
     _, credential = await api.token(world.editor)
@@ -558,6 +771,8 @@ async def test_recent_changes_names_writers_in_each_workspace(
         str(manual.id): {"name": "Editor", "agent": False, "client": None},
         str(agent.id): {"name": "Admin", "agent": True, "client": "Page client"},
         str(restricted.id): unknown,
+        str(legacy.id): unknown,
+        str(legacy_board.id): unknown,
     }
     assert {row["id"]: row["by"] for row in detailed.data["changes"]} == expected
     assert {

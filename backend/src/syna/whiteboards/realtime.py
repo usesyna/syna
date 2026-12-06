@@ -8,6 +8,7 @@ What is stored, and the awareness state the server stamps for every client
 (``user.id``, ``user.name`` and ``user.color``), are as for pages.
 """
 
+import contextlib
 import uuid
 from typing import Any
 
@@ -135,6 +136,7 @@ class WhiteboardRoomManager(realtime.RoomManager):
         *,
         base_version: int,
         editor_id: uuid.UUID,
+        agent_revision: AgentRevision | None = None,
     ) -> int:
         """Replace the scene of a whiteboard; returns the new version.
 
@@ -148,25 +150,29 @@ class WhiteboardRoomManager(realtime.RoomManager):
         if len(scratch.get_update()) > get_settings().realtime_max_document_bytes:
             raise SceneTooLarge
         async with self.open(whiteboard_id) as room, room.lock:
-            try:
-                # Until nothing is pending: an edit can arrive while the previous ones are
-                # stored.
-                while room.dirty:
-                    await room.store()
-                # The row stays locked from the check of the version until the scene is
-                # stored.
-                async with SessionLocal() as session:
-                    await room.lock_tenancy(session)
-                    await room.merge_stored(session)
-                    if room.version != base_version:
-                        raise realtime.VersionConflict(room.version)
-                    await service.validate_image_references(session, whiteboard_id, files)
-                    room.apply_measured(lambda doc: document.replace_scene(doc, elements, files))
-                    room.last_editor_id = editor_id
-                    room.dirty = True
-                    version = await room.store(session=session)
-            except realtime.DocumentTooLarge:
-                raise SceneTooLarge from None
+            with room.pause_client_updates() if agent_revision else contextlib.nullcontext():
+                try:
+                    # Until nothing is pending: an edit can arrive while the previous ones are
+                    # stored.
+                    while room.dirty:
+                        await room.store()
+                    # The row stays locked from the check of the version until the scene is
+                    # stored.
+                    async with SessionLocal() as session:
+                        await room.lock_tenancy(session)
+                        await room.merge_stored(session)
+                        if room.version != base_version:
+                            raise realtime.VersionConflict(room.version)
+                        await service.validate_image_references(session, whiteboard_id, files)
+                        room.apply_measured(
+                            lambda doc: document.replace_scene(doc, elements, files)
+                        )
+                        room.note_editor(editor_id)
+                        room.agent_revision = agent_revision
+                        room.dirty = True
+                        version = await room.store(session=session)
+                except realtime.DocumentTooLarge:
+                    raise SceneTooLarge from None
         await realtime.announce_stored(whiteboard_id)
         return version
 

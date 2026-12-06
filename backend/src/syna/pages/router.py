@@ -505,6 +505,7 @@ async def update_page_content(
             payload.text,
             base_version=payload.base_version,
             editor_id=found.access.user_id,
+            agent_revision=session.info.get(service.AgentRevision),
         )
     except realtime.VersionConflict as conflict:
         raise HTTPException(

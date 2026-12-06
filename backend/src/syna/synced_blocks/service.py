@@ -311,7 +311,13 @@ async def create(
         await _record(locked, block, fresh.page, principal.user_id)
 
     try:
-        await rooms.write(page_id, None, editor_id=source.access.user_id, draft_change=write)
+        await rooms.write(
+            page_id,
+            None,
+            editor_id=source.access.user_id,
+            agent_revision=session.info.get(pages.AgentRevision),
+            draft_change=write,
+        )
     except DocumentTooLarge as exc:
         raise ApiError(413, "page.too_large", f"The page would be too large: {exc}") from exc
     except PageGone as exc:
@@ -604,7 +610,11 @@ async def detach(
 
     try:
         return await rooms.write(
-            host.page.id, None, editor_id=host.access.user_id, draft_change=write
+            host.page.id,
+            None,
+            editor_id=host.access.user_id,
+            agent_revision=session.info.get(pages.AgentRevision),
+            draft_change=write,
         )
     except DocumentTooLarge as exc:
         raise ApiError(413, "page.too_large", f"The page would be too large: {exc}") from exc
