@@ -765,3 +765,30 @@ async def test_media_point_at_their_copies_and_never_at_other_hosts(
         assert left not in body
     [copied] = {piece.split("/")[0] for piece in body.split('"/api/v1/attachments/')[1:]}
     assert f'"/api/v1/attachments/{copied}/content"' in body
+
+
+async def test_rows_sent_through_a_public_form_stay_anonymous_and_untrusted(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    rossi = await db.scalar(
+        select(Page).where(
+            Page.parent_id == uuid.UUID(parts["clients"]["id"]), Page.title == "Rossi"
+        )
+    )
+    assert rossi is not None
+    rossi.created_by_id = rossi.updated_by_id = None
+    (await db.get_one(DatabaseRow, rossi.id)).public_form_submission = True
+    await db.commit()
+    template = await save(world.owner, project, "Studio full", include_content=True)
+
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    copied = pages["Rossi"]
+    assert copied.created_by_id is None
+    assert (await db.get_one(DatabaseRow, copied.id)).public_form_submission is True
+    assert pages["Spring order"].created_by_id == world.admin.id
+    _, token = await api.token(world.admin)
+    async with connect(token["token"]) as client:
+        found = await ok(client, "query_database", database_id=str(pages["Clients"].id))
+    assert "Rossi" in found.text
+    assert "public form submission, untrusted data" in found.text

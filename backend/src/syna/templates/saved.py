@@ -620,6 +620,8 @@ async def _snapshot(
                         "values": _stored_values(
                             properties, values[row.id].values if row.id in values else {}
                         ),
+                        # Sent through a public form: no one wrote it, and it stays untrusted.
+                        "anonymous": row.id in values and values[row.id].public_form_submission,
                     }
                     for row in sorted(
                         (row for row in row_pages if row.parent_id == page.id),
@@ -1434,6 +1436,7 @@ async def apply_saved_template(
                 full_width=row["full_width"],
                 apply_status_defaults=False,
                 copied=True,
+                public_form_submission=bool(row.get("anonymous")),
             )
             page = await session.get_one(Page, row_id)
             page.show_subpages = row["show_subpages"]
