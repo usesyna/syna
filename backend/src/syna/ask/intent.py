@@ -58,6 +58,29 @@ _HELP = {
 }
 
 
+# Asking Syna to remember something about the person (``remember_about_me``): what they say
+# about themselves, for them alone.
+_REMEMBER = re.compile(
+    r"^(?:(?:ok(?:ay)?|yes|and|then|now|please|va bene|si|bene|e|allora|ora|per favore|"
+    r"per piacere)\s+)*"
+    r"(?:(?:can|could|would|will) you(?: please)?\s+|i(?: would|'d) like you to\s+|"
+    r"(?:puoi|potresti|ti chiedo di|vorrei che tu)\s+)?"
+    r"(?:remember|keep in mind|don'?t forget|do not forget|"
+    r"ricorda(?:ti|re|rti|telo|lo)?|tieni(?:lo)? (?:a mente|presente)|tenere a mente|"
+    r"memorizza(?:re)?|non dimenticare)\b"
+)
+_REMEMBER_AFTER = re.compile(
+    r"\b(?:remember (?:this|that|it) about me|keep (?:it|this|that) in mind|"
+    r"ricordatelo|ricordalo|tienilo a mente|tienilo presente)\b"
+)
+
+
+def remember_request(question: str) -> bool:
+    """Whether the person asks Syna to remember something about them, in English or Italian."""
+    text = " ".join(re.sub(r"[,!:;.]", " ", fold(question)).split())
+    return bool(_REMEMBER.match(text) or _REMEMBER_AFTER.search(text))
+
+
 @dataclass(frozen=True, slots=True)
 class ActionRequest:
     language: str = "en"

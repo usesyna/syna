@@ -7,7 +7,8 @@ A question typed by one person may itself be sensitive, so:
 * nothing identifies who asked: the table has no user column, the turn of the
   conversation does not point to the entry, times are kept to the hour, and
   ``ask.unanswered`` is a signal that is not written to the audit log;
-* a question asked of every workspace at once is never logged;
+* a question asked of every workspace at once is never logged, nor is a request to
+  remember something about the person (``remember_about_me``), whatever became of it;
 * a person can switch logging off for themselves (``log_questions``);
 * entries are visible only to the workspace owners and admins, and to the
   editors of the project a question was asked in (a question asked of the
@@ -34,7 +35,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.ask.intent import action_request
+from syna.ask.intent import action_request, remember_request
 from syna.ask.models import AskPreference, AskTurn, AskUnanswered
 from syna.errors import ApiError
 from syna.memory.models import MemoryItem
@@ -137,6 +138,8 @@ async def log(
         workspace_id is None
         or not normalized
         or action_request(question) is not None
+        # What the person says about themselves is for them alone, proposed or not.
+        or remember_request(question)
         or not await logs_questions(session, user_id)
     ):
         return None

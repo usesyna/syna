@@ -44,7 +44,15 @@ from syna.messaging.models import Message
 from syna.pages.models import Page
 from syna.storage.models import Attachment
 
-from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask_stream, install_models, sse
+from .ask_support import (
+    CHAT_MODEL,
+    FAST_MODEL,
+    FakeChat,
+    ask,
+    ask_stream,
+    install_models,
+    sse,
+)
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row, update_row
 from .mcp_support import connect, ok
@@ -1629,6 +1637,50 @@ async def test_move_and_edit_requests_do_not_feed_knowledge_health(
     assert "I can't make that change here" in turn["answer"]
     assert turn["logged_unanswered"] is False
     assert not await db.scalar(select(AskUnanswered.id))
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Remember that I lead the B2B accounts",
+        "Ricorda che sono il referente per i clienti B2B",
+        "Ricordati: seguo il progetto Northwind",
+    ],
+)
+@pytest.mark.parametrize("path", ["not_proposed", "refused", "no_tools", "answer_mode"])
+async def test_asking_to_be_remembered_never_feeds_knowledge_health(
+    db: AsyncSession, world: World, agent: ScriptedAgent, question: str, path: str
+) -> None:
+    """What the person says about themselves stays theirs, whatever became of the request:
+    the owners and admins who read the feed never see it."""
+    if path == "refused":
+        await note(db, world.editor, world.general, "Customers", "Northwind is a B2B customer.")
+        await run_jobs()
+        agent.script = [
+            ("", [("search", {"query": "B2B customer"})]),
+            ("", [("remember_about_me", {"text": question})]),
+            "[NOT_COVERED]",
+        ]
+    else:
+        agent.script = ["[NOT_COVERED]"]
+    agent.refuse_tools = path == "no_tools"
+    client = world.editor.client
+    if path == "answer_mode":
+        turn = await ask(client, question, workspace_id=world.acme)
+    else:
+        events = await ask_stream(client, question, workspace_id=world.acme)
+        assert _events(events, "proposal") == []
+        turn = _result(events)
+
+    assert turn["outcome"] == "not_covered"
+    assert turn["logged_unanswered"] is False
+    url = f"/ask/conversations/{turn['conversation_id']}/turns/{turn['id']}/feedback"
+    assert (await client.put(url, json={"vote": "down"})).status_code == 200
+    assert not await db.scalar(select(AskUnanswered.id))
+    for reader in (world.owner, world.admin):
+        feed = await reader.client.get(f"/workspaces/{world.acme}/ask/unanswered")
+        assert feed.status_code == 200, feed.text
+        assert feed.json()["items"] == []
 
 
 async def test_stopping_a_turn_discards_its_proposals(
