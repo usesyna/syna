@@ -10,9 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.audiences.models import Audience
 from syna.memory.models import MemoryItem
 
-from .ask_support import FakeChat, install_models
+from .ask_support import FakeChat, ask, install_models
 from .conftest import Actor, Api, World
-from .search_support import run_jobs, search
+from .search_support import note, run_jobs, search
 
 BLOCK = re.compile(r"<about-the-person-asking>\n(.*?)\n</about-the-person-asking>", re.DOTALL)
 B2B = "I am the contact person for the B2B customers"
@@ -117,3 +117,44 @@ async def test_a_memory_needs_text_and_a_workspace_of_the_person(world: World) -
     )
     assert outside.status_code == 409
     assert outside.json()["code"] == "memory.personal_unavailable"
+
+
+async def test_ask_knows_what_the_asker_asked_it_to_remember_and_nobody_else_does(
+    db: AsyncSession, world: World, fake: FakeChat
+) -> None:
+    await note(
+        db, world.owner, world.general, "Falcon nesting", "It nests on the tower.", level_rank=0
+    )
+    await run_jobs()
+    await remember(world.editor, world.acme, B2B)
+    await remember(world.editor, world.other, "Secret of the other workspace")
+    fake.reply = "On the tower [1]."
+
+    await ask(world.editor.client, "Where does the falcon nest?", workspace_id=world.acme)
+    block = block_of(fake)
+    assert f"- {B2B}" in block
+    assert "Secret of the other workspace" not in block
+
+    fake.requests.clear()
+    await ask(world.owner.client, "Where does the falcon nest?", workspace_id=world.acme)
+    assert B2B not in block_of(fake)
+    assert not fake.sent(B2B)
+
+
+async def test_a_memory_above_the_ceiling_is_not_given_to_the_model(
+    db: AsyncSession, world: World, fake: FakeChat
+) -> None:
+    await note(
+        db, world.owner, world.general, "Falcon nesting", "It nests on the tower.", level_rank=0
+    )
+    await run_jobs()
+    await remember(world.editor, world.acme, B2B)
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 0}
+    )
+    assert response.status_code == 200, response.text
+    fake.reply = "On the tower [1]."
+
+    await ask(world.editor.client, "Where does the falcon nest?", workspace_id=world.acme)
+
+    assert not fake.sent(B2B)
