@@ -2707,6 +2707,69 @@ async def test_what_the_asker_says_about_themselves_is_remembered_once_they_conf
     assert "I am the contact for the B2B customers" in agent.requests[-1]["messages"][0]["content"]
 
 
+@pytest.mark.parametrize(
+    ("question", "remembered"),
+    [
+        ("Remember that I work part time", "I work part time"),
+        # Not words Syna recognises: the model took it as something to remember.
+        ("By the way, Fridays are my day off", "Fridays are my day off"),
+    ],
+)
+async def test_what_the_asker_asked_to_remember_is_not_replayed_into_work_for_others(
+    world: World, agent: ScriptedAgent, question: str, remembered: str
+) -> None:
+    """A later change for others is made without the words of an earlier turn that asked
+    Syna to remember something about the asker, or of its answer."""
+    agent.script = [
+        ("", [("remember_about_me", {"text": remembered})]),
+        f"I proposed to remember that {remembered}.",
+    ]
+    first = _result(await ask_stream(world.editor.client, question, workspace_id=world.acme))
+    page = {"project_id": world.general, "title": "Meeting agenda"}
+    agent.script = [("", [("create_page", page)]), "I proposed the page."]
+    before = len(agent.requests)
+
+    events = await ask_stream(
+        world.editor.client,
+        "Create a page titled Meeting agenda",
+        conversation_id=first["conversation_id"],
+    )
+
+    [proposal] = _events(events, "proposal")
+    assert (proposal["tool"], proposal["status"]) == ("create_page", "pending")
+    sent = json.dumps(agent.requests[before:])
+    assert "Earlier questions" in sent
+    assert remembered not in sent
+    assert question not in sent
+
+
+async def test_what_the_asker_asked_to_remember_is_not_replayed_into_a_rewrite(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    await note(db, world.editor, world.general, "Launch plan", "The launch is in June.")
+    await run_jobs()
+    agent.fake.reply = "Noted."
+    first = await ask(
+        world.editor.client,
+        "Remember that I work part time",
+        workspace_id=world.acme,
+        mode="answer",
+    )
+    agent.fake.reply = "The launch is in June [1]."
+    before = len(agent.fake.requests)
+
+    await ask(
+        world.editor.client,
+        "And the launch plan?",
+        conversation_id=first["conversation_id"],
+        mode="answer",
+    )
+
+    sent = json.dumps(agent.fake.requests[before:])
+    assert "And the launch plan?" in sent
+    assert "part time" not in sent
+
+
 async def test_remembering_from_the_chat_and_from_settings_never_wait_on_each_other(
     world: World, agent: ScriptedAgent
 ) -> None:

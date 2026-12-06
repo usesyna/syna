@@ -1,7 +1,9 @@
 """Direct requests to change the workspace, in the supported interface languages."""
 
 import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from syna.search.text import fold
 
@@ -102,6 +104,17 @@ def remember_request(question: str) -> bool:
     """Whether the person asks Syna to remember something about them, in English or Italian."""
     text = _words(question, r"[,!:;.]")
     return bool(_REMEMBER.match(text) or _REMEMBER_AFTER.search(text))
+
+
+# The tool of Ask that remembers something about the person (``syna.ask.proposals``).
+REMEMBER_TOOL = "remember_about_me"
+
+
+def remembering(question: str, steps: Iterable[Mapping[str, Any]] = ()) -> bool:
+    """Whether a turn was about something the person says of themselves, for them alone:
+    asked in words Syna recognises, or taken as such by the model (``AskTurn.steps``),
+    proposed, refused or not."""
+    return remember_request(question) or any(step.get("tool") == REMEMBER_TOOL for step in steps)
 
 
 @dataclass(frozen=True, slots=True)

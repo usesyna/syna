@@ -36,7 +36,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.ask.intent import action_request, remember_request
+from syna.ask.intent import action_request, remembering
 from syna.ask.models import AskPreference, AskTurn, AskUnanswered
 from syna.errors import ApiError
 from syna.memory.models import MemoryItem
@@ -47,8 +47,6 @@ from syna.search.text import fold
 NORMALIZED_LENGTH = 500
 QUESTION_LENGTH = 1000
 _NOT_WORD = re.compile(r"[\W_]+")
-# The tool of Ask that remembers something about the person (``syna.ask.proposals``).
-REMEMBER_TOOL = "remember_about_me"
 
 
 def normalize(question: str) -> str:
@@ -162,10 +160,8 @@ async def log(
         workspace_id is None
         or not normalized
         or action_request(question) is not None
-        # What the person says about themselves is for them alone, proposed or not: asked in
-        # words Syna recognises, or taken as such by the model, refused or not.
-        or remember_request(question)
-        or any(step.get("tool") == REMEMBER_TOOL for step in steps)
+        # What the person says about themselves is for them alone.
+        or remembering(question, steps)
         or not await logs_questions(session, user_id)
     ):
         return None

@@ -47,6 +47,7 @@ from sqlalchemy import ColumnElement, delete, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import derived, events, llm, permissions
+from syna.ask import intent
 from syna.ask.models import AskConversation, AskTurn
 from syna.ask.provenance import ContentRow, SourceKind, readable_rows, restricted_sources
 from syna.ask.schemas import AskSourceOut, AskStepOut, AskTurnOut, TurnMode
@@ -633,11 +634,17 @@ async def turns_out(
 async def history(
     session: AsyncSession, principal: Principal, conversation: AskConversation
 ) -> list[HistoryTurn]:
-    """The latest exchanges, including readable text from stopped answers."""
+    """The latest exchanges, including readable text from stopped answers.
+
+    A turn about something the person said of themselves (``intent.remembering``) is theirs
+    alone: neither its words nor its answer are given again, wherever the next turn's work
+    goes (:data:`PRIVATE_QUESTION` stands in their place)."""
     turns = (await turns_of(session, conversation))[-MAX_HISTORY_TURNS:]
     references = await _references(session, principal, turns)
     return [
-        HistoryTurn(
+        HistoryTurn(PRIVATE_QUESTION)
+        if intent.remembering(turn.question, turn.steps or ())
+        else HistoryTurn(
             question=turn.question,
             answer=turn.answer
             if turn.outcome == "answered" and _readable(turn, references)
@@ -652,6 +659,9 @@ async def history(
         )
         for turn in turns
     ]
+
+
+PRIVATE_QUESTION = "(left out: something the person asked Syna to remember about themselves)"
 
 
 async def get_turn(
