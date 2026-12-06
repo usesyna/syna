@@ -134,21 +134,22 @@ _SOMEONE_ELSES = re.compile(
     re.IGNORECASE,
 )
 # A part that only says when: it qualifies the writing it is joined to ("my notes from June
-# and July"), whoever wrote that.
-_WHEN = re.compile(
-    r"(?:\s*\b(?:"
-    r"january|february|march|april|may|june|july|august|september|october|november|december|"
-    r"jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|"
-    r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend|"
-    r"today|yesterday|last|this|next|past|previous|weeks?|months?|years?|quarter|"
-    r"morning|afternoon|evening|the|of|in|on|from|during|since|until|at|"
-    r"gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|"
-    r"dicembre|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|"
-    r"oggi|ieri|scors[aeio]|quest[ao]|prossim[ao]|settiman[ae]|mesi?|ann[oi]|trimestre|"
-    r"mattina|pomeriggio|sera|il|lo|la|i|gli|le|l|di|del|della|dello|dei|delle|degli|"
-    r"da|dal|dalla|nel|nella|a|al|alla|su|sul|sulla|\d{1,4}(?:st|nd|rd|th)?"
-    r")\b[\s'?!.]*)+"
-)
+# and July"), whoever wrote that. Its words, and what may stand between them.
+_WHEN_TEXT = """
+    january february march april may june july august september october november december
+    jan feb mar apr jun jul aug sep sept oct nov dec
+    monday tuesday wednesday thursday friday saturday sunday weekend
+    today yesterday last this next past previous week weeks month months year years quarter
+    morning afternoon evening the of in on from during since until at
+    gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre
+    dicembre lunedi martedi mercoledi giovedi venerdi sabato domenica
+    oggi ieri scorsa scorse scorsi scorso questa questo prossima prossimo settimana settimane
+    mese mesi anno anni trimestre mattina pomeriggio sera il lo la i gli le l di del della
+    dello dei delle degli da dal dalla nel nella a al alla su sul sulla
+"""
+_WHEN_WORDS = frozenset(_WHEN_TEXT.split())
+_WHEN_NUMBER = re.compile(r"\d{1,4}(?:st|nd|rd|th)?")
+_WHEN_BETWEEN = re.compile(r"[\s'?!.]+")
 # A part that speaks of writing, someone's or the person's.
 _WRITING = re.compile(
     r"\b(?:notes?|pages?|docs?|documents?|drafts?|writings?|those|ones|theirs|his|hers|"
@@ -192,7 +193,10 @@ def asks_about_own_writing(question: str) -> bool:
 
 
 def _when(part: str) -> bool:
-    return bool(_WHEN.fullmatch(fold(part)))
+    words = [word for word in _WHEN_BETWEEN.split(fold(part)) if word]
+    return bool(words) and all(
+        word in _WHEN_WORDS or _WHEN_NUMBER.fullmatch(word) for word in words
+    )
 
 
 def _plain(text: str) -> str:

@@ -1,6 +1,7 @@
 """What Ask Syna is told about the person asking (``syna.ask.asker``)."""
 
 import re
+import time
 import uuid
 from datetime import UTC, datetime
 
@@ -348,6 +349,14 @@ def test_whose_writing_each_part_of_a_question_names_decides() -> None:
         "Compare my notes from June with the plan from July",
     ):
         assert not asker.asks_about_own_writing(question), question
+
+
+def test_a_long_part_that_is_not_only_a_date_is_told_apart_at_once() -> None:
+    question = "Summarize my notes and " + "the " * 40 + "pages"
+    started = time.monotonic()
+    assert not asker.asks_about_own_writing(question)
+    assert time.monotonic() - started < 0.5
+    assert asker.asks_about_own_writing("Summarize my notes and " + "the " * 40 + "june")
 
 
 def test_what_the_asker_asked_to_remember_goes_only_with_questions_about_them() -> None:
