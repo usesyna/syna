@@ -1044,6 +1044,28 @@ async def test_search_drops_a_hit_without_contradictions_whose_access_ends(
     assert reads > 1
 
 
+async def test_search_is_refused_when_its_reads_never_agree(
+    world: World, fake: FakeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = await pair(world, level_rank=0)
+    original = search_service._read_final
+    level = 10
+
+    async def flapping(*args, **kwargs):
+        # Each last read finds the newer fact where the one before did not.
+        nonlocal level
+        await level_of(second["id"], level)
+        level = 10 - level
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(search_service, "_read_final", flapping)
+    found = await world.viewer.client.get("/search", params={"q": QUERY, "limit": 1})
+    assert found.status_code == 503, found.text
+    assert found.json()["code"] == "server.busy"
+    assert first["id"] not in found.text
+    assert second["id"] not in found.text
+
+
 async def test_search_stops_naming_a_contradiction_once_decided(
     world: World, fake: FakeChat
 ) -> None:

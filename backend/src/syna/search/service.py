@@ -85,6 +85,7 @@ from syna.contradictions.service import (
     told,
     told_by_fact,
 )
+from syna.errors import DatabaseBusy
 from syna.extensions import registry
 from syna.llm import settings as llm_settings
 from syna.memory import access
@@ -1044,7 +1045,10 @@ async def search(
             break
         # Access or a decision changed while the page was read: the ranking, the hits and the
         # totals were read before it, so all are read again.
-        hits = [hit for hit in hits if hit.item_id not in changed]
+    else:
+        # A page that never settles is refused: the totals and the cursor would count what
+        # is left out of it.
+        raise DatabaseBusy()
     if contradictions:
         page_ids = {row.item_id for row in page}
         shown_ids = {row.item_id for row in shown}
