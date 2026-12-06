@@ -148,6 +148,15 @@ async def set_state(db: AsyncSession, rule: dict, state: RouteState) -> None:
     await db.commit()
 
 
+async def seen(db: AsyncSession, rule: dict) -> dict[str, str]:
+    """The revision of the rule as it is now: a decision on it names the one it saw."""
+    updated_at = await db.scalar(
+        select(RoutingRule.updated_at).where(RoutingRule.id == uuid.UUID(rule["id"]))
+    )
+    assert updated_at is not None
+    return {"expected_updated_at": updated_at.isoformat()}
+
+
 async def instance_connection(
     db: AsyncSession, world: World, workspace_id: str | None = None
 ) -> uuid.UUID:
@@ -797,7 +806,8 @@ async def test_a_restriction_seen_while_an_item_waited_follows_it_into_the_memor
     assert (waiting.item["title"], waiting.restricted) == ("Newer", True)
 
     response = await world.owner.client.post(
-        f"/connections/{connection_id}/routing-rules/{rule['id']}/accept"
+        f"/connections/{connection_id}/routing-rules/{rule['id']}/accept",
+        params=await seen(db, rule),
     )
     assert response.status_code == 200, response.text
     scenario.pages.append([item(1, labels=("ops",), updated_at=newer, title="Newer")])
@@ -920,7 +930,8 @@ async def test_an_item_lifted_while_it_waited_is_offered_for_review_once_filed(
     assert (waiting.restricted, waiting.source_restricted) == (True, False)
 
     response = await world.owner.client.post(
-        f"/connections/{connection_id}/routing-rules/{rule['id']}/accept"
+        f"/connections/{connection_id}/routing-rules/{rule['id']}/accept",
+        params=await seen(db, rule),
     )
     assert response.status_code == 200, response.text
     await run_jobs()
@@ -950,7 +961,8 @@ async def test_accepting_a_rule_files_what_waits_for_it_without_a_new_event(
     assert set(await held(db)) == {"1", "2"}
 
     response = await world.owner.client.post(
-        f"/connections/{connection_id}/routing-rules/{rule['id']}/accept"
+        f"/connections/{connection_id}/routing-rules/{rule['id']}/accept",
+        params=await seen(db, rule),
     )
     assert response.status_code == 200, response.text
     # A rule into another workspace takes item 2: it waits in Acme, so it stays there.
@@ -1536,14 +1548,15 @@ async def test_a_pending_rule_holds_its_items_until_an_admin_of_the_workspace_ac
     listed = await world.admin.client.get(f"/workspaces/{world.acme}/routing-rules")
     assert [found["id"] for found in listed.json()] == [rule["id"]]
     accept = f"{url}/{rule['id']}/accept"
-    assert (await world.viewer.client.post(accept)).status_code == 404
-    response = await world.admin.client.post(accept)
+    revision = await seen(db, rule)
+    assert (await world.viewer.client.post(accept, params=revision)).status_code == 404
+    response = await world.admin.client.post(accept, params=revision)
     assert response.status_code == 200, response.text
     assert (response.json()["state"], response.json()["accepted_by_id"]) == (
         "active",
         str(world.admin.id),
     )
-    assert (await world.admin.client.post(accept)).status_code == 409
+    assert (await world.admin.client.post(accept, params=revision)).status_code == 409
 
     scenario.pages.append([item(1, labels=("ops",), title="Again")])
     await sync(connection_id)
@@ -1641,6 +1654,7 @@ async def test_a_change_of_a_rule_locks_its_connection_before_the_rule(
     )
     await db.commit()
     url = f"/connections/{connection_id}/routing-rules/{rule['id']}"
+    revision = await seen(db, rule)
     async with engine.SessionLocal() as holder:
         await holder.execute(
             select(Connection).where(Connection.id == connection_id).with_for_update()
@@ -1648,7 +1662,7 @@ async def test_a_change_of_a_rule_locks_its_connection_before_the_rule(
         if change == "delete":
             task = asyncio.create_task(world.owner.client.delete(url))
         else:
-            task = asyncio.create_task(world.owner.client.post(f"{url}/accept"))
+            task = asyncio.create_task(world.owner.client.post(f"{url}/accept", params=revision))
         await wait_for_waiters(1)
         # The rule is still free while the change waits for the connection, so a removal of
         # the connection that holds it and deletes the rule never waits for the change.

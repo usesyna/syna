@@ -428,6 +428,8 @@ async def delete_rule(
     workspace it files into. What it filed stays where it is. A refusal names the revision
     it refuses and holds only while the rule still waits to be accepted."""
     permissions.ensure_browser_session(principal)
+    if pending and expected_updated_at is None:
+        raise _invalid("A refusal names the revision of the rule it refuses")
     found = await _target_admin_rule(session, principal, connection_id, rule_id)
     connection, rule = found or await _own_rule(session, principal, connection_id, rule_id)
     _ensure_seen(rule, expected_updated_at, pending=pending)
@@ -444,10 +446,10 @@ async def accept_rule(
     connection_id: uuid.UUID,
     rule_id: uuid.UUID,
     *,
-    expected_updated_at: datetime | None = None,
+    expected_updated_at: datetime,
 ) -> RoutingRule:
     """For an owner or admin of the workspace a pending rule files into: let it file, as it
-    is in the revision they saw when they name it."""
+    is in the revision they saw."""
     permissions.ensure_browser_session(principal)
     found = await _target_admin_rule(session, principal, connection_id, rule_id)
     if found is None:

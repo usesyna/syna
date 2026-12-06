@@ -15,7 +15,7 @@ from .conftest import Api, World
 from .connection_fakes import TOKEN, Scenario, install, item
 from .search_support import run_jobs
 from .test_connections_engine import connect, sync
-from .test_connections_routing import add_rule, create_instance, held, set_state
+from .test_connections_routing import add_rule, create_instance, held, seen, set_state
 
 
 def _infra(n: int, repository: str = "acme/infra"):
@@ -256,7 +256,8 @@ async def test_a_rule_waiting_to_be_accepted_reaches_the_inbox_of_the_workspace_
     assert owner == {"items": [], "rules": [], "next_cursor": None}
 
     response = await world.admin.client.post(
-        f"/connections/{connection_id}/routing-rules/{rule['id']}/accept"
+        f"/connections/{connection_id}/routing-rules/{rule['id']}/accept",
+        params=await seen(db, rule),
     )
     assert response.status_code == 200, response.text
     assert (await world.admin.client.get("/me/inbox/routing")).json()["rules"] == []
@@ -443,26 +444,26 @@ async def test_a_rule_is_accepted_or_refused_only_as_it_was_seen(
     connection_id, rule = await _pending_personal_rule(db, world, monkeypatch)
     url = f"/connections/{connection_id}/routing-rules/{rule['id']}"
     [card] = (await world.admin.client.get("/me/inbox/routing")).json()["rules"]
-    seen = {"expected_updated_at": card["rule"]["updated_at"]}
+    shown = {"expected_updated_at": card["rule"]["updated_at"]}
 
     # The author widens it after the admin read the card.
     response = await world.editor.client.patch(url, json={"conditions": {}})
     assert response.status_code == 200, response.text
 
-    response = await world.admin.client.post(f"{url}/accept", params=seen)
+    response = await world.admin.client.post(f"{url}/accept", params=shown)
     assert response.status_code == 409
-    response = await world.admin.client.delete(url, params={**seen, "pending": True})
+    response = await world.admin.client.delete(url, params={**shown, "pending": True})
     assert response.status_code == 409
     [card] = (await world.admin.client.get("/me/inbox/routing")).json()["rules"]
     assert card["rule"]["conditions"]["labels"] == []
-    seen = {"expected_updated_at": card["rule"]["updated_at"]}
-    response = await world.admin.client.post(f"{url}/accept", params=seen)
+    shown = {"expected_updated_at": card["rule"]["updated_at"]}
+    response = await world.admin.client.post(f"{url}/accept", params=shown)
     assert response.status_code == 200, response.text
 
     # A refusal sent from a card read before another admin accepted it removes nothing.
-    response = await world.owner.client.delete(url, params={**seen, "pending": True})
+    response = await world.owner.client.delete(url, params={**shown, "pending": True})
     assert response.status_code == 409
-    response = await world.owner.client.delete(url, params=seen)
+    response = await world.owner.client.delete(url, params=shown)
     assert response.status_code == 409
     assert (await world.editor.client.get(f"/connections/{connection_id}/routing-rules")).json()
 
@@ -492,8 +493,10 @@ async def test_a_rule_beyond_the_clearance_of_an_admin_reaches_them_to_refuse_un
     [card] = (await world.owner.client.get("/me/inbox/routing")).json()["rules"]
     assert card["hidden"] is False
     url = f"/connections/{connection_id}/routing-rules/{rule['id']}"
-    assert (await world.admin.client.post(f"{url}/accept")).status_code == 403
-    response = await world.admin.client.delete(url, params={"pending": True})
+    [card] = (await world.admin.client.get("/me/inbox/routing")).json()["rules"]
+    shown = {"expected_updated_at": card["rule"]["updated_at"]}
+    assert (await world.admin.client.post(f"{url}/accept", params=shown)).status_code == 403
+    response = await world.admin.client.delete(url, params={**shown, "pending": True})
     assert response.status_code == 204, response.text
 
 
@@ -525,6 +528,30 @@ async def test_sources_list_a_rule_beyond_the_clearance_of_an_admin_unread(
         False,
         {"repository": ["acme/secret-plans"]},
     )
+
+
+async def test_a_rule_is_never_accepted_or_refused_without_the_revision_seen(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    connection_id, rule = await _pending_personal_rule(db, world, monkeypatch)
+    listed = f"/connections/{connection_id}/routing-rules"
+    url = f"{listed}/{rule['id']}"
+
+    assert (await world.admin.client.post(f"{url}/accept")).status_code == 422
+    response = await world.admin.client.delete(url, params={"pending": True})
+    assert response.status_code == 422
+    [still] = (await world.editor.client.get(listed)).json()
+    assert still["state"] == "pending"
+
+    # Accepted by another admin meanwhile: a refusal of the card seen before removes nothing.
+    shown = await seen(db, rule)
+    response = await world.owner.client.post(f"{url}/accept", params=shown)
+    assert response.status_code == 200, response.text
+    accepted = {"expected_updated_at": response.json()["updated_at"]}
+    response = await world.admin.client.delete(url, params={**accepted, "pending": True})
+    assert response.status_code == 409
+    [still] = (await world.editor.client.get(listed)).json()
+    assert still["state"] == "active"
 
 
 async def test_the_inbox_lists_one_workspace_before_it_limits_the_page(

@@ -667,7 +667,11 @@ async def delete_routing_rule(
     session: SessionDep,
     expected_updated_at: Annotated[
         datetime | None,
-        Query(description="The revision you saw: 409 when the rule changed since."),
+        Query(
+            description=(
+                "The revision you saw: 409 when the rule changed since. Required for a refusal."
+            )
+        ),
     ] = None,
     pending: Annotated[
         bool, Query(description="A refusal: 409 unless the rule still waits to be accepted.")
@@ -692,11 +696,11 @@ async def accept_routing_rule(
     principal: PrincipalDep,
     session: SessionDep,
     expected_updated_at: Annotated[
-        datetime | None,
+        datetime,
         Query(description="The revision you saw: 409 when the rule changed since."),
-    ] = None,
+    ],
 ) -> RoutingRuleOut:
-    """For owners and admins of the workspace a pending rule files into."""
+    """For owners and admins of the workspace a pending rule files into, as they saw it."""
     rule = await rules.accept_rule(
         session, principal, connection_id, rule_id, expected_updated_at=expected_updated_at
     )
