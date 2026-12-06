@@ -5,6 +5,10 @@ else wrote in it between two checkpoints was not known. Each save now records ev
 its editors, at the level the page had then. What the checkpoints and the pages kept is
 carried over.
 
+Who chose to follow a thread is told apart from who follows it for writing in it or being
+mentioned in a reply (``thread_followers.explicit``); which of the followers kept chose to
+was not recorded, so none of them is taken as having chosen.
+
 Revision ID: a14b27f50979
 Revises: 7c3e5a91d204
 """
@@ -21,6 +25,10 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    op.add_column(
+        "thread_followers",
+        sa.Column("explicit", sa.Boolean(), server_default=sa.text("false"), nullable=False),
+    )
     op.create_table(
         "page_contributors",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
@@ -72,5 +80,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_column("thread_followers", "explicit")
     op.drop_index(op.f("ix_page_contributors_user_id"), table_name="page_contributors")
     op.drop_table("page_contributors")

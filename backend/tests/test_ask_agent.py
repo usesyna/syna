@@ -57,7 +57,7 @@ from .ask_support import (
 from .conftest import Actor, Api, World, wait_until_blocked
 from .database_support import add_property, create_database, create_row, update_row
 from .mcp_support import connect, ok
-from .messaging import add_member, create_channel, post
+from .messaging import add_member, create_channel, mention, post
 from .search_support import note, run_jobs
 from .test_messaging_derived import item_ids, mirror_now
 from .test_pages import create as create_page
@@ -1030,6 +1030,39 @@ async def test_my_threads_are_the_ones_the_asker_follows_with_their_conversation
     assert result["steps"][0]["label"] == "Listing your threads"
     [source] = result["sources"]
     assert source["conversation_id"] == channel["id"]
+
+
+async def test_my_threads_leave_out_those_the_asker_is_only_mentioned_in(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """A mention in a reply makes the asker a follower to notify, not a thread of theirs: Ask
+    lists the threads they wrote or replied in, or chose to follow (owner decision)."""
+    channel = await create_channel(world.owner, world.general, "launch", level_rank=0)
+    await add_member(world.owner, channel, world.editor)
+    mentioned = await post(world.owner, channel, "Who reviews the brief?")
+    await post(world.admin, channel, f"Ask {mention(world.editor)}", thread_root_id=mentioned["id"])
+    chosen = await post(world.owner, channel, "Lunch plans")
+    await post(world.admin, channel, "Pizza.", thread_root_id=chosen["id"])
+    followed = await world.editor.client.put(f"/messages/{chosen['id']}/follow")
+    assert followed.status_code == 204, followed.text
+    given: list[str] = []
+
+    def keep(body: dict) -> Reply:
+        given.extend(tool_results(body))
+        return "[NOT_COVERED]"
+
+    agent.script = [("", [("list_my_threads", {"workspace_id": world.acme})]), keep]
+    await ask_stream(world.editor.client, "What threads do I follow?", workspace_id=world.acme)
+
+    [result] = given
+    assert "Lunch plans" in result
+    assert "Who reviews the brief?" not in result
+    # Elsewhere a mention still brings the thread to the person.
+    listed = await world.editor.client.get(f"/workspaces/{world.acme}/threads")
+    assert {item["root"]["id"] for item in listed.json()["items"]} == {
+        mentioned["id"],
+        chosen["id"],
+    }
 
 
 async def test_my_threads_above_the_ceiling_are_left_out(

@@ -1331,6 +1331,8 @@ async def list_my_threads(call: Call, args: ListMyThreads) -> Outcome:
         places=places,
         # As for list_my_pages: Ask reads only the page, a direct call one thread past it.
         lookahead=not isinstance(call.actor, AssistantActor),
+        # The asker's things in Ask leave out what others mentioned them in (owner decision).
+        mentions=not isinstance(call.actor, AssistantActor),
     )
     # The conversations of the threads are read as plain values, like those of the messages
     # a search finds: each must still be readable when the final check runs, and counts where

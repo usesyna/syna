@@ -355,7 +355,9 @@ class SavedMessage(Base):
 
 class ThreadFollower(Base):
     """Who is notified of the replies of a thread. ``following`` false records an
-    explicit choice to stop, which replying or being mentioned later does not undo."""
+    explicit choice to stop, which replying or being mentioned later does not undo.
+    ``explicit`` marks a person who chose to follow it, not one made a follower by writing in
+    it or being mentioned in a reply."""
 
     __tablename__ = "thread_followers"
     __table_args__ = (UniqueConstraint("root_id", "user_id"),)
@@ -363,6 +365,7 @@ class ThreadFollower(Base):
     root_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     following: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    explicit: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
 class CustomEmoji(Base):

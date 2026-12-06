@@ -775,9 +775,12 @@ async def list_my_threads(
     limit: int,
     places: dict[uuid.UUID, dict[str, Any]] | None = None,
     lookahead: bool = True,
+    mentions: bool = True,
 ) -> ThreadSummaryPage:
     """The threads the caller follows, wrote or replied in (unless they stopped following
     it), with the latest activity first. Only conversations the caller can read now.
+    Without ``mentions``, only those they wrote or replied in, or chose to follow: not those
+    they follow because a reply mentioned them.
 
     ``places`` receives where the conversation of each thread was (workspace, project,
     level, audience, privacy), read with its first message in one statement. Without
@@ -791,6 +794,10 @@ async def list_my_threads(
         .subquery()
     )
     mine = aliased(ThreadFollower)
+    wrote = or_(Message.author_id == me, Message.reply_user_ids.contains([me]))
+    followed = mine.following.is_(True)
+    if not mentions:
+        followed = and_(followed, or_(mine.explicit.is_(True), wrote))
     stmt = (
         select(
             Message,
@@ -807,13 +814,7 @@ async def list_my_threads(
             Message.conversation_id.in_(select(readable.c.id)),
             Message.thread_root_id.is_(None),
             Message.reply_count > 0,
-            or_(
-                mine.following.is_(True),
-                and_(
-                    mine.id.is_(None),
-                    or_(Message.author_id == me, Message.reply_user_ids.contains([me])),
-                ),
-            ),
+            or_(followed, and_(mine.id.is_(None), wrote)),
         )
         .order_by(Message.last_reply_at.desc(), Message.id.desc())
         .limit(limit + extra)
@@ -1590,10 +1591,10 @@ async def set_following(
     root_id = message.thread_root_id or message.id
     await session.execute(
         insert(ThreadFollower)
-        .values(root_id=root_id, user_id=access.user_id, following=following)
+        .values(root_id=root_id, user_id=access.user_id, following=following, explicit=following)
         .on_conflict_do_update(
             index_elements=[ThreadFollower.root_id, ThreadFollower.user_id],
-            set_={"following": following},
+            set_={"following": following, "explicit": following},
         )
     )
 
