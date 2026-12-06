@@ -886,6 +886,25 @@ class RuleSuggestionOut(BaseModel):
         )
 
 
+class InboxRoutingRuleOut(BaseModel):
+    """A rule that waits for you to accept it into a workspace you administer."""
+
+    rule: RoutingRuleOut
+    connection_name: str
+    connector: str
+    author_name: str | None = Field(
+        description="Who wrote the rule; its items file with their access."
+    )
+    waiting: int = Field(description="Items the rule already holds here until it is accepted.")
+
+
+class InboxRoutingOut(BaseModel):
+    """What waits for a routing decision of yours: items to sort and rules to accept."""
+
+    items: list[UnroutedItemOut]
+    rules: list[InboxRoutingRuleOut]
+
+
 class UnroutedItemFile(BaseModel):
     project_id: uuid.UUID = Field(
         description="A project you administer in the workspace where the item waits."

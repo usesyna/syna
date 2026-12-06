@@ -1,11 +1,13 @@
-"""Suggestions for what waits, and rules worth adding, from where similar items went."""
+"""Suggestions for what waits, rules worth adding, and routing decisions in the Inbox."""
 
 import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .conftest import World
-from .connection_fakes import Scenario, install, item
+from syna.connections import service
+
+from .conftest import Api, World
+from .connection_fakes import TOKEN, Scenario, install, item
 from .search_support import run_jobs
 from .test_connections_engine import sync
 from .test_connections_routing import add_rule, create_instance, held
@@ -114,3 +116,73 @@ async def test_rules_are_suggested_from_what_waits_until_one_takes_it(
 
     assert set(await held(db)) == {"4"}
     assert (await world.owner.client.get(url)).json() == []
+
+
+async def test_what_waits_reaches_the_inbox_of_who_can_file_it(
+    db: AsyncSession, world: World, api: Api, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[_infra(1)]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+
+    response = await world.owner.client.get("/me/inbox/routing")
+    assert response.status_code == 200, response.text
+    routing = response.json()
+    assert [row["external_id"] for row in routing["items"]] == ["1"]
+    assert routing["items"][0]["manageable"] is True
+    assert routing["rules"] == []
+    # Nothing says what the level of an item without one is: admins cleared for the top see it.
+    for actor in (world.admin, world.editor, world.viewer, world.outsider):
+        assert (await actor.client.get("/me/inbox/routing")).json() == {
+            "items": [],
+            "rules": [],
+        }
+    # What waits is in no agent's reach.
+    client, _ = await api.token(world.owner)
+    assert (await client.get("/me/inbox/routing")).status_code == 403
+
+
+async def test_a_rule_waiting_to_be_accepted_reaches_the_inbox_of_the_workspace_admins(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",)), item(2)]]))
+    response = await world.editor.client.post(
+        f"/workspaces/{world.acme}/connections",
+        json={
+            "connector": "fake",
+            "name": "Mine",
+            "scope": "personal",
+            "secrets": {"token": TOKEN},
+        },
+    )
+    assert response.status_code == 201, response.text
+    connection_id = uuid.UUID(response.json()["id"])
+    await service.activate(db, world.editor.principal, connection_id)
+    await db.commit()
+    response = await world.owner.client.post(
+        f"/projects/{world.general}/members",
+        json={"user_id": str(world.editor.id), "role": "admin"},
+    )
+    assert response.status_code == 201, response.text
+    rule = await add_rule(
+        world.editor, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
+    )
+    assert rule["state"] == "pending"
+    await sync(connection_id)
+
+    routing = (await world.admin.client.get("/me/inbox/routing")).json()
+
+    assert [
+        (found["rule"]["id"], found["connection_name"], found["waiting"])
+        for found in routing["rules"]
+    ] == [(rule["id"], "Mine", 1)]
+    assert routing["rules"][0]["author_name"]
+    # What the rule holds is the owner's alone: the admins decide on the rule, not the item.
+    assert routing["items"] == []
+    assert (await world.viewer.client.get("/me/inbox/routing")).json()["rules"] == []
+
+    response = await world.admin.client.post(
+        f"/connections/{connection_id}/routing-rules/{rule['id']}/accept"
+    )
+    assert response.status_code == 200, response.text
+    assert (await world.admin.client.get("/me/inbox/routing")).json()["rules"] == []

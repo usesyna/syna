@@ -14,7 +14,7 @@ from syna_connector_sdk import Capability, ConnectorError, WebhookRequest
 
 from syna import errors, jobs, openapi, permissions
 from syna import status as status_page
-from syna.auth.principal import Principal, PrincipalDep
+from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep
 from syna.connections import engine, registry, rules, service, suggestions, tasks
 from syna.connections.errors import ConnectionFailure, problem_of
 from syna.connections.models import (
@@ -43,6 +43,8 @@ from syna.connections.schemas import (
     DiscoveryOut,
     EstimateOut,
     FiledItemOut,
+    InboxRoutingOut,
+    InboxRoutingRuleOut,
     InstanceConnectionCreate,
     ReroutePlanOut,
     RoutedItemOut,
@@ -732,6 +734,27 @@ async def list_connection_unrouted_items(
     caller could file them. Results depend on your access."""
     waiting = await rules.list_waiting(session, principal, connection_id=connection_id)
     return await UnroutedItemOut.many(session, principal, waiting)
+
+
+@router.get("/me/inbox/routing")
+async def inbox_routing(principal: SessionPrincipalDep, session: SessionDep) -> InboxRoutingOut:
+    """What waits for a routing decision of yours, in the workspaces you own or administer:
+    items no rule could file that you could, each with a suggestion when there is a
+    pattern, and rules into these workspaces that wait for you to accept them."""
+    waiting, pending = await rules.awaiting_decision(session, principal)
+    return InboxRoutingOut(
+        items=await UnroutedItemOut.many(session, principal, waiting),
+        rules=[
+            InboxRoutingRuleOut(
+                rule=RoutingRuleOut.of(found.rule),
+                connection_name=found.connection.name,
+                connector=found.connection.connector_key,
+                author_name=found.author_name,
+                waiting=found.waiting,
+            )
+            for found in pending
+        ],
+    )
 
 
 @router.post("/unrouted-items/{unrouted_id}/file")

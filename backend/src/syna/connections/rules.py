@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
 from syna.audiences.service import create_audience
+from syna.auth.models import User
 from syna.auth.principal import Principal
 from syna.connections import engine, service, tasks
 from syna.connections.models import (
@@ -777,6 +778,69 @@ async def list_waiting(
         )
     ).tuples()
     return await _floors(session, principal, list(rows))
+
+
+@dataclass(frozen=True, slots=True)
+class PendingRule:
+    rule: RoutingRule
+    connection: Connection
+    author_name: str | None
+    # What the rule holds in its workspace until it is accepted.
+    waiting: int
+
+
+async def awaiting_decision(
+    session: AsyncSession, principal: Principal
+) -> tuple[list[Waiting], list[PendingRule]]:
+    """What waits for a routing decision of the caller, across the workspaces they own or
+    administer: the items there they could file, and the rules into them that wait to be
+    accepted. Only in a browser session: what waits is in no memory, search or agent."""
+    if principal.token_id is not None:
+        return [], []
+    admin = [
+        access.workspace_id
+        for access in await permissions.list_workspace_access(session, principal)
+        if access.role.at_least(Role.ADMIN)
+    ]
+    if not admin:
+        return [], []
+    rows = (
+        await session.execute(
+            select(UnroutedItem, Connection)
+            .join(Connection, Connection.id == UnroutedItem.connection_id)
+            .where(UnroutedItem.workspace_id.in_(admin))
+            .order_by(UnroutedItem.created_at.desc(), UnroutedItem.id.desc())
+            .limit(MAX_WAITING)
+        )
+    ).tuples()
+    waiting = await _floors(session, principal, list(rows))
+    held = (
+        select(func.count())
+        .where(
+            UnroutedItem.rule_id == RoutingRule.id,
+            UnroutedItem.workspace_id == RoutingRule.workspace_id,
+        )
+        .correlate(RoutingRule)
+        .scalar_subquery()
+    )
+    pending = [
+        PendingRule(rule, connection, author, count)
+        for rule, connection, author, count in (
+            await session.execute(
+                select(RoutingRule, Connection, User.name, held)
+                .join(Connection, Connection.id == RoutingRule.connection_id)
+                .outerjoin(User, User.id == RoutingRule.created_by_id)
+                .where(
+                    RoutingRule.state == RouteState.PENDING,
+                    RoutingRule.workspace_id.in_(admin),
+                    Connection.state != ConnectionState.DISABLED,
+                )
+                .order_by(RoutingRule.created_at.desc(), RoutingRule.id)
+                .limit(MAX_WAITING)
+            )
+        ).tuples()
+    ]
+    return waiting, pending
 
 
 async def file_waiting_item(
