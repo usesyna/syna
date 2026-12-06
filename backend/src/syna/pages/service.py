@@ -1105,6 +1105,7 @@ async def _carried_files(
         allowed=only_items,
         kept={item_id for item_id, file_id in item_of.items() if file_id not in moving},
     )
+    # An undo too: taking the pages back takes the fact apart from its evidence the same way.
     if plan.split:
         raise ApiError(
             409,

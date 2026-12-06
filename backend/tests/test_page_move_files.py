@@ -360,6 +360,37 @@ async def test_a_move_that_would_split_a_fact_from_its_page_is_refused(
     assert str(page) == world.general
 
 
+async def test_an_undo_that_would_split_a_fact_from_its_page_is_refused(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    [report] = await upload(world.owner.client, world.general, ("report.txt", b"r"), level_rank="0")
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    other = await create(world.owner, lab, "Other", level_rank=0)
+    await store(plan["id"], shows(report["attachment_id"]))
+    mirror = await db.scalar(
+        select(MemoryItem.id).where(
+            MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == plan["id"]
+        )
+    )
+    derived = await fact(db, report["item"]["id"], str(mirror))
+    moved = await move(world.owner, plan["id"], lab, remember=True)
+    assert str((await item(db, derived)).project_id) == lab
+    # A page of Lab shows the file since: it stays there, while the page would go back.
+    await store(other["id"], shows(report["attachment_id"]))
+
+    undone = await world.owner.client.post(
+        f"/pages/{plan['id']}/move", json={"parent_id": None, "undo_token": moved["undo_token"]}
+    )
+
+    assert (undone.status_code, undone.json()["code"]) == (409, "page.move_splits_fact")
+    kept = await item(db, derived)
+    assert (str(kept.project_id), kept.evidence_lost) == (lab, False)
+    assert await evidence(db, derived) == {(report["item"]["id"], lab), (str(mirror), lab)}
+    page = await db.scalar(select(Page.project_id).where(Page.id == uuid.UUID(plan["id"])))
+    assert str(page) == lab
+
+
 async def test_a_fact_resting_only_on_a_page_without_files_goes_and_comes_back_with_it(
     api: Api, world: World, db: AsyncSession
 ) -> None:
