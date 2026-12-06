@@ -147,11 +147,14 @@ async def add(
 ) -> MemoryItem:
     """Remember ``text`` about the person in ``workspace_id``."""
     body = _text(text)
-    project = await home(session, principal, workspace_id)
-    level_rank = await level(session, project)
     # One add at a time per person and workspace, so the count below holds until it commits.
     key = f"personal-memory:{principal.user_id}:{workspace_id}"
     await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    # Their access, checked once it is held: suspended or removed while this waited, they
+    # add nothing.
+    await permissions.lock_membership(session, principal, workspace_id)
+    project = await home(session, principal, workspace_id)
+    level_rank = await level(session, project)
     if not await permissions.lock_active_tenancy(session, workspace_id, project.id):
         raise _not_found()
     if len(await entries(session, principal, workspace_id)) >= MAX_ENTRIES:

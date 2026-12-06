@@ -1,17 +1,19 @@
 """What Syna remembers about a person (``syna.memory.personal``): theirs alone."""
 
+import asyncio
 import re
 import uuid
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences.models import Audience
+from syna.db import SessionLocal
 from syna.memory.models import MemoryItem
 
 from .ask_support import FakeChat, ask, install_models
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 from .search_support import note, run_jobs, search
 
 BLOCK = re.compile(r"<about-the-person-asking>\n(.*?)\n</about-the-person-asking>", re.DOTALL)
@@ -198,3 +200,27 @@ async def test_an_answer_given_a_memory_is_never_saved_where_others_read_it(
     refused = await save_as_page(world.editor, turn, world.general)
     assert refused.status_code == 422, refused.text
     assert refused.json()["code"] == "ask.action_refused"
+
+
+async def test_a_memory_added_while_the_person_is_suspended_is_not_kept(
+    db: AsyncSession, world: World
+) -> None:
+    """An add that waits for another of the same person meets their suspension once it runs."""
+    key = f"personal-memory:{world.editor.id}:{world.acme}"
+    async with SessionLocal() as holder:
+        await holder.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+        adding = asyncio.create_task(
+            world.editor.client.post("/me/memory", json={"workspace_id": world.acme, "text": B2B})
+        )
+        await wait_until_blocked(adding)
+        assert not adding.done()
+        suspended = await world.owner.client.patch(
+            f"/workspaces/{world.acme}/members/{world.editor.id}", json={"status": "suspended"}
+        )
+        assert suspended.status_code == 200, suspended.text
+        await holder.rollback()
+    response = await adding
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "memory.personal_unavailable"
+    assert await db.scalar(select(func.count(MemoryItem.id)).where(MemoryItem.body == B2B)) == 0
