@@ -4,6 +4,7 @@ import { useMatch } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { useMe, useMemberSomewhere } from '@/api/hooks'
 import { useRealtime } from '@/api/RealtimeProvider'
+import { isRoutingQuery } from '@/features/sources/api'
 import { useInboxVisibility } from './visibility'
 import { entries, type Kind } from './feed'
 import { pageSize, usePagedFeed } from '@/api/usePagedFeed'
@@ -84,10 +85,17 @@ export function useInbox(workspaceId: string | undefined) {
   useRealtime('notification.created', refresh)
   useRealtime('notification.read', refresh)
   useRealtime('notification.invalidated', refresh)
-  // Content that only changed is read again in place; a revocation drops what was shown.
-  useRealtime<{ revoked?: boolean }>('access.changed', ({ revoked }) =>
-    revoked === false ? refresh() : void client.resetQueries({ queryKey: key }),
-  )
+  // Content that only changed is read again in place; a revocation drops what was shown,
+  // with what waits for a routing decision, which is cached with the sources.
+  useRealtime<{ revoked?: boolean }>('access.changed', ({ revoked }) => {
+    if (revoked === false) {
+      refresh()
+      void client.invalidateQueries({ predicate: isRoutingQuery })
+      return
+    }
+    void client.resetQueries({ queryKey: key })
+    void client.resetQueries({ predicate: isRoutingQuery })
+  })
   const items = useMemo(
     () =>
       feedTab

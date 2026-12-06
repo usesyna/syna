@@ -10,6 +10,7 @@ import type { Workspace } from '@/api/hooks'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
+import { sourceKeys } from '@/features/sources/api'
 import { InboxContext, useInbox, useInboxCounts } from './api'
 import { InboxProvider } from './InboxProvider'
 import { entries } from './feed'
@@ -872,4 +873,36 @@ it('shows no total short of the contradictions it could not count, and counts th
     expect(screen.getByRole('button', { name: /To review/ })).toHaveTextContent('9'),
   )
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('drops what waits for a routing decision when access is revoked', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['me'], { user: { id: 'ada' }, workspaces: [workspace] })
+  const handlers = new Map<string, (data: unknown) => void>()
+  const subscription = vi
+    .spyOn(realtime, 'useRealtime')
+    .mockImplementation((type, handler) => void handlers.set(type, handler as never))
+  vi.stubGlobal('fetch', async () => Response.json([]))
+  const routing = sourceKeys.inbox('ada')
+  const counts = sourceKeys.inboxCounts('ada')
+  const suggestions = sourceKeys.suggestions('github')
+  for (const key of [routing, counts, suggestions]) client.setQueryData(key, { cached: true })
+  try {
+    renderHook(() => useInbox(undefined), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <MemoryRouter>{children}</MemoryRouter>
+        </QueryClientProvider>
+      ),
+    })
+
+    act(() => handlers.get('access.changed')!({ revoked: true }))
+
+    for (const key of [routing, counts, suggestions]) {
+      expect(client.getQueryData(key)).toBeUndefined()
+    }
+  } finally {
+    subscription.mockRestore()
+    client.clear()
+  }
 })

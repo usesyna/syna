@@ -35,6 +35,7 @@ import {
   createRoutingRule,
   deleteRoutingRule,
   fileUnrouted,
+  isRoutingQuery,
   reorderRoutingRules,
   sourceKeys,
   storeConnection,
@@ -86,12 +87,7 @@ function Heading({ id, title, lead }: { id: string; title: ReactNode; lead?: Rea
 /** Refresh what a change of the rules or of what waits may have moved. */
 function useRefresh() {
   const queryClient = useQueryClient()
-  return () =>
-    queryClient.invalidateQueries({
-      predicate: (query) =>
-        query.queryKey[0] === 'connections' &&
-        (query.queryKey.includes('rules') || query.queryKey.includes('unrouted')),
-    })
+  return () => queryClient.invalidateQueries({ predicate: isRoutingQuery })
 }
 
 // --- The sentence of a rule ---------------------------------------------------

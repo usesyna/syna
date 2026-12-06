@@ -3,7 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { useMemo, useRef } from 'react'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
-import { useReadsWorkspace } from '@/api/hooks'
+import { useMe, useReadsWorkspace } from '@/api/hooks'
 
 export type Connector = Schemas['ConnectorOut']
 export type ConnectorAction = Schemas['ConnectorActionSpec']
@@ -60,10 +60,22 @@ export const sourceKeys = {
   unrouted: (connectionId: string) => ['connections', 'one', connectionId, 'unrouted'] as const,
   workspaceRules: (workspaceId: string) => ['connections', 'rules', workspaceId] as const,
   workspaceUnrouted: (workspaceId: string) => ['connections', 'unrouted', workspaceId] as const,
-  // What waits for the person's decision: any change of the rules or of what waits refreshes it.
-  inbox: (workspaceId?: string) =>
-    ['connections', 'inbox', 'rules', 'unrouted', workspaceId ?? null] as const,
-  inboxCounts: ['connections', 'inbox', 'counts', 'rules', 'unrouted'] as const,
+  // What waits for the person's decision, theirs alone: any change of the rules or of what
+  // waits refreshes it.
+  inbox: (userId: string, workspaceId?: string) =>
+    ['connections', 'inbox', userId, 'rules', 'unrouted', workspaceId ?? null] as const,
+  inboxCounts: (userId: string) =>
+    ['connections', 'inbox', userId, 'counts', 'rules', 'unrouted'] as const,
+}
+
+/**
+ * The queries of rules and of what waits (lists, counts, suggestions): what they show
+ * depends on the person's access, so a change of it refreshes them.
+ */
+export function isRoutingQuery({ queryKey }: { queryKey: readonly unknown[] }): boolean {
+  return (
+    queryKey[0] === 'connections' && (queryKey.includes('rules') || queryKey.includes('unrouted'))
+  )
 }
 
 export interface AudienceTarget {
@@ -634,8 +646,9 @@ export function useRuleSuggestions(connectionId: string, enabled = true) {
  * one given, newest first, a page at a time.
  */
 export function useInboxRouting(enabled: boolean, workspaceId?: string) {
+  const userId = useMe().data?.user.id ?? ''
   const query = useInfiniteQuery({
-    queryKey: sourceKeys.inbox(workspaceId),
+    queryKey: sourceKeys.inbox(userId, workspaceId),
     queryFn: ({ pageParam }) =>
       unwrap(
         api.GET('/api/v1/me/inbox/routing', {
@@ -644,7 +657,7 @@ export function useInboxRouting(enabled: boolean, workspaceId?: string) {
       ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.next_cursor ?? undefined,
-    enabled,
+    enabled: enabled && Boolean(userId),
     staleTime: 15_000,
     refetchOnWindowFocus: true,
   })
@@ -674,10 +687,11 @@ export function useInboxRouting(enabled: boolean, workspaceId?: string) {
  * the items), without what they hold: for the counts of the shell, the Inbox and sources.
  */
 export function useRoutingCounts(enabled: boolean, refetchInterval: number | false = false) {
+  const userId = useMe().data?.user.id ?? ''
   return useQuery({
-    queryKey: sourceKeys.inboxCounts,
+    queryKey: sourceKeys.inboxCounts(userId),
     queryFn: () => unwrap(api.GET('/api/v1/me/inbox/routing/counts')),
-    enabled,
+    enabled: enabled && Boolean(userId),
     staleTime: 15_000,
     refetchInterval,
     refetchOnWindowFocus: true,
