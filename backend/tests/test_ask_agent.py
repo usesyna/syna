@@ -2522,3 +2522,59 @@ async def test_saved_excerpt_of_withdrawn_living_block(world, db, agent, monkeyp
     assert saved.answer is None
     assert saved.query == saved.question
     assert saved.sources[0]["excerpt"] == ""
+
+
+async def test_what_the_asker_says_about_themselves_is_remembered_once_they_confirm(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """Proposed for the asker alone, kept as their own memory only when they confirm."""
+    agent.script = [
+        ("", [("remember_about_me", {"text": "I am the contact for the B2B customers"})]),
+        "I proposed to remember it: it waits for your confirmation.",
+    ]
+
+    events = await ask_stream(
+        world.editor.client,
+        "Ricorda che sono il referente per i clienti B2B",
+        workspace_id=world.acme,
+    )
+
+    [proposal] = _events(events, "proposal")
+    assert (proposal["tool"], proposal["status"]) == ("remember_about_me", "pending")
+    assert proposal["preview"]["readers"]["total"] == 1
+    assert proposal["preview"]["project"]["id"] == world.general
+    assert (await world.editor.client.get("/me/memory")).json() == []
+
+    result = _result(events)
+    applied = await world.editor.client.post(
+        f"/ask/conversations/{result['conversation_id']}/proposals/{proposal['id']}/apply"
+    )
+    assert applied.status_code == 200, applied.text
+    [entry] = (await world.editor.client.get("/me/memory")).json()
+    assert (entry["text"], entry["workspace_id"]) == (
+        "I am the contact for the B2B customers",
+        world.acme,
+    )
+    assert (await world.owner.client.get("/me/memory")).json() == []
+
+    agent.script = ["[ABOUT_YOU] You are the contact for the B2B customers."]
+    await ask_stream(world.editor.client, "Chi sono?", workspace_id=world.acme)
+    assert "I am the contact for the B2B customers" in agent.requests[-1]["messages"][0]["content"]
+
+
+async def test_remembering_is_never_a_tool_of_a_token(
+    db: AsyncSession, api: Api, world: World
+) -> None:
+    from syna.mcp import tools
+
+    _, created = await api.token(world.editor)
+    principal = await principal_from_access_token(db, created["token"])
+    await db.commit()
+    assert principal is not None
+    assert "remember_about_me" not in {spec.name for spec in tools.available(principal)}
+    invocation = await mcp_invoke.invoke(
+        principal, tools.MCP, "remember_about_me", {"text": "I speak Italian"}
+    )
+    assert invocation.error is not None
+    assert invocation.error.code == "tool.not_found"
+    assert (await world.editor.client.get("/me/memory")).json() == []

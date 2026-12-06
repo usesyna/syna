@@ -38,6 +38,8 @@ __all__ = [
     "add",
     "delete",
     "entries",
+    "home",
+    "level",
     "update",
 ]
 
@@ -103,7 +105,7 @@ async def _entry(session: AsyncSession, principal: Principal, item_id: uuid.UUID
     return item
 
 
-async def _home(session: AsyncSession, principal: Principal, workspace_id: uuid.UUID) -> Project:
+async def home(session: AsyncSession, principal: Principal, workspace_id: uuid.UUID) -> Project:
     """The default project of the workspace, where the person's entries are kept."""
     project = await session.scalar(
         select(Project).where(
@@ -126,14 +128,22 @@ async def _home(session: AsyncSession, principal: Principal, workspace_id: uuid.
     return project
 
 
+async def level(session: AsyncSession, principal: Principal, project: Project) -> int:
+    """The level an entry takes: the project's default, or the person's clearance when that
+    is lower, so that they always read it."""
+    access = await permissions.get_project_access(session, principal, project.id)
+    if access is None:
+        raise _not_found()
+    return min(project.default_level_rank, access.clearance_rank)
+
+
 async def add(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, text: str
 ) -> MemoryItem:
     """Remember ``text`` about the person in ``workspace_id``."""
     body = _text(text)
-    project = await _home(session, principal, workspace_id)
-    access = await permissions.get_project_access(session, principal, project.id)
-    assert access is not None
+    project = await home(session, principal, workspace_id)
+    level_rank = await level(session, principal, project)
     if not await permissions.lock_active_tenancy(session, workspace_id, project.id):
         raise _not_found()
     if len(await entries(session, principal, workspace_id)) >= MAX_ENTRIES:
@@ -148,7 +158,7 @@ async def add(
         kind=MemoryKind.SOURCE,
         workspace_id=workspace_id,
         project_id=project.id,
-        level_rank=min(project.default_level_rank, access.clearance_rank),
+        level_rank=level_rank,
         audience_id=audience.id,
         source_type=SOURCE_TYPE,
         item_type="note",

@@ -76,12 +76,14 @@ from syna.ask.schemas import (
     ProposalField,
     ProposalStatus,
 )
+from syna.audiences.preview import people_readers
 from syna.auth.models import User
 from syna.databases.access import get_database
 from syna.databases.models import DatabaseRow
 from syna.databases.properties import PropertyType, Schema
 from syna.errors import ApiError
 from syna.mcp import content
+from syna.memory import personal
 from syna.memory.access import readable_items
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging import access as conversation_access
@@ -136,8 +138,11 @@ WRITE_TOOLS = frozenset(
         "trash_page",
         "trash_rows",
         "trash_whiteboard",
+        "remember_about_me",
     }
 )
+# Kept for the person alone (``syna.memory.personal``): its only reader is the person.
+REMEMBER = "remember_about_me"
 # Trashing takes content away from its readers: it never widens who reads anything.
 TRASH_TOOLS = frozenset({"trash_page", "trash_rows", "trash_whiteboard"})
 # Tools that create content at a level of their own (``level_rank``).
@@ -214,6 +219,8 @@ class _Resolved:
     thread: AskProposalThread | None = None
     # A row: its version, read with its title, level and role in one statement.
     row_version: int | None = None
+    # Something kept for the person alone: its one reader, whoever reads its project.
+    only_reader: uuid.UUID | None = None
 
 
 async def _editable_page(
@@ -317,6 +324,25 @@ async def _new_in_project(
     return resolved
 
 
+async def _remembered(session: AsyncSession, principal: Principal) -> _Resolved:
+    """Where an entry of the person's memory goes: the default project of the workspace of
+    the conversation, at the level ``syna.memory.personal`` gives it, for them alone."""
+    if principal.workspace_id is None:
+        raise _unreachable()
+    try:
+        project = await personal.home(session, principal, principal.workspace_id)
+    except ApiError:
+        raise _unreachable() from None
+    level = await personal.level(session, principal, project)
+    return _Resolved(
+        project.workspace_id,
+        project.id,
+        Place(project.workspace_id, project.id, level),
+        level,
+        only_reader=principal.user_id,
+    )
+
+
 async def _new_fact(session: AsyncSession, principal: Principal, args: Any) -> _Resolved:
     evidence_ids = set(args.evidence_ids)
     if not evidence_ids:
@@ -350,6 +376,8 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
             return await _new_in_project(session, principal, args.project_id)
         case "add_fact":
             return await _new_fact(session, principal, args)
+        case "remember_about_me":
+            return await _remembered(session, principal)
         case "update_page":
             page = await _editable_page(session, principal, args.id, DOCUMENT_KINDS)
             return _in_place(page, "database_row" if page.kind is PageKind.ROW else "page")
@@ -562,6 +590,7 @@ _ACTIONS: dict[str, Literal["create", "update", "trash", "post"]] = {
     "add_whiteboard_elements": "update",
     "add_whiteboard_diagram": "update",
     "post_message": "post",
+    "remember_about_me": "create",
     "trash_page": "trash",
     "trash_rows": "trash",
     "trash_whiteboard": "trash",
@@ -580,7 +609,14 @@ async def _preview(
 ) -> Json:
     """What the person is shown before confirming, and who reads the target (kept apart)."""
     target = _placed(resolved, level_rank)
-    readers = await audience_preview(session, target, level_rank)
+    if resolved.only_reader is not None:
+        readers = await people_readers(
+            session, resolved.workspace_id, {resolved.only_reader}, project_id=resolved.project_id
+        )
+        reader_ids = [str(resolved.only_reader)]
+    else:
+        readers = await audience_preview(session, target, level_rank)
+        reader_ids = await _reader_ids(session, target, level_rank)
     subject = resolved.subject
     title = args.get("title")
     if title is None and subject is not None:
@@ -609,10 +645,7 @@ async def _preview(
         evidence=[AskProposalNamed(id=item.id, name=item.title) for item in resolved.evidence],
         thread=resolved.thread,
     )
-    return {
-        **preview.model_dump(mode="json"),
-        "reader_ids": await _reader_ids(session, target, level_rank),
-    }
+    return {**preview.model_dump(mode="json"), "reader_ids": reader_ids}
 
 
 def _public(preview: Mapping[str, Any]) -> Json:
@@ -688,6 +721,7 @@ def _summary(tool: str, preview: Mapping[str, Any], args: Mapping[str, Any]) -> 
         "add_whiteboard_elements": f"draw on the whiteboard “{title}”",
         "add_whiteboard_diagram": f"draw a diagram on the whiteboard “{title}”",
         "post_message": f"post a message in “{title}”",
+        "remember_about_me": f"remember about the person: “{args.get('text', '')}”",
         "trash_page": f"move the page “{title}” and what is under it to the trash",
         "trash_rows": f"move {count} rows of the database “{title}” to the trash",
         "trash_whiteboard": f"move the whiteboard “{title}” to the trash",
@@ -1026,7 +1060,7 @@ def _hold(
                 "ask.sources_changed", "What this proposal was made from changed since."
             )
         try:
-            _, level, target = await _target(session, principal, tool, model)
+            resolved, level, target = await _target(session, principal, tool, model)
             if target != confirmed:
                 raise ProposalRefused(
                     "ask.target_refused", "Where this goes changed since it was confirmed."
@@ -1034,9 +1068,12 @@ def _hold(
             await _check(session, principal, stored, target)
         except ProposalRefused as refused:
             raise tools.ToolError(refused.code, refused.message) from None
-        if tool not in TRASH_TOOLS and set(await _reader_ids(session, target, level)) - set(
-            readers
-        ):
+        now = (
+            {str(resolved.only_reader)}
+            if resolved.only_reader is not None
+            else set(await _reader_ids(session, target, level))
+        )
+        if tool not in TRASH_TOOLS and now - set(readers):
             raise tools.ToolError(
                 "ask.target_refused", "More people would read this than the person confirmed."
             )

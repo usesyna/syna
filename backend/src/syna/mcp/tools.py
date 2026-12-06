@@ -80,6 +80,7 @@ from syna.icons import StandardIcon
 from syna.mcp import content
 from syna.mcp.authorization import Authorization
 from syna.memory import access as memory_access
+from syna.memory import personal
 from syna.memory import service as memory
 from syna.memory.access import ReferenceState
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind, mirrored
@@ -341,9 +342,15 @@ def tool(
     return register
 
 
+# Tools only Ask Syna calls, for the person who asked it, with their browser session: never
+# listed for, nor callable with, a token.
+ASSISTANT_ONLY = frozenset({"remember_about_me"})
+
+
 def available(principal: Principal) -> list[ToolSpec]:
     """The tools a token may call: write tools only with a token that is not read-only,
-    conversation tools only with one that reaches conversations."""
+    conversation tools only with one that reaches conversations, and none of
+    :data:`ASSISTANT_ONLY`."""
     conversations = permissions.reaches_conversations(principal)
     return [
         spec
@@ -351,6 +358,7 @@ def available(principal: Principal) -> list[ToolSpec]:
         if (not spec.writes or not principal.read_only)
         and (not spec.conversations or conversations)
         and (not spec.feedback or not principal.strict_read_only)
+        and (spec.name not in ASSISTANT_ONLY or principal.token_id is None)
     ]
 
 
@@ -2767,6 +2775,37 @@ async def create_note(call: Call, args: CreateNote) -> Outcome:
     return Outcome(
         {"item": _item_summary(note, names)}, f"Saved the note: {_item_line(note, names)}"
     )
+
+
+class RememberAboutMe(Arguments):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)] = (
+        Field(
+            description="One thing the person said about themselves, in their words, in the "
+            "first person (for example 'I speak Italian')."
+        )
+    )
+
+
+@tool(
+    "remember_about_me",
+    RememberAboutMe,
+    target="workspace",
+    writes=True,
+    description=(
+        "Remember something the person said about themselves (their language, what they "
+        "work on, their role, a preference) for their own later questions in this workspace. "
+        "Only they read it, and they review it in their settings. Use it only when the person "
+        "states it about themselves or asks you to remember it, never for anything else."
+    ),
+)
+async def remember_about_me(call: Call, args: RememberAboutMe) -> Outcome:
+    workspace_id = call.principal.workspace_id
+    if not isinstance(call.actor, AssistantActor) or workspace_id is None:
+        raise ToolError(
+            "tool.not_available", "Only Ask Syna remembers things about a person, in Syna."
+        )
+    item = await personal.add(call.session, call.principal, workspace_id, args.text)
+    return Outcome({"item": {"id": item.id}}, "Remembered for the person's own questions.")
 
 
 class AddFact(Arguments):

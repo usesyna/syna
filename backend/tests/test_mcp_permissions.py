@@ -282,6 +282,8 @@ INTERNAL_TOOLS = {
     "recent_changes",
     "create_note",
     "add_fact",
+    # Ask Syna only, for the person who asked it: the person's own memory.
+    "remember_about_me",
     "create_page",
     "update_page",
     "upload_file",
