@@ -102,7 +102,8 @@ export function RoutingSection({
       <section className="mt-4">
         <h2 className="mb-1 flex items-center gap-2 px-2 text-xs font-semibold text-fg-muted">
           <Icon aria-hidden className="size-4" />
-          {title} <Count value={Math.max(total ?? 0, list.length)} />
+          {/* No total while the counts are not in: the pages listed are not all there is. */}
+          {title} {total === undefined ? null : <Count value={Math.max(total, list.length)} />}
         </h2>
         <ul>
           {list.map((entry) => (

@@ -1003,13 +1003,15 @@ it('keeps the items to sort it lists and no total when they could not be counted
   try {
     expect(await screen.findByText('Items to sort couldn’t be counted.')).toBeVisible()
     expect(await screen.findAllByText('Rotate the keys')).not.toHaveLength(0)
-    // Listed, so its tab stays; counted short, so no total is shown.
+    // Listed, so its tab stays; counted short, so no total is shown, on the group neither.
     expect(screen.getByRole('button', { name: 'To sort' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'All' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Items to sort' })).toBeVisible()
     failed = false
     fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]!)
     await waitFor(() => expect(screen.queryByText('Items to sort couldn’t be counted.')).toBeNull())
     expect(screen.getByRole('button', { name: 'To sort 1' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Items to sort 1' })).toBeVisible()
   } finally {
     view.unmount()
     client.clear()
