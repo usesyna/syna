@@ -58,6 +58,7 @@ export const sourceKeys = {
   reroute: (connectionId: string) =>
     ['connections', 'one', connectionId, 'rules', 'reroute'] as const,
   unrouted: (connectionId: string) => ['connections', 'one', connectionId, 'unrouted'] as const,
+  unroutedItem: (unroutedId: string) => ['connections', 'unrouted', 'item', unroutedId] as const,
   workspaceRules: (workspaceId: string) => ['connections', 'rules', workspaceId] as const,
   workspaceUnrouted: (workspaceId: string) => ['connections', 'unrouted', workspaceId] as const,
   // What waits for the person's decision, theirs alone: any change of the rules or of what
@@ -595,6 +596,35 @@ export function useUnrouted(connectionId: string, enabled = true) {
       ),
     enabled,
   })
+}
+
+/** An item that waits, however old, for who could file it: 404 for anyone else. */
+export function useUnroutedItem(unroutedId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: sourceKeys.unroutedItem(unroutedId ?? ''),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/unrouted-items/{unrouted_id}', {
+          params: { path: { unrouted_id: unroutedId! } },
+        }),
+      ),
+    enabled: enabled && Boolean(unroutedId),
+    retry: false,
+  })
+}
+
+/**
+ * The item that waits a new rule starts from: among those listed, else read alone once the
+ * list is in, as it may be older than the newest listed; only an item of this connection.
+ */
+export function useWaitingItem(
+  connectionId: string,
+  unroutedId: string | null,
+  listed: UnroutedItem[] | undefined,
+): UnroutedItem | undefined {
+  const found = unroutedId ? listed?.find((item) => item.id === unroutedId) : undefined
+  const alone = useUnroutedItem(unroutedId, listed !== undefined && !found).data
+  return found ?? (alone?.connection_id === connectionId ? alone : undefined)
 }
 
 export function useWorkspaceUnrouted(workspaceId: string, enabled: boolean) {

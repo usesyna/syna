@@ -23,6 +23,7 @@ import {
   useRoutingCounts,
   useUnrestricted,
   useUnrouted,
+  useWaitingItem,
 } from './api'
 import type { Connection, Connector } from './api'
 import { canManage } from './access'
@@ -188,9 +189,10 @@ function Detail({ connection, connector }: { connection: Connection; connector?:
     : []
   const asked = search.get('tab') as Tab | null
   const tab = asked && tabs.includes(asked) ? asked : tabs[0]
-  // "Make a rule from this": the new rule starts from an item that waits.
+  // "Make a rule from this": the new rule starts from an item that waits, read alone when
+  // it is older than the newest listed here.
   const from = search.get('from')
-  const fromItem = from ? unrouted.data?.find((item) => item.id === from) : undefined
+  const fromItem = useWaitingItem(connection.id, from, unrouted.data)
   // Counted in full: the list shows the newest only.
   const counts = useRoutingCounts(manage)
   const waiting = counts.data
