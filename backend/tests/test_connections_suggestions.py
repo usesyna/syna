@@ -256,3 +256,45 @@ async def test_items_the_caller_may_not_see_never_crowd_out_those_they_may(
     routing = (await world.owner.client.get("/me/inbox/routing")).json()
 
     assert [row["external_id"] for row in routing["items"]] == ["1"]
+
+
+async def test_a_level_given_as_a_floor_rises_to_the_project_level_now(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[_infra(1), _infra(2)]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    waiting = await _waiting(world.owner.client, connection_id)
+    # The project's level rises after the suggestion was shown at 10.
+    response = await world.owner.client.patch(
+        f"/projects/{world.general}", json={"default_level_rank": 20}
+    )
+    assert response.status_code == 200, response.text
+
+    response = await world.owner.client.post(
+        f"/unrouted-items/{waiting['1']['id']}/file",
+        json={"project_id": world.general, "level_rank": 10, "at_least_project_level": True},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["level_rank"] == 20
+    # A level chosen as such stays as it is.
+    response = await world.owner.client.post(
+        f"/unrouted-items/{waiting['2']['id']}/file",
+        json={"project_id": world.general, "level_rank": 10},
+    )
+    assert response.json()["level_rank"] == 10
+
+    rule = await add_rule(
+        world.owner,
+        connection_id,
+        conditions={"labels": ["ops"]},
+        project_id=world.general,
+        level_rank=10,
+        at_least_project_level=True,
+    )
+    assert rule["level_rank"] == 20
+    response = await world.owner.client.patch(
+        f"/connections/{connection_id}/routing-rules/{rule['id']}",
+        json={"level_rank": 0, "at_least_project_level": True},
+    )
+    assert response.json()["level_rank"] == 20

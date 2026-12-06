@@ -553,6 +553,12 @@ class ConnectionsOverviewOut(BaseModel):
 # --- Routing rules ----------------------------------------------------------
 
 
+AT_LEAST_PROJECT_LEVEL = (
+    "The level given is a floor, such as one suggested or shown before: if the project's "
+    "level is higher when this is saved, that one is used."
+)
+
+
 class RoutingRuleCreate(BaseModel):
     conditions: RouteConditions = Field(default_factory=RouteConditions)
     project_id: uuid.UUID = Field(description="A project you administer.")
@@ -565,6 +571,7 @@ class RoutingRuleCreate(BaseModel):
         default=None,
         description="Personal connections only: their owner alone reads what the rule files.",
     )
+    at_least_project_level: bool = Field(default=False, description=AT_LEAST_PROJECT_LEVEL)
 
 
 class RoutingRuleUpdate(BaseModel):
@@ -572,6 +579,7 @@ class RoutingRuleUpdate(BaseModel):
     project_id: uuid.UUID | None = None
     level_rank: int | None = Field(default=None, ge=0)
     private: bool | None = None
+    at_least_project_level: bool = Field(default=False, description=AT_LEAST_PROJECT_LEVEL)
 
 
 class RoutingPreviewRequest(BaseModel):
@@ -918,6 +926,7 @@ class UnroutedItemFile(BaseModel):
         ge=0,
         description="Defaults to the project's level, never below the item's lowest level.",
     )
+    at_least_project_level: bool = Field(default=False, description=AT_LEAST_PROJECT_LEVEL)
 
 
 class FiledItemOut(BaseModel):

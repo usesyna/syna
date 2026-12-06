@@ -576,6 +576,7 @@ async def create_routing_rule(
         project_id=payload.project_id,
         level_rank=payload.level_rank,
         private=payload.private,
+        at_least_project_level=payload.at_least_project_level,
     )
     await session.commit()
     return RoutingRuleOut.of(rule)
@@ -771,6 +772,7 @@ async def file_unrouted_item(
         unrouted_id,
         project_id=payload.project_id,
         level_rank=payload.level_rank,
+        at_least_project_level=payload.at_least_project_level,
     )
     await session.commit()
     return FiledItemOut(item_id=item.id, project_id=item.project_id, level_rank=item.level_rank)

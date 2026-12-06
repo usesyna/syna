@@ -105,17 +105,20 @@ async def _target(
     project_id: uuid.UUID,
     level_rank: int | None,
     private: bool | None,
+    at_least_project_level: bool = False,
 ) -> None:
-    """Point the rule at a project the caller administers, at a level they read."""
+    """Point the rule at a project the caller administers, at a level they read.
+
+    Without a level, or with one that is only a floor (a level suggested or shown before),
+    the project's level as it is now counts too: read under a lock, so a change of it
+    either commits first and is seen, or waits for this."""
     access = await permissions.require_project_access(session, principal, project_id, Role.ADMIN)
     workspace_id = access.workspace_id
     # Never below the connection's own level, when it has one.
     floor = connection.level_rank
-    if level_rank is None:
-        level_rank = await session.scalar(
-            select(Project.default_level_rank).where(Project.id == project_id)
-        )
-        assert level_rank is not None
+    if level_rank is None or at_least_project_level:
+        default = await _project_level(session, project_id)
+        level_rank = default if level_rank is None else max(level_rank, default)
         if floor is not None:
             level_rank = max(level_rank, floor)
     await ensure_level_exists(session, workspace_id, level_rank)
@@ -156,6 +159,17 @@ async def _target(
     rule.accepted_at = datetime.now(UTC) if accepted else None
 
 
+async def _project_level(session: AsyncSession, project_id: uuid.UUID) -> int:
+    """The project's level, locked until the transaction ends."""
+    level = await session.scalar(
+        select(Project.default_level_rank)
+        .where(Project.id == project_id)
+        .with_for_update(read=True)
+    )
+    assert level is not None
+    return level
+
+
 async def list_rules(
     session: AsyncSession, principal: Principal, connection_id: uuid.UUID
 ) -> list[RoutingRule]:
@@ -193,6 +207,7 @@ async def create_rule(
     project_id: uuid.UUID,
     level_rank: int | None = None,
     private: bool | None = None,
+    at_least_project_level: bool = False,
 ) -> RoutingRule:
     """Add a rule after the others; it applies to the items imported from now on."""
     permissions.ensure_browser_session(principal)
@@ -212,7 +227,16 @@ async def create_rule(
         position=0 if last is None else last + 1,
         conditions=conditions.model_dump(mode="json"),
     )
-    await _target(session, principal, connection, rule, project_id, level_rank, private)
+    await _target(
+        session,
+        principal,
+        connection,
+        rule,
+        project_id,
+        level_rank,
+        private,
+        at_least_project_level,
+    )
     session.add(rule)
     await session.flush()
     await audit(session, connection, rule, "create", state=rule.state)
@@ -277,8 +301,9 @@ async def update_rule(
 ) -> RoutingRule:
     """Change the conditions or the target of a rule.
 
-    Keys: ``conditions``, ``project_id``, ``level_rank``, ``private``. The caller becomes
-    its author and the target is checked again, so a paused rule can come back.
+    Keys: ``conditions``, ``project_id``, ``level_rank``, ``private``,
+    ``at_least_project_level``. The caller becomes its author and the target is checked
+    again, so a paused rule can come back.
     """
     permissions.ensure_browser_session(principal)
     connection, rule = await _own_rule(session, principal, connection_id, rule_id)
@@ -300,7 +325,8 @@ async def update_rule(
         # only an explicit change shares it.
         private = rule.audience_id is not None or connection.audience_id is not None
     before = {"project_id": rule.project_id, "level_rank": rule.level_rank}
-    await _target(session, principal, connection, rule, project_id, level_rank, private)
+    at_least = bool(changes.get("at_least_project_level"))
+    await _target(session, principal, connection, rule, project_id, level_rank, private, at_least)
     await session.flush()
     await audit(session, connection, rule, "update", previous=before, state=rule.state)
     await _changed(session, connection)
@@ -887,13 +913,15 @@ async def file_waiting_item(
     *,
     project_id: uuid.UUID,
     level_rank: int | None = None,
+    at_least_project_level: bool = False,
 ) -> MemoryItem:
     """File an item that waits into a project of the workspace it waits in.
 
     For an admin of that workspace who may see it, administers the project and is
     cleared for the level, never below the lowest one it may be filed at; what the
-    source restricts goes to the top level. A private connection's item stays its
-    owner's. Audited in the workspace.
+    source restricts goes to the top level. A level that is only a floor (one suggested
+    before) rises to the project's level as it is now, and to that lowest one. A private
+    connection's item stays its owner's. Audited in the workspace.
 
     The connection, then the item, are locked before anything is decided: a change of
     the connection's level, privacy or rules, or another writer of the item, either
@@ -940,24 +968,20 @@ async def file_waiting_item(
     access = await permissions.require_project_access(session, principal, project_id, Role.ADMIN)
     if access.workspace_id != workspace_id:
         raise _invalid("An item that waits in a workspace is filed in that workspace")
-    if level_rank is None:
-        default = await session.scalar(
-            select(Project.default_level_rank).where(Project.id == project_id)
-        )
-        assert default is not None
-        # The project's level, or the first one of the workspace at or above the minimum.
-        level_rank = (
-            default
-            if default >= waiting.minimum
-            else await _level_from(session, workspace_id, waiting.minimum)
-        )
+    # Neither the project nor its workspace goes to the trash, nor does the project's level
+    # change, before this is committed.
+    if not await permissions.lock_active_tenancy(session, workspace_id, project_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+    if level_rank is None or at_least_project_level:
+        default = await _project_level(session, project_id)
+        level_rank = default if level_rank is None else max(level_rank, default)
+        if level_rank < waiting.minimum:
+            # The first level of the workspace at or above the minimum.
+            level_rank = await _level_from(session, workspace_id, waiting.minimum)
     if level_rank < waiting.minimum:
         raise _invalid("This item cannot be filed below the level of its connection")
     await ensure_level_exists(session, workspace_id, level_rank)
     permissions.ensure_can_assign_level(access, level_rank)
-    # Neither the project nor its workspace goes to the trash before this is committed.
-    if not await permissions.lock_active_tenancy(session, workspace_id, project_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
     audience_id = None
     if waiting.private:
         audience_id = await _owner_audience(session, connection, waiting.item, workspace_id)
