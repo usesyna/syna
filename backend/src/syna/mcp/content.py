@@ -218,6 +218,10 @@ def page_link(page_id: uuid.UUID) -> str:
     return f"{get_settings().public_base_url.rstrip('/')}/pages/{page_id}"
 
 
+def view_link(database_id: uuid.UUID, view_id: uuid.UUID) -> str:
+    return f"{page_link(database_id)}?v={view_id}"
+
+
 def memory_link(item_id: uuid.UUID) -> str:
     """Where a person opens the memory item in the browser (a short link the web app redirects)."""
     return f"{get_settings().public_base_url.rstrip('/')}/memory/{item_id}"

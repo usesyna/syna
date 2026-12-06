@@ -336,6 +336,7 @@ def _row(
     out = {
         "id": row["id"],
         "uri": content.page_uri(row["id"]),
+        "link": content.page_link(row["id"]),
         "database_id": row["database_id"],
         "title": row["title"],
         "number": row["number"],
@@ -361,7 +362,7 @@ def _row_line(row: Json) -> str:
     ]
     line = (
         f"- {row['title'] or '(untitled)'} [{row['level']['name'] or row['level']['rank']}] "
-        f"id={row['id']} version={row['version']}"
+        f"id={row['id']} link={row['link']} version={row['version']}"
     )
     if row["in_trash"]:
         line += " (in the trash)"
@@ -389,6 +390,7 @@ async def _view(
     config = await views.visible_config(computer, schema, view.active_config, project_id=project_id)
     return {
         "id": view.id,
+        "link": content.view_link(view.database_id, view.id),
         "name": view.name,
         "layout": view.layout,
         "position": view.position,
@@ -424,7 +426,7 @@ def _view_line(view: Json, schema: Schema) -> str:
         parts.append(f"grouped by {prop.name}")
     if view["has_missing_properties"]:
         parts.append("refers to missing properties")
-    line = f"- {view['name']} [{', '.join(parts)}] id={view['id']}"
+    line = f"- {view['name']} [{', '.join(parts)}] link={view['link']} id={view['id']}"
     line += f" filter_revision={view['filter_revision']}"
     defaults = views.default_config()
     changed = {key: value for key, value in config.items() if value != defaults.get(key)}
@@ -769,7 +771,8 @@ class GetDatabase(Arguments):
         + ", where title is the built-in name of every row and rollup and formula are computed "
         "from other values) and its saved views (layout, "
         "filter, sorts, grouping, visible properties, calculations). Its rows are read with "
-        "query_database. " + FORMULA_HELP
+        "query_database. The database and each view include a link a person can open in the "
+        "browser. " + FORMULA_HELP
     ),
 )
 async def get_database_tool(call: Call, args: GetDatabase) -> Outcome:
@@ -871,7 +874,7 @@ class QueryDatabase(Arguments):
         "id with the property's name, options and people by name; long values are shortened "
         "(read the row whole with get_row). total counts the matching rows you can read; "
         "pass next_cursor back as cursor for more. The first result for a chart view includes "
-        "its aggregates."
+        "its aggregates. Each row includes a link a person can open in the browser."
     ),
 )
 async def query_database(call: Call, args: QueryDatabase) -> Outcome:
@@ -955,7 +958,8 @@ class GetRow(Arguments):
     description=(
         "Read one row of a database with all its values (relations, rollups and formulas as "
         "you may read them) and its version, which update_row takes as base_version. A row "
-        "is also a page: get_page reads its body and update_page writes it."
+        "is also a page: get_page reads its body and update_page writes it. The row includes "
+        "a link a person can open in the browser."
     ),
 )
 async def get_row(call: Call, args: GetRow) -> Outcome:
@@ -968,7 +972,7 @@ async def get_row(call: Call, args: GetRow) -> Outcome:
         f"[row of database {out['database_id']}, "
         f"{names.place(workspace_id, found.page.project_id)}, "
         f"{names.level_name(workspace_id, found.page.level_rank)}, version {out['version']}] "
-        f"{content.page_uri(found.id)}" + (" (in the trash)" if out["in_trash"] else ""),
+        f"{out['uri']} link={out['link']}" + (" (in the trash)" if out["in_trash"] else ""),
         *(
             f"- {cell['name']} ({cell['type']}) id={property_id}: {_text(cell['value'])}"
             for property_id, cell in out["values"].items()
@@ -1115,12 +1119,13 @@ def _created_ids(row_ids: list[uuid.UUID]) -> str:
     return line + (f" (and {more} more, not listed)" if more > 0 else "")
 
 
-def _created_versions(row_ids: list[uuid.UUID]) -> str:
-    """The ids of created rows with their version, in order, on one line."""
+def _created_versions(created: list[Json]) -> str:
+    """The ids of created rows with their version and web link, in order."""
     line = "ids in order: " + ", ".join(
-        f"{row_id} (version 0)" for row_id in row_ids[:MAX_LISTED_IDS]
+        f"{row['id']} (version {row['version']}) link={row['link']}"
+        for row in created[:MAX_LISTED_IDS]
     )
-    more = len(row_ids) - MAX_LISTED_IDS
+    more = len(created) - MAX_LISTED_IDS
     return line + (f" (and {more} more, not listed)" if more > 0 else "")
 
 
@@ -1190,7 +1195,8 @@ class CreateRows(Arguments):
         f"Add from 1 to {MAX_BATCH} rows at the end of a database where you can write, with "
         "their values and, if you like, a body in Markdown. Rows take the database's "
         "confidentiality level. Nothing is created when one row is not valid: the error "
-        "names the property and why."
+        "names the property and why. Each created row includes a link a person can open in "
+        "the browser."
     ),
 )
 async def create_rows(call: Call, args: CreateRows) -> Outcome:
@@ -1240,13 +1246,19 @@ async def create_rows(call: Call, args: CreateRows) -> Outcome:
     )
     created = [
         # A new row is at version 0, which update_row takes as its base_version.
-        {"id": row_id, "uri": content.page_uri(row_id), "title": titles.get(row_id), "version": 0}
+        {
+            "id": row_id,
+            "uri": content.page_uri(row_id),
+            "link": content.page_link(row_id),
+            "title": titles.get(row_id),
+            "version": 0,
+        }
         for row_id in row_ids
     ]
     changed = await _related_rows(call, related, row_ids)
     return Outcome(
         {"database_id": found.id, "rows": created, "related_rows": changed},
-        f"Created {len(created)} rows, {_created_versions(row_ids)}" + _related_line(changed),
+        f"Created {len(created)} rows, {_created_versions(created)}" + _related_line(changed),
     )
 
 
@@ -2087,7 +2099,8 @@ class CreateView(Arguments):
     description=(
         "Save a new view of a database you can edit, after the others: a table, board, "
         "list, calendar, gallery, timeline or chart with its own filter, sorts, grouping, visible "
-        "properties and calculations. Everyone who opens the database sees it."
+        "properties and calculations. Everyone who opens the database sees it. The view "
+        "includes a link a person can open in the browser."
     ),
 )
 async def create_view(call: Call, args: CreateView) -> Outcome:
@@ -2150,7 +2163,8 @@ class UpdateView(Arguments):
         "Change a saved view of a database you can edit: its name, layout or configuration "
         "(only the keys you give change), or its place among the views; the first view is "
         "the one the database opens with. hide_property and show_property hide or show one "
-        "property without listing all the visible ones."
+        "property without listing all the visible ones. The view includes a link a person "
+        "can open in the browser."
     ),
 )
 async def update_view(call: Call, args: UpdateView) -> Outcome:

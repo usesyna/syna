@@ -326,6 +326,9 @@ async def test_get_database_reads_its_properties_and_views(
     assert properties["Status"]["id"] == tasks["status"]["id"]
     assert [o["name"] for o in properties["Status"]["config"]["options"]] == ["Todo", "Done"]
     assert [view["layout"] for view in found.data["views"]] == ["table"]
+    [view] = found.data["views"]
+    assert view["link"] == f"{found.data['database']['link']}?v={view['id']}"
+    assert f"link={view['link']}" in found.text
     assert found.data["database"]["can_edit"] is False
     assert found.data["database"]["untrusted"] is True
     # Options with their ids: update_property keeps an option by its id.
@@ -440,6 +443,8 @@ async def test_query_database_takes_names_and_returns_values_by_id(
     assert everything.data["total"] == 3
 
     spec = following.data["rows"][0]
+    assert spec["link"] == content.page_link(uuid.UUID(spec["id"]))
+    assert f"link={spec['link']}" in following.text
     values = spec["values"]
     assert values[tasks["status"]["id"]] == {"name": "Status", "type": "select", "value": "Todo"}
     assert values[tasks["points"]["id"]]["value"] == 3
@@ -463,6 +468,8 @@ async def test_get_row_reads_every_value_and_the_version(
 
     row = found.data["row"]
     assert row["title"] == "Write spec"
+    assert row["link"] == content.page_link(uuid.UUID(tasks["spec"]["id"]))
+    assert f"link={row['link']}" in found.text
     assert row["version"] == 0
     assert row["database_id"] == tasks["database"]["id"]
     assert row["values"][tasks["notes"]["id"]]["value"] == LONG_NOTE
@@ -623,6 +630,8 @@ async def test_create_rows_adds_a_batch_or_nothing(api: Api, world: World, tasks
         page = await ok(client, "get_page", id=plan["id"])
 
     assert [row["title"] for row in added.data["rows"]] == ["Plan", "Test", "Release"]
+    for row in added.data["rows"]:
+        assert row["link"] == content.page_link(uuid.UUID(row["id"]))
     assert listed.data["total"] == 5
     assert [row["version"] for row in added.data["rows"]] == [0, 0, 0]
     assert plan["values"][tasks["status"]["id"]]["value"] == "Todo"
@@ -1297,6 +1306,9 @@ async def test_views_are_saved_changed_and_deleted(api: Api, world: World, tasks
         last = await call(client, "delete_view", database_id=database_id, view_id=view_id)
 
     config = board.data["view"]["config"]
+    view_link = f"{content.page_link(uuid.UUID(database_id))}?v={view_id}"
+    assert board.data["view"]["link"] == changed.data["view"]["link"] == view_link
+    assert deleted.data["views"][0]["link"] == view_link
     assert config["group_by"] == tasks["status"]["id"]
     assert config["filter"]["property"] == tasks["points"]["id"]
     assert config["sorts"] == [{"property": tasks["points"]["id"], "direction": "descending"}]
@@ -1501,7 +1513,11 @@ async def test_a_text_client_gets_the_ids_of_the_rows_it_creates_in_order(
 
     ids = dict(re.findall(r"- (\w+) \[.*?\] id=(\S+)", listed.text))
     assert added.text.endswith(
-        f"Created 2 rows, ids in order: {ids['One']} (version 0), {ids['Two']} (version 0)"
+        "Created 2 rows, ids in order: "
+        + ", ".join(
+            f"{row_id} (version 0) link={content.page_link(uuid.UUID(row_id))}"
+            for row_id in (ids["One"], ids["Two"])
+        )
     )
     assert (
         f"Imported 3 rows, ids in order: {ids['Three']}, {ids['Four']} (and 1 more, not listed)"
