@@ -276,14 +276,7 @@ async def visible_snapshot(
         visible[document.HTML_PAGE_BLOCK] = (document.HTML_PAGE_ATTRIBUTE, ids)
     if items:
         # Same for an item in the trash the reader can reach, or one purged for good.
-        resolved = await access.resolve_references(
-            session, principal, items, workspace_id=workspace_id
-        )
-        ids = {
-            item_id
-            for item_id, reference in resolved.items()
-            if reference.state != ReferenceState.RESTRICTED
-        }
+        ids = await access.referable_ids(session, principal, items, workspace_id=workspace_id)
         ids |= await _gone(session, principal, MemoryItem, items - ids, workspace_id=workspace_id)
         visible[document.MEMORY_CITATION] = (document.CITATION_ATTRIBUTE, ids)
     if boards:

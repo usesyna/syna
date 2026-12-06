@@ -273,6 +273,31 @@ def referable(
     )
 
 
+async def referable_ids(
+    session: AsyncSession,
+    principal: Principal,
+    item_ids: Iterable[uuid.UUID],
+    *,
+    workspace_id: uuid.UUID | None = None,
+) -> set[uuid.UUID]:
+    """The ids among ``item_ids`` that :func:`resolve_references` does not give as ``RESTRICTED``,
+    without loading the items."""
+    ids = set(item_ids)
+    if not ids:
+        return set()
+    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
+    found: set[uuid.UUID] = set()
+    for batch in itertools.batched(ids, _BATCH):
+        found.update(
+            await session.scalars(
+                select(MemoryItem.id)
+                .join(scope, referable(principal, scope))
+                .where(MemoryItem.id.in_(batch))
+            )
+        )
+    return found
+
+
 @dataclass(frozen=True, slots=True)
 class EvidenceReference:
     reference: Reference
