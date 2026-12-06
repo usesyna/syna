@@ -35,6 +35,7 @@ computed again with the caller's access at that time.
 
 import asyncio
 import base64
+import dataclasses
 import hashlib
 import json
 import math
@@ -75,6 +76,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import derived, llm, permissions
+from syna.contradictions.service import Disagreement, disagreements, newer_first
 from syna.extensions import registry
 from syna.llm import settings as llm_settings
 from syna.memory import access
@@ -228,6 +230,8 @@ class SearchHit:
     # The private audience it is restricted to, when ``private``.
     audience_id: uuid.UUID | None = None
     page_verification: VerificationState | None = None
+    # Open contradictions of a fact the caller can read both sides of (see ``flag_disagreements``).
+    disagreements: tuple[Disagreement, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -994,6 +998,34 @@ async def search(
         for row in page
     ]
     return SearchResults(hits, mode, notice, next_cursor, facets)
+
+
+async def flag_disagreements(
+    session: AsyncSession,
+    principal: Principal,
+    results: SearchResults,
+    *,
+    max_level_rank: int | None = None,
+) -> SearchResults:
+    """``results`` with the newer fact of an open contradiction before the older one, and
+    each fact told of the other. Only what the caller can read is told (see
+    :func:`syna.contradictions.service.disagreements`); the facets and the cursor stay."""
+    found = await disagreements(
+        session,
+        principal,
+        [hit.item_id for hit in results.hits if hit.kind is MemoryKind.FACT],
+        max_level_rank=max_level_rank,
+    )
+    if not found:
+        return results
+    hits = newer_first(results.hits, lambda hit: hit.item_id, found)
+    return dataclasses.replace(
+        results,
+        hits=[
+            dataclasses.replace(hit, disagreements=tuple(found.get(hit.item_id, ())))
+            for hit in hits
+        ],
+    )
 
 
 async def _content_icons(

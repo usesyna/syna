@@ -14,6 +14,9 @@ Public API (``syna.contradictions.service``)
   with a date, keep both with their contexts, or merge into a new fact.
 * ``between(session, item_ids)``: how facts among an answer's passages relate,
   so Ask names an open contradiction instead of choosing.
+* ``disagreements(session, principal, item_ids)`` / ``newer_first(...)``: the open
+  contradictions of facts that search results and MCP reads show, told only when the
+  caller reads both facts; of two, the newer comes first.
 """
 
 from syna import events

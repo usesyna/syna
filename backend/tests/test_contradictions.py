@@ -794,3 +794,67 @@ async def test_the_count_is_exact(world: World, monkeypatch: pytest.MonkeyPatch)
     await run_jobs()
     # Fifteen copies of one text: 105 pairs of duplicates, each counted, past any page.
     assert await count(world.owner) == 105
+
+
+# An older fact that the query matches better than the newer one.
+QUERY = "Farmacie Riunite pays its invoices at 30 days"
+
+
+async def searched(actor: Actor, **params) -> list[dict]:
+    response = await actor.client.get("/search", params={"q": QUERY, **params})
+    assert response.status_code == 200, response.text
+    return response.json()["hits"]
+
+
+async def test_search_ranks_the_newer_fact_of_an_open_contradiction_first(
+    world: World, fake: FakeChat
+) -> None:
+    first, second = await pair(world, level_rank=0)
+    hits = await searched(world.viewer)
+    assert [hit["item_id"] for hit in hits] == [second["id"], first["id"]]
+    newer, older = hits
+    assert [(c["item_id"], c["newer"], c["relation"]) for c in newer["contradictions"]] == [
+        (first["id"], False, "contradict")
+    ]
+    assert [(c["item_id"], c["newer"]) for c in older["contradictions"]] == [(second["id"], True)]
+
+    # The older fact alone on a page still names the newer one, left to the next page.
+    [only] = await searched(world.viewer, limit=1)
+    assert only["item_id"] == first["id"]
+    assert [(c["item_id"], c["newer"]) for c in only["contradictions"]] == [(second["id"], True)]
+
+
+async def test_search_does_not_name_a_fact_the_reader_cannot_read(
+    world: World, fake: FakeChat
+) -> None:
+    first = await fact(world.owner, world.general, THIRTY, level_rank=0)
+    await run_jobs()
+    second = await fact(world.owner, world.general, SIXTY, level_rank=20)
+    await run_jobs()
+    # The editor (clearance 10) reads the older fact only.
+    [hit] = await searched(world.editor)
+    assert hit["item_id"] == first["id"]
+    assert hit["contradictions"] == []
+    assert second["id"] not in json.dumps(await searched(world.editor))
+    both = await searched(world.admin)
+    assert both[0]["item_id"] == second["id"]
+    assert both[1]["contradictions"][0]["item_id"] == second["id"]
+
+
+async def test_search_stops_naming_a_contradiction_once_decided(
+    world: World, fake: FakeChat
+) -> None:
+    await pair(world, level_rank=0)
+    [found] = await listed(world.owner)
+    second = found["facts"][1]["item"]["id"]
+    await resolve(
+        world.owner,
+        found["id"],
+        resolution="keep",
+        winner_id=second,
+        revisions=revisions(found),
+    )
+    hits = await searched(world.owner)
+    assert [hit["item_id"] for hit in hits] == [second]
+    assert hits[0]["contradictions"] == []
+

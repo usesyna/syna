@@ -24,7 +24,7 @@ import asyncio
 import enum
 import json
 import uuid
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
@@ -985,3 +985,87 @@ async def between(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> lis
         )
         for row, first_is_newer in rows
     ]
+
+
+# --- Search and reads ------------------------------------------------------------
+
+# The most open contradictions told of one fact.
+MAX_DISAGREEMENTS = 3
+
+
+@dataclass(frozen=True, slots=True)
+class Disagreement:
+    """An open contradiction of a fact, as told next to it: the other fact and which is newer."""
+
+    other_id: uuid.UUID
+    other_title: str | None
+    relation: Relation
+    # The other fact was written later: it may be the one that holds.
+    other_is_newer: bool
+
+
+async def disagreements(
+    session: AsyncSession,
+    principal: Principal,
+    item_ids: Collection[uuid.UUID],
+    *,
+    max_level_rank: int | None = None,
+) -> dict[uuid.UUID, list[Disagreement]]:
+    """The open contradictions and updates of ``item_ids``, by fact, for what shows them.
+
+    Only a pair whose two facts the principal can read, and that read as they were
+    compared, tells of the other fact: it is read here like a pair of the review queue,
+    so the other fact is never told to someone who cannot read it. With
+    ``max_level_rank``, nor is one above that level.
+    """
+    ids = list(item_ids)
+    if not ids:
+        return {}
+    stmt, first, second, _ = _visible(principal)
+    stmt = _filtered(stmt, first, second, Status.OPEN).where(
+        FactContradiction.relation.in_([Relation.CONTRADICT, Relation.UPDATE]),
+        or_(first.id.in_(ids), second.id.in_(ids)),
+    )
+    if max_level_rank is not None:
+        stmt = stmt.where(first.level_rank <= max_level_rank, second.level_rank <= max_level_rank)
+    found: dict[uuid.UUID, list[Disagreement]] = {}
+    wanted = set(ids)
+    rows = await session.execute(stmt.order_by(FactContradiction.created_at.desc()))
+    for row, one, other in rows:
+        for fact, partner in ((one, other), (other, one)):
+            if fact.id not in wanted or len(found.get(fact.id, ())) >= MAX_DISAGREEMENTS:
+                continue
+            partner_is_newer = (partner.created_at, partner.id) > (fact.created_at, fact.id)
+            found.setdefault(fact.id, []).append(
+                Disagreement(partner.id, partner.title, row.relation, partner_is_newer)
+            )
+    return found
+
+
+def newer_first[T](
+    items: Sequence[T],
+    item_id: Callable[[T], uuid.UUID],
+    found: dict[uuid.UUID, list[Disagreement]],
+) -> list[T]:
+    """``items`` with the newer fact of each open contradiction before the older one.
+
+    Both stay where they are among the others: the newer takes the older one's place
+    and the older follows it. Nothing else moves, so a page keeps its cursor.
+    """
+    ordered = list(items)
+    for _ in range(len(ordered) ** 2):
+        moved = False
+        for older_index, entry in enumerate(ordered):
+            newer_ids = {d.other_id for d in found.get(item_id(entry), ()) if d.other_is_newer}
+            later = [
+                index
+                for index in range(older_index + 1, len(ordered))
+                if item_id(ordered[index]) in newer_ids
+            ]
+            if later:
+                ordered.insert(older_index, ordered.pop(later[0]))
+                moved = True
+                break
+        if not moved:
+            break
+    return ordered

@@ -56,6 +56,19 @@ class SnippetPartOut(BaseModel):
     match: bool
 
 
+class SearchHitContradiction(BaseModel):
+    """An open contradiction of a fact hit: the other fact, which the caller can read."""
+
+    item_id: uuid.UUID
+    title: str | None
+    relation: Literal["contradict", "update"] = Field(
+        description="contradict: both cannot be true; update: one is a newer version of the other."
+    )
+    newer: bool = Field(
+        description="The other fact was written later and ranks before this hit: it may hold."
+    )
+
+
 class SearchHitOut(BaseModel):
     item_id: uuid.UUID
     chunk_id: uuid.UUID
@@ -86,12 +99,30 @@ class SearchHitOut(BaseModel):
         default=None,
         description="The emoji of the page or whiteboard the item mirrors, when it has one.",
     )
+    contradictions: list[SearchHitContradiction] = Field(
+        default_factory=list,
+        description="Facts only: open contradictions with a fact the caller can read. "
+        "Of two, the newer ranks first.",
+    )
 
     @classmethod
     def of(cls, hit: service.SearchHit) -> Self:
-        fields = {name: getattr(hit, name) for name in cls.model_fields if name != "snippet"}
+        fields = {
+            name: getattr(hit, name)
+            for name in cls.model_fields
+            if name not in ("snippet", "contradictions")
+        }
         snippet = [SnippetPartOut(text=part.text, match=part.match) for part in hit.snippet]
-        return cls(**fields, snippet=snippet)
+        contradictions = [
+            SearchHitContradiction(
+                item_id=entry.other_id,
+                title=entry.other_title,
+                relation=entry.relation.value,
+                newer=entry.other_is_newer,
+            )
+            for entry in hit.disagreements
+        ]
+        return cls(**fields, snippet=snippet, contradictions=contradictions)
 
 
 class FacetOut(BaseModel):
