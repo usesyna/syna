@@ -297,17 +297,19 @@ async def _intact(session: AsyncSession, versions: Collection[SkillVersion]) -> 
     rows = await session.execute(
         select(
             SkillVersionFile.version_id,
-            SkillVersionFile.revision,
             SkillVersionFile.path,
             SkillVersionFile.sha256,
             (computed == SkillVersionFile.sha256).label("intact"),
-        ).where(SkillVersionFile.version_id.in_(approved))
+        )
+        .join(SkillVersion, SkillVersion.id == SkillVersionFile.version_id)
+        .where(
+            SkillVersionFile.version_id.in_(approved),
+            SkillVersionFile.revision == SkillVersion.revision,
+        )
     )
     digests: dict[uuid.UUID, dict[str, str]] = {version_id: {} for version_id in approved}
     broken: set[uuid.UUID] = set()
-    for version_id, revision, path, sha, intact in rows:
-        if revision != approved[version_id].revision:
-            continue
+    for version_id, path, sha, intact in rows:
         if not intact:
             broken.add(version_id)
         digests[version_id][path] = sha
@@ -601,6 +603,9 @@ async def version_out(
     if snapshot is None:
         raise _version_not_found()
     summary = _summary(version, numbers, people, published.id if published else None)
+    if revision is not None:
+        # What was shown is what a decision on it names: an earlier revision has its own hash.
+        summary.content_hash = content.content_hash(snapshot)
     return SkillVersionOut(
         **summary.model_dump(),
         skill_id=version.skill_id,
@@ -1024,8 +1029,8 @@ async def propose(
         )
         await _take_snapshot(session, version, snapshot, draft_hash, user_id)
         action = "skill.propose"
-    # Whoever changed the draft stays one of its authors until a version with their
-    # change is approved: withdrawing and proposing again does not clear them.
+    # The editors are authors of the proposal now; a withdrawal gives them back to the draft.
+    skill.draft_editor_ids = []
     await session.flush()
     await events.emit(
         session,
@@ -1089,7 +1094,9 @@ async def rollback(
         proposed_by_id=found.principal.user_id,
         proposed_at=_now(),
         reviewer_id=reviewer_id,
-        draft_revision=skill.draft_revision,
+        # The draft follows the rollback once approved only when it held nothing newer
+        # than what clients received, and nobody saves it in between.
+        draft_revision=skill.draft_revision if skill.draft_hash == latest.content_hash else None,
     )
     await _take_snapshot(session, version, snapshot, content_hash, found.principal.user_id)
     await session.flush()
@@ -1216,13 +1223,14 @@ async def approve(
     version.decided_at = _now()
     version.decision_note = note
     version.approved_hash = version.content_hash
-    if version.rollback_of_id is not None and version.draft_revision == skill.draft_revision:
+    if (
+        version.rollback_of_id is not None
+        and version.draft_revision is not None
+        and version.draft_revision == skill.draft_revision
+    ):
         # Nobody saved the draft since the rollback was proposed: it follows, so the
         # editor starts from what clients now receive.
         await _replace_draft(session, skill, await version_snapshot(session, version))
-    if skill.draft_hash == version.content_hash:
-        # What its editors wrote is approved now.
-        skill.draft_editor_ids = []
     await session.flush()
     await events.emit(
         session,
@@ -1302,6 +1310,11 @@ async def withdraw(
     version.state = SkillVersionState.WITHDRAWN
     version.decided_by_id = principal.user_id
     version.decided_at = _now()
+    if version.rollback_of_id is None:
+        # What they wrote is still in the draft: they stay its authors when it is proposed again.
+        found.skill.draft_editor_ids = list(
+            dict.fromkeys([*found.skill.draft_editor_ids, *version.author_ids])
+        )
     await session.flush()
     await events.emit(
         session,
@@ -1694,8 +1707,13 @@ async def duplicate(
         source.files,
     )
     # Whoever wrote the original does not approve the copy either.
+    # Who wrote what the draft holds: the approved versions and the open proposal.
     authors = [
-        author for version in await _versions(session, skill.id) for author in version.author_ids
+        author
+        for version in await _versions(session, skill.id)
+        if version.state is SkillVersionState.APPROVED
+        or (version.state in OPEN_STATES and version.rollback_of_id is None)
+        for author in version.author_ids
     ]
     editors = list(dict.fromkeys([*authors, *skill.draft_editor_ids, principal.user_id]))
     copy = await _new_skill(

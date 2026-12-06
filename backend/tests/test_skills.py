@@ -408,6 +408,19 @@ async def test_who_wrote_the_content_never_approves_it_back(world: World) -> Non
     assert (await approve(world.admin, proposal)).status_code == 403
 
 
+async def test_an_approved_author_reviews_what_others_wrote_next(world: World) -> None:
+    skill = await create(world.admin, world.general)
+    version = await propose(world.admin, skill)
+    # The editor changes the draft while the admin's version waits for the owner.
+    await save(world.editor, skill, body=BODY + "Editor step.\n")
+    await see_all(world.owner, version)
+    assert (await approve(world.owner, version)).status_code == 200
+    next_version = await propose(world.editor, skill)
+    assert next_version["author_ids"] == [str(world.editor.id)]
+    await see_all(world.admin, next_version)
+    assert (await approve(world.admin, next_version)).status_code == 200
+
+
 async def test_the_agent_name_is_fixed_while_proposed(world: World) -> None:
     skill = await create(world.editor, world.general)
     await propose(world.editor, skill)
@@ -478,6 +491,8 @@ async def test_changes_requested_with_line_comments(world: World) -> None:
     assert (late.status_code, late.json()["code"]) == (409, "skill.content_changed")
     first = await world.admin.client.get(f"/skill-versions/{version['id']}", params={"revision": 1})
     assert (first.json()["shown_revision"], first.json()["body"]) == (1, BODY)
+    # It carries the hash of what it shows, which no decision on the proposal accepts.
+    assert first.json()["content_hash"] == version["content_hash"] != revised["content_hash"]
     assert (await world.admin.client.get(f"/skill-versions/{version['id']}")).json()[
         "body"
     ] == BODY + "Stop outside a git repository.\n"
@@ -549,6 +564,16 @@ async def test_rollback_needs_approval_and_suspend_does_not(world: World, db: As
     # The draft had nothing newer than version 2: it follows the rollback.
     assert out["body"] == BODY
     assert out["has_unproposed_changes"] is False
+
+    # Work saved in the draft before a rollback is proposed is never overwritten by it.
+    await save(world.editor, skill, body=BODY + "Not proposed yet.\n")
+    rolled = await world.editor.client.post(
+        f"/skills/{skill['id']}/rollback", json={"version_id": second["id"]}
+    )
+    await see_all(world.owner, rolled.json())
+    assert (await approve(world.owner, rolled.json())).status_code == 200
+    out = (await world.editor.client.get(f"/skills/{skill['id']}")).json()
+    assert (out["published_number"], out["body"]) == (4, BODY + "Not proposed yet.\n")
 
 
 async def test_content_changed_behind_the_approval_is_not_served(
