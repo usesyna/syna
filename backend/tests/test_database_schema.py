@@ -666,6 +666,25 @@ async def test_mapped_conversion_previews_and_restores_exact_row_and_template_va
         assert response.status_code == 200, response.text
         return next(item["config"]["filter"] for item in response.json() if item["id"] == view_id)
 
+    reports = await create_database(world.editor, world.general, "Reports")
+    links = await add_property(
+        world.editor, reports, "Tasks", "relation", database_id=database["id"]
+    )
+    roll = await add_property(
+        world.editor,
+        reports,
+        "Pairs",
+        "rollup",
+        relation_property_id=links["id"],
+        target_property_id="title",
+        function="count",
+        filter=condition,
+    )
+
+    async def rollup_filter() -> dict:
+        shown = (await world.editor.client.get(f"/databases/{reports['id']}")).json()
+        return next(p["config"]["filter"] for p in shown["properties"] if p["id"] == roll["id"])
+
     people = [str(world.editor.id), str(world.admin.id)]
     mapping = {"pair": people}
     preview = await convert(world, database, prop, "person", mapping=mapping, dry_run=True)
@@ -682,6 +701,7 @@ async def test_mapped_conversion_previews_and_restores_exact_row_and_template_va
     assert (await get_row(world.editor, unmatched))["values"][pid] == []
     assert (await world.editor.client.get(templates)).json()[0]["values"][pid] == people
     assert await saved_filter() == {**condition, "needs_repair": True}
+    assert await rollup_filter() == {**condition, "needs_repair": True}
     await update_row(world.editor, pair, {note["id"]: "Keep this edit"})
     pair_id = uuid.UUID(pair["id"])
     await db.execute(update(Page).where(Page.id == pair_id).values(memory_sync_requested_at=None))
@@ -697,6 +717,7 @@ async def test_mapped_conversion_previews_and_restores_exact_row_and_template_va
     assert (await get_row(world.editor, pair))["values"][note["id"]] == "Keep this edit"
     assert (await world.editor.client.get(templates)).json()[0]["values"][pid] == original[0]
     assert await saved_filter() == condition
+    assert await rollup_filter() == condition
     assert await db.scalar(select(Page.memory_sync_requested_at).where(Page.id == pair_id))
     archived_restore = await world.editor.client.post(f"/database-rows/{archived['id']}/restore")
     assert archived_restore.status_code == 200, archived_restore.text

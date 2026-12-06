@@ -1878,6 +1878,27 @@ async def update_property(call: Call, args: UpdateProperty) -> Outcome:
             preview_token=args.preview_token,
             confirm_loss=args.confirm_loss,
         )
+        if conversion.rollup_sources:
+            for source in conversion.rollup_sources:
+                call.authorization.depend(
+                    Page,
+                    source.id,
+                    workspace_id=source.workspace_id,
+                    project_id=source.project_id,
+                    level_rank=source.level_rank,
+                )
+            visible = Reader(call.principal).page_visible(
+                Page.id, Page.project_id, Page.level_rank, Page.audience_id
+            )
+            call.authorization.recheck(
+                select(Page.id, Page.workspace_id, Page.project_id, Page.level_rank).where(
+                    Page.id.in_([source.id for source in conversion.rollup_sources]),
+                    Page.trashed_at.is_(None),
+                    visible,
+                ),
+                conversion.rollup_sources,
+                "busy",
+            )
         extra["conversion"] = {
             "applied": conversion.applied,
             "from_type": conversion.from_type,

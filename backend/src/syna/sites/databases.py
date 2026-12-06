@@ -253,7 +253,7 @@ class Cells:
                 column is None
                 or column.id not in found.eligible
                 or column.type not in _FILTERS
-                or leaf["operator"] not in query.OPERATORS[column.type]
+                or not query.rollup_condition_fits(column, leaf)
             ):
                 return hidden
         if function == "count" and tree is None:

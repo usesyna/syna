@@ -4,6 +4,7 @@ counts, groups, relations, rollups, formulas, exports or plain text."""
 import asyncio
 import json
 import uuid
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
 from syna.databases import rows as rows_service
+from syna.databases.models import Database
 from syna.pages import service as pages_service
 
 from .conftest import Actor, Api, World, wait_until_blocked
@@ -728,3 +730,78 @@ async def test_files_above_clearance_are_hidden_and_kept(world: World, storage_d
     empty = {"property": files["id"], "operator": "is_empty"}
     assert await titles(world.editor, database, filter=empty) == ["Docs"]
     assert await titles(world.owner, database, filter=empty) == []
+
+
+async def test_rollup_subpages_respect_private_and_published_audiences(
+    world: World, linked: dict, db: AsyncSession
+) -> None:
+    from syna.databases.compute import Computer, Reader
+
+    parent = linked["alpha"]["id"]
+    children = await add_property(world.owner, linked["projects"], "Children", "sub_pages")
+    response = await world.owner.client.post(
+        f"/projects/{world.general}/pages",
+        json={"parent_id": parent, "private": True, "title": "Private child"},
+    )
+    assert response.status_code == 201, response.text
+    config = {
+        "relation_property_id": linked["relation"]["id"],
+        "target_property_id": children["id"],
+    }
+    names = await add_property(
+        world.owner, linked["tasks"], "Children", "rollup", function="show_unique", **config
+    )
+    count = await add_property(
+        world.owner,
+        linked["tasks"],
+        "With children",
+        "rollup",
+        function="count",
+        filter={"property": children["id"], "operator": "is_not_empty"},
+        **config,
+    )
+    for actor, expected in ((world.editor, []), (world.owner, ["Private child"])):
+        cells = (await get_row(actor, linked["task"]))["values"]
+        assert cells[names["id"]]["value"] == expected
+        assert cells[count["id"]]["value"] == len(expected)
+    # Even the owner reads only the confirmed pages when computing a publication.
+    computer = Computer(db, Reader(world.owner.principal, published_pages=[uuid.UUID(parent)]))
+    await computer.load_rows([uuid.UUID(parent)])
+    assert await computer.readable_subpages(computer.rows[uuid.UUID(parent)]) == []
+
+
+async def test_rollup_text_uuids_are_literal_regardless_of_page_existence(
+    world: World, linked: dict, db: AsyncSession
+) -> None:
+    notes = await add_property(world.editor, linked["projects"], "Notes", "text")
+    operands = [linked["falcon"]["id"], str(uuid.uuid4())]
+    roll = await add_property(
+        world.editor,
+        linked["tasks"],
+        "Literal UUIDs",
+        "rollup",
+        relation_property_id=linked["relation"]["id"],
+        target_property_id="title",
+        function="count",
+        filter={
+            "or": [
+                {"property": notes["id"], "operator": "contains", "value": value}
+                for value in operands
+            ]
+        },
+    )
+    response = await world.editor.client.get(f"/databases/{linked['tasks']['id']}")
+    shown = next(item for item in response.json()["properties"] if item["id"] == roll["id"])
+    assert [leaf["value"] for leaf in shown["config"]["filter"]["or"]] == operands
+
+    # Before operand types were saved, either UUID might have named a converted reference.
+    database = await db.get(Database, uuid.UUID(linked["tasks"]["id"]))
+    properties = deepcopy(database.properties)
+    stored = next(item for item in properties if item["id"] == roll["id"])
+    for leaf in stored["config"]["filter"]["or"]:
+        del leaf["reference"]
+    database.properties = properties
+    await db.commit()
+    response = await world.editor.client.get(f"/databases/{linked['tasks']['id']}")
+    shown = next(item for item in response.json()["properties"] if item["id"] == roll["id"])
+    assert [leaf["value"] for leaf in shown["config"]["filter"]["or"]] == ["(hidden row)"] * 2

@@ -2610,3 +2610,133 @@ def test_a_rollup_cell_says_how_many_values_it_ignored() -> None:
     assert mcp_databases._text({"type": "number", "value": 10, "ignored": 1}) == "10 (1 ignored)"
     assert mcp_databases._text({"type": "number", "value": None, "ignored": 2}) == "(2 ignored)"
     assert mcp_databases._text({"type": "number", "value": 10}) == "10"
+
+
+@pytest.mark.parametrize("kind", ["page", "relation"])
+async def test_rollup_edits_preserve_hidden_operands_across_conversion(
+    api: Api,
+    world: World,
+    kind: str,
+) -> None:
+    owner, editor = world.owner, world.editor
+    source = await create_database(owner, world.general, "Source", level_rank=0)
+    target = await create_database(owner, world.general, "Target", level_rank=0)
+    config = {"database_id": source["id"]} if kind == "relation" else {}
+    field = await add_property(owner, target, "Reference", kind, **config)
+    links = await add_property(owner, source, "Targets", "relation", database_id=target["id"])
+    secrets = []
+    for title in ("First", "Second"):
+        if kind == "relation":
+            item = await create_row(owner, source, title, level_rank=20)
+        else:
+            response = await owner.client.post(
+                f"/projects/{world.general}/pages", json={"title": title, "level_rank": 20}
+            )
+            assert response.status_code == 201
+            item = response.json()
+        secrets.append(item["id"])
+    roll = await add_property(
+        owner,
+        source,
+        "Matching",
+        "rollup",
+        relation_property_id=links["id"],
+        target_property_id="title",
+        function="count",
+        filter={
+            "or": [
+                {"property": field["id"], "operator": "contains", "value": secret}
+                for secret in secrets
+            ]
+        },
+    )
+    prop_url = f"/databases/{source['id']}/properties/{roll['id']}"
+    shown = (await editor.client.get(f"/databases/{source['id']}")).json()
+    active = next(p for p in shown["properties"] if p["id"] == roll["id"])["config"]["filter"]["or"]
+    refused = await editor.client.patch(prop_url, json={"config": {"filter": {"or": active[1:]}}})
+    assert refused.status_code == 422
+    assert refused.json()["code"] == "database_view.hidden_filter_conditions"
+    convert = f"/databases/{target['id']}/properties/{field['id']}/convert"
+    preview = await owner.client.post(convert, json={"type": "multi_select", "dry_run": True})
+    assert preview.json()["affected_rollups"] == ["Matching"]
+    applied = await owner.client.post(
+        convert, json={"type": "multi_select", "preview_token": preview.json()["preview_token"]}
+    )
+    assert applied.status_code == 200
+    updated = await editor.client.patch(prop_url, json={"config": {"function": "show_unique"}})
+    assert all(secret not in updated.text for secret in secrets)
+    assert updated.status_code == 200
+    conditions = updated.json()["config"]["filter"]["or"]
+    marker = "(hidden page)" if kind == "page" else "(hidden row)"
+    assert len(conditions) == 2
+    assert all(leaf["needs_repair"] and leaf["value"] == marker for leaf in conditions)
+    partial = {"filter": {"or": conditions[1:]}}
+    refused = await editor.client.patch(prop_url, json={"config": partial})
+    assert refused.status_code == 422
+    assert refused.json()["code"] == "database_view.hidden_filter_conditions"
+    assert all(secret not in refused.text for secret in secrets)
+    invalid_option = {"property": field["id"], "operator": "contains", "value": "Unknown"}
+    invalid = {"filter": {"or": [*conditions, invalid_option]}}
+    response = await editor.client.patch(prop_url, json={"config": invalid})
+    assert response.status_code == 422
+    assert "unknown option 'Unknown'" in response.json()["detail"]
+    assert all(secret not in response.text for secret in secrets)
+    args = {"database_id": source["id"], "property": roll["id"]}
+    async with connect(await token(api, editor)) as client:
+        saved = await ok(client, "update_property", **args, config={"function": "count"})
+        error = await call(client, "update_property", **args, config=partial)
+        invalid_result = await call(client, "update_property", **args, config=invalid)
+    assert invalid_result.error["code"] == response.json()["code"]
+    assert all(secret not in invalid_result.dump() for secret in secrets)
+    assert error.error["code"] == refused.json()["code"]
+    assert all(secret not in saved.dump() + error.dump() for secret in secrets)
+    shown = (await owner.client.get(f"/databases/{source['id']}")).json()
+    preserved = next(p for p in shown["properties"] if p["id"] == roll["id"])
+    assert [leaf["value"] for leaf in preserved["config"]["filter"]["or"]] == secrets
+
+
+async def test_conversion_rollup_names_are_held_and_rechecked(
+    api: Api,
+    world: World,
+) -> None:
+    target = await create_database(world.owner, world.general, "Input", level_rank=0)
+    number = await add_property(world.owner, target, "Amount", "number")
+    source = await create_database(world.owner, world.secret, "Source", level_rank=20)
+    links = await add_property(world.owner, source, "Inputs", "relation", database_id=target["id"])
+    await add_property(
+        world.owner,
+        source,
+        "Forecast",
+        "rollup",
+        relation_property_id=links["id"],
+        target_property_id=number["id"],
+        function="sum",
+    )
+    preview = await world.editor.client.post(
+        f"/databases/{target['id']}/properties/{number['id']}/convert",
+        json={"type": "text", "dry_run": True},
+    )
+    assert preview.status_code == 200
+    assert preview.json()["affected_rollups"] == []
+    _, created = await api.token(world.owner)
+    async with SessionLocal() as session:
+        principal = await principal_of_token(session, uuid.UUID(created["id"]))
+    args = {"database_id": target["id"], "property": number["id"], "type": "text", "dry_run": True}
+    assert principal is not None
+    read = await invoke(principal, tools.AssistantActor(uuid.uuid4()), "update_property", args)
+    assert read.error is None, read.error and read.error.message
+    assert read.outcome.data["conversion"]["affected_rollups"] == ["Forecast"]
+    dependency = read.computed[(Page, (uuid.UUID(source["id"]),))]
+    assert dependency["level_rank"] == 20
+    assert dependency["project_id"] == uuid.UUID(world.secret)
+
+    async def raise_source(call: tools.Call, outcome: tools.Outcome) -> Sequence[content.Guide]:
+        raised = await world.owner.client.put(
+            f"/pages/{source['id']}/level", json={"level_rank": 30}
+        )
+        assert raised.status_code == 200, raised.text
+        return ()
+
+    refused = await invoke(principal, tools.MCP, "update_property", args, after=raise_source)
+    assert refused.outcome is None
+    assert refused.code == "server.busy"

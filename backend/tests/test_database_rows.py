@@ -868,6 +868,146 @@ async def test_rollup_filter_skips_computed_errors(world: World, rollup_setup: d
     assert values[prop["id"]] == {"type": "list", "value": ["T2"]}
 
 
+async def test_rollup_filter_errors_are_local_to_the_condition(
+    world: World,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database = await create_database(world.editor, world.general)
+    links = await add_property(
+        world.editor, database, "Peers", "relation", database_id=database["id"]
+    )
+    broken = await add_property(world.editor, database, "Broken", "formula", expression="1 / 0")
+    row = await create_row(world.editor, database, "Match")
+    await update_row(world.editor, row, {links["id"]: [row["id"]]})
+    title = {"property": "title", "operator": "equals", "value": "Match"}
+    condition = {"property": broken["id"], "operator": "equals", "value": 0}
+    roll = await add_property(
+        world.editor,
+        database,
+        "Matching",
+        "rollup",
+        relation_property_id=links["id"],
+        target_property_id="title",
+        function="count",
+        filter={"or": [condition, title]},
+    )
+    assert (await get_row(world.editor, row))["values"][roll["id"]]["value"] == 1
+    computer = compute.Computer(db, compute.Reader(world.editor.principal))
+    row_id = uuid.UUID(row["id"])
+    await computer.load_rows([row_id])
+    schema = await computer.schema(uuid.UUID(database["id"]))
+    with monkeypatch.context() as patch:
+        patch.setattr(compute, "MAX_CHAIN", 1)
+        limited = await computer.cell(computer.rows[row_id], schema, schema.require(roll["id"]))
+    assert limited["error"] == "Too many nested references"
+    url = f"/databases/{database['id']}/properties/{roll['id']}"
+    cyclic = {**condition, "property": roll["id"]}
+    patched = await world.editor.client.patch(
+        url, json={"config": {"filter": {"or": [title, cyclic]}}}
+    )
+    assert patched.status_code == 200
+    assert (await get_row(world.editor, row))["values"][roll["id"]]["error"] == "Circular reference"
+
+
+async def test_rollup_reference_filters_charge_rejected_rows_and_batch_their_reads(
+    world: World,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database = await create_database(world.editor, world.general)
+    links = await add_property(
+        world.editor, database, "Peers", "relation", database_id=database["id"]
+    )
+    outer = await create_row(world.editor, database, "Outer")
+    items = [await create_row(world.editor, database, title) for title in ("First", "Second")]
+    refs = [await create_row(world.editor, database, title) for title in ("A", "B")]
+    for item, ref in zip(items, refs, strict=True):
+        await update_row(world.editor, item, {links["id"]: [ref["id"]]})
+    await update_row(world.editor, outer, {links["id"]: [item["id"] for item in items]})
+    operands = [str(uuid.uuid4()), str(uuid.uuid4())]
+    prop = await add_property(
+        world.editor,
+        database,
+        "Selected",
+        "rollup",
+        relation_property_id=links["id"],
+        target_property_id="title",
+        function="count",
+        filter={
+            "or": [
+                {"property": links["id"], "operator": "contains", "value": operand}
+                for operand in operands
+            ]
+        },
+    )
+    computer = compute.Computer(db, compute.Reader(world.editor.principal))
+    row_id = uuid.UUID(outer["id"])
+    await computer.load_rows([row_id])
+    schema = await computer.schema(uuid.UUID(database["id"]))
+    loaded = []
+    load_rows = computer.load_rows
+
+    async def record_load(ids):
+        missing = set(ids) - computer.rows.keys()
+        if missing:
+            loaded.append(missing)
+        await load_rows(ids)
+
+    monkeypatch.setattr(computer, "load_rows", record_load)
+    computer.budget = 7  # Two rows, two operands, four membership scans.
+    assert (await computer.cell(computer.rows[row_id], schema, schema.require(prop["id"])))[
+        "code"
+    ] == "too_large"
+    assert {uuid.UUID(operand) for operand in operands} in loaded
+    assert not set.union(*loaded).intersection(uuid.UUID(ref["id"]) for ref in refs)
+
+
+async def test_rollup_date_range_tracks_every_filtered_row(
+    world: World, db: AsyncSession, rollup_setup: dict
+) -> None:
+    setup = rollup_setup
+    prop = await add_property(
+        world.editor,
+        setup["projects"],
+        "Dates",
+        "rollup",
+        relation_property_id=setup["partner"]["id"],
+        target_property_id=setup["props"]["Due"]["id"],
+        function="date_range",
+        filter={"property": "title", "operator": "equals", "value": "T1"},
+    )
+    computer = compute.Computer(db, compute.Reader(world.editor.principal))
+    row_id = uuid.UUID(setup["alpha"]["id"])
+    await computer.load_rows([row_id])
+    schema = await computer.schema(uuid.UUID(setup["projects"]["id"]))
+    result = await computer.cell(computer.rows[row_id], schema, schema.require(prop["id"]))
+    assert result["value"] == "2026-11-01 -> 2026-11-01"
+    used = compute.Used()
+    used.take(computer)
+    tasks = (await run_query(world.editor, setup["tasks"]))["rows"]
+    assert set(used.rows) == {row_id, *(uuid.UUID(task["id"]) for task in tasks)}
+
+
+async def test_extreme_rollup_values_are_json_safe(world: World) -> None:
+    db = await create_database(world.editor, world.general)
+    amount = await add_property(
+        world.editor, db, "Amount", "formula", expression='toNumber(prop("Name"))'
+    )
+    links = await add_property(world.editor, db, "Peers", "relation", database_id=db["id"])
+    a = await create_row(world.editor, db, "1e308")
+    b = await create_row(world.editor, db, "1e308")
+    row = await create_row(world.editor, db, values={links["id"]: [a["id"], b["id"]]})
+    config = {"relation_property_id": links["id"], "target_property_id": amount["id"]}
+    median = await add_property(world.editor, db, "Median", "rollup", function="median", **config)
+    span = await add_property(world.editor, db, "Range", "rollup", function="range", **config)
+    assert (await get_row(world.editor, row))["values"][median["id"]]["value"] == 1e308
+    await update_row(world.editor, b, {}, title="-1e308")
+    cells = (await get_row(world.editor, row))["values"]
+    assert cells[median["id"]]["value"] == 0
+    assert cells[span["id"]] == {"error": "The result is not a valid number"}
+
+
 async def test_rollup_filter_matches_dates_and_reader_ids(world: World, rollup_setup: dict) -> None:
     tasks, projects = rollup_setup["tasks"], rollup_setup["projects"]
     due = rollup_setup["props"]["Due"]["id"]
@@ -918,8 +1058,9 @@ async def test_rollup_filter_matches_dates_and_reader_ids(world: World, rollup_s
     assert (await get_row(world.editor, rollup_setup["alpha"]))["values"][roll["id"]]["value"] == 0
 
 
+@pytest.mark.parametrize("operator", ["greater_than", "equals"])
 async def test_rollup_filter_reports_an_incompatible_conversion(
-    world: World, rollup_setup: dict
+    world: World, rollup_setup: dict, operator: str
 ) -> None:
     hours = rollup_setup["props"]["Hours"]["id"]
     prop = await add_property(
@@ -930,7 +1071,7 @@ async def test_rollup_filter_reports_an_incompatible_conversion(
         relation_property_id=rollup_setup["partner"]["id"],
         target_property_id="title",
         function="count",
-        filter={"property": hours, "operator": "greater_than", "value": 0},
+        filter={"property": hours, "operator": operator, "value": 1},
     )
     url = f"/databases/{rollup_setup['tasks']['id']}/properties/{hours}/convert"
     preview = await world.editor.client.post(url, json={"type": "text", "dry_run": True})
@@ -941,6 +1082,13 @@ async def test_rollup_filter_reports_an_incompatible_conversion(
     assert saved.status_code == 200
     cell = (await get_row(world.editor, rollup_setup["alpha"]))["values"][prop["id"]]
     assert cell == {"error": "The filter of this rollup reads a property that changed type"}
+    shown = (await world.editor.client.get(f"/databases/{rollup_setup['projects']['id']}")).json()
+    roll = next(item for item in shown["properties"] if item["id"] == prop["id"])
+    assert roll["config"]["filter"]["needs_repair"] is True
+    converted_back = await world.editor.client.post(url, json={"type": "number"})
+    assert converted_back.status_code == 200, converted_back.text
+    cell = (await get_row(world.editor, rollup_setup["alpha"]))["values"][prop["id"]]
+    assert cell == {"error": "The filter of this rollup reads a property that changed type"}
 
 
 def test_rollup_empty_percentages_and_ignored_values() -> None:
@@ -949,6 +1097,8 @@ def test_rollup_empty_percentages_and_ignored_values() -> None:
     assert compute.rollup("count_not_empty", [False, 0, [], "", None]) == (2, 0)
     assert compute.rollup("count_unchecked", [True, False, None, "no"]) == (1, 1)
     assert compute.rollup("range", [1, [4, 8], "no"]) == (7, 1)
+    with pytest.raises(compute.FormulaError, match="not a valid number"):
+        compute.rollup("range", [-1e308, 1e308])
     assert compute.rollup("median", [1, [4, 8], "no"]) == (4, 1)
     assert compute.aggregate("median", [1, [4, 8], "no"]) == 4
 

@@ -252,12 +252,43 @@ def _filter_value(prop: Property, operator: str, value: Any) -> Any:
     raise invalid(f"{prop.name}: expected text, a number, a date or true/false")
 
 
+REFERENCE_OPERANDS = {T.RELATION: "row", T.PAGE: "page"}
+
+
+def has_reference_operand(leaf: Mapping[str, Any]) -> bool:
+    """Whether the operand could have been written for a page or relation property."""
+    return leaf.get("operator") in ("contains", "does_not_contain") and bool(
+        _uuids([leaf.get("value")])
+    )
+
+
+def rollup_condition_fits(prop: Property, leaf: Mapping[str, Any]) -> bool:
+    """Whether the saved operand still has its original meaning for this property."""
+    operator, value = leaf["operator"], leaf.get("value")
+    if leaf.get("needs_repair") or operator not in OPERATORS[prop.type]:
+        return False
+    if has_reference_operand(leaf):
+        reference = REFERENCE_OPERANDS.get(prop.type, "literal")
+        # A legacy UUID on a convertible literal property might predate a type change.
+        # The title property always keeps its type.
+        original = leaf.get(
+            "reference", reference if prop.type in (*REFERENCE_OPERANDS, T.TITLE) else None
+        )
+        if original != reference:
+            return False
+    try:
+        return _filter_value(prop, operator, value) == value
+    except ApiError:
+        return False
+
+
 def clean_filter(
     node: Any,
     schema: Schema,
     *,
     previous: Mapping[str, Any] | None = None,
     include_deleted: bool = False,
+    record_references: bool = False,
 ) -> dict[str, Any]:
     """A filter tree, checked against the schema.
 
@@ -292,11 +323,15 @@ def clean_filter(
         operator = current.get("operator")
         if operator not in OPERATORS[prop.type]:
             raise invalid(f"{prop.name}: operators are {', '.join(OPERATORS[prop.type])}")
-        return {
+        leaf = {
             "property": prop.id,
             "operator": operator,
             "value": _filter_value(prop, operator, current.get("value")),
         }
+
+        if record_references and has_reference_operand(leaf):
+            leaf["reference"] = REFERENCE_OPERANDS.get(prop.type, "literal")
+        return leaf
 
     return walk(node, 0)
 

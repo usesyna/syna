@@ -96,7 +96,10 @@ class Reader:
 
 
 def readable_subpage(reader: Reader, page: type[Page] = Page) -> ColumnElement[bool]:
-    return and_(page.trashed_at.is_(None), reader.can_read(page.project_id, page.level_rank))
+    return and_(
+        page.trashed_at.is_(None),
+        reader.page_visible(page.id, page.project_id, page.level_rank, page.audience_id),
+    )
 
 
 @dataclass(frozen=True, slots=True)

@@ -29,11 +29,11 @@ error ``too_large``, and so is every cell reading it.
 """
 
 import itertools
+import math
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from statistics import median
 from typing import Any
 
 from sqlalchemy import Select, func, literal, select, tuple_
@@ -262,7 +262,13 @@ def _aggregate(function: str, values: list[Any]) -> formula.Value:
     if function == "average":
         return sum(numbers) / len(numbers)
     if function == "median":
-        return median(numbers)
+        numbers.sort()
+        middle = len(numbers) // 2
+        if len(numbers) % 2:
+            return numbers[middle]
+        a, b = numbers[middle - 1 : middle + 1]
+        total = a + b
+        return total / 2 if math.isfinite(total) else a / 2 + b / 2
     if function == "range":
         return max(numbers) - min(numbers)
     return min(numbers) if function == "min" else max(numbers)
@@ -302,7 +308,10 @@ def rollup(function: str, values: list[Any]) -> tuple[formula.Value, int]:
     usable = [
         value for value in values if all(accepts(item) for item in _flat([value]) if _present(item))
     ]
-    return _aggregate(function, usable), len(values) - len(usable)
+    result = _aggregate(function, usable)
+    if isinstance(result, float) and not math.isfinite(result):
+        raise FormulaError("The result is not a valid number")
+    return result, len(values) - len(usable)
 
 
 def aggregate(function: str, values: list[Any]) -> formula.Value:
@@ -419,13 +428,14 @@ class Computer:
         readable = self.reader.page_visible(
             Page.id, Page.project_id, Page.level_rank, Page.audience_id
         ).label("readable")
-        records = await self.session.execute(
-            rows_select()
-            .add_columns(readable)
-            .where(Page.id.in_(missing), Page.trashed_at.is_(None))
-        )
-        for record in records:
-            self.rows[record.id] = row_from(record) if record.readable else HIDDEN
+        for batch in itertools.batched(missing, PAGE_BATCH):
+            records = await self.session.execute(
+                rows_select()
+                .add_columns(readable)
+                .where(Page.id.in_(batch), Page.trashed_at.is_(None))
+            )
+            for record in records:
+                self.rows[record.id] = row_from(record) if record.readable else HIDDEN
         for row_id in missing:
             self.rows.setdefault(row_id, None)
 
@@ -443,41 +453,40 @@ class Computer:
         missing = list({file_id for file_id in ids if file_id not in self.files})
         if not missing:
             return
-        rows = await self.session.execute(
-            select(
-                Attachment.id,
-                Attachment.file_name,
-                Attachment.content_type,
-                Attachment.size_bytes,
-                Attachment.workspace_id,
-                Attachment.project_id,
-                Attachment.level_rank,
-            ).where(
-                Attachment.id.in_(missing),
-                Attachment.trashed_at.is_(None),
-                self.reader.file_visible(
-                    Attachment.id, Attachment.project_id, Attachment.level_rank
-                ),
+        for batch in itertools.batched(missing, PAGE_BATCH):
+            rows = await self.session.execute(
+                select(
+                    Attachment.id,
+                    Attachment.file_name,
+                    Attachment.content_type,
+                    Attachment.size_bytes,
+                    Attachment.workspace_id,
+                    Attachment.project_id,
+                    Attachment.level_rank,
+                ).where(
+                    Attachment.id.in_(batch),
+                    Attachment.trashed_at.is_(None),
+                    self.reader.file_visible(
+                        Attachment.id, Attachment.project_id, Attachment.level_rank
+                    ),
+                )
             )
-        )
-        for row in rows:
-            self.files[row.id] = {
-                "id": str(row.id),
-                "file_name": row.file_name,
-                "content_type": row.content_type,
-                "size_bytes": row.size_bytes,
-            }
-            self.file_places[row.id] = (row.workspace_id, row.project_id, row.level_rank)
+            for row in rows:
+                self.files[row.id] = {
+                    "id": str(row.id),
+                    "file_name": row.file_name,
+                    "content_type": row.content_type,
+                    "size_bytes": row.size_bytes,
+                }
+                self.file_places[row.id] = (row.workspace_id, row.project_id, row.level_rank)
         for file_id in missing:
             self.files.setdefault(file_id, None)
 
-    async def load_subpages(self, rows: Iterable[RowData]) -> None:
+    async def load_subpages(self, rows: Iterable[RowData], *, budgeted: bool = False) -> None:
         missing = {(row.project_id, row.id) for row in rows if row.id not in self.subpages}
         if not missing:
             return
-        for _, row_id in missing:
-            self.subpages[row_id] = []
-        children = await self.session.execute(
+        statement = (
             select(
                 Page.id,
                 Page.parent_id,
@@ -493,6 +502,14 @@ class Computer:
             )
             .order_by(Page.position, Page.id)
         )
+        if budgeted:
+            self._spend(0)
+            statement = statement.limit(self.budget + 1)
+        children = (await self.session.execute(statement)).all()
+        if budgeted:
+            self._spend(len(children))
+        for _, row_id in missing:
+            self.subpages[row_id] = []
         for child in children:
             self.subpages[child.parent_id].append(child)
 
@@ -550,9 +567,11 @@ class Computer:
         self.consumed_pages.update((page.id, (page.project_id, page.level_rank)) for page in pages)
         return pages
 
-    async def readable_subpages(self, row: RowData) -> list[Any]:
-        await self.load_subpages([row])
+    async def readable_subpages(self, row: RowData, *, budgeted: bool = False) -> list[Any]:
+        await self.load_subpages([row], budgeted=budgeted)
         children = self.subpages[row.id]
+        if budgeted:
+            self._spend(len(children))
         self.consumed_subpages.update(
             (child.id, (child.project_id, child.level_rank)) for child in children
         )
@@ -785,9 +804,9 @@ class Computer:
                 return result
             raise FormulaError(result.message, code=result.code)
         if key in chain:
-            raise FormulaError("Circular reference")
+            raise FormulaError("Circular reference", code="circular_reference")
         if len(chain) >= MAX_CHAIN:
-            raise FormulaError("Too many nested references")
+            raise FormulaError("Too many nested references", code="reference_depth")
         try:
             if prop.type is T.FORMULA:
                 result = await self._formula(row, schema, prop, (*chain, key))
@@ -819,7 +838,9 @@ class Computer:
                 if error.code == TOO_LARGE:
                     raise
                 message = error.message
-                env[name] = Failed(message if message.startswith(name) else f"{name}: {message}")
+                env[name] = Failed(
+                    message if message.startswith(name) else f"{name}: {message}", error.code
+                )
         self._spend(1 + sum(len(value) for value in env.values() if isinstance(value, list)))
         result = formula.evaluate(node, env, now=self.now)
         self._produce(result)
@@ -845,12 +866,32 @@ class Computer:
         operator, target = tree["operator"], tree.get("value")
         today = self.now.date()
         if prop.type in COMPUTED:
-            value = await self.value(row, schema, prop, chain)
+            try:
+                value = await self.value(row, schema, prop, chain)
+            except FormulaError as error:
+                if error.code is not None:
+                    raise
+                return False
             return query.matches(operator, value, target, today)
 
         if prop.type in (T.RELATION, T.PAGE, T.FILES, T.SUB_PAGES):
-            value = [item["id"] for item in await self.cell(row, schema, prop)]
-        elif prop.type is T.TITLE:
+            if prop.type is T.SUB_PAGES:
+                return bool(await self.readable_subpages(row, budgeted=True)) == (
+                    operator == "is_not_empty"
+                )
+            stored = fitting_value(row, prop) or []
+            self._spend(len(stored))
+            if operator in ("contains", "does_not_contain"):
+                # Only this operand's visibility can affect membership.
+                stored = [target] if target in stored else []
+            if prop.type is T.FILES:
+                present = bool(await self.readable_files(stored))
+            elif prop.type is T.RELATION:
+                present = bool(await self.related_rows(prop, _uuids(stored)))
+            else:
+                present = bool(await self.linked_pages(stored, row.project_id))
+            return present == (operator in ("contains", "is_not_empty"))
+        if prop.type is T.TITLE:
             value = row.title
         elif prop.type is T.CHECKBOX:
             value = bool(fitting_value(row, prop))
@@ -883,6 +924,50 @@ class Computer:
                 return value <= high and last >= low
         return query.matches(operator, value, target, today)
 
+    async def _prepare_rollup_filter(
+        self, tree: Mapping[str, Any], schema: Schema, related: Sequence[RowData]
+    ) -> None:
+        """Validate once and batch the references needed for membership or emptiness."""
+        from syna.databases import query
+
+        emptiness_props: dict[str, Property] = {}
+        filter_subpages = False
+        row_operands: set[uuid.UUID] = set()
+        page_operands: set[uuid.UUID] = set()
+        for leaf in query._leaves(tree):
+            column = schema.get(leaf["property"])
+            if column is None:
+                raise FormulaError(
+                    "The filter of this rollup reads a property that no longer exists"
+                )
+            if not query.rollup_condition_fits(column, leaf):
+                raise FormulaError("The filter of this rollup reads a property that changed type")
+            if column.type is T.SUB_PAGES:
+                filter_subpages = True
+            elif column.type in (T.RELATION, T.PAGE, T.FILES):
+                if leaf["operator"] in ("is_empty", "is_not_empty"):
+                    emptiness_props[column.id] = column
+                else:
+                    operands = row_operands if column.type is T.RELATION else page_operands
+                    operands.update(_uuids([leaf["value"]]))
+        if not related:
+            return
+        self._spend(len(row_operands) + len(page_operands))
+        await self.load_rows(row_operands)
+        await self.load_pages(page_operands)
+        if filter_subpages:
+            await self.load_subpages(related, budgeted=True)
+        if emptiness_props:
+            self._spend(
+                sum(
+                    len(value)
+                    for item in related
+                    for column in emptiness_props.values()
+                    if isinstance(value := item.values.get(column.id), list)
+                )
+            )
+            await self.prepare(related, schema, properties=list(emptiness_props.values()))
+
     async def _rollup(
         self,
         row: RowData,
@@ -902,39 +987,23 @@ class Computer:
         if target is None:
             raise FormulaError("The property this rollup reads no longer exists")
         tree = prop.config.get("filter")
-        if tree is not None:
-            from syna.databases import query
-
-            for leaf in query._leaves(tree):
-                column = target_schema.get(leaf["property"])
-                if column is None:
-                    raise FormulaError(
-                        "The filter of this rollup reads a property that no longer exists"
-                    )
-                if leaf["operator"] not in query.OPERATORS[column.type]:
-                    raise FormulaError(
-                        "The filter of this rollup reads a property that changed type"
-                    )
         function = prop.config.get("function", "count")
         values = []
         size = 0
-        for item in await self.related(row, relation):
-            self._spend(1)
-            if tree is not None:
-                try:
-                    if not await self.passes_filter(item, target_schema, tree, chain):
-                        continue
-                except FormulaError as error:
-                    if error.code == TOO_LARGE:
-                        raise
-                    continue
+        related = await self.related(row, relation)
+        self._spend(len(related))
+        if tree is not None:
+            await self._prepare_rollup_filter(tree, target_schema, related)
+        for item in related:
+            if tree is not None and not await self.passes_filter(item, target_schema, tree, chain):
+                continue
             try:
                 if function == "date_range" and target.type is T.DATE:
                     value = await self._stored_value(item, target, date_range=True)
                 else:
                     value = await self.value(item, target_schema, target, chain)
             except FormulaError as error:
-                if error.code == TOO_LARGE:
+                if error.code is not None:
                     raise
                 raise FormulaError(f"A related value has an error: {error.message}") from error
             count = len(value) if isinstance(value, list) else 1
@@ -980,8 +1049,7 @@ class Computer:
         if kind is T.PAGE:
             return [page.title for page in await self.linked_pages(stored, row.project_id)]
         if kind is T.SUB_PAGES:
-            children = await self.readable_subpages(row)
-            self._spend(len(children))
+            children = await self.readable_subpages(row, budgeted=True)
             titles = [child.title for child in children]
             self._produce(titles)
             return titles

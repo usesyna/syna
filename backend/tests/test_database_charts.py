@@ -40,6 +40,11 @@ async def chart_view(actor: Actor, database: dict, *, name: str = "Chart", **con
     return response.json()
 
 
+def test_chart_buckets_use_finite_aggregates() -> None:
+    assert charts._aggregate("median", [1e308, 1e308]) == 1e308
+    assert charts._aggregate("sum", [1e308, 1e308]) is None
+
+
 async def test_chart_aggregates_every_readable_filtered_row_and_drills_through(
     world: World,
 ) -> None:

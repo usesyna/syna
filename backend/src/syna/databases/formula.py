@@ -47,6 +47,7 @@ class Failed:
     """A property value that could not be computed: a formula that reads it fails."""
 
     message: str
+    code: str | None = None
 
 
 class FormulaError(Exception):
@@ -490,7 +491,7 @@ class _Evaluator:
                 raise FormulaError(f"Unknown property {node.name!r}", node.position)
             value = self.props[node.name]
             if isinstance(value, Failed):
-                raise FormulaError(value.message, node.position)
+                raise FormulaError(value.message, node.position, code=value.code)
             return value
         if isinstance(node, Unary):
             operand = self.eval(node.operand)

@@ -8,7 +8,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from itertools import batched, product
-from statistics import median
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -191,8 +190,11 @@ def _aggregate(function: Aggregation, values: list[Measure]) -> int | float | No
     present = [value for value in values if isinstance(value, float)]
     if not present:
         return None
-    amount = median(present) if function == "median" else aggregate(function, present)
-    return amount if math.isfinite(amount) else None
+    try:
+        return aggregate(function, present)
+    except FormulaError:
+        # A chart bucket with an unrepresentable result has no measure.
+        return None
 
 
 async def calculate(

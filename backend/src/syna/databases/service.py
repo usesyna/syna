@@ -18,12 +18,13 @@ reads that row (who can then name the options).
 import hmac
 import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
-from sqlalchemy import Select, select, text, update
+from sqlalchemy import ColumnElement, Select, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import change_history, events, permissions
@@ -70,7 +71,7 @@ from syna.databases.properties import (
     new_id,
     render,
 )
-from syna.errors import ApiError
+from syna.errors import ApiError, DatabaseBusy
 from syna.pages import branch_history
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
@@ -394,23 +395,44 @@ async def _complete_config(
         target = await _related_database(
             session, principal, uuid.UUID(relation.config["database_id"])
         )
-        target_schema = Schema(target.database.properties)
-        if (
-            previous is not None
-            and previous.type is T.ROLLUP
-            and previous.config.get("relation_property_id") == relation.id
-            and query._shows_hidden(cleaned["filter"])
-        ):
-            cleaned["filter"], _ = await views.restore_hidden_conditions(
-                Computer(session, Reader(principal)),
-                target_schema,
-                previous.config.get("filter"),
-                cleaned["filter"],
-                project_id=target.page.project_id,
-                check_stale=True,
-            )
+        # A concurrent conversion must see the rollup saved against its old schema or
+        # validate this edit against its new one. The owning schema is already locked.
+        properties = await session.scalar(
+            select(Database.properties)
+            .where(Database.id == target.id)
+            .with_for_update(read=True, nowait=True)
+        )
+        target_schema = Schema(properties if properties is not None else default_schema())
+        saved = None
+        if previous is not None and previous.type is T.ROLLUP and previous.config.get("filter"):
+            computer = Computer(session, Reader(principal))
+            same_relation = previous.config.get("relation_property_id") == relation.id
+            if same_relation:
+                saved = views.saved_rollup_filter(previous.config["filter"], target_schema)
+                if "filter" in config:
+                    cleaned["filter"] = await views.keep_hidden_conditions(
+                        computer,
+                        target_schema,
+                        saved,
+                        cleaned["filter"],
+                        project_id=target.page.project_id,
+                    )
+                else:
+                    cleaned["filter"] = saved
+            else:
+                # Changing the relation replaces the old filter, including its hidden operands.
+                old_schema, project = await views.rollup_filter_context(computer, schema, previous)
+                await views.keep_hidden_conditions(
+                    computer,
+                    old_schema,
+                    views.saved_rollup_filter(previous.config["filter"], old_schema),
+                    None,
+                    project_id=project,
+                )
         if cleaned["filter"] is not None:
-            cleaned["filter"] = query.clean_filter(cleaned["filter"], target_schema)
+            cleaned["filter"] = query.clean_filter(
+                cleaned["filter"], target_schema, previous=saved, record_references=True
+            )
         target_prop = target_schema.get(str(cleaned.get("target_property_id")))
         if target_prop is None:
             raise invalid("A rollup needs a property of the related database")
@@ -784,6 +806,13 @@ async def restore_property(
 # --- Type changes -----------------------------------------------------------
 
 
+class RollupSource(NamedTuple):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    level_rank: int
+
+
 @dataclass(frozen=True, slots=True)
 class Conversion:
     applied: bool
@@ -801,6 +830,7 @@ class Conversion:
     undo_id: uuid.UUID | None
     preview_token: str | None
     affected_rollups: list[str]
+    rollup_sources: list[RollupSource]
 
 
 async def member_lookup(
@@ -879,9 +909,108 @@ def _sign_impact(digest: hmac.HMAC, *impact: Any) -> None:
     digest.update(b"\n")
 
 
+def _incoming_rollups(properties: list[Property], target: uuid.UUID) -> Iterable[Property]:
+    relations = {
+        prop.id
+        for prop in properties
+        if prop.type is T.RELATION and prop.config.get("database_id") == str(target)
+    }
+    return (
+        prop
+        for prop in properties
+        if prop.type is T.ROLLUP and prop.config.get("relation_property_id") in relations
+    )
+
+
+def _incoming_relations(target: uuid.UUID) -> ColumnElement[bool]:
+    return Database.properties.contains(
+        [{"type": "relation", "config": {"database_id": str(target)}}]
+    )
+
+
+async def _conversion_schemas(
+    session: AsyncSession, target: uuid.UUID, partners: set[uuid.UUID], *, apply: bool
+) -> dict[uuid.UUID, Database]:
+    ids = {target, *partners}
+    if not apply:
+        return await lock_databases(session, ids, exclusive=ids)
+    # Keep dependent filters in step even in databases the editor cannot see.
+    incoming = select(Database.id).where(
+        _incoming_relations(target), Database.properties.contains([{"type": "rollup"}])
+    )
+    ids.update(await session.scalars(incoming))
+    locked = await lock_databases(session, ids, exclusive=ids)
+    # A new owner may have saved its first rollup before we obtained the target lock.
+    # Retry to acquire that owner's lock in the same global order.
+    if not set(await session.scalars(incoming)) <= locked.keys():
+        raise DatabaseBusy()
+    return locked
+
+
+def _converted_condition(leaf: Mapping[str, Any], old: Property, new: Property) -> dict[str, Any]:
+    updated = dict(leaf)
+    if updated.get("needs_repair") or updated["property"] != old.id:
+        return updated
+    if "reference" not in updated and query.has_reference_operand(leaf):
+        if old.type in query.REFERENCE_OPERANDS:
+            updated["reference"] = query.REFERENCE_OPERANDS[old.type]
+        else:
+            # An untyped legacy UUID may have survived an earlier conversion from a reference.
+            updated["needs_repair"] = True
+    if not query.rollup_condition_fits(new, updated):
+        updated["needs_repair"] = True
+    return updated
+
+
+def _convert_rollup_filters(
+    locked: dict[uuid.UUID, Database],
+    target: uuid.UUID,
+    schema: Schema,
+    old: Property,
+    new: Property,
+    *,
+    snapshot: bool = False,
+    restore: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    undo = {}
+    for database in locked.values():
+        other = schema if database.id == target else Schema(database.properties)
+        changed = False
+        for prop in _incoming_rollups(other.all, target):
+            tree = prop.config.get("filter")
+            if not tree:
+                continue
+            key = f"{database.id}/{prop.id}"
+            saved = (restore or {}).get(key)
+            restored = (
+                set(saved["leaves"])
+                if saved and _conversion_digest(tree).hexdigest() == saved["digest"]
+                else set()
+            )
+            after = deepcopy(tree)
+            marked = []
+            for index, leaf in enumerate(views._filter_leaves(after)):
+                if index in restored:
+                    leaf.pop("needs_repair", None)
+                updated = _converted_condition(leaf, old, new)
+                if updated.get("needs_repair") and not leaf.get("needs_repair"):
+                    marked.append(index)
+                leaf.update(updated)
+            if after != tree:
+                prop.config["filter"] = after
+                changed = True
+                if snapshot and marked:
+                    # An undo can restore an unchanged filter without copying private operands.
+                    undo[key] = {"digest": _conversion_digest(after).hexdigest(), "leaves": marked}
+        if changed and database.id != target:
+            database.properties = other.dump()
+            database.schema_version += 1
+    return undo
+
+
 async def _affected_rollups(
     session: AsyncSession, found: DatabaseAccess, schema: Schema, old: Property, new: Property
-) -> list[str]:
+) -> tuple[list[str], list[RollupSource]]:
     names = [
         prop.name
         for prop in schema.active
@@ -889,43 +1018,45 @@ async def _affected_rollups(
         and prop.type is T.ROLLUP
         and prop.config.get("relation_property_id") == old.id
     ]
+    sources = {}
+    if names:
+        sources[found.id] = RollupSource(
+            found.id, found.page.workspace_id, found.page.project_id, found.page.level_rank
+        )
     # Only name incoming rollups whose database this editor can read.
     reader = Reader(found.principal)
-    incoming = await session.scalars(
-        select(Database.properties)
+    incoming = await session.execute(
+        select(
+            Database.properties,
+            Page.id,
+            Page.workspace_id,
+            Page.project_id,
+            Page.level_rank,
+        )
         .join(Page, Page.id == Database.id)
         .where(
-            Database.properties.contains(
-                [{"type": "relation", "config": {"database_id": str(found.id)}}]
-            ),
+            _incoming_relations(found.id),
             Page.trashed_at.is_(None),
             reader.page_visible(Page.id, Page.project_id, Page.level_rank, Page.audience_id),
         )
         .order_by(Database.id)
     )
-    for properties in incoming:
-        other = Schema(properties)
-        relations = {
-            prop.id
-            for prop in other.active
-            if prop.type is T.RELATION and prop.config.get("database_id") == str(found.id)
-        }
-        for prop in other.active:
-            if (
-                prop.type is not T.ROLLUP
-                or prop.config.get("relation_property_id") not in relations
-            ):
-                continue
+    for properties, page_id, workspace_id, project_id, level_rank in incoming:
+        before = len(names)
+        for prop in _incoming_rollups(Schema(properties).active, found.id):
             if (
                 prop.config.get("target_property_id") == old.id
                 and (allowed := ROLLUP_TARGETS.get(prop.config["function"]))
                 and new.type not in allowed | COMPUTED
             ) or any(
-                leaf["property"] == old.id and leaf["operator"] not in query.OPERATORS[new.type]
+                not leaf.get("needs_repair")
+                and _converted_condition(leaf, old, new).get("needs_repair")
                 for leaf in query._leaves(prop.config.get("filter"))
             ):
                 names.append(prop.name)
-    return list(dict.fromkeys(names))
+        if len(names) > before:
+            sources[page_id] = RollupSource(page_id, workspace_id, project_id, level_rank)
+    return list(dict.fromkeys(names)), list(sources.values())
 
 
 async def convert_property(
@@ -956,7 +1087,9 @@ async def convert_property(
     partners = _related_of(found, property_id)
     if type is T.RELATION and config:
         partners |= _target(config.get("database_id"))
-    database, schema = await _locked(session, found, partners)
+    locked = await _conversion_schemas(session, found.id, partners, apply=not dry_run)
+    database = locked[found.id]
+    schema = Schema(database.properties)
     old = schema.require(property_id)
     if old.type is T.TITLE or type is T.TITLE:
         raise invalid("The title property keeps its type")
@@ -1051,7 +1184,7 @@ async def convert_property(
             "yet: name the options yourself, knowing that every reader of the database "
             "sees them"
         )
-    affected_rollups = await _affected_rollups(session, found, schema, old, new)
+    affected_rollups, rollup_sources = await _affected_rollups(session, found, schema, old, new)
     # New options receive fresh IDs on each request. Use their positions to compare previews.
     old_ids = {option["id"] for option in old.options}
     new_ids: dict[str | None, int] = {
@@ -1082,6 +1215,7 @@ async def convert_property(
         mapping,
         blocked,
         affected_rollups,
+        rollup_sources,
     )
 
     def sign_value(item_id: uuid.UUID, stored: Any, value: Any, was_lost: bool) -> None:
@@ -1146,6 +1280,9 @@ async def convert_property(
             await _unpair(session, found, schema, old)
         if type is T.RELATION and new.config["two_way"]:
             await _pair(session, principal, found, schema, new, None)
+        rollup_undo = _convert_rollup_filters(
+            locked, found.id, schema, old, new, snapshot=bool(resolved)
+        )
         schema.all[schema.all.index(old)] = new
         if resolved:
             undo_id = uuid.uuid4()
@@ -1156,6 +1293,7 @@ async def convert_property(
                 "rows": row_undo,
                 "templates": template_undo,
                 "filters": filter_undo,
+                "rollups": rollup_undo,
             }
         else:
             database.conversion_undo = None
@@ -1181,6 +1319,7 @@ async def convert_property(
         undo_id=undo_id,
         preview_token=token if dry_run and not blocked else None,
         affected_rollups=affected_rollups,
+        rollup_sources=rollup_sources,
     )
 
 
@@ -1219,7 +1358,9 @@ async def undo_conversion(
 ) -> Property:
     """Restore the property and its exact values while they still match the conversion."""
     found = await _lock_conversion_project(session, found)
-    database, schema = await _locked(session, found)
+    locked = await _conversion_schemas(session, found.id, set(), apply=True)
+    database = locked[found.id]
+    schema = Schema(database.properties)
     found = await recheck_schema_edit(session, found)
     current = schema.require(property_id)
     await _ensure_reads_every_row(session, principal, found)
@@ -1270,6 +1411,9 @@ async def undo_conversion(
     restored.name = current.name
     await views.suspend_property_filters(
         session, found.id, property_id, current.type, restore=backup.get("filters")
+    )
+    _convert_rollup_filters(
+        locked, found.id, schema, current, restored, restore=backup.get("rollups")
     )
     schema.all[schema.all.index(current)] = restored
     database.conversion_undo = None
