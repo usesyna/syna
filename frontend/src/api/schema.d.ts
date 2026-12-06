@@ -25189,6 +25189,30 @@ export interface components {
       /** Workspaces */
       workspaces: components['schemas']['FacetOut'][]
     }
+    /**
+     * SearchHitContradiction
+     * @description An open contradiction of a fact hit: the other fact, which the caller can read.
+     */
+    SearchHitContradiction: {
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string
+      /**
+       * Newer
+       * @description The other fact was written later and ranks before this hit: it may hold.
+       */
+      newer: boolean
+      /**
+       * Relation
+       * @description contradict: both cannot be true; update: one is a newer version of the other.
+       * @enum {string}
+       */
+      relation: 'contradict' | 'update'
+      /** Title */
+      title: string | null
+    }
     /** SearchHitOut */
     SearchHitOut: {
       /** Author Name */
@@ -25198,6 +25222,11 @@ export interface components {
        * Format: uuid
        */
       chunk_id: string
+      /**
+       * Contradictions
+       * @description Facts only: open contradictions with a fact the caller can read. Of two, the newer ranks first.
+       */
+      contradictions: components['schemas']['SearchHitContradiction'][]
       /**
        * Icon
        * @description The emoji of the page or whiteboard the item mirrors, when it has one.

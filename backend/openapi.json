@@ -35696,6 +35696,49 @@
         "title": "SearchFacetsOut",
         "type": "object"
       },
+      "SearchHitContradiction": {
+        "description": "An open contradiction of a fact hit: the other fact, which the caller can read.",
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "newer": {
+            "description": "The other fact was written later and ranks before this hit: it may hold.",
+            "title": "Newer",
+            "type": "boolean"
+          },
+          "relation": {
+            "description": "contradict: both cannot be true; update: one is a newer version of the other.",
+            "enum": [
+              "contradict",
+              "update"
+            ],
+            "title": "Relation",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "item_id",
+          "title",
+          "relation",
+          "newer"
+        ],
+        "title": "SearchHitContradiction",
+        "type": "object"
+      },
       "SearchHitOut": {
         "properties": {
           "author_name": {
@@ -35713,6 +35756,14 @@
             "format": "uuid",
             "title": "Chunk Id",
             "type": "string"
+          },
+          "contradictions": {
+            "description": "Facts only: open contradictions with a fact the caller can read. Of two, the newer ranks first.",
+            "items": {
+              "$ref": "#/components/schemas/SearchHitContradiction"
+            },
+            "title": "Contradictions",
+            "type": "array"
           },
           "icon": {
             "anyOf": [
@@ -35884,7 +35935,8 @@
           "page_verification",
           "snippet",
           "score",
-          "icon"
+          "icon",
+          "contradictions"
         ],
         "title": "SearchHitOut",
         "type": "object"
