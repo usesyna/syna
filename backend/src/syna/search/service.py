@@ -76,12 +76,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import derived, llm, permissions
-from syna.contradictions.service import (
-    MAX_DISAGREEMENTS,
-    Disagreement,
-    disagreements,
-    newer_first,
-)
+from syna.contradictions.service import Disagreement, disagreements, newer_first, told
 from syna.extensions import registry
 from syna.llm import settings as llm_settings
 from syna.memory import access
@@ -1028,10 +1023,13 @@ async def search(
             [hit.item_id for hit in hits if hit.kind is MemoryKind.FACT],
             max_level_rank=filters.max_level_rank,
         )
+        page_ids = {row.item_id for row in page}
+        shown_ids = {row.item_id for row in shown}
         # A tie broken by verification can still put an older fact first.
         hits = [
             dataclasses.replace(
-                hit, disagreements=tuple(found.get(hit.item_id, ())[:MAX_DISAGREEMENTS])
+                hit,
+                disagreements=tuple(told(found.get(hit.item_id, ()), page_ids, shown_ids)),
             )
             for hit in newer_first(hits, lambda hit: hit.item_id, found)
         ]

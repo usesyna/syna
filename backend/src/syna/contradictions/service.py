@@ -1059,6 +1059,18 @@ async def disagreements(
     return found
 
 
+def told(entries: Sequence[Disagreement], *preferred: Collection[uuid.UUID]) -> list[Disagreement]:
+    """The ``MAX_DISAGREEMENTS`` contradictions to tell of a fact, of all it has.
+
+    Those with a fact in the first of ``preferred`` come first, then the next, and the most
+    recent last: a fact that took the place of another fact of the results names it.
+    """
+    chosen = sorted(
+        entries, key=lambda entry: tuple(entry.other_id not in group for group in preferred)
+    )
+    return chosen[:MAX_DISAGREEMENTS]
+
+
 def newer_first[T](
     items: Sequence[T],
     item_id: Callable[[T], uuid.UUID],

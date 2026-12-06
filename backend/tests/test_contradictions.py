@@ -865,6 +865,43 @@ def test_newer_first_looks_at_each_fact_once() -> None:
     assert looked <= 3 * len(ids)
 
 
+def test_told_names_first_the_facts_that_rank_with_it() -> None:
+    ids = [uuid.UUID(int=number) for number in range(1, 7)]
+    entries = [service.Disagreement(other, None, Relation.CONTRADICT, True) for other in ids]
+    assert [entry.other_id for entry in service.told(entries)] == ids[:3]
+    assert [entry.other_id for entry in service.told(entries, {ids[5]})] == [
+        ids[5],
+        ids[0],
+        ids[1],
+    ]
+    # The first group wins over the next; within a group the most recent stay first.
+    assert [entry.other_id for entry in service.told(entries, {ids[4]}, {ids[3], ids[5]})] == [
+        ids[4],
+        ids[3],
+        ids[5],
+    ]
+
+
+async def test_search_names_the_older_hit_among_many_contradictions(
+    world: World, fake: FakeChat
+) -> None:
+    marked = "Quarterly Farmacie Riunite pays its invoices at {} days from the invoice date."
+    plain = "Farmacie Riunite pays its invoices at {} days from the invoice date."
+    older = await fact(world.owner, world.general, marked.format(30))
+    await run_jobs()
+    for days in (40, 50, 60, 70):
+        await fact(world.owner, world.general, plain.format(days))
+        await run_jobs()
+    newest = await fact(world.owner, world.general, marked.format(90))
+    await run_jobs()
+    hits = await searched(world.owner, q="Quarterly")
+    assert [hit["item_id"] for hit in hits] == [newest["id"], older["id"]]
+    # Five facts disagree with the newest, three are told, and the older hit it passed is one.
+    told = [entry["item_id"] for entry in hits[0]["contradictions"]]
+    assert len(told) == 3
+    assert older["id"] in told
+
+
 async def test_search_does_not_name_a_fact_the_reader_cannot_read(
     world: World, fake: FakeChat
 ) -> None:
