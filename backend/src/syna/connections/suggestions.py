@@ -124,18 +124,18 @@ class Suggester:
             )
         ).all()
         counts: Counter[uuid.UUID] = Counter()
-        levels: dict[uuid.UUID, Counter[int]] = {}
+        levels: dict[uuid.UUID, int] = {}
         for project_id, level_rank, count in rows:
             if project_id not in admin:
                 continue
             counts[project_id] += count
-            levels.setdefault(project_id, Counter())[level_rank] += count
+            levels[project_id] = max(levels.get(project_id, level_rank), level_rank)
         ranked = counts.most_common(2)
         pattern = None
         if ranked and (len(ranked) == 1 or ranked[0][1] > ranked[1][1]):
             project_id, count = ranked[0]
-            level_rank = levels[project_id].most_common(1)[0][0]
-            pattern = _Pattern(project_id, level_rank, count)
+            # The highest level those items have there: never below any of them.
+            pattern = _Pattern(project_id, levels[project_id], count)
         self._patterns[key] = pattern
         return pattern
 

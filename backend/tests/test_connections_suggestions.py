@@ -80,6 +80,21 @@ async def test_a_suggestion_never_goes_below_the_project_level(
     assert (suggestion["project_id"], suggestion["level_rank"]) == (world.general, 20)
 
 
+async def test_a_suggestion_never_goes_below_the_items_it_rests_on(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[_infra(n) for n in range(1, 5)]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    waiting = await _waiting(world.owner.client, connection_id)
+    for external_id, level_rank in (("1", 10), ("2", 10), ("3", 20)):
+        await _file(world.owner.client, waiting[external_id], world.general, level_rank)
+
+    suggestion = (await _waiting(world.owner.client, connection_id))["4"]["suggestion"]
+
+    assert (suggestion["count"], suggestion["level_rank"]) == (3, 20)
+
+
 async def test_rules_are_suggested_from_what_waits_until_one_takes_it(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
