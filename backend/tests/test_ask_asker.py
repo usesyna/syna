@@ -237,6 +237,39 @@ async def test_what_i_wrote_stays_mine_with_other_filters(
     assert "Falcon nesting" not in given
 
 
+async def test_a_summary_with_someone_elses_writing_reads_theirs_too(
+    db: AsyncSession, world: World, fake: FakeChat
+) -> None:
+    await note(db, world.editor, world.general, "Falcon survey", NEST, level_rank=0)
+    await note(
+        db,
+        world.owner,
+        world.general,
+        "Falcon nesting",
+        "The falcon nests in spring.",
+        level_rank=0,
+    )
+    await run_jobs()
+    fake.reply = "The falcon nests on the tower [1]."
+
+    await ask(
+        world.editor.client,
+        "Compare my notes on the falcon with my notes on the tower",
+        workspace_id=world.acme,
+    )
+    assert "Falcon nesting" not in "\n".join(fake.prompts())
+
+    fake.requests.clear()
+    await ask(
+        world.editor.client,
+        "Riassumi le mie note sul falco e quelle di Owner",
+        workspace_id=world.acme,
+    )
+    given = "\n".join(fake.prompts())
+    assert "Falcon survey" in given
+    assert "Falcon nesting" in given
+
+
 async def test_writing_known_only_above_the_ceiling_does_not_make_a_page_mine(
     world: World, fake: FakeChat
 ) -> None:
@@ -283,5 +316,28 @@ def test_questions_about_what_i_wrote_are_told_apart() -> None:
         "Chi mi ha menzionato?",
         "Compare my notes with Alice's notes on the launch",
         "Confronta le mie note con quelle di Alice",
+        "Compare my notes with the launch plan",
+        "Confronta le mie note con il piano di lancio",
+    ):
+        assert not asker.asks_about_own_writing(question), question
+
+
+def test_whose_writing_each_part_of_a_question_names_decides() -> None:
+    """Writing set side by side, or summed up with more: the filter holds only when every
+    part is the asker's own."""
+    for question in (
+        "Compare my notes from June with my notes from July",
+        "Compare my June notes and my July notes",
+        "Confronta le mie note di giugno con le mie note di luglio",
+        "Confronta le mie pagine di giugno con le mie pagine di luglio",
+        "What did I write about Alice and Bob?",
+        "Cosa ho scritto su Alice e Bob?",
+    ):
+        assert asker.asks_about_own_writing(question), question
+    for question in (
+        "Summarize my notes and those by Alice",
+        "Summarize my notes and Alice's",
+        "Riassumi le mie note e quelle di Alice",
+        "Riassumi le mie note e le note di Marco",
     ):
         assert not asker.asks_about_own_writing(question), question

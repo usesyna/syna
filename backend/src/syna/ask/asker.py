@@ -79,11 +79,12 @@ def asks_about_self(question: str) -> bool:
 # What the person wrote themselves: pages they created or edited, their notes, what they
 # wrote. Not their mentions (owner decision): what others wrote about them.
 _OWN_WRITING = re.compile(
-    r"\b(?:my (?:own )?(?:pages?|notes?|docs?|documents?|drafts?|writing)|"
+    r"\b(?:my (?:own )?(?:\w+ ){0,2}(?:pages?|notes?|docs?|documents?|drafts?|writing)|"
     r"(?:pages?|notes?|docs?|documents?) (?:that )?i (?:wrote|have written|created|"
     r"have created|edited|have edited|made)|"
     r"(?:what|pages?|notes?|docs?|documents?) (?:did|have) i (?:write|written|create|"
     r"created|edit|edited)|"
+    r"what i (?:wrote|have written|created|edited)|"
     r"i (?:wrote|have written) (?:about|on|last)|(?:written|created|edited) by me|"
     r"(?:le )?mie (?:pagine|note)|(?:i )?miei (?:documenti|appunti|testi)|"
     r"(?:pagine|note|documenti)(?: che)? ho (?:scritto|creato|modificato)|"
@@ -92,19 +93,45 @@ _OWN_WRITING = re.compile(
     r"(?:scritt|creat|modificat)[aeio] da me)\b",
     re.IGNORECASE,
 )
-
-
-# A question that sets what the person wrote beside what others wrote.
+# A part of the question that is the person's: their writing, or something of theirs.
+_MINE = re.compile(r"\b(?:my|mine|mie|miei|mio|mia)\b", re.IGNORECASE)
+# A part that speaks of writing, someone's or the person's.
+_WRITING = re.compile(
+    r"\b(?:notes?|pages?|docs?|documents?|drafts?|writings?|those|ones|theirs|his|hers|"
+    r"note|pagine|documenti|appunti|testi|bozze|quell[aeio]|quelli|suoi|sue|loro)\b|"
+    r"\w's\b",
+    re.IGNORECASE,
+)
+# A question that sets things side by side, and where it joins them.
 _COMPARED = re.compile(
-    r"\b(?:compare|comparing|versus|vs\.?|against|confront[ai]|confrontare|rispetto a)\b",
+    r"\b(?:compare|comparing|comparison|versus|vs\.?|against|confront[ai]|confrontare|"
+    r"confronto|paragona(?:re)?|rispetto a)\b",
+    re.IGNORECASE,
+)
+_JOINED = re.compile(
+    r"\s*(?:[,;]|\b(?:and|with|versus|vs\.?|against|to|plus|e|ed|con|contro|rispetto a|"
+    r"insieme a|oltre a)\b)\s*",
     re.IGNORECASE,
 )
 
 
 def asks_about_own_writing(question: str) -> bool:
     """Whether a question is about what the person asking wrote themselves, and nothing
-    else: answered from what they wrote alone (``SearchFilters.written_by_user_id``)."""
-    return bool(_OWN_WRITING.search(question)) and not _COMPARED.search(question)
+    else: answered from what they wrote alone (``SearchFilters.written_by_user_id``).
+
+    Every part of the question that speaks of writing must be theirs ("my notes from June
+    and my notes from July"); one that is someone else's ("and those by Alice") leaves the
+    filter out. Things set side by side must all be theirs: "compare my notes with the
+    plan" needs the plan too."""
+    if not _OWN_WRITING.search(question):
+        return False
+    compared = bool(_COMPARED.search(question))
+    for part in _JOINED.split(question):
+        if not part.strip() or _OWN_WRITING.search(part) or _MINE.search(part):
+            continue
+        if compared or _WRITING.search(part):
+            return False
+    return True
 
 
 def _plain(text: str) -> str:
