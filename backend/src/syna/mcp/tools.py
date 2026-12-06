@@ -601,18 +601,23 @@ async def still_authorized(call: Call, *, writes: bool = False, rolled_back: boo
         )
 
 
-def _recheck_items(call: Call, item_ids: list[uuid.UUID]) -> None:
+def _recheck_items(
+    call: Call, item_ids: list[uuid.UUID], max_level_rank: int | None = None
+) -> None:
     """Memory items an answer shows without loading them: they must all still be readable,
-    under the person's access as it is, when the final check runs."""
+    under the person's access as it is, when the final check runs. With ``max_level_rank``,
+    also at or below the level the request limited itself to."""
     if not item_ids:
         return
     scope = permissions.access_scope_cte(call.principal)
-    call.authorization.recheck(
+    stmt = (
         select(MemoryItem.id)
         .join(scope, memory_access.readable(call.principal, scope))
-        .where(MemoryItem.id.in_(item_ids)),
-        [(item_id,) for item_id in set(item_ids)],
+        .where(MemoryItem.id.in_(item_ids))
     )
+    if max_level_rank is not None:
+        stmt = stmt.where(MemoryItem.level_rank <= max_level_rank)
+    call.authorization.recheck(stmt, [(item_id,) for item_id in set(item_ids)])
 
 
 async def _audit_write(
@@ -1083,8 +1088,12 @@ async def search(call: Call, args: Search) -> Outcome:
     )
     # Hits are not loaded as objects: the person's access as it is right before the answer
     # leaves (project, level, audience, trash, review) is applied to them again then.
-    _recheck_items(call, [hit.item_id for hit in results.hits])
-    _recheck_items(call, [entry.other_id for hit in results.hits for entry in hit.disagreements])
+    _recheck_items(call, [hit.item_id for hit in results.hits], args.max_level)
+    _recheck_items(
+        call,
+        [entry.other_id for hit in results.hits for entry in hit.disagreements],
+        args.max_level,
+    )
     for hit in results.hits:
         call.authorization.see(
             MemoryItem,

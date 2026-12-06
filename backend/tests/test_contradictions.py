@@ -19,7 +19,7 @@ from syna.search import service as search_service
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask, install_models
 from .conftest import Actor, Api, World
-from .mcp_support import connect, ok
+from .mcp_support import call, connect, ok
 from .search_support import install_embeddings, run_jobs
 from .test_llm import set_ceiling
 from .test_memory_api import queue_reviews
@@ -1067,6 +1067,38 @@ async def test_mcp_search_and_reads_name_the_newer_fact(
         read = await ok(client, "get_memory_item", id=first["id"])
         assert "contradictions" not in read.data
         assert second["id"] not in read.dump()
+
+
+@pytest.mark.parametrize("raised", ["hit", "partner"])
+async def test_mcp_search_holds_a_level_cap_until_the_answer_leaves(
+    api: Api, world: World, fake: FakeChat, monkeypatch: pytest.MonkeyPatch, raised: str
+) -> None:
+    first, second = await pair(world, level_rank=0)
+    original = mcp_tools.search_service.search
+
+    async def raising(*args, **kwargs):
+        results = await original(*args, **kwargs)
+        # After the lookup, before the answer leaves: a fact rises above the cap, but not
+        # above the clearance of the token.
+        target = second if raised == "hit" else first
+        async with SessionLocal() as session:
+            await session.execute(
+                update(MemoryItem)
+                .where(MemoryItem.id == uuid.UUID(target["id"]))
+                .values(level_rank=10)
+            )
+            await session.commit()
+        return results
+
+    monkeypatch.setattr(mcp_tools.search_service, "search", raising)
+    _, created = await api.token(world.editor)
+    async with connect(created["token"]) as client:
+        # One hit per page: the newer fact, naming the older one.
+        found = await call(client, "search", query=QUERY, max_level=0, limit=1)
+    assert found.is_error, found.text
+    assert found.error["code"] == "memory_item.not_found"
+    assert first["id"] not in found.dump()
+    assert second["id"] not in found.dump()
 
 
 async def derived_from_a_note(
