@@ -27,8 +27,9 @@ from syna import permissions
 from syna.auth.principal import Principal
 from syna.connections import rules, service
 from syna.connections.models import Connection, RoutingRule
-from syna.connections.routing import Glob, RouteConditions
+from syna.connections.routing import Matcher, RouteConditions
 from syna.memory import access as memory_access
+from syna.memory.content import SourceItem
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.permissions import ProjectAccess, Role
 from syna.workspaces.models import ConfidentialityLevel, Project
@@ -254,76 +255,65 @@ def literal(value: str) -> bool:
     return "*" not in value and "," not in value
 
 
-def _covered(rules: list[RoutingRule], field: str, value: str) -> bool:
-    """Whether a rule already tests this field for this value."""
-    for rule in rules:
-        try:
-            conditions = RouteConditions.model_validate(rule.conditions)
-        except ValidationError:
-            return True  # Unreadable: it takes everything.
-        patterns = conditions.fields.get(field, [])
-        if any(Glob.of(pattern).fullmatch(value.casefold()) for pattern in patterns):
-            return True
-    return False
-
-
 async def suggest_rules(
     session: AsyncSession, principal: Principal, connection_id: uuid.UUID
 ) -> list[RuleSuggestion]:
     """Rules worth adding to a connection, for who manages it: one per field and value
     shared by items that wait, where the items of that value the caller reads already
-    are. A rule already testing that value is not suggested again; nothing is saved. Only
-    in a browser session, as what waits that they rest on."""
+    are. A new rule is tried after every other: only what no rule takes first counts, and
+    every item it would take must agree on where it goes. Nothing is saved. Only in a
+    browser session, as what waits that they rest on."""
     permissions.ensure_browser_session(principal)
     connection = await service.get_connection(session, principal, connection_id, manage=True)
-    existing = list(
-        await session.scalars(select(RoutingRule).where(RoutingRule.connection_id == connection.id))
-    )
+    earlier: list[Matcher | None] = []
+    for rule in await session.scalars(
+        select(RoutingRule)
+        .where(RoutingRule.connection_id == connection.id)
+        .order_by(RoutingRule.position, RoutingRule.created_at, RoutingRule.id)
+    ):
+        try:
+            earlier.append(Matcher.of(rule.conditions))
+        except ValidationError:
+            earlier.append(None)  # Unreadable: it takes everything.
     suggester = Suggester(session, principal)
-    # Per field and value: where its items would go, at the highest level any of them
-    # needs, and how many; None once they disagree on where.
-    found: dict[tuple[str, str], tuple[Suggestion, int] | None] = {}
-    for waiting in await rules.list_waiting(session, principal, connection_id=connection.id):
-        if waiting.item.restricted or waiting.item.awaiting_parent:
+    waiting = await rules.list_waiting(session, principal, connection_id=connection.id)
+    await suggester.prepare(waiting)
+    # What a new rule could take, with where each item might go.
+    open_items: list[tuple[SourceItem, Suggestion | None]] = []
+    for one in waiting:
+        row = one.item
+        if row.restricted or row.awaiting_parent:
             continue
-        suggestion = await suggester.suggest(
-            connection.id, waiting.item.workspace_id, waiting.item.item, waiting.minimum
-        )
-        if (
-            suggestion is None
-            or not literal(suggestion.value)
-            or _covered(existing, suggestion.field, suggestion.value)
-        ):
+        source = SourceItem.model_validate(row.item)
+        if any(rule is None or rule.matches(source) for rule in earlier):
             continue
-        key = (suggestion.field, suggestion.value)
-        if key not in found:
-            found[key] = (suggestion, 1)
-            continue
-        known = found[key]
-        if known is None:
-            continue
-        first, count = known
-        if (first.workspace_id, first.project_id) != (
-            suggestion.workspace_id,
-            suggestion.project_id,
-        ):
-            found[key] = None
-            continue
-        level = max(first.level_rank, suggestion.level_rank)
-        found[key] = (replace(first, level_rank=level), count + 1)
-    agreed = [known for known in found.values() if known is not None]
-    ranked = sorted(agreed, key=lambda pair: -pair[1])[:MAX_RULE_SUGGESTIONS]
-    result = []
-    for suggestion, waiting_count in ranked:
-        # A rule never files below the level of the connection.
-        level = await suggester.level_for(suggestion, connection.level_rank or 0)
-        if level is None:
-            continue
-        result.append(
-            RuleSuggestion(
-                RouteConditions(fields={suggestion.field: [suggestion.value]}),
-                replace(suggestion, level_rank=level),
-                waiting_count,
+        open_items.append(
+            (
+                source,
+                await suggester.suggest(connection.id, row.workspace_id, row.item, one.minimum),
             )
         )
+    candidates: dict[tuple[str, str], Suggestion] = {}
+    for _, suggestion in open_items:
+        if suggestion is not None and literal(suggestion.value):
+            candidates.setdefault((suggestion.field, suggestion.value.casefold()), suggestion)
+    agreed: list[RuleSuggestion] = []
+    for suggestion in candidates.values():
+        conditions = RouteConditions(fields={suggestion.field: [suggestion.value]})
+        matcher = Matcher.of(conditions)
+        taken = [found for source, found in open_items if matcher.matches(source)]
+        place = (suggestion.workspace_id, suggestion.project_id)
+        if not taken or any(
+            found is None or (found.workspace_id, found.project_id) != place for found in taken
+        ):
+            continue
+        # At the highest level any of them needs.
+        level = max(found.level_rank for found in taken if found is not None)
+        agreed.append(RuleSuggestion(conditions, replace(suggestion, level_rank=level), len(taken)))
+    result = []
+    for found in sorted(agreed, key=lambda one: -one.waiting)[:MAX_RULE_SUGGESTIONS]:
+        # A rule never files below the level of the connection.
+        level = await suggester.level_for(found.suggestion, connection.level_rank or 0)
+        if level is not None:
+            result.append(replace(found, suggestion=replace(found.suggestion, level_rank=level)))
     return result

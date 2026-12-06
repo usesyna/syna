@@ -555,3 +555,63 @@ async def test_a_suggestion_ignores_case_as_a_rule_does(
     suggestion = (await _waiting(world.owner.client, connection_id))["2"]["suggestion"]
 
     assert (suggestion["project_id"], suggestion["count"]) == (world.secret, 1)
+
+
+async def test_no_rule_is_suggested_when_what_it_would_take_goes_to_different_places(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(
+        monkeypatch,
+        Scenario(
+            pages=[
+                [
+                    item(1, metadata={"repository": "acme/infra"}),
+                    item(2, metadata={"channel": "ops"}),
+                    item(3, metadata={"repository": "acme/infra", "channel": "OPS"}),
+                    item(4, metadata={"channel": "ops"}),
+                ]
+            ]
+        ),
+    )
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    waiting = await _waiting(world.owner.client, connection_id)
+    await _file(world.owner.client, waiting["1"], world.secret, 20)
+    await _file(world.owner.client, waiting["2"], world.general, 10)
+
+    suggested = (
+        await world.owner.client.get(f"/connections/{connection_id}/routing-rules/suggestions")
+    ).json()
+
+    # "Channel is ops" would also take 3, which its repository sends to Secret.
+    assert [(found["conditions"]["fields"], found["waiting"]) for found in suggested] == [
+        ({"repository": ["acme/infra"]}, 1)
+    ]
+
+
+async def test_a_rule_is_suggested_only_for_what_no_rule_tried_before_takes(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[_infra(1), _infra(2), _infra(3)]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    url = f"/connections/{connection_id}/routing-rules/suggestions"
+    waiting = await _waiting(world.owner.client, connection_id)
+    await _file(world.owner.client, waiting["1"], world.secret, 20)
+    # A rule on the repository and a label takes none of what waits: no label.
+    await add_rule(
+        world.owner,
+        connection_id,
+        conditions={"fields": {"repository": ["acme/infra"]}, "labels": ["ops"]},
+        project_id=world.general,
+    )
+
+    suggested = (await world.owner.client.get(url)).json()
+    assert [(found["conditions"]["fields"], found["waiting"]) for found in suggested] == [
+        ({"repository": ["acme/infra"]}, 2)
+    ]
+
+    # A rule that takes everything, tried first, leaves nothing for a new one.
+    catch_all = await add_rule(world.owner, connection_id, project_id=world.general)
+    await set_state(db, catch_all, RouteState.PAUSED)
+    assert (await world.owner.client.get(url)).json() == []
