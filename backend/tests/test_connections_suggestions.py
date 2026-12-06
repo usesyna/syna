@@ -541,3 +541,17 @@ async def test_the_patterns_of_a_page_are_looked_up_at_once(
         event.remove(engine.sync_engine, "before_cursor_execute", count)
     # One source, one workspace, one field: one lookup for six values.
     assert len(lookups) == 1
+
+
+async def test_a_suggestion_ignores_case_as_a_rule_does(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[_infra(1, "Acme/Infra"), _infra(2, "acme/infra")]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    waiting = await _waiting(world.owner.client, connection_id)
+    await _file(world.owner.client, waiting["1"], world.secret, 20)
+
+    suggestion = (await _waiting(world.owner.client, connection_id))["2"]["suggestion"]
+
+    assert (suggestion["project_id"], suggestion["count"]) == (world.secret, 1)

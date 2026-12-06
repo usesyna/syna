@@ -112,7 +112,8 @@ class Suggester:
             if row.restricted or row.awaiting_parent:
                 continue
             for field, value in group_fields(row.item).items():
-                if (row.connection_id, row.workspace_id, field, value) not in self._patterns:
+                key = (row.connection_id, row.workspace_id, field, value.casefold())
+                if key not in self._patterns:
                     wanted[row.connection_id, row.workspace_id, field].add(value)
         for (connection_id, workspace_id, field), values in wanted.items():
             await self._load(connection_id, workspace_id, field, values)
@@ -120,7 +121,9 @@ class Suggester:
     async def _load(
         self, connection_id: uuid.UUID, workspace_id: uuid.UUID, field: str, values: set[str]
     ) -> None:
+        """Patterns by value as a rule compares it: ignoring case (see ``Glob``)."""
         admin = await self._projects()
+        folded = {value.casefold() for value in values}
         # Labelled, so that it is grouped by as selected: the field is a bound parameter.
         text = MemoryItem.meta[field].astext.label("value")
         rows = (
@@ -135,20 +138,24 @@ class Suggester:
                 .where(
                     MemoryItem.connection_id == connection_id,
                     MemoryItem.kind == MemoryKind.SOURCE,
-                    MemoryItem.meta[field].astext.in_(values),
+                    # Narrowed in the database, compared exactly below.
+                    func.lower(MemoryItem.meta[field].astext).in_(
+                        folded | {value.lower() for value in values}
+                    ),
                 )
                 .group_by(text, MemoryItem.project_id, MemoryItem.level_rank)
             )
         ).all()
         counts: dict[str, Counter[uuid.UUID]] = defaultdict(Counter)
         levels: dict[tuple[str, uuid.UUID], int] = {}
-        for value, project_id, level_rank, count in rows:
-            if project_id not in admin:
+        for found, project_id, level_rank, count in rows:
+            value = found.casefold()
+            if project_id not in admin or value not in folded:
                 continue
             counts[value][project_id] += count
             key = (value, project_id)
             levels[key] = max(levels.get(key, level_rank), level_rank)
-        for value in values:
+        for value in folded:
             ranked = counts[value].most_common(2)
             pattern = None
             if ranked and (len(ranked) == 1 or ranked[0][1] > ranked[1][1]):
@@ -161,8 +168,9 @@ class Suggester:
         self, connection_id: uuid.UUID, workspace_id: uuid.UUID, field: str, value: str
     ) -> _Pattern | None:
         """The project the caller administers that holds most of the readable items of the
-        connection with this value, when one does; None on a tie."""
-        key = (connection_id, workspace_id, field, value)
+        connection with this value, ignoring case as a rule does, when one does; None on a
+        tie."""
+        key = (connection_id, workspace_id, field, value.casefold())
         if key not in self._patterns:
             await self._load(connection_id, workspace_id, field, {value})
         return self._patterns[key]
