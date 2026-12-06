@@ -666,13 +666,8 @@ async def delete_routing_rule(
     principal: PrincipalDep,
     session: SessionDep,
     expected_updated_at: Annotated[
-        datetime | None,
-        Query(
-            description=(
-                "The revision you saw: 409 when the rule changed since. Required for a refusal."
-            )
-        ),
-    ] = None,
+        datetime, Query(description="The revision you saw: 409 when the rule changed since.")
+    ],
     pending: Annotated[
         bool, Query(description="A refusal: 409 unless the rule still waits to be accepted.")
     ] = False,

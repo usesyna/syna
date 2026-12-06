@@ -702,7 +702,7 @@ async def test_without_rules_left_a_connection_that_routed_keeps_routing(
     assert set(await held(db)) == {"2"}
     for rule in (other, pending):
         response = await world.owner.client.delete(
-            f"/connections/{connection_id}/routing-rules/{rule['id']}"
+            f"/connections/{connection_id}/routing-rules/{rule['id']}", params=await seen(db, rule)
         )
         assert response.status_code == 204
 
@@ -731,7 +731,7 @@ async def test_a_change_of_the_rules_stops_a_sync_that_runs_with_the_old_ones(
     task = asyncio.create_task(sync(connection_id))
     await scenario.holding.wait()
     response = await world.owner.client.delete(
-        f"/connections/{connection_id}/routing-rules/{rule['id']}"
+        f"/connections/{connection_id}/routing-rules/{rule['id']}", params=await seen(db, rule)
     )
     assert response.status_code == 204
     hold.set()
@@ -1111,7 +1111,7 @@ async def test_history_details_stay_with_the_places_a_run_reached_once_its_rule_
     await set_state(db, rule, RouteState.PENDING)
     await sync(connection_id)
     response = await world.owner.client.delete(
-        f"/connections/{connection_id}/routing-rules/{rule['id']}"
+        f"/connections/{connection_id}/routing-rules/{rule['id']}", params=await seen(db, rule)
     )
     assert response.status_code == 204
     await db.execute(
@@ -1144,7 +1144,7 @@ async def test_an_invalid_item_seen_first_keeps_the_run_details_withheld_once_it
     run = await sync(connection_id)
     assert (run.failed, run.reach) == (1, None)
     response = await world.owner.client.delete(
-        f"/connections/{connection_id}/routing-rules/{rule['id']}"
+        f"/connections/{connection_id}/routing-rules/{rule['id']}", params=await seen(db, rule)
     )
     assert response.status_code == 204
     top = await api.join(
@@ -1288,12 +1288,12 @@ async def test_the_routing_log_says_where_each_item_went_to_who_can_read_it(
         "Item 3": ("default", None, world.general, 10),
     }
     # The admin manages the connection but cannot read Other: what went there is not listed.
-    seen = await world.admin.client.get(url)
-    assert sorted(row["title"] for row in seen.json()) == ["Item 2", "Item 3"]
+    shown = await world.admin.client.get(url)
+    assert sorted(row["title"] for row in shown.json()) == ["Item 2", "Item 3"]
     assert (await world.editor.client.get(url)).status_code == 403
     # A rule removed since leaves what it sent where it went.
     removed = await world.owner.client.delete(
-        f"/connections/{connection_id}/routing-rules/{web['id']}"
+        f"/connections/{connection_id}/routing-rules/{web['id']}", params=await seen(db, web)
     )
     assert removed.status_code == 204
     after = {row["title"]: row for row in (await world.owner.client.get(url)).json()}
@@ -1427,7 +1427,9 @@ async def test_a_rule_files_only_where_its_author_administers_never_below_the_co
     created = await add_rule(world.admin, connection_id, project_id=world.general)
     assert created["level_rank"] == 10
 
-    response = await world.admin.client.delete(f"{url}/{created['id']}")
+    response = await world.admin.client.delete(
+        f"{url}/{created['id']}", params=await seen(db, created)
+    )
     assert response.status_code == 204
     assert await db.scalar(select(func.count()).select_from(RoutingRule)) == 0
 
@@ -1660,7 +1662,7 @@ async def test_a_change_of_a_rule_locks_its_connection_before_the_rule(
             select(Connection).where(Connection.id == connection_id).with_for_update()
         )
         if change == "delete":
-            task = asyncio.create_task(world.owner.client.delete(url))
+            task = asyncio.create_task(world.owner.client.delete(url, params=revision))
         else:
             task = asyncio.create_task(world.owner.client.post(f"{url}/accept", params=revision))
         await wait_for_waiters(1)
@@ -2126,7 +2128,7 @@ async def test_a_private_rule_keeps_what_it_holds_for_the_owner_of_the_connectio
 
     # Once the private rule is gone, a rule that shares does not take it either.
     response = await world.editor.client.delete(
-        f"/connections/{connection_id}/routing-rules/{rule['id']}"
+        f"/connections/{connection_id}/routing-rules/{rule['id']}", params=await seen(db, rule)
     )
     assert response.status_code == 204
     db.add(
@@ -2160,7 +2162,7 @@ async def test_what_waits_keeps_the_level_it_was_held_at_once_its_rule_is_gone(
     await sync(connection_id)
     assert str((await held(db))["1"].workspace_id) == world.other
     response = await world.owner.client.delete(
-        f"/connections/{connection_id}/routing-rules/{rule['id']}"
+        f"/connections/{connection_id}/routing-rules/{rule['id']}", params=await seen(db, rule)
     )
     assert response.status_code == 204
 
@@ -2270,7 +2272,7 @@ async def test_the_downgrade_refuses_while_routed_items_remain(
     )
     await sync(connection_id)
     response = await world.owner.client.delete(
-        f"/connections/{connection_id}/routing-rules/{rule['id']}"
+        f"/connections/{connection_id}/routing-rules/{rule['id']}", params=await seen(db, rule)
     )
     assert response.status_code == 204
 
@@ -2421,7 +2423,7 @@ async def test_a_restricted_item_never_leaves_the_privacy_it_waits_with(
     await sync(connection_id)
     assert (await held(db))["1"].private is True
     response = await world.owner.client.delete(
-        f"/connections/{connection_id}/routing-rules/{owned['id']}"
+        f"/connections/{connection_id}/routing-rules/{owned['id']}", params=await seen(db, owned)
     )
     assert response.status_code == 204
     await add_rule(

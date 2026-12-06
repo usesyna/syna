@@ -540,6 +540,8 @@ async def test_a_rule_is_never_accepted_or_refused_without_the_revision_seen(
     assert (await world.admin.client.post(f"{url}/accept")).status_code == 422
     response = await world.admin.client.delete(url, params={"pending": True})
     assert response.status_code == 422
+    # Nor removed by who manages the source without the revision listed to them.
+    assert (await world.editor.client.delete(url)).status_code == 422
     [still] = (await world.editor.client.get(listed)).json()
     assert still["state"] == "pending"
 
@@ -550,6 +552,8 @@ async def test_a_rule_is_never_accepted_or_refused_without_the_revision_seen(
     accepted = {"expected_updated_at": response.json()["updated_at"]}
     response = await world.admin.client.delete(url, params={**accepted, "pending": True})
     assert response.status_code == 409
+    # Nor does a removal from the source's list read while it waited.
+    assert (await world.editor.client.delete(url, params=shown)).status_code == 409
     [still] = (await world.editor.client.get(listed)).json()
     assert still["state"] == "active"
 

@@ -328,11 +328,11 @@ async def _target_admin_rule(
 
 
 def _ensure_seen(
-    rule: RoutingRule, expected_updated_at: datetime | None, *, pending: bool = False
+    rule: RoutingRule, expected_updated_at: datetime, *, pending: bool = False
 ) -> None:
     """Decide on the rule as the caller saw it: any change since (its conditions, its target,
     its acceptance) bumps its revision, and they look again."""
-    if expected_updated_at is not None and rule.updated_at != expected_updated_at:
+    if rule.updated_at != expected_updated_at:
         raise HTTPException(status.HTTP_409_CONFLICT, "This rule changed since you saw it")
     if pending and rule.state is not RouteState.PENDING:
         raise HTTPException(status.HTTP_409_CONFLICT, "This rule is not waiting to be accepted")
@@ -421,15 +421,14 @@ async def delete_rule(
     connection_id: uuid.UUID,
     rule_id: uuid.UUID,
     *,
-    expected_updated_at: datetime | None = None,
+    expected_updated_at: datetime,
     pending: bool = False,
 ) -> None:
     """Remove a rule: for who manages the connection, and for the owners and admins of the
-    workspace it files into. What it filed stays where it is. A refusal names the revision
-    it refuses and holds only while the rule still waits to be accepted."""
+    workspace it files into. What it filed stays where it is. The caller names the revision
+    they saw, so a rule accepted or changed since is not removed; a refusal holds only while
+    the rule still waits to be accepted."""
     permissions.ensure_browser_session(principal)
-    if pending and expected_updated_at is None:
-        raise _invalid("A refusal names the revision of the rule it refuses")
     found = await _target_admin_rule(session, principal, connection_id, rule_id)
     connection, rule = found or await _own_rule(session, principal, connection_id, rule_id)
     _ensure_seen(rule, expected_updated_at, pending=pending)
