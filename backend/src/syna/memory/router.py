@@ -20,7 +20,7 @@ from syna.auth.principal import PrincipalDep
 from syna.automations import service as automations
 from syna.db import SessionDep
 from syna.errors import responses
-from syna.memory import access, listing, moves, service
+from syna.memory import access, listing, moves, personal, service
 from syna.memory.access import ReferenceState
 from syna.memory.content import SourceItem
 from syna.memory.models import MemoryItem, MemoryKind, MemoryReport, ReportStatus, ReviewStatus
@@ -43,6 +43,9 @@ from syna.memory.schemas import (
     MemoryPage,
     MoveImportedItems,
     PageFilters,
+    PersonalMemoryCreate,
+    PersonalMemoryOut,
+    PersonalMemoryUpdate,
     RelatedItem,
     ReportCreate,
     ReportOut,
@@ -59,6 +62,7 @@ from syna.memory.schemas import (
     rule_ids_of,
 )
 from syna.memory.service import UpsertOutcome
+from syna.workspaces.models import Workspace
 
 router = APIRouter(tags=["memory"])
 
@@ -553,3 +557,79 @@ async def ingest_items(
         results.append(IngestResult(outcome=result.outcome, item=MemoryItemOut.of(result.item)))
     await session.commit()
     return IngestBatchResult(results=results)
+
+
+# --- Personal memory --------------------------------------------------------
+
+
+async def _personal_out(session: AsyncSession, items: list[MemoryItem]) -> list[PersonalMemoryOut]:
+    found = await session.execute(
+        select(Workspace.id, Workspace.name).where(
+            Workspace.id.in_({item.workspace_id for item in items})
+        )
+    )
+    names: dict[uuid.UUID, str] = {row.id: row.name for row in found}
+    return [
+        PersonalMemoryOut(
+            id=item.id,
+            workspace_id=item.workspace_id,
+            workspace_name=names.get(item.workspace_id, ""),
+            text=item.body,
+            created_at=item.created_at,
+            updated_at=item.updated_at,
+        )
+        for item in items
+    ]
+
+
+@router.get("/me/memory", openapi_extra=openapi.SESSION_ONLY)
+async def list_personal_memory(
+    principal: PrincipalDep, session: SessionDep, workspace_id: uuid.UUID | None = None
+) -> list[PersonalMemoryOut]:
+    """What Syna remembers about you, oldest first: only you read it, and Ask uses it only
+    for your own questions, in its workspace."""
+    permissions.ensure_browser_session(principal)
+    return await _personal_out(session, await personal.entries(session, principal, workspace_id))
+
+
+@router.post(
+    "/me/memory",
+    status_code=status.HTTP_201_CREATED,
+    openapi_extra=openapi.SESSION_ONLY,
+    responses=responses(409, 422),
+)
+async def add_personal_memory(
+    payload: PersonalMemoryCreate, principal: PrincipalDep, session: SessionDep
+) -> PersonalMemoryOut:
+    """Ask Syna to remember something about you in a workspace."""
+    permissions.ensure_browser_session(principal)
+    item = await personal.add(session, principal, payload.workspace_id, payload.text)
+    await session.commit()
+    return (await _personal_out(session, [item]))[0]
+
+
+@router.patch(
+    "/me/memory/{item_id}", openapi_extra=openapi.SESSION_ONLY, responses=responses(404, 422)
+)
+async def update_personal_memory(
+    item_id: uuid.UUID, payload: PersonalMemoryUpdate, principal: PrincipalDep, session: SessionDep
+) -> PersonalMemoryOut:
+    permissions.ensure_browser_session(principal)
+    item = await personal.update(session, principal, item_id, payload.text)
+    await session.commit()
+    return (await _personal_out(session, [item]))[0]
+
+
+@router.delete(
+    "/me/memory/{item_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    openapi_extra=openapi.SESSION_ONLY,
+    responses=responses(404),
+)
+async def delete_personal_memory(
+    item_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> None:
+    """Forget something Syna remembered about you, for good."""
+    permissions.ensure_browser_session(principal)
+    await personal.delete(session, principal, item_id)
+    await session.commit()

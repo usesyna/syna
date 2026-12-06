@@ -1,0 +1,192 @@
+"""Personal memory: what a person asked Syna to remember about themselves.
+
+Each entry is a note of the person (a source item of type ``note`` with the source type
+:data:`SOURCE_TYPE`) in the default project of a workspace, restricted to an audience of
+one: only they read it, whatever anyone else's role (``permissions.audience_visible``), so
+it never reaches anyone else's search, answers, exports or agent tools. It takes the
+default level of the project, or the person's clearance when that is lower, so they always
+read it.
+
+The person adds entries in Settings, or from the chat once they confirm what Ask proposed
+(``remember_about_me``), and changes or deletes them in Settings; a deleted entry is purged.
+Ask gives the entries of the one workspace that answers to its model with what it knows
+about the person (``syna.ask.asker``), within that workspace's processing ceiling.
+
+Functions flush; the caller commits.
+"""
+
+import uuid
+
+from fastapi import status
+from sqlalchemy import Select, and_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import permissions
+from syna.audiences import service as audiences
+from syna.audiences.models import AudienceMember
+from syna.auth.principal import Principal
+from syna.errors import ApiError
+from syna.memory import service
+from syna.memory.access import readable_items
+from syna.memory.models import MemoryItem, MemoryKind
+from syna.workspaces.models import Project
+
+__all__ = [
+    "MAX_ENTRIES",
+    "MAX_LENGTH",
+    "SOURCE_TYPE",
+    "add",
+    "delete",
+    "entries",
+    "update",
+]
+
+SOURCE_TYPE = "personal"
+# Per person and workspace.
+MAX_ENTRIES = 50
+MAX_LENGTH = 500
+
+
+def _of(principal: Principal, workspace_id: uuid.UUID | None = None) -> Select[tuple[MemoryItem]]:
+    """The person's entries they can read: written by them, for an audience of them alone."""
+    others = (
+        select(AudienceMember.id)
+        .where(
+            AudienceMember.audience_id == MemoryItem.audience_id,
+            AudienceMember.user_id != principal.user_id,
+        )
+        .exists()
+    )
+    return readable_items(principal, workspace_id=workspace_id).where(
+        and_(
+            MemoryItem.kind == MemoryKind.SOURCE,
+            MemoryItem.source_type == SOURCE_TYPE,
+            MemoryItem.created_by_user_id == principal.user_id,
+            MemoryItem.audience_id.is_not(None),
+            ~others,
+        )
+    )
+
+
+def _not_found() -> ApiError:
+    return ApiError(
+        status.HTTP_404_NOT_FOUND, "memory.personal_not_found", "This memory does not exist"
+    )
+
+
+def _text(text: str) -> str:
+    cleaned = text.strip()
+    if not cleaned or len(cleaned) > MAX_LENGTH:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "memory.personal_invalid",
+            f"A memory is between 1 and {MAX_LENGTH} characters",
+            params={"max_length": MAX_LENGTH},
+        )
+    return cleaned
+
+
+async def entries(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None = None
+) -> list[MemoryItem]:
+    """The person's entries, oldest first, in one workspace or in all of theirs."""
+    stmt = _of(principal, workspace_id).order_by(MemoryItem.created_at, MemoryItem.id)
+    return list(await session.scalars(stmt))
+
+
+async def _entry(session: AsyncSession, principal: Principal, item_id: uuid.UUID) -> MemoryItem:
+    item = await session.scalar(
+        _of(principal).where(MemoryItem.id == item_id).with_for_update(of=MemoryItem)
+    )
+    if item is None:
+        raise _not_found()
+    return item
+
+
+async def _home(session: AsyncSession, principal: Principal, workspace_id: uuid.UUID) -> Project:
+    """The default project of the workspace, where the person's entries are kept."""
+    project = await session.scalar(
+        select(Project).where(
+            Project.workspace_id == workspace_id,
+            Project.is_default.is_(True),
+            Project.trashed_at.is_(None),
+        )
+    )
+    access = (
+        None
+        if project is None
+        else await permissions.get_project_access(session, principal, project.id)
+    )
+    if project is None or access is None:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "memory.personal_unavailable",
+            "Syna cannot remember things about you in this workspace",
+        )
+    return project
+
+
+async def add(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, text: str
+) -> MemoryItem:
+    """Remember ``text`` about the person in ``workspace_id``."""
+    body = _text(text)
+    project = await _home(session, principal, workspace_id)
+    access = await permissions.get_project_access(session, principal, project.id)
+    assert access is not None
+    if not await permissions.lock_active_tenancy(session, workspace_id, project.id):
+        raise _not_found()
+    if len(await entries(session, principal, workspace_id)) >= MAX_ENTRIES:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "memory.personal_full",
+            f"Syna remembers at most {MAX_ENTRIES} things about you in a workspace",
+            params={"max_entries": MAX_ENTRIES},
+        )
+    audience = await audiences.create_audience(session, workspace_id, [principal.user_id])
+    item = MemoryItem(
+        kind=MemoryKind.SOURCE,
+        workspace_id=workspace_id,
+        project_id=project.id,
+        level_rank=min(project.default_level_rank, access.clearance_rank),
+        audience_id=audience.id,
+        source_type=SOURCE_TYPE,
+        item_type="note",
+        title=None,
+        body=body,
+        body_format="text",
+        labels=[],
+        label_origins={},
+        meta={},
+        author_name=await service._user_name(session, principal.user_id),
+        author_user_id=principal.user_id,
+        created_by_user_id=principal.user_id,
+        created_by_token_id=principal.token_id,
+    )
+    item.content_hash = service._item_hash(item)
+    session.add(item)
+    await session.flush()
+    await service._emit(session, "create", item, item_type=item.item_type)
+    return item
+
+
+async def update(
+    session: AsyncSession, principal: Principal, item_id: uuid.UUID, text: str
+) -> MemoryItem:
+    item = await _entry(session, principal, item_id)
+    body = _text(text)
+    if body != item.body:
+        item.body = body
+        item.content_hash = service._item_hash(item)
+        await session.flush()
+        await service._emit(session, "update", item, changed=["body"])
+    return item
+
+
+async def delete(session: AsyncSession, principal: Principal, item_id: uuid.UUID) -> None:
+    """Forget an entry for good, with the audience that kept it private."""
+    item = await _entry(session, principal, item_id)
+    audience_id = item.audience_id
+    await service.purge_item(session, item.id, reason="manual")
+    if audience_id is not None:
+        await audiences.delete_audience(session, audience_id)

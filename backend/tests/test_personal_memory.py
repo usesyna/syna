@@ -1,0 +1,119 @@
+"""What Syna remembers about a person (``syna.memory.personal``): theirs alone."""
+
+import re
+import uuid
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.audiences.models import Audience
+from syna.memory.models import MemoryItem
+
+from .ask_support import FakeChat, install_models
+from .conftest import Actor, Api, World
+from .search_support import run_jobs, search
+
+BLOCK = re.compile(r"<about-the-person-asking>\n(.*?)\n</about-the-person-asking>", re.DOTALL)
+B2B = "I am the contact person for the B2B customers"
+
+
+@pytest.fixture
+def fake(monkeypatch: pytest.MonkeyPatch) -> FakeChat:
+    return install_models(monkeypatch)
+
+
+async def remember(actor: Actor, workspace_id: str, text: str) -> dict:
+    response = await actor.client.post(
+        "/me/memory", json={"workspace_id": workspace_id, "text": text}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def remembered(actor: Actor, **params) -> list[dict]:
+    response = await actor.client.get("/me/memory", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def block_of(fake: FakeChat) -> str:
+    [body] = fake.calls()
+    [found] = BLOCK.findall(body["messages"][0]["content"])
+    return found
+
+
+async def test_a_memory_is_listed_changed_and_forgotten_by_its_person_alone(
+    db: AsyncSession, world: World
+) -> None:
+    entry = await remember(world.editor, world.acme, f"  {B2B}  ")
+    assert (entry["text"], entry["workspace_id"], entry["workspace_name"]) == (
+        B2B,
+        world.acme,
+        "Acme",
+    )
+    assert [item["id"] for item in await remembered(world.editor)] == [entry["id"]]
+    assert await remembered(world.editor, workspace_id=world.other) == []
+    for other in (world.owner, world.admin):
+        assert await remembered(other) == []
+        assert (await other.client.get(f"/memory/items/{entry['id']}")).status_code == 404
+        response = await other.client.patch(f"/me/memory/{entry['id']}", json={"text": "No"})
+        assert response.status_code == 404
+        assert (await other.client.delete(f"/me/memory/{entry['id']}")).status_code == 404
+
+    changed = await world.editor.client.patch(
+        f"/me/memory/{entry['id']}", json={"text": "I speak Italian"}
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["text"] == "I speak Italian"
+
+    item = await db.get_one(MemoryItem, entry["id"])
+    audience_id = item.audience_id
+    assert (item.project_id, item.level_rank) == (uuid.UUID(world.general), 10)
+    gone = await world.editor.client.delete(f"/me/memory/{entry['id']}")
+    assert gone.status_code == 204, gone.text
+    assert await remembered(world.editor) == []
+    db.expire_all()
+    assert await db.get(MemoryItem, entry["id"]) is None
+    assert await db.scalar(select(Audience.id).where(Audience.id == audience_id)) is None
+
+
+async def test_a_memory_is_in_nobody_elses_search(world: World, fake: FakeChat) -> None:
+    await remember(world.editor, world.acme, "My favourite falcon is called Ottavio")
+    await run_jobs()
+
+    assert any(
+        "Ottavio" in str(hit) for hit in (await search(world.editor.client, "Ottavio"))["hits"]
+    )
+    for other in (world.owner, world.admin, world.viewer):
+        assert (await search(other.client, "Ottavio"))["hits"] == []
+
+
+async def test_a_memory_takes_a_level_the_person_reads(world: World) -> None:
+    """A viewer with clearance 0 keeps theirs at 0, below the project's default."""
+    entry = await remember(world.viewer, world.acme, "I work part time")
+    assert [item["id"] for item in await remembered(world.viewer)] == [entry["id"]]
+
+
+async def test_tokens_cannot_read_or_write_memories(api: Api, world: World) -> None:
+    await remember(world.editor, world.acme, B2B)
+    client, _ = await api.token(world.editor)
+    assert (await client.get("/me/memory")).status_code == 403
+    response = await client.post("/me/memory", json={"workspace_id": world.acme, "text": B2B})
+    assert response.status_code == 403
+
+
+async def test_a_memory_needs_text_and_a_workspace_of_the_person(world: World) -> None:
+    empty = await world.editor.client.post(
+        "/me/memory", json={"workspace_id": world.acme, "text": "   "}
+    )
+    assert empty.status_code == 422
+    long = await world.editor.client.post(
+        "/me/memory", json={"workspace_id": world.acme, "text": "x" * 501}
+    )
+    assert long.status_code == 422
+    outside = await world.viewer.client.post(
+        "/me/memory", json={"workspace_id": world.other, "text": B2B}
+    )
+    assert outside.status_code == 409
+    assert outside.json()["code"] == "memory.personal_unavailable"

@@ -609,3 +609,34 @@ class IngestResult(BaseModel):
 
 class IngestBatchResult(BaseModel):
     results: list[IngestResult]
+
+
+# --- Personal memory ----------------------------------------------------------
+
+PersonalText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+]
+
+
+class PersonalMemoryCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    workspace_id: uuid.UUID = Field(description="The workspace whose Ask remembers it.")
+    text: PersonalText = Field(description="What to remember about you, in your own words.")
+
+
+class PersonalMemoryUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: PersonalText
+
+
+class PersonalMemoryOut(BaseModel):
+    """Something Syna remembers about you: only you read it."""
+
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    workspace_name: str
+    text: str
+    created_at: datetime
+    updated_at: datetime
