@@ -19183,8 +19183,33 @@
         "title": "InboxReview",
         "type": "object"
       },
+      "InboxRoutingCountsOut": {
+        "description": "How many routing decisions wait for you, in full: the items you could file by the\nworkspace where they wait and their source, and the rules to accept by workspace.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingCountOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/PendingRuleCountOut"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "rules"
+        ],
+        "title": "InboxRoutingCountsOut",
+        "type": "object"
+      },
       "InboxRoutingOut": {
-        "description": "What waits for a routing decision of yours: items to sort and rules to accept.",
+        "description": "What waits for a routing decision of yours: items to sort and rules to accept, newest\nfirst, a page of each at a time.",
         "properties": {
           "items": {
             "items": {
@@ -19192,6 +19217,18 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass it back for the next page; null when there is no more.",
+            "title": "Next Cursor"
           },
           "rules": {
             "items": {
@@ -19203,7 +19240,8 @@
         },
         "required": [
           "items",
-          "rules"
+          "rules",
+          "next_cursor"
         ],
         "title": "InboxRoutingOut",
         "type": "object"
@@ -19239,6 +19277,12 @@
             "title": "Connector",
             "type": "string"
           },
+          "hidden": {
+            "default": false,
+            "description": "Its project or level is beyond your access: what it tests is left out, and its project too when you cannot open it. You may refuse it, not accept it.",
+            "title": "Hidden",
+            "type": "boolean"
+          },
           "rule": {
             "$ref": "#/components/schemas/RoutingRuleOut"
           },
@@ -19253,7 +19297,8 @@
           "connection_name",
           "connector",
           "author_name",
-          "waiting"
+          "waiting",
+          "hidden"
         ],
         "title": "InboxRoutingRuleOut",
         "type": "object"
@@ -27967,6 +28012,25 @@
         "title": "PasswordChange",
         "type": "object"
       },
+      "PendingRuleCountOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "count"
+        ],
+        "title": "PendingRuleCountOut",
+        "type": "object"
+      },
       "Person": {
         "properties": {
           "name": {
@@ -32629,6 +32693,11 @@
       },
       "RoutingRuleCreate": {
         "properties": {
+          "at_least_project_level": {
+            "description": "The level given is a floor, such as one suggested or shown before: if the project's level is higher when this is saved, that one is used.",
+            "title": "At Least Project Level",
+            "type": "boolean"
+          },
           "conditions": {
             "$ref": "#/components/schemas/RouteConditionsInput"
           },
@@ -32831,6 +32900,11 @@
       },
       "RoutingRuleUpdate": {
         "properties": {
+          "at_least_project_level": {
+            "description": "The level given is a floor, such as one suggested or shown before: if the project's level is higher when this is saved, that one is used.",
+            "title": "At Least Project Level",
+            "type": "boolean"
+          },
           "conditions": {
             "anyOf": [
               {
@@ -40664,6 +40738,11 @@
       },
       "UnroutedItemFile": {
         "properties": {
+          "at_least_project_level": {
+            "description": "The level given is a floor, such as one suggested or shown before: if the project's level is higher when this is saved, that one is used.",
+            "title": "At Least Project Level",
+            "type": "boolean"
+          },
           "level_rank": {
             "anyOf": [
               {
@@ -40704,8 +40783,16 @@
             "type": "string"
           },
           "connection_name": {
-            "title": "Connection Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a personal connection of someone else: its name is theirs.",
+            "title": "Connection Name"
           },
           "connector": {
             "title": "Connector",
@@ -41149,6 +41236,31 @@
           "verified"
         ],
         "title": "VerifiedUpdate",
+        "type": "object"
+      },
+      "WaitingCountOut": {
+        "properties": {
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "connection_id",
+          "count"
+        ],
+        "title": "WaitingCountOut",
         "type": "object"
       },
       "WebhookAck": {
@@ -55603,6 +55715,37 @@
               "title": "Rule Id",
               "type": "string"
             }
+          },
+          {
+            "description": "The revision you saw: 409 when the rule changed since.",
+            "in": "query",
+            "name": "expected_updated_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The revision you saw: 409 when the rule changed since.",
+              "title": "Expected Updated At"
+            }
+          },
+          {
+            "description": "A refusal: 409 unless the rule still waits to be accepted.",
+            "in": "query",
+            "name": "pending",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "A refusal: 409 unless the rule still waits to be accepted.",
+              "title": "Pending",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -55767,6 +55910,25 @@
               "format": "uuid",
               "title": "Rule Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "The revision you saw: 409 when the rule changed since.",
+            "in": "query",
+            "name": "expected_updated_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The revision you saw: 409 when the rule changed since.",
+              "title": "Expected Updated At"
             }
           }
         ],
@@ -70890,14 +71052,109 @@
     },
     "/api/v1/me/inbox/routing": {
       "get": {
-        "description": "What waits for a routing decision of yours, in the workspaces you own or administer:\nitems no rule could file that you could, each with a suggestion when there is a\npattern, and rules into these workspaces that wait for you to accept them.",
+        "description": "What waits for a routing decision of yours, in the workspaces you own or administer\n(or in the one given): items no rule could file that you could, each with a suggestion\nwhen there is a pattern, and rules into these workspaces that wait for you to accept\nthem. Newest first, a page of each at a time.",
         "operationId": "inbox_routing",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InboxRoutingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Inbox Routing",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/me/inbox/routing/counts": {
+      "get": {
+        "description": "How many routing decisions wait for you, in full and without their content: for the\ncounts of the Inbox and of the sources.",
+        "operationId": "inbox_routing_counts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxRoutingCountsOut"
                 }
               }
             },
@@ -70932,7 +71189,7 @@
             "APIKeyCookie": []
           }
         ],
-        "summary": "Inbox Routing",
+        "summary": "Inbox Routing Counts",
         "tags": [
           "connections"
         ]

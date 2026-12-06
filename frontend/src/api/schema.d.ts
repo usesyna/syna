@@ -5612,11 +5612,33 @@ export interface paths {
     }
     /**
      * Inbox Routing
-     * @description What waits for a routing decision of yours, in the workspaces you own or administer:
-     *     items no rule could file that you could, each with a suggestion when there is a
-     *     pattern, and rules into these workspaces that wait for you to accept them.
+     * @description What waits for a routing decision of yours, in the workspaces you own or administer
+     *     (or in the one given): items no rule could file that you could, each with a suggestion
+     *     when there is a pattern, and rules into these workspaces that wait for you to accept
+     *     them. Newest first, a page of each at a time.
      */
     get: operations['inbox_routing']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/inbox/routing/counts': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Inbox Routing Counts
+     * @description How many routing decisions wait for you, in full and without their content: for the
+     *     counts of the Inbox and of the sources.
+     */
+    get: operations['inbox_routing_counts']
     put?: never
     post?: never
     delete?: never
@@ -18311,12 +18333,29 @@ export interface components {
       expected_updated_at: string
     }
     /**
+     * InboxRoutingCountsOut
+     * @description How many routing decisions wait for you, in full: the items you could file by the
+     *     workspace where they wait and their source, and the rules to accept by workspace.
+     */
+    InboxRoutingCountsOut: {
+      /** Items */
+      items: components['schemas']['WaitingCountOut'][]
+      /** Rules */
+      rules: components['schemas']['PendingRuleCountOut'][]
+    }
+    /**
      * InboxRoutingOut
-     * @description What waits for a routing decision of yours: items to sort and rules to accept.
+     * @description What waits for a routing decision of yours: items to sort and rules to accept, newest
+     *     first, a page of each at a time.
      */
     InboxRoutingOut: {
       /** Items */
       items: components['schemas']['UnroutedItemOut'][]
+      /**
+       * Next Cursor
+       * @description Pass it back for the next page; null when there is no more.
+       */
+      next_cursor: string | null
       /** Rules */
       rules: components['schemas']['InboxRoutingRuleOut'][]
     }
@@ -18337,6 +18376,12 @@ export interface components {
       connection_name: string | null
       /** Connector */
       connector: string
+      /**
+       * Hidden
+       * @description Its project or level is beyond your access: what it tests is left out, and its project too when you cannot open it. You may refuse it, not accept it.
+       * @default false
+       */
+      hidden: boolean
       rule: components['schemas']['RoutingRuleOut']
       /**
        * Waiting
@@ -21929,6 +21974,16 @@ export interface components {
       /** New Password */
       new_password: string
     }
+    /** PendingRuleCountOut */
+    PendingRuleCountOut: {
+      /** Count */
+      count: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
     /** Person */
     Person: {
       /** Name */
@@ -23899,6 +23954,11 @@ export interface components {
     }
     /** RoutingRuleCreate */
     RoutingRuleCreate: {
+      /**
+       * At Least Project Level
+       * @description The level given is a floor, such as one suggested or shown before: if the project's level is higher when this is saved, that one is used.
+       */
+      at_least_project_level?: boolean
       conditions?: components['schemas']['RouteConditionsInput']
       /**
        * Level Rank
@@ -23982,6 +24042,11 @@ export interface components {
     }
     /** RoutingRuleUpdate */
     RoutingRuleUpdate: {
+      /**
+       * At Least Project Level
+       * @description The level given is a floor, such as one suggested or shown before: if the project's level is higher when this is saved, that one is used.
+       */
+      at_least_project_level?: boolean
       conditions?: components['schemas']['RouteConditionsInput'] | null
       /** Level Rank */
       level_rank?: number | null
@@ -27216,6 +27281,11 @@ export interface components {
     /** UnroutedItemFile */
     UnroutedItemFile: {
       /**
+       * At Least Project Level
+       * @description The level given is a floor, such as one suggested or shown before: if the project's level is higher when this is saved, that one is used.
+       */
+      at_least_project_level?: boolean
+      /**
        * Level Rank
        * @description Defaults to the project's level, never below the item's lowest level.
        */
@@ -27242,8 +27312,11 @@ export interface components {
        * Format: uuid
        */
       connection_id: string
-      /** Connection Name */
-      connection_name: string
+      /**
+       * Connection Name
+       * @description Null for a personal connection of someone else: its name is theirs.
+       */
+      connection_name: string | null
       /** Connector */
       connector: string
       /**
@@ -27455,6 +27528,21 @@ export interface components {
     VerifiedUpdate: {
       /** Verified */
       verified: boolean
+    }
+    /** WaitingCountOut */
+    WaitingCountOut: {
+      /**
+       * Connection Id
+       * Format: uuid
+       */
+      connection_id: string
+      /** Count */
+      count: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
     }
     /** WebhookAck */
     WebhookAck: {
@@ -37032,7 +37120,12 @@ export interface operations {
   }
   delete_routing_rule: {
     parameters: {
-      query?: never
+      query?: {
+        /** @description The revision you saw: 409 when the rule changed since. */
+        expected_updated_at?: string | null
+        /** @description A refusal: 409 unless the rule still waits to be accepted. */
+        pending?: boolean
+      }
       header?: never
       path: {
         connection_id: string
@@ -37134,7 +37227,10 @@ export interface operations {
   }
   accept_routing_rule: {
     parameters: {
-      query?: never
+      query?: {
+        /** @description The revision you saw: 409 when the rule changed since. */
+        expected_updated_at?: string | null
+      }
       header?: never
       path: {
         connection_id: string
@@ -46799,7 +46895,10 @@ export interface operations {
   }
   inbox_routing: {
     parameters: {
-      query?: never
+      query?: {
+        workspace_id?: string | null
+        cursor?: string | null
+      }
       header?: never
       path?: never
       cookie?: never
@@ -46813,6 +46912,53 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['InboxRoutingOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  inbox_routing_counts: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['InboxRoutingCountsOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
