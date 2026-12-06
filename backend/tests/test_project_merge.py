@@ -30,6 +30,7 @@ from syna.pages import dependencies, realtime
 from syna.pages.models import (
     ContentDependency,
     Page,
+    PageContributor,
     PageRevision,
     PageRevisionKind,
     PurgedTarget,
@@ -821,6 +822,11 @@ async def test_cross_workspace_move(
         level_rank=15,
     )
     db.add(revision)
+    # That a person wrote in the page is known at the level it had then, as a revision is.
+    contributor = PageContributor(
+        page_id=uuid.UUID(root["id"]), user_id=world.viewer.id, level_rank=15
+    )
+    db.add(contributor)
     # Who learns which agent changed the page last follows the levels too.
     written = {"agent": "mcp", "token_id": None, "client_name": "Feed", "user_id": None}
     await db.execute(
@@ -965,6 +971,8 @@ async def test_cross_workspace_move(
     assert connection.secrets == ciphertext
     await db.refresh(revision)
     assert revision.level_rank == 20
+    await db.refresh(contributor)
+    assert contributor.level_rank == 20
     await db.refresh(purged)
     assert (purged.project_id, purged.level_rank) == (uuid.UUID(project_id), 20)
     assert await db.scalar(

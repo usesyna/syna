@@ -45,6 +45,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, undefer, undefer_group, with_expression
 
@@ -68,6 +69,7 @@ from syna.pages.models import (
     COVER_KINDS,
     PRIVATE_PAGE_KINDS,
     Page,
+    PageContributor,
     PageKind,
     PageRevision,
     PageRevisionAgent,
@@ -2245,6 +2247,25 @@ async def _add_revision(
     return revision
 
 
+async def _record_contributors(
+    session: AsyncSession, page_id: uuid.UUID, user_ids: Collection[uuid.UUID], level_rank: int
+) -> None:
+    """Note that ``user_ids`` wrote in the page, at its level now (``PageContributor``)."""
+    table = PageContributor.__table__
+    insert = pg_insert(PageContributor).values(
+        [
+            {"page_id": page_id, "user_id": user_id, "level_rank": level_rank}
+            for user_id in sorted(user_ids)
+        ]
+    )
+    await session.execute(
+        insert.on_conflict_do_update(
+            index_elements=[table.c.page_id, table.c.user_id],
+            set_={"level_rank": func.least(table.c.level_rank, insert.excluded.level_rank)},
+        )
+    )
+
+
 async def store_content(
     session: AsyncSession,
     page_id: uuid.UUID,
@@ -2366,6 +2387,8 @@ async def store_content(
         editor_ids = (editor_id,) if editor_id is not None else ()
     if (editor_ids or restore_via_cli) and state != page.state:
         await verification.reset_after_edit(session, page_id, editor_ids)
+    if editor_ids and (state != page.state or title != page.title):
+        await _record_contributors(session, page_id, editor_ids, page.level_rank)
     first_save = keep_first and page.version == 0
     if restored_from_id is not None or agent_revision is not None or first_save:
         kind = PageRevisionKind.AUTO

@@ -47,6 +47,7 @@ REMINDERS_PARENT = "73a8da5c18b4"
 REDEEMED_UPLOAD_LINKS_PARENT = "d8e68ce4ff2d"
 IMPORT_FLOOR_PARENT = "1a5bfc9c6416"
 PURGED_TARGETS_PARENT = "1a02958a6c46"
+PAGE_CONTRIBUTORS_PARENT = "7c3e5a91d204"
 
 
 def head_revision() -> str:
@@ -384,6 +385,38 @@ async def test_the_purged_targets_upgrade_remembers_what_pages_still_refer_to(wo
         # purged target.
         assert [(row.id, row.project_id, row.level_rank) for row in kept] == [
             (purged, uuid.UUID(world.general), 20)
+        ]
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def test_the_page_contributors_upgrade_keeps_the_authors_of_the_checkpoints(world, db):
+    from syna.pages.models import PageContributor, PageRevision, PageRevisionKind
+
+    config = Config(BACKEND_DIR / "alembic.ini")
+    page = await new_page(world.owner, world.general, "Kept")
+    for level_rank, author in ((20, world.editor.id), (10, world.editor.id), (20, None)):
+        db.add(
+            PageRevision(
+                page_id=uuid.UUID(page["id"]),
+                kind=PageRevisionKind.AUTO,
+                title="Kept",
+                state=b"",
+                page_version=0,
+                level_rank=level_rank,
+                content_author_id=author,
+            )
+        )
+    await db.commit()
+
+    try:
+        await asyncio.to_thread(command.downgrade, config, PAGE_CONTRIBUTORS_PARENT)
+        await asyncio.to_thread(command.upgrade, config, "head")
+        kept = (await db.execute(select(PageContributor))).scalars().all()
+        # At the lowest level a checkpoint kept them at.
+        assert [(row.page_id, row.user_id, row.level_rank) for row in kept] == [
+            (uuid.UUID(page["id"]), world.editor.id, 10)
         ]
     finally:
         await db.rollback()

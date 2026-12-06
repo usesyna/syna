@@ -1,0 +1,65 @@
+"""Keep every person who wrote in a page.
+
+A collaborative save keeps one author at most on the page and in its checkpoints: who
+else wrote in it between two checkpoints was not known. Each save now records every one of
+its editors, at the level the page had then. What the checkpoints kept is carried over.
+
+Revision ID: a14b27f50979
+Revises: 7c3e5a91d204
+"""
+
+from collections.abc import Sequence
+
+import sqlalchemy as sa
+from alembic import op
+
+revision: str = "a14b27f50979"
+down_revision: str | Sequence[str] | None = "7c3e5a91d204"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+
+def upgrade() -> None:
+    op.create_table(
+        "page_contributors",
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.Column("page_id", sa.Uuid(), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("level_rank", sa.Integer(), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["page_id"],
+            ["pages.id"],
+            name=op.f("fk_page_contributors_page_id_pages"),
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["user_id"],
+            ["users.id"],
+            name=op.f("fk_page_contributors_user_id_users"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_page_contributors")),
+        sa.UniqueConstraint(
+            "page_id", "user_id", name=op.f("uq_page_contributors_page_id_user_id")
+        ),
+    )
+    op.create_index(op.f("ix_page_contributors_user_id"), "page_contributors", ["user_id"])
+    # The authors the checkpoints kept, each at the lowest level they were kept at.
+    op.execute("""
+        INSERT INTO page_contributors (page_id, user_id, level_rank)
+        SELECT page_id, content_author_id, min(level_rank)
+        FROM page_revisions
+        WHERE content_author_id IS NOT NULL
+        GROUP BY page_id, content_author_id
+    """)
+
+
+def downgrade() -> None:
+    op.drop_index(op.f("ix_page_contributors_user_id"), table_name="page_contributors")
+    op.drop_table("page_contributors")

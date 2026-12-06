@@ -52,7 +52,13 @@ from syna.messaging.models import (
 )
 from syna.messaging.references import mentioned_users as message_mentions
 from syna.notifications.models import Notification
-from syna.pages.models import ContentDependency, Page, PageRevision, PurgedTarget
+from syna.pages.models import (
+    ContentDependency,
+    Page,
+    PageContributor,
+    PageRevision,
+    PurgedTarget,
+)
 from syna.sharing.content import mentioned_users
 from syna.sharing.models import PublicLink, PublicLinkStatus, SuspendReason
 from syna.sites.models import PublicSite
@@ -196,6 +202,12 @@ async def _level_plan(session, principal, source, source_access, destination, sc
         .where(Page.project_id == source.id)
     )
     required.update(await session.scalars(revisions.distinct()))
+    contributors = (
+        select(PageContributor.level_rank)
+        .join(Page, Page.id == PageContributor.page_id)
+        .where(Page.project_id == source.id)
+    )
+    required.update(await session.scalars(contributors.distinct()))
     # Writer identities keep the level of their edit across workspaces.
     for model in (Page, Whiteboard):
         written_at = func.coalesce(
@@ -680,6 +692,11 @@ async def move_content(session, source, target, ranks, container_id):
         update(PageRevision)
         .where(PageRevision.page_id.in_(page_ids))
         .values(level_rank=mapped_rank(PageRevision, ranks))
+    )
+    await session.execute(
+        update(PageContributor)
+        .where(PageContributor.page_id.in_(page_ids))
+        .values(level_rank=mapped_rank(PageContributor, ranks))
     )
     await session.execute(
         update(PurgedTarget)

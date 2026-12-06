@@ -286,15 +286,29 @@ class PageRevision(Base):
     )
 
 
+class PageContributor(Base):
+    """A person who wrote in the content of a page: every save records each of its editors,
+    a collaborative one too, where the page and its checkpoints keep one author at most."""
+
+    __tablename__ = "page_contributors"
+    __table_args__ = (UniqueConstraint("page_id", "user_id"), Index(None, "user_id"))
+
+    page_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # The lowest level the page had when they wrote in it. That they did is known to who
+    # reads that level, as for a revision: the page lowered later does not tell more.
+    level_rank: Mapped[int] = mapped_column(Integer)
+
+
 def written_by(user_id: uuid.UUID) -> ColumnElement[bool]:
-    """Whether the person created the page or edited its content, as far as it is known: the
-    page's own authors, or the author of one of its kept revisions."""
+    """Whether the person created the page or wrote in its content: the page's own authors,
+    or one of its contributors."""
     return or_(
         Page.created_by_id == user_id,
         Page.updated_by_id == user_id,
         Page.content_author_id == user_id,
-        select(PageRevision.id)
-        .where(PageRevision.page_id == Page.id, PageRevision.content_author_id == user_id)
+        select(PageContributor.id)
+        .where(PageContributor.page_id == Page.id, PageContributor.user_id == user_id)
         .exists(),
     )
 
