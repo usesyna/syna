@@ -10,7 +10,7 @@ mentioned in a reply (``thread_followers.explicit``); which of the followers kep
 was not recorded, so none of them is taken as having chosen.
 
 Revision ID: a14b27f50979
-Revises: 7c3e5a91d204
+Revises: 843fe2c591ab
 """
 
 from collections.abc import Sequence
@@ -19,7 +19,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "a14b27f50979"
-down_revision: str | Sequence[str] | None = "7c3e5a91d204"
+down_revision: str | Sequence[str] | None = "843fe2c591ab"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
