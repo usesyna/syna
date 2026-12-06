@@ -980,19 +980,97 @@ async def test_a_sum_does_not_hold_related_rows_it_did_not_read(
     assert merger["id"] not in {str(row_id) for row_id in stored.item_ids}
 
 
-async def test_mentions_and_threads_are_not_read_in_the_chat(
-    world: World, agent: ScriptedAgent
-) -> None:
-    """They give messages without the conversations they are in: not in the chat."""
-    calls = [("list_mentions", {}), ("list_my_threads", {})]
-    agent.script = [("", calls), "[NOT_COVERED]"]
+async def test_mentions_are_not_read_in_the_chat(world: World, agent: ScriptedAgent) -> None:
+    """Owner decision: "my things" leave the mentions out."""
+    agent.script = [("", [("list_mentions", {})]), "[NOT_COVERED]"]
 
     events = await ask_stream(world.editor.client, QUESTION, workspace_id=world.acme)
 
     defined = {tool["function"]["name"] for tool in agent.requests[0]["tools"]}
-    assert not defined & {"list_mentions", "list_my_threads"}
+    assert "list_mentions" not in defined
+    assert {"list_my_threads", "list_my_pages"} <= defined
     outcomes = [step["outcome"] for step in _result(events)["steps"]]
-    assert outcomes == ["tool.not_available", "tool.not_available"]
+    assert outcomes == ["tool.not_available"]
+
+
+async def test_my_threads_are_the_ones_the_asker_follows_with_their_conversation(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """The threads of the asker only, each cited through the conversation it is in."""
+    channel = await create_channel(world.owner, world.general, "launch", level_rank=0)
+    await add_member(world.owner, channel, world.editor)
+    mine = await post(world.editor, channel, "Who reviews the brief?")
+    await post(world.owner, channel, "I do.", thread_root_id=mine["id"])
+    theirs = await post(world.owner, channel, "Lunch plans")
+    await post(world.admin, channel, "Pizza.", thread_root_id=theirs["id"])
+
+    def cite(body: dict) -> Reply:
+        [result] = tool_results(body)
+        assert "Who reviews the brief?" in result
+        assert "Lunch plans" not in result
+        return "You follow the thread on the brief [1]."
+
+    agent.script = [("", [("list_my_threads", {"workspace_id": world.acme})]), cite]
+
+    events = await ask_stream(
+        world.editor.client, "What threads do I follow?", workspace_id=world.acme
+    )
+
+    result = _result(events)
+    assert (result["outcome"], result["steps"][0]["outcome"]) == ("answered", "ok")
+    assert result["steps"][0]["label"] == "Listing your threads"
+    [source] = result["sources"]
+    assert source["conversation_id"] == channel["id"]
+
+
+async def test_my_threads_above_the_ceiling_are_left_out(
+    world: World, agent: ScriptedAgent
+) -> None:
+    channel = await create_channel(world.admin, world.general, "deals", level_rank=20)
+    root = await post(world.admin, channel, "Northwind acquisition planned")
+    await post(world.owner, channel, "Agreed.", thread_root_id=root["id"])
+    await _ceiling(world)
+
+    await _left_out(
+        agent, world.admin, world.acme, ("list_my_threads", {"workspace_id": world.acme})
+    )
+
+    assert "Northwind" not in json.dumps(agent.requests)
+
+
+async def test_my_pages_are_the_pages_the_asker_created_or_edited(
+    world: World, agent: ScriptedAgent
+) -> None:
+    mine = await create_page(world.editor, world.general, "Brief draft", level_rank=0)
+    edited = await create_page(world.owner, world.general, "Launch plan", level_rank=0)
+    await write_page(world.editor, edited, "My part of the plan.")
+    await create_page(world.owner, world.general, "Board minutes", level_rank=0)
+
+    def cite(body: dict) -> Reply:
+        [result] = tool_results(body)
+        assert "Brief draft" in result
+        assert "Launch plan" in result
+        assert "Board minutes" not in result
+        return "You wrote two pages [1, 2]."
+
+    agent.script = [("", [("list_my_pages", {})]), cite]
+
+    events = await ask_stream(
+        world.editor.client, "Which pages did I write?", workspace_id=world.acme
+    )
+
+    result = _result(events)
+    assert (result["outcome"], result["steps"][0]["label"]) == ("answered", "Listing your pages")
+    assert {source["page_id"] for source in result["sources"]} == {mine["id"], edited["id"]}
+
+
+async def test_my_pages_above_the_ceiling_are_left_out(world: World, agent: ScriptedAgent) -> None:
+    await create_page(world.admin, world.general, "Merger memo", level_rank=20)
+    await _ceiling(world)
+
+    await _left_out(agent, world.admin, world.acme, ("list_my_pages", {}))
+
+    assert "Merger memo" not in json.dumps(agent.requests)
 
 
 async def test_my_tasks_are_the_rows_assigned_to_the_asker_they_can_read(
@@ -2259,8 +2337,8 @@ def test_the_allow_list_has_no_tool_that_changes_access() -> None:
         assert not tools.TOOLS[name].writes, name
     assert not ask_agent.READ_TOOLS & {"ask", "give_feedback"}
     assert not ask_agent.READ_TOOLS & {"list_page_revisions", "get_page_revision"}
-    assert not ask_agent.READ_TOOLS & {"list_mentions", "list_my_threads"}
-    assert "list_my_tasks" in ask_agent.READ_TOOLS
+    assert "list_mentions" not in ask_agent.READ_TOOLS
+    assert {"list_my_tasks", "list_my_pages", "list_my_threads"} <= ask_agent.READ_TOOLS
     assert dataclasses.is_dataclass(ask_agent.AgentTurn)
 
 

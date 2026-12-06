@@ -773,9 +773,13 @@ async def list_my_threads(
     *,
     cursor: uuid.UUID | None,
     limit: int,
+    places: dict[uuid.UUID, dict[str, Any]] | None = None,
 ) -> ThreadSummaryPage:
     """The threads the caller follows, wrote or replied in (unless they stopped following
-    it), with the latest activity first. Only conversations the caller can read now."""
+    it), with the latest activity first. Only conversations the caller can read now.
+
+    ``places`` receives where the conversation of each thread was (workspace, project,
+    level, audience, privacy), read with its first message in one statement."""
     me = principal.user_id
     readable = (
         readable_conversations(principal, workspace_id=workspace_id)
@@ -784,7 +788,16 @@ async def list_my_threads(
     )
     mine = aliased(ThreadFollower)
     stmt = (
-        select(Message, mine.following)
+        select(
+            Message,
+            mine.following,
+            Conversation.workspace_id,
+            Conversation.project_id,
+            Conversation.level_rank,
+            Conversation.audience_id,
+            Conversation.is_private,
+        )
+        .join(Conversation, Conversation.id == Message.conversation_id)
         .outerjoin(mine, and_(mine.root_id == Message.id, mine.user_id == me))
         .where(
             Message.conversation_id.in_(select(readable.c.id)),
@@ -814,6 +827,15 @@ async def list_my_threads(
         stmt = stmt.where(tuple_(Message.last_reply_at, Message.id) < tuple_(after[0], after[1]))
     rows = (await session.execute(stmt)).all()
     page = rows[:limit]
+    if places is not None:
+        for row in page:
+            places[row[0].conversation_id] = {
+                "workspace_id": row.workspace_id,
+                "project_id": row.project_id,
+                "level_rank": row.level_rank,
+                "audience_id": row.audience_id,
+                "is_private": row.is_private,
+            }
     root_ids = [row[0].id for row in page]
     last_replies: dict[uuid.UUID, Message] = {}
     unread: dict[uuid.UUID, int] = {}
@@ -854,7 +876,7 @@ async def list_my_threads(
                 following=bool(following),
                 unread_count=unread.get(root.id, 0),
             )
-            for root, following in page
+            for root, following, *_ in page
         ],
         next_cursor=page[-1][0].id if len(rows) > limit else None,
     )

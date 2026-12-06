@@ -144,10 +144,11 @@ PREVIOUS_ANSWER = "get_previous_answer"
 # The tools the assistant reads with. Writes are proposed (``proposals.WRITE_TOOLS``);
 # everything else (``ask``, feedback, channels and members, scheduling, reactions, pins,
 # database structure, purges, moves, restores) does not exist in the chat. Neither do the
-# revisions of a page, kept at the level the page had then. Nor do the
-# mentions and threads of the person, which give messages without the conversations they
-# are in. The rows assigned to the person are read: they are rows the person can already
-# read, followed like the rows of a query.
+# revisions of a page, kept at the level the page had then. Nor do the mentions of the
+# person (owner decision: "my things" leave them out). What is the person's own is read:
+# the rows assigned to them, the pages they created or edited and the threads they follow,
+# all of them content the person can already read, followed like the rows of a query or,
+# for a thread, with its conversation where it was when it was read.
 READ_TOOLS = frozenset(
     {
         "list_workspaces",
@@ -165,6 +166,7 @@ READ_TOOLS = frozenset(
         "query_database",
         "get_row",
         "list_my_tasks",
+        "list_my_pages",
         "calculate_database",
         "list_whiteboards",
         "get_whiteboard",
@@ -173,6 +175,7 @@ READ_TOOLS = frozenset(
         "read_thread",
         "get_message",
         "search_messages",
+        "list_my_threads",
     }
 )
 
@@ -240,6 +243,7 @@ _LABELS = {
     "query_database": "Querying a database",
     "get_row": "Reading a row",
     "list_my_tasks": "Listing your tasks",
+    "list_my_pages": "Listing your pages",
     "calculate_database": "Calculating over a database",
     "list_whiteboards": "Listing whiteboards",
     "get_whiteboard": "Reading a whiteboard",
@@ -248,6 +252,7 @@ _LABELS = {
     "read_thread": "Reading a thread",
     "get_message": "Reading a message",
     "search_messages": "Searching messages",
+    "list_my_threads": "Listing your threads",
 }
 
 _ROW_CLASSES: dict[type, SourceKind] = {

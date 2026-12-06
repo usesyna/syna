@@ -1320,9 +1320,27 @@ async def list_my_threads(call: Call, args: ListMyThreads) -> Outcome:
     await permissions.require_workspace_access(
         call.session, call.principal, args.workspace_id, Role.VIEWER
     )
+    places: dict[uuid.UUID, dict[str, Any]] = {}
     page = await messages.list_my_threads(
-        call.session, call.principal, args.workspace_id, cursor=args.cursor, limit=args.limit
+        call.session,
+        call.principal,
+        args.workspace_id,
+        cursor=args.cursor,
+        limit=args.limit,
+        places=places,
     )
+    # The conversations of the threads are read as plain values, like those of the messages
+    # a search finds: each must still be readable when the final check runs, and counts where
+    # it was when its threads were read.
+    conversation_ids = {item.conversation_id for item in page.items}
+    call.authorization.recheck(
+        readable_conversations(call.principal)
+        .with_only_columns(Conversation.id)
+        .where(Conversation.id.in_(conversation_ids)),
+        [(conversation_id,) for conversation_id in conversation_ids],
+    )
+    for conversation_id in conversation_ids:
+        call.authorization.see(Conversation, conversation_id, **places[conversation_id])
     every = [item.root for item in page.items] + [
         item.last_reply for item in page.items if item.last_reply is not None
     ]
