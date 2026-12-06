@@ -1,5 +1,15 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ExternalLink, Pencil, Plus, Trash2, Users, X } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowUp,
+  ExternalLink,
+  Lightbulb,
+  Pencil,
+  Plus,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import type { FormEvent, ReactNode } from 'react'
@@ -34,8 +44,16 @@ import {
   useRoutingPreview,
   useRoutingRules,
   useRuleAudience,
+  useRuleSuggestions,
 } from './api'
-import type { Connection, RouteConditions, RoutedItem, RoutingRule, UnroutedItem } from './api'
+import type {
+  Connection,
+  RouteConditions,
+  RoutedItem,
+  RoutingRule,
+  RuleSuggestion,
+  UnroutedItem,
+} from './api'
 import { When, useNow } from './parts'
 import { RerouteNote } from './Reroute'
 import {
@@ -47,6 +65,7 @@ import {
   routeKey,
   routeOf,
   ruleTargets,
+  seedOfSuggestion,
   tally,
 } from './ruleClauses'
 import type { Clause, ClauseDraft, ClauseKind, Route, RuleSeed } from './ruleClauses'
@@ -159,7 +178,7 @@ function RuleState({ rule }: { rule: RoutingRule }) {
 
 export function RulesSection({
   connection,
-  seed,
+  seed: asked,
   onSeedUsed,
 }: {
   connection: Connection
@@ -171,6 +190,9 @@ export function RulesSection({
   const notify = useToast()
   const refresh = useRefresh()
   const rules = useRoutingRules(connection.id)
+  // A suggestion picked here, else the rule asked for by the address.
+  const [picked, setPicked] = useState<RuleSeed>()
+  const seed = picked ?? asked
   const failed = (error: Error) =>
     notify({ tone: 'error', title: t('routing.failed'), description: errorMessage(error) })
   const reorder = useMutation({
@@ -286,11 +308,15 @@ export function RulesSection({
         )}
         {rules.isSuccess ? <RerouteNote connection={connection} /> : null}
       </div>
+      <SuggestedRules connection={connection} onPick={setPicked} />
       <RuleComposer
         key={seed?.key ?? 'new'}
         connection={connection}
         seed={seed}
-        onAdded={onSeedUsed}
+        onAdded={() => {
+          setPicked(undefined)
+          onSeedUsed?.()
+        }}
       />
       <RoutedSection connection={connection} rules={list} />
     </section>
@@ -584,6 +610,68 @@ function RuleComposer({
         <p className="text-xs text-fg-subtle">{t('routing.otherWorkspace')}</p>
       ) : null}
     </form>
+  )
+}
+
+/** Rules worth adding, from what waits: each fills in the new rule, to check and add. */
+function SuggestedRules({
+  connection,
+  onPick,
+}: {
+  connection: Connection
+  onPick: (seed: RuleSeed) => void
+}) {
+  const { t } = useTranslation('sources')
+  const found = useRuleSuggestions(connection.id).data ?? []
+  if (!found.length) return null
+  return (
+    <section aria-labelledby="suggested-title" className="grid gap-2">
+      <h3 id="suggested-title" className="flex items-center gap-2 text-md font-semibold">
+        <Lightbulb aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+        {t('suggested.title')}
+      </h3>
+      <ul className="border-t border-border">
+        {found.map((item) => (
+          <SuggestedRule key={suggestionKey(item)} found={item} onPick={onPick} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function suggestionKey(found: RuleSuggestion) {
+  return `${found.suggestion.field}:${found.suggestion.value}`
+}
+
+function SuggestedRule({
+  found,
+  onPick,
+}: {
+  found: RuleSuggestion
+  onPick: (seed: RuleSeed) => void
+}) {
+  const { t } = useTranslation('sources')
+  const { suggestion } = found
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border py-3">
+      <div className="grid min-w-0 flex-1 basis-60 gap-0.5">
+        <RuleSentence
+          rule={{
+            conditions: found.conditions,
+            workspace_id: suggestion.workspace_id,
+            project_id: suggestion.project_id,
+            level_rank: suggestion.level_rank,
+            private: false,
+          }}
+        />
+        <span className="text-xs text-fg-subtle">
+          {t('suggested.why', { count: suggestion.count, waiting: found.waiting })}
+        </span>
+      </div>
+      <Button size="sm" onClick={() => onPick(seedOfSuggestion(found))}>
+        {t('suggested.use')}
+      </Button>
+    </li>
   )
 }
 

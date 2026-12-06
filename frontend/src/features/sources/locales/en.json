@@ -958,6 +958,12 @@
     "confirm": "Make it an instance source",
     "done": "It is now an instance source"
   },
+  "suggested": {
+    "title": "Suggested rules",
+    "why_one": "Like the item already there · {{waiting}} waiting",
+    "why_other": "Like the {{count}} items already there · {{waiting}} waiting",
+    "use": "Use this rule"
+  },
   "suggestion": {
     "label": "Suggested:",
     "why_one": "like the other one from {{value}}",

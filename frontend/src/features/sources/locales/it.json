@@ -958,6 +958,12 @@
     "confirm": "Rendila una fonte del server",
     "done": "Ora è una fonte del server"
   },
+  "suggested": {
+    "title": "Regole suggerite",
+    "why_one": "Come l'elemento già lì · {{waiting}} da smistare",
+    "why_other": "Come i {{count}} elementi già lì · {{waiting}} da smistare",
+    "use": "Usa questa regola"
+  },
   "suggestion": {
     "label": "Suggerito:",
     "why_one": "come l'altro di {{value}}",

@@ -1,6 +1,6 @@
 import { isAdminRole } from '@/api/hooks'
 import type { Role } from '@/api/hooks'
-import type { RouteConditions, UnroutedItem } from './api'
+import type { RouteConditions, RuleSuggestion, UnroutedItem } from './api'
 
 /** What a rule tests, as the composer offers it and the sentence says it. */
 export type ClauseKind = 'labels' | 'item_types' | 'authors' | 'field' | 'text'
@@ -197,5 +197,16 @@ export function seedOf(item: UnroutedItem): RuleSeed {
     workspaceId: suggestion?.workspace_id ?? item.workspace_id,
     projectId: suggestion?.project_id,
     levelRank: suggestion?.level_rank,
+  }
+}
+
+export function seedOfSuggestion(found: RuleSuggestion): RuleSeed {
+  const { suggestion } = found
+  return {
+    key: `suggestion:${suggestion.field}:${suggestion.value}`,
+    conditions: found.conditions,
+    workspaceId: suggestion.workspace_id,
+    projectId: suggestion.project_id,
+    levelRank: suggestion.level_rank,
   }
 }

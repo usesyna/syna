@@ -9,6 +9,7 @@ import {
   routeOf,
   ruleTargets,
   seedOf,
+  seedOfSuggestion,
   splitValues,
   tally,
 } from './ruleClauses'
@@ -204,6 +205,25 @@ describe('a rule made from what waits', () => {
     }
     expect(seedOf({ ...waiting, fields: {}, suggestion })).toMatchObject({
       conditions: { item_types: ['pull_request'] },
+      projectId: 'infra',
+      levelRank: 20,
+    })
+    expect(
+      seedOfSuggestion({
+        conditions: {
+          labels: [],
+          item_types: [],
+          authors: [],
+          fields: { repository: ['acme/infra'] },
+          text_contains: null,
+        },
+        suggestion,
+        waiting: 3,
+      }),
+    ).toMatchObject({
+      key: 'suggestion:repository:acme/infra',
+      conditions: { fields: { repository: ['acme/infra'] } },
+      workspaceId: 'acme',
       projectId: 'infra',
       levelRank: 20,
     })

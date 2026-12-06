@@ -25,6 +25,7 @@ export type ConnectionUpdate = Schemas['ConnectionUpdate']
 export type RoutingRule = Schemas['RoutingRuleOut']
 export type RouteConditions = Schemas['RouteConditions']
 export type UnroutedItem = Schemas['UnroutedItemOut']
+export type RuleSuggestion = Schemas['RuleSuggestionOut']
 export type RoutedItem = Schemas['RoutedItemOut']
 export type ReroutePlan = Schemas['ReroutePlanOut']
 export type RerouteGroup = Schemas['RerouteGroupOut']
@@ -44,6 +45,8 @@ export const sourceKeys = {
   rules: (connectionId: string) => ['connections', 'one', connectionId, 'rules'] as const,
   preview: (connectionId: string, conditions: Partial<RouteConditions>, ruleId?: string) =>
     ['connections', 'one', connectionId, 'rules', 'preview', conditions, ruleId ?? null] as const,
+  suggestions: (connectionId: string) =>
+    ['connections', 'one', connectionId, 'rules', 'suggestions'] as const,
   ruleAudience: (connectionId: string, ruleId: string) =>
     ['connections', 'one', connectionId, 'rules', 'audience', ruleId] as const,
   // Under the rules: a change of them, or of what waits, refreshes it.
@@ -578,4 +581,19 @@ export function fileUnrouted(unroutedId: string, projectId: string, levelRank?: 
       body: { project_id: projectId, level_rank: levelRank ?? null },
     }),
   )
+}
+
+/** Rules worth adding, from what waits and where similar items already are. */
+export function useRuleSuggestions(connectionId: string, enabled = true) {
+  return useQuery({
+    queryKey: sourceKeys.suggestions(connectionId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/connections/{connection_id}/routing-rules/suggestions', {
+          params: { path: { connection_id: connectionId } },
+        }),
+      ),
+    enabled,
+    staleTime: 60_000,
+  })
 }
