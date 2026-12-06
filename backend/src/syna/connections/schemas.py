@@ -25,6 +25,7 @@ from syna.connections.models import (
 )
 from syna.connections.routing import RouteConditions
 from syna.connections.service import AudiencePreview, StepOutcome
+from syna.feed_pagination import FeedCursor
 from syna.memory.models import MemoryItem
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -945,10 +946,40 @@ class InboxRoutingRuleOut(BaseModel):
 
 
 class InboxRoutingOut(BaseModel):
-    """What waits for a routing decision of yours: items to sort and rules to accept."""
+    """What waits for a routing decision of yours: items to sort and rules to accept, newest
+    first, a page of each at a time."""
 
     items: list[UnroutedItemOut]
     rules: list[InboxRoutingRuleOut]
+    next_cursor: str | None = Field(
+        default=None, description="Pass it back for the next page; null when there is no more."
+    )
+
+
+class RoutingCursor(FeedCursor):
+    """Where the next page of items and of rules starts; ``None`` once one is done."""
+
+    items: tuple[datetime, uuid.UUID] | None
+    rules: tuple[datetime, uuid.UUID] | None
+
+
+class WaitingCountOut(BaseModel):
+    workspace_id: uuid.UUID
+    connection_id: uuid.UUID
+    count: int
+
+
+class PendingRuleCountOut(BaseModel):
+    workspace_id: uuid.UUID
+    count: int
+
+
+class InboxRoutingCountsOut(BaseModel):
+    """How many routing decisions wait for you, in full: the items you could file by the
+    workspace where they wait and their source, and the rules to accept by workspace."""
+
+    items: list[WaitingCountOut]
+    rules: list[PendingRuleCountOut]
 
 
 class UnroutedItemFile(BaseModel):

@@ -169,10 +169,20 @@ async def test_what_waits_reaches_the_inbox_of_who_can_file_it(
         assert (await actor.client.get("/me/inbox/routing")).json() == {
             "items": [],
             "rules": [],
+            "next_cursor": None,
         }
+        assert (await actor.client.get("/me/inbox/routing/counts")).json() == {
+            "items": [],
+            "rules": [],
+        }
+    assert (await world.owner.client.get("/me/inbox/routing/counts")).json() == {
+        "items": [{"workspace_id": world.acme, "connection_id": str(connection_id), "count": 1}],
+        "rules": [],
+    }
     # What waits is in no agent's reach.
     client, _ = await api.token(world.owner)
     assert (await client.get("/me/inbox/routing")).status_code == 403
+    assert (await client.get("/me/inbox/routing/counts")).status_code == 403
 
 
 @pytest.mark.parametrize("private", [True, False])
@@ -207,8 +217,9 @@ async def test_a_rule_waiting_to_be_accepted_reaches_the_inbox_of_the_workspace_
     )
     assert (rule["state"], rule["private"]) == ("pending", private)
     await sync(connection_id)
-    # Counted beyond what one list shows.
+    # Counted beyond what one page shows.
     monkeypatch.setattr(rules, "MAX_WAITING", 1)
+    monkeypatch.setattr(rules, "INBOX_PAGE", 1)
 
     routing = (await world.admin.client.get("/me/inbox/routing")).json()
 
@@ -220,9 +231,28 @@ async def test_a_rule_waiting_to_be_accepted_reaches_the_inbox_of_the_workspace_
     ] == [(rule["id"], None, 0 if private else 2)]
     assert routing["rules"][0]["author_name"]
     assert len(routing["items"]) == (0 if private else 1)
+    assert (await world.admin.client.get("/me/inbox/routing/counts")).json() == {
+        "items": []
+        if private
+        else [{"workspace_id": world.acme, "connection_id": str(connection_id), "count": 2}],
+        "rules": [{"workspace_id": world.acme, "count": 1}],
+    }
+    if not private:
+        # The next page brings the rest of the items, and no rule again.
+        following = (
+            await world.admin.client.get(
+                "/me/inbox/routing", params={"cursor": routing["next_cursor"]}
+            )
+        ).json()
+        assert (len(following["items"]), following["rules"], following["next_cursor"]) == (
+            1,
+            [],
+            None,
+        )
+        assert following["items"][0]["id"] != routing["items"][0]["id"]
     assert (await world.viewer.client.get("/me/inbox/routing")).json()["rules"] == []
     owner = (await world.editor.client.get("/me/inbox/routing")).json()
-    assert owner == {"items": [], "rules": []}
+    assert owner == {"items": [], "rules": [], "next_cursor": None}
 
     response = await world.admin.client.post(
         f"/connections/{connection_id}/routing-rules/{rule['id']}/accept"
@@ -464,3 +494,28 @@ async def test_a_rule_beyond_the_clearance_of_an_admin_reaches_them_to_refuse_un
     assert (await world.admin.client.post(f"{url}/accept")).status_code == 403
     response = await world.admin.client.delete(url, params={"pending": True})
     assert response.status_code == 204, response.text
+
+
+async def test_the_inbox_lists_one_workspace_before_it_limits_the_page(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[_infra(1)]]))
+    quiet = await create_instance(world)
+    await sync(quiet)
+    # A busier workspace with newer items.
+    install(monkeypatch, Scenario(pages=[[_infra(2), _infra(3)]]))
+    busy = await create_instance(world, workspace_id=world.other)
+    await sync(busy)
+    monkeypatch.setattr(rules, "INBOX_PAGE", 1)
+
+    first = (await world.owner.client.get("/me/inbox/routing")).json()
+    acme = (
+        await world.owner.client.get("/me/inbox/routing", params={"workspace_id": world.acme})
+    ).json()
+
+    assert [row["workspace_id"] for row in first["items"]] == [world.other]
+    assert ([row["external_id"] for row in acme["items"]], acme["next_cursor"]) == (["1"], None)
+    counts = (await world.owner.client.get("/me/inbox/routing/counts")).json()["items"]
+    assert sorted((row["workspace_id"], row["count"]) for row in counts) == sorted(
+        [(world.acme, 1), (world.other, 2)]
+    )

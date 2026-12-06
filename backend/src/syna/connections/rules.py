@@ -12,7 +12,9 @@ so changing them needs a browser session.
 """
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections import Counter
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -21,6 +23,7 @@ from fastapi import HTTPException, status
 from pydantic import ValidationError
 from sqlalchemy import Row, case, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from syna import events, jobs, permissions
 from syna.audiences.service import create_audience
@@ -841,33 +844,69 @@ async def list_waiting(
     return await _visible(session, principal, stmt)
 
 
-async def _visible(
-    session: AsyncSession, principal: Principal, stmt: Any, *, everything: bool = False
-) -> list[Waiting]:
-    """The newest of these rows the caller may see (see :func:`_floors`), up to
-    ``MAX_WAITING`` unless ``everything``: rows hidden from them never crowd out older ones
-    they may see. Read in batches, each after the last row of the one before."""
-    limit = None if everything else MAX_WAITING
-    seen: list[Waiting] = []
-    after: tuple[datetime, uuid.UUID] | None = None
-    while limit is None or len(seen) < limit:
+#: A position in a list read newest first: after this creation time and id.
+After = tuple[datetime, uuid.UUID]
+
+
+async def _batches(
+    session: AsyncSession,
+    principal: Principal,
+    stmt: Any,
+    *,
+    after: After | None = None,
+    payload: bool = True,
+) -> AsyncIterator[list[Waiting]]:
+    """What the caller may see of these rows (see :func:`_floors`), newest first, read in
+    batches, each after the last row of the one before: rows hidden from them never crowd
+    out older ones they may see. Without ``payload`` the content of the items is not read,
+    for what only counts them."""
+    if not payload:
+        stmt = stmt.options(defer(UnroutedItem.item))
+    while True:
         batch = stmt
         if after is not None:
             batch = batch.where(tuple_(UnroutedItem.created_at, UnroutedItem.id) < after)
-        rows = list(
-            (
-                await session.execute(
-                    batch.order_by(UnroutedItem.created_at.desc(), UnroutedItem.id.desc()).limit(
-                        MAX_WAITING
-                    )
+        rows = (
+            await session.execute(
+                batch.order_by(UnroutedItem.created_at.desc(), UnroutedItem.id.desc()).limit(
+                    MAX_WAITING
                 )
-            ).tuples()
-        )
-        seen.extend(await _floors(session, principal, rows))
+            )
+        ).all()
+        yield await _floors(session, principal, rows)
         if len(rows) < MAX_WAITING:
-            break
+            return
         after = (rows[-1][0].created_at, rows[-1][0].id)
-    return seen if limit is None else seen[:limit]
+
+
+async def _visible(
+    session: AsyncSession,
+    principal: Principal,
+    stmt: Any,
+    *,
+    limit: int = MAX_WAITING,
+    after: After | None = None,
+) -> list[Waiting]:
+    """The newest of these rows the caller may see, up to ``limit``, after ``after``."""
+    seen: list[Waiting] = []
+    async with aclosing(_batches(session, principal, stmt, after=after)) as batches:
+        async for batch in batches:
+            seen.extend(batch)
+            if len(seen) >= limit:
+                break
+    return seen[:limit]
+
+
+async def _count[K](
+    session: AsyncSession, principal: Principal, stmt: Any, key: Callable[[Waiting], K]
+) -> Counter[K]:
+    """How many of these rows the caller may see, by ``key``, without reading what the items
+    hold nor keeping them."""
+    counts: Counter[K] = Counter()
+    async with aclosing(_batches(session, principal, stmt, payload=False)) as batches:
+        async for batch in batches:
+            counts.update(key(one) for one in batch)
+    return counts
 
 
 def source_name(connection: Connection, principal: Principal) -> str | None:
@@ -895,54 +934,119 @@ class PendingRule:
     project_known: bool
 
 
-async def awaiting_decision(
-    session: AsyncSession, principal: Principal
-) -> tuple[list[Waiting], list[PendingRule]]:
-    """What waits for a routing decision of the caller, across the workspaces they own or
-    administer: the items there they could file, and the rules into them that wait to be
-    accepted. Only in a browser session: what waits is in no memory, search or agent."""
+#: Items to sort, and rules to accept, listed at once in the Inbox.
+INBOX_PAGE = 50
+
+
+@dataclass(frozen=True, slots=True)
+class Decisions:
+    items: list[Waiting]
+    rules: list[PendingRule]
+    # Where the next page of each starts; None when there is no more.
+    items_after: After | None
+    rules_after: After | None
+
+
+async def _administered(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None = None
+) -> list[uuid.UUID]:
+    """The workspaces the caller owns or administers, or that one among them. None for a
+    token: what waits is in no memory, search or agent."""
     if principal.token_id is not None:
-        return [], []
-    admin = [
+        return []
+    return [
         access.workspace_id
         for access in await permissions.list_workspace_access(session, principal)
         if access.role.at_least(Role.ADMIN)
+        and (workspace_id is None or access.workspace_id == workspace_id)
     ]
-    if not admin:
-        return [], []
-    items = select(UnroutedItem, Connection).join(
+
+
+def _waiting_rows() -> Any:
+    return select(UnroutedItem, Connection).join(
         Connection, Connection.id == UnroutedItem.connection_id
     )
-    waiting = await _visible(session, principal, items.where(UnroutedItem.workspace_id.in_(admin)))
-    found = (
-        await session.execute(
-            select(RoutingRule, Connection, User.name)
-            .join(Connection, Connection.id == RoutingRule.connection_id)
-            .outerjoin(User, User.id == RoutingRule.created_by_id)
-            .where(
-                RoutingRule.state == RouteState.PENDING,
-                RoutingRule.workspace_id.in_(admin),
-                Connection.state != ConnectionState.DISABLED,
-            )
-            .order_by(RoutingRule.created_at.desc(), RoutingRule.id)
-            .limit(MAX_WAITING)
+
+
+def _pending_rules(admin: Sequence[uuid.UUID]) -> Any:
+    return (
+        select(RoutingRule, Connection, User.name)
+        .join(Connection, Connection.id == RoutingRule.connection_id)
+        .outerjoin(User, User.id == RoutingRule.created_by_id)
+        .where(
+            RoutingRule.state == RouteState.PENDING,
+            RoutingRule.workspace_id.in_(admin),
+            Connection.state != ConnectionState.DISABLED,
         )
-    ).tuples()
-    found = list(found)
-    # What each rule holds where it files, counted only where the caller may see it.
-    held: dict[uuid.UUID, int] = {}
-    if found:
-        for one in await _visible(
+    )
+
+
+async def awaiting_decision(
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    workspace_id: uuid.UUID | None = None,
+    items_after: After | None = None,
+    rules_after: After | None = None,
+    items: bool = True,
+    rules: bool = True,
+) -> Decisions:
+    """What waits for a routing decision of the caller, in the workspaces they own or
+    administer (or in one of them), newest first, a page at a time: the items there they
+    could file, and the rules into them that wait to be accepted. Only in a browser
+    session: what waits is in no memory, search or agent."""
+    admin = await _administered(session, principal, workspace_id)
+    waiting: list[Waiting] = []
+    pending: list[PendingRule] = []
+    next_items = next_rules = None
+    if admin and items:
+        waiting = await _visible(
             session,
             principal,
-            items.join(RoutingRule, RoutingRule.id == UnroutedItem.rule_id).where(
-                RoutingRule.id.in_([rule.id for rule, _, _ in found]),
-                UnroutedItem.workspace_id == RoutingRule.workspace_id,
-            ),
-            everything=True,
-        ):
-            assert one.item.rule_id is not None
-            held[one.item.rule_id] = held.get(one.item.rule_id, 0) + 1
+            _waiting_rows().where(UnroutedItem.workspace_id.in_(admin)),
+            limit=INBOX_PAGE + 1,
+            after=items_after,
+        )
+        if len(waiting) > INBOX_PAGE:
+            waiting = waiting[:INBOX_PAGE]
+            next_items = (waiting[-1].item.created_at, waiting[-1].item.id)
+    if admin and rules:
+        stmt = _pending_rules(admin)
+        if rules_after is not None:
+            stmt = stmt.where(tuple_(RoutingRule.created_at, RoutingRule.id) < rules_after)
+        found = list(
+            (
+                await session.execute(
+                    stmt.order_by(RoutingRule.created_at.desc(), RoutingRule.id.desc()).limit(
+                        INBOX_PAGE + 1
+                    )
+                )
+            ).all()
+        )
+        if len(found) > INBOX_PAGE:
+            found = found[:INBOX_PAGE]
+            next_rules = (found[-1][0].created_at, found[-1][0].id)
+        pending = await _pending(session, principal, found)
+    return Decisions(waiting, pending, next_items, next_rules)
+
+
+async def _pending(
+    session: AsyncSession, principal: Principal, found: Sequence[Any]
+) -> list[PendingRule]:
+    if not found:
+        return []
+    # What each rule holds where it files, counted only where the caller may see it.
+    held = await _count(
+        session,
+        principal,
+        _waiting_rows()
+        .join(RoutingRule, RoutingRule.id == UnroutedItem.rule_id)
+        .where(
+            RoutingRule.id.in_([rule.id for rule, _, _ in found]),
+            UnroutedItem.workspace_id == RoutingRule.workspace_id,
+        ),
+        lambda one: one.item.rule_id,
+    )
     projects = {
         access.project_id: access
         for access in await permissions.list_project_access(session, principal)
@@ -961,7 +1065,41 @@ async def awaiting_decision(
                 project_known=project is not None,
             )
         )
-    return waiting, pending
+    return pending
+
+
+@dataclass(frozen=True, slots=True)
+class DecisionCounts:
+    # By workspace and connection: the items there the caller could file.
+    items: Counter[tuple[uuid.UUID, uuid.UUID]]
+    # By workspace: the rules into it that wait to be accepted.
+    rules: Counter[uuid.UUID]
+
+
+async def count_decisions(session: AsyncSession, principal: Principal) -> DecisionCounts:
+    """How many decisions of :func:`awaiting_decision` wait, in full, without reading what
+    the items hold: by workspace and source for the items, by workspace for the rules."""
+    admin = await _administered(session, principal)
+    if not admin:
+        return DecisionCounts(Counter(), Counter())
+    items = await _count(
+        session,
+        principal,
+        _waiting_rows().where(UnroutedItem.workspace_id.in_(admin)),
+        lambda one: (one.item.workspace_id, one.item.connection_id),
+    )
+    rules = Counter(
+        dict(
+            (
+                await session.execute(
+                    _pending_rules(admin)
+                    .with_only_columns(RoutingRule.workspace_id, func.count())
+                    .group_by(RoutingRule.workspace_id)
+                )
+            ).all()
+        )
+    )
+    return DecisionCounts(items, rules)
 
 
 async def file_waiting_item(

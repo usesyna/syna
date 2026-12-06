@@ -43,11 +43,14 @@ from syna.connections.schemas import (
     DiscoveryOut,
     EstimateOut,
     FiledItemOut,
+    InboxRoutingCountsOut,
     InboxRoutingOut,
     InboxRoutingRuleOut,
     InstanceConnectionCreate,
+    PendingRuleCountOut,
     ReroutePlanOut,
     RoutedItemOut,
+    RoutingCursor,
     RoutingPreviewOut,
     RoutingPreviewRequest,
     RoutingRuleCreate,
@@ -59,6 +62,7 @@ from syna.connections.schemas import (
     UnrestrictedItemOut,
     UnroutedItemFile,
     UnroutedItemOut,
+    WaitingCountOut,
     WebhookAck,
     WebhookDeliveryOut,
 )
@@ -764,14 +768,52 @@ async def list_connection_unrouted_items(
 
 
 @router.get("/me/inbox/routing")
-async def inbox_routing(principal: SessionPrincipalDep, session: SessionDep) -> InboxRoutingOut:
-    """What waits for a routing decision of yours, in the workspaces you own or administer:
-    items no rule could file that you could, each with a suggestion when there is a
-    pattern, and rules into these workspaces that wait for you to accept them."""
-    waiting, pending = await rules.awaiting_decision(session, principal)
+async def inbox_routing(
+    principal: SessionPrincipalDep,
+    session: SessionDep,
+    workspace_id: uuid.UUID | None = None,
+    cursor: str | None = None,
+) -> InboxRoutingOut:
+    """What waits for a routing decision of yours, in the workspaces you own or administer
+    (or in the one given): items no rule could file that you could, each with a suggestion
+    when there is a pattern, and rules into these workspaces that wait for you to accept
+    them. Newest first, a page of each at a time."""
+    position = RoutingCursor.decode(cursor) if cursor is not None else None
+    found = await rules.awaiting_decision(
+        session,
+        principal,
+        workspace_id=workspace_id,
+        items_after=position.items if position else None,
+        rules_after=position.rules if position else None,
+        items=position is None or position.items is not None,
+        rules=position is None or position.rules is not None,
+    )
+    more = found.items_after is not None or found.rules_after is not None
     return InboxRoutingOut(
-        items=await UnroutedItemOut.many(session, principal, waiting),
-        rules=[InboxRoutingRuleOut.of(found) for found in pending],
+        items=await UnroutedItemOut.many(session, principal, found.items),
+        rules=[InboxRoutingRuleOut.of(one) for one in found.rules],
+        next_cursor=RoutingCursor(items=found.items_after, rules=found.rules_after).encode()
+        if more
+        else None,
+    )
+
+
+@router.get("/me/inbox/routing/counts")
+async def inbox_routing_counts(
+    principal: SessionPrincipalDep, session: SessionDep
+) -> InboxRoutingCountsOut:
+    """How many routing decisions wait for you, in full and without their content: for the
+    counts of the Inbox and of the sources."""
+    counts = await rules.count_decisions(session, principal)
+    return InboxRoutingCountsOut(
+        items=[
+            WaitingCountOut(workspace_id=workspace_id, connection_id=connection_id, count=count)
+            for (workspace_id, connection_id), count in sorted(counts.items.items())
+        ],
+        rules=[
+            PendingRuleCountOut(workspace_id=workspace_id, count=count)
+            for workspace_id, count in sorted(counts.rules.items())
+        ],
     )
 
 
