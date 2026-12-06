@@ -878,6 +878,22 @@ async def list_waiting(
     return await _visible(session, principal, stmt)
 
 
+async def every_waiting(
+    session: AsyncSession, principal: Principal, connection_id: uuid.UUID
+) -> AsyncIterator[list[Waiting]]:
+    """Every item of a connection waiting for a destination that the caller could file, in
+    batches, newest first, for what must weigh them all; as :func:`list_waiting`."""
+    permissions.ensure_browser_session(principal)
+    connection = await service.get_connection(session, principal, connection_id)
+    async with aclosing(
+        _batches(
+            session, principal, _waiting_rows().where(UnroutedItem.connection_id == connection.id)
+        )
+    ) as batches:
+        async for batch in batches:
+            yield batch
+
+
 #: A position in a list read newest first: after this creation time and id.
 After = tuple[datetime, uuid.UUID]
 
@@ -918,10 +934,12 @@ async def _visible(
     principal: Principal,
     stmt: Any,
     *,
-    limit: int = MAX_WAITING,
+    limit: int | None = None,
     after: After | None = None,
 ) -> list[Waiting]:
-    """The newest of these rows the caller may see, up to ``limit``, after ``after``."""
+    """The newest of these rows the caller may see, up to ``limit`` (``MAX_WAITING``
+    unless given), after ``after``."""
+    limit = MAX_WAITING if limit is None else limit
     seen: list[Waiting] = []
     async with aclosing(_batches(session, principal, stmt, after=after)) as batches:
         async for batch in batches:

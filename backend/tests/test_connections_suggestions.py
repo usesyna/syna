@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import event, update
+from sqlalchemy import event, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.connections import rules, service
@@ -657,6 +657,34 @@ async def test_no_rule_is_suggested_when_what_it_would_take_goes_to_different_pl
     # "Channel is ops" would also take 3, which its repository sends to Secret.
     assert [(found["conditions"]["fields"], found["waiting"]) for found in suggested] == [
         ({"repository": ["acme/infra"]}, 1)
+    ]
+
+
+async def test_a_rule_is_suggested_from_everything_that_waits_not_the_newest_alone(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[_infra(n) for n in range(1, 6)]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    waiting = await _waiting(world.owner.client, connection_id)
+    await _file(world.owner.client, waiting["1"], world.secret, 20)
+    # The oldest of what waits may only be filed at the top level.
+    oldest = await db.scalar(
+        select(UnroutedItem.id).order_by(UnroutedItem.created_at, UnroutedItem.id).limit(1)
+    )
+    await db.execute(
+        update(UnroutedItem).where(UnroutedItem.id == oldest).values(min_level_rank=30)
+    )
+    await db.commit()
+    # Fewer listed at once than wait.
+    monkeypatch.setattr(rules, "MAX_WAITING", 2)
+
+    suggested = (
+        await world.owner.client.get(f"/connections/{connection_id}/routing-rules/suggestions")
+    ).json()
+
+    assert [(found["waiting"], found["suggestion"]["level_rank"]) for found in suggested] == [
+        (4, 30)
     ]
 
 

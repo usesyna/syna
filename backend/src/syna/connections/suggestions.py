@@ -14,7 +14,8 @@ and kept for the request.
 
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -280,40 +281,63 @@ async def suggest_rules(
         except ValidationError:
             earlier.append(None)  # Unreadable: it takes everything.
     suggester = Suggester(session, principal)
-    waiting = await rules.list_waiting(session, principal, connection_id=connection.id)
-    await suggester.prepare(waiting)
-    # What a new rule could take, with where each item might go.
-    open_items: list[tuple[SourceItem, Suggestion | None]] = []
-    for one in waiting:
-        row = one.item
-        if row.restricted or row.awaiting_parent:
-            continue
-        source = SourceItem.model_validate(row.item)
-        if any(rule is None or rule.matches(source) for rule in earlier):
-            continue
-        open_items.append(
-            (
-                source,
-                await suggester.suggest(connection.id, row.workspace_id, row.item, one.minimum),
-            )
-        )
+
+    async def open_items() -> AsyncIterator[tuple[SourceItem, Suggestion | None]]:
+        """What a new rule could take among everything that waits, not only the newest,
+        with where each item might go."""
+        async with aclosing(rules.every_waiting(session, principal, connection.id)) as batches:
+            async for batch in batches:
+                await suggester.prepare(batch)
+                for one in batch:
+                    row = one.item
+                    if row.restricted or row.awaiting_parent:
+                        continue
+                    source = SourceItem.model_validate(row.item)
+                    if any(rule is None or rule.matches(source) for rule in earlier):
+                        continue
+                    yield (
+                        source,
+                        await suggester.suggest(
+                            connection.id, row.workspace_id, row.item, one.minimum
+                        ),
+                    )
+
     candidates: dict[tuple[str, str], Suggestion] = {}
-    for _, suggestion in open_items:
+    async for _, suggestion in open_items():
         if suggestion is not None and literal(suggestion.value):
             candidates.setdefault((suggestion.field, suggestion.value.casefold()), suggestion)
-    agreed: list[RuleSuggestion] = []
-    for suggestion in candidates.values():
-        conditions = RouteConditions(fields={suggestion.field: [suggestion.value]})
-        matcher = Matcher.of(conditions)
-        taken = [found for source, found in open_items if matcher.matches(source)]
-        place = (suggestion.workspace_id, suggestion.project_id)
-        if not taken or any(
-            found is None or (found.workspace_id, found.project_id) != place for found in taken
-        ):
-            continue
-        # At the highest level any of them needs.
-        level = max(found.level_rank for found in taken if found is not None)
-        agreed.append(RuleSuggestion(conditions, replace(suggestion, level_rank=level), len(taken)))
+    # Read again rather than kept: what waits may be large. Each candidate counts what it
+    # would take, and whether all of it goes to the same place, at the highest level any
+    # of it needs.
+    matchers = {
+        key: Matcher.of(RouteConditions(fields={found.field: [found.value]}))
+        for key, found in candidates.items()
+    }
+    taken: Counter[tuple[str, str]] = Counter()
+    levels: dict[tuple[str, str], int] = {}
+    split: set[tuple[str, str]] = set()
+    async for source, found in open_items():
+        for key, matcher in matchers.items():
+            if key in split or not matcher.matches(source):
+                continue
+            suggestion = candidates[key]
+            if found is None or (found.workspace_id, found.project_id) != (
+                suggestion.workspace_id,
+                suggestion.project_id,
+            ):
+                split.add(key)
+                continue
+            taken[key] += 1
+            levels[key] = max(levels.get(key, found.level_rank), found.level_rank)
+    agreed = [
+        RuleSuggestion(
+            RouteConditions(fields={suggestion.field: [suggestion.value]}),
+            replace(suggestion, level_rank=levels[key]),
+            taken[key],
+        )
+        for key, suggestion in candidates.items()
+        if key not in split and taken[key]
+    ]
     result = []
     for found in sorted(agreed, key=lambda one: -one.waiting)[:MAX_RULE_SUGGESTIONS]:
         # A rule never files below the level of the connection.
