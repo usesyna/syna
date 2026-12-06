@@ -311,6 +311,55 @@ async def test_a_fact_resting_on_a_file_and_its_page_goes_with_both(
     assert str((await item(db, mirror)).project_id) == lab
 
 
+@pytest.mark.parametrize("held", ["shared", "pending"])
+async def test_a_move_that_would_split_a_fact_from_its_page_is_refused(
+    api: Api, world: World, db: AsyncSession, held: str
+) -> None:
+    [report] = await upload(world.owner.client, world.general, ("report.txt", b"r"), level_rank="0")
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(report["attachment_id"]))
+    mirror = await db.scalar(
+        select(MemoryItem.id).where(
+            MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == plan["id"]
+        )
+    )
+    derived = await fact(db, report["item"]["id"], str(mirror))
+    if held == "shared":
+        # Another page keeps the file, so its source stays.
+        other = await create(world.owner, world.general, "Other", level_rank=0)
+        await store(other["id"], shows(report["attachment_id"]))
+    else:
+        # More editors would review the pending fact, so it stays with the file it rests on.
+        response = await world.owner.client.post(
+            f"/projects/{world.secret}/members",
+            json={"user_id": str(world.viewer.id), "role": "editor"},
+        )
+        assert response.status_code in (200, 201), response.text
+        await db.execute(
+            update(MemoryItem)
+            .where(MemoryItem.id == derived)
+            .values(review_status=ReviewStatus.PENDING, level_rank=0)
+        )
+        await db.commit()
+    edges = {(report["item"]["id"], world.general), (str(mirror), world.general)}
+
+    for body in ({"dry_run": True}, {}):
+        refused = await world.owner.client.post(
+            f"/pages/{plan['id']}/move",
+            json={"project_id": world.secret, "parent_id": None, **body},
+        )
+        assert (refused.status_code, refused.json()["code"]) == (409, "page.move_splits_fact")
+
+    kept = await item(db, derived)
+    assert kept is not None
+    assert (str(kept.project_id), kept.evidence_lost) == (world.general, False)
+    assert await evidence(db, derived) == edges
+    assert str((await item(db, mirror)).project_id) == world.general
+    assert (await where(db, report["attachment_id"]))[0] == world.general
+    page = await db.scalar(select(Page.project_id).where(Page.id == uuid.UUID(plan["id"])))
+    assert str(page) == world.general
+
+
 async def test_a_fact_resting_only_on_a_page_without_files_goes_and_comes_back_with_it(
     api: Api, world: World, db: AsyncSession
 ) -> None:

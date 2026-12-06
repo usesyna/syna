@@ -1739,10 +1739,12 @@ def tied_to_project() -> ColumnElement[bool]:
 @dataclass
 class SourcesMove:
     """What goes with files to another project: the items that move, at their level there,
-    and the sources that stay because something that stays needs them."""
+    and the sources that stay because something that stays needs them. ``split`` are the
+    facts that stay although they rest on a page that goes: moving it loses their evidence."""
 
     levels: dict[uuid.UUID, int]
     staying: set[uuid.UUID]
+    split: set[uuid.UUID]
 
 
 async def editors_gain(
@@ -1777,20 +1779,24 @@ async def plan_sources_move(
     mirrors: Mapping[uuid.UUID, int],
     *,
     allowed: Collection[uuid.UUID] | None = None,
+    kept: Collection[uuid.UUID] = (),
 ) -> SourcesMove:
     """Which sources of a project move to another one with the facts derived from them.
 
     For the files that follow the pages showing them: ``sources`` are their items, with
     the level of the pages, and ``mirrors`` the mirrors of the pages that move, at their
-    level. A fact moves when all its evidence moves; a fact that cannot (it rests on
-    evidence that stays, is tied to its project (:func:`tied_to_project`), or only editors
-    read it and more of them would) keeps its sources in place, and so on until nothing
-    changes: no evidence is lost. ``allowed`` limits what may move (an undo moves back only
-    what went). A source ends at least at the level given for it and a fact at least at
-    the level of its evidence: no level goes down. Nothing is changed.
+    level. ``kept`` are sources among them that stay whatever the facts need (something
+    else in the project uses their file). A fact moves when all its evidence moves; a fact
+    that cannot (it rests on evidence that stays, is tied to its project
+    (:func:`tied_to_project`), or only editors read it and more of them would) keeps its
+    sources in place, and so on until nothing changes: no evidence is lost. ``allowed``
+    limits what may move (an undo moves back only what went). A source ends at least at the
+    level given for it and a fact at least at the level of its evidence: no level goes
+    down. A fact that stays while it rests on both a mirror that goes and a source held
+    back is ``split``: the move must not happen. Nothing is changed.
     """
     if not sources and not mirrors:
-        return SourcesMove({}, set())
+        return SourcesMove({}, set(), set())
     rows = list(
         await session.scalars(
             select(MemoryItem)
@@ -1831,7 +1837,9 @@ async def plan_sources_move(
     staying = {
         item.id
         for item in rows
-        if widens(item, levels[item.id]) or (allowed is not None and item.id not in allowed)
+        if item.id in kept
+        or widens(item, levels[item.id])
+        or (allowed is not None and item.id not in allowed)
     }
     moving: dict[uuid.UUID, int] = {}
     while True:
@@ -1853,6 +1861,15 @@ async def plan_sources_move(
             break
         staying |= held
     needed = {i for fact_id in moving for i in evidence[fact_id] if i in mirrors}
+    # The mirror follows its page whatever the facts need: holding the other sources back
+    # would not keep such a fact whole.
+    split = {
+        fact.id
+        for fact in facts
+        if fact.id not in moving
+        and evidence[fact.id] & mirrors.keys()
+        and evidence[fact.id] & staying
+    }
     return SourcesMove(
         {
             **{i: rank for i, rank in levels.items() if i not in staying},
@@ -1860,6 +1877,7 @@ async def plan_sources_move(
             **moving,
         },
         staying,
+        split,
     )
 
 

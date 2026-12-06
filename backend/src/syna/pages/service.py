@@ -1076,12 +1076,18 @@ async def _carried_files(
         if row.id in used or row.tied or (hidden and any(lo < level <= hi for lo, hi in gains)):
             continue
         moving[row.id] = level
+    # The items of the files that stay too: a fact resting on one of them and on a page that
+    # goes would lose its evidence.
+    file_levels = {row.id: row.level_rank for row in rows}
     plan = await memory.plan_sources_move(
         session,
         page.workspace_id,
         page.project_id,
         target_id,
-        {item_id: moving[file_id] for item_id, file_id in item_of.items() if file_id in moving},
+        {
+            item_id: moving.get(file_id, file_levels[file_id])
+            for item_id, file_id in item_of.items()
+        },
         {
             mirror_id: page_levels[uuid.UUID(external_id)]
             for mirror_id, external_id in await session.execute(
@@ -1093,7 +1099,16 @@ async def _carried_files(
             )
         },
         allowed=only_items,
+        kept={item_id for item_id, file_id in item_of.items() if file_id not in moving},
     )
+    if plan.split:
+        raise ApiError(
+            409,
+            "page.move_splits_fact",
+            "A fact rests on these pages and on a file that stays in the project: moving the "
+            "pages would take its evidence apart",
+            params={"fact_count": len(plan.split)},
+        )
     for item_id in plan.staying:
         moving.pop(item_of[item_id], None)
     return _Carried(
