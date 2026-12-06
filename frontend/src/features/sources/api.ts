@@ -26,6 +26,8 @@ export type RoutingRule = Schemas['RoutingRuleOut']
 export type RouteConditions = Schemas['RouteConditions']
 export type UnroutedItem = Schemas['UnroutedItemOut']
 export type RuleSuggestion = Schemas['RuleSuggestionOut']
+export type InboxRouting = Schemas['InboxRoutingOut']
+export type InboxRoutingRule = Schemas['InboxRoutingRuleOut']
 export type RoutedItem = Schemas['RoutedItemOut']
 export type ReroutePlan = Schemas['ReroutePlanOut']
 export type RerouteGroup = Schemas['RerouteGroupOut']
@@ -57,6 +59,8 @@ export const sourceKeys = {
   unrouted: (connectionId: string) => ['connections', 'one', connectionId, 'unrouted'] as const,
   workspaceRules: (workspaceId: string) => ['connections', 'rules', workspaceId] as const,
   workspaceUnrouted: (workspaceId: string) => ['connections', 'unrouted', workspaceId] as const,
+  // What waits for the person's decision: any change of the rules or of what waits refreshes it.
+  inbox: ['connections', 'inbox', 'rules', 'unrouted'] as const,
 }
 
 export interface AudienceTarget {
@@ -595,5 +599,17 @@ export function useRuleSuggestions(connectionId: string, enabled = true) {
       ),
     enabled,
     staleTime: 60_000,
+  })
+}
+
+/** Items to sort and rules to accept in the workspaces the person administers. */
+export function useInboxRouting(enabled: boolean, refetchInterval: number | false = false) {
+  return useQuery({
+    queryKey: sourceKeys.inbox,
+    queryFn: () => unwrap(api.GET('/api/v1/me/inbox/routing')),
+    enabled,
+    staleTime: 15_000,
+    refetchInterval,
+    refetchOnWindowFocus: true,
   })
 }

@@ -29,6 +29,7 @@ import { useAskShortcut } from '@/features/ask/shortcut'
 import { useInboxCounts } from '@/features/inbox/api'
 import { useContradictionCount } from '@/features/review/contradictions'
 import { InboxProvider } from '@/features/inbox/InboxProvider'
+import { useRoutingCount } from '@/features/inbox/Routing'
 import { useCaptureShell } from '@/features/capture/useCaptureShell'
 import { ConversationsRuntime } from '@/features/conversations/ConversationsRuntime'
 import { PhotoDirectory } from '@/features/account/avatar/PhotoDirectory'
@@ -334,7 +335,13 @@ function SignedInShell({ me, preloadRoute }: { me: Me; preloadRoute: (path: stri
   const guestHere = solo && workspace?.role === 'guest'
   const pairs = useContradictionCount(solo ? workspace?.id : undefined, undefined, !guestHere)
   const pairCount = guestHere ? 0 : (pairs.data ?? 0)
-  const inboxCount = scopedCounts.reduce((sum, row) => sum + row.count, 0) + pairCount
+  // Items to sort and rules to accept, for those who administer a workspace.
+  const routingCount = useRoutingCount(
+    me.workspaces.some((item) => isAdminRole(item.role)),
+    solo ? workspace?.id : undefined,
+  )
+  const inboxCount =
+    scopedCounts.reduce((sum, row) => sum + row.count, 0) + pairCount + routingCount
   const notifications = useNotificationCounts()
   // A personal preference: the column the sidebar takes can be given back to the page.
   const phone = useMediaQuery(PHONE)

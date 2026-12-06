@@ -40,6 +40,7 @@ import {
   usePageTitle,
 } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { useInboxRouting } from '@/features/sources/api'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { formatDate, formatRelative } from '@/lib/format'
@@ -49,6 +50,7 @@ import { InboxContext } from './api'
 import { Detail } from './Detail'
 import { kinds } from './feed'
 import type { Entry } from './feed'
+import { RoutingDetail, RoutingSection, routeEntries } from './Routing'
 
 const icons = {
   people: AtSign,
@@ -116,7 +118,7 @@ function Queue({
   const { tab, setTab, counts, countsError, retryCounts, loading } = useContext(InboxContext)!
   const { t: common } = useTranslation()
   const shell = useContext(ShellPageContext)!
-  const totals = { all: 0, review: 0, approval: 0, people: 0, task: 0, file: 0 }
+  const totals = { all: 0, review: 0, approval: 0, people: 0, task: 0, file: 0, sort: 0 }
   const workspaceCounts = new Map<string, number>()
   for (const row of counts ?? []) {
     if (!shell.allWorkspaces && row.workspace_id !== workspace.id) continue
@@ -127,13 +129,26 @@ function Queue({
       people: row.people,
       task: row.visible_tasks,
       file: row.captures,
+      sort: 0,
     }
     workspaceCounts.set(row.workspace_id, fields[tab])
     for (const kind of ['all', ...kinds] as const) totals[kind] += fields[kind]
   }
   const [selection, setSelection] = useState<string | null>(null)
   const [pairId, setPairId] = useState<string | null>(null)
+  const [routeId, setRouteId] = useState<string | null>(null)
   const workspaces = useWorkspaces()
+  // Items to sort and rules to accept: counted in every tab, listed in "All" and "To sort".
+  const routing = useInboxRouting(true)
+  const showsRouting = tab === 'all' || tab === 'sort'
+  const routeScope = shell.allWorkspaces ? undefined : workspace.id
+  const allRoutes = useMemo(
+    () => routeEntries(routing.data, workspaces, routeScope),
+    [routing.data, workspaces, routeScope],
+  )
+  const routes = showsRouting ? allRoutes : []
+  totals.sort = allRoutes.length
+  totals.all += allRoutes.length
   const showsPairs = tab === 'all' || tab === 'review'
   const pairScope = shell.allWorkspaces ? undefined : workspace.id
   // The count of every tab, whichever is shown; the list only where pairs belong. Until
@@ -154,7 +169,11 @@ function Queue({
     totals.review += pairCount
   }
   const counted = (kind: keyof typeof totals) =>
-    Boolean(counts) && ((kind !== 'all' && kind !== 'review') || pairCount !== undefined)
+    kind === 'sort'
+      ? !routing.isPending
+      : Boolean(counts) &&
+        ((kind !== 'all' && kind !== 'review') || pairCount !== undefined) &&
+        (kind !== 'all' || !routing.isPending)
   const list = useRef<HTMLDivElement>(null)
   const actions = useInboxActions(hide)
   const { grouped, ordered } = useMemo(() => {
@@ -172,8 +191,13 @@ function Queue({
     )
     return { grouped, ordered: grouped.flat() }
   }, [items, groupBy, label, language])
-  const pair = pairs.find((item) => item.id === pairId) ?? (ordered.length ? undefined : pairs[0])
-  const current = pair ? undefined : (ordered.find((i) => i.id === selection) ?? ordered[0])
+  const chosenRoute = routes.find((item) => item.id === routeId)
+  const pair = chosenRoute
+    ? undefined
+    : (pairs.find((item) => item.id === pairId) ?? (ordered.length ? undefined : pairs[0]))
+  const current =
+    pair || chosenRoute ? undefined : (ordered.find((i) => i.id === selection) ?? ordered[0])
+  const route = chosenRoute ?? (!pair && !current ? routes[0] : undefined)
   const review = current?.kind === 'review' ? current : undefined
   const factQuery = useMemoryItem(review?.id, review?.fact.updated_at)
   const fact = factQuery.data
@@ -249,6 +273,9 @@ function Queue({
       personal={workspaces.find((item) => item.id === pair.workspace_id)?.kind === 'personal'}
     />
   )
+  const routeDetail = route && (
+    <RoutingDetail key={route.id} entry={route} onDone={() => setRouteId(null)} />
+  )
   const detail = current && (
     <Detail
       key={current.id}
@@ -322,7 +349,13 @@ function Queue({
             role="group"
             aria-label={t('filter')}
           >
-            {(['all', ...kinds] as const).map((kind) => (
+            {(
+              [
+                'all',
+                ...kinds,
+                ...(totals.sort || tab === 'sort' ? (['sort'] as const) : []),
+              ] as const
+            ).map((kind) => (
               <button
                 key={kind}
                 type="button"
@@ -331,6 +364,7 @@ function Queue({
                   setTab(kind)
                   setSelection(null)
                   setPairId(null)
+                  setRouteId(null)
                 }}
                 className={cn(
                   'flex shrink-0 items-center gap-1 border-b-2 border-transparent px-1 py-2 text-xs text-fg-muted hover:text-fg focus-visible:shadow-focus',
@@ -357,7 +391,9 @@ function Queue({
               </Button>
             </div>
           )}
-          {(loading || pairsLoading) && <ListLoading className="px-6" />}
+          {(loading || pairsLoading || (tab === 'sort' && routing.isPending)) && (
+            <ListLoading className="px-6" />
+          )}
           {pairsError && (
             <div role="alert" className="flex flex-wrap items-center gap-2 px-1 pt-3 text-sm">
               <span>{t('review:contradictions.inbox.error')}</span>
@@ -371,7 +407,10 @@ function Queue({
               pairs={pairs}
               total={pairCount}
               selected={pair?.id}
-              onSelect={(id) => setPairId(id)}
+              onSelect={(id) => {
+                setRouteId(null)
+                setPairId(id)
+              }}
               detail={phone ? pairDetail : undefined}
               more={
                 pairQuery.hasNextPage ? (
@@ -385,6 +424,17 @@ function Queue({
                   </Button>
                 ) : undefined
               }
+            />
+          )}
+          {routes.length > 0 && (
+            <RoutingSection
+              entries={routes}
+              selected={route?.id}
+              onSelect={(id) => {
+                setPairId(null)
+                setRouteId(id)
+              }}
+              detail={phone ? routeDetail : undefined}
             />
           )}
           {grouped.map((group) => {
@@ -424,6 +474,7 @@ function Queue({
                         selected={current?.id === item.id}
                         onSelect={(id) => {
                           setPairId(null)
+                          setRouteId(null)
                           setSelection(id)
                         }}
                       />
@@ -434,13 +485,13 @@ function Queue({
               </section>
             )
           })}
-          {phone && !loading && !pairsLoading && !pairsError && !current && !pair && (
+          {phone && !loading && !pairsLoading && !pairsError && !current && !pair && !route && (
             <EmptyState title={t('caughtUp')} description={t('empty')} className="p-6" />
           )}
         </div>
         {!phone && (
           <div className="min-w-0 overflow-y-auto">
-            {(pair ? pairDetail : detail) ??
+            {(pair ? pairDetail : (detail ?? routeDetail)) ??
               (!loading && !pairsLoading && !pairsError && (
                 <EmptyState title={t('caughtUp')} description={t('empty')} className="p-8" />
               ))}

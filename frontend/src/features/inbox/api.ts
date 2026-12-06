@@ -46,13 +46,15 @@ export function useInbox(workspaceId: string | undefined) {
   const { hidden, hide, today } = useInboxVisibility(me.user.id)
   const enabled = useMemberSomewhere()
   const client = useQueryClient()
-  const [tab, setTab] = useState<Kind | 'all'>('all')
+  // "sort" lists only routing decisions, which are not part of the feed.
+  const [tab, setTab] = useState<Kind | 'all' | 'sort'>('all')
+  const feedTab = tab !== 'sort'
   const hiddenIds = Object.keys(hidden).sort()
   const params = {
     workspace_id: workspaceId,
     time_zone: timeZone(),
     hidden: hiddenIds,
-    kind: tab === 'all' ? undefined : tab,
+    kind: tab === 'all' || tab === 'sort' ? undefined : tab,
   }
   const key = ['inbox', me.user.id]
   const feedKey = [...key, 'feed', params, today]
@@ -65,7 +67,11 @@ export function useInbox(workspaceId: string | undefined) {
           signal,
         }),
       ),
-    { enabled: enabled && open, refetchInterval: inboxPollMs, refetchOnWindowFocus: true },
+    {
+      enabled: enabled && open && feedTab,
+      refetchInterval: inboxPollMs,
+      refetchOnWindowFocus: true,
+    },
   )
   const counts = useCounts(me.user.id, hiddenIds, today, enabled, false)
   const refresh = () => {
@@ -83,8 +89,11 @@ export function useInbox(workspaceId: string | undefined) {
     revoked === false ? refresh() : void client.resetQueries({ queryKey: key }),
   )
   const items = useMemo(
-    () => query.pages.flatMap((page) => entries(page, page.captures ?? [], me.workspaces)),
-    [query.pages, me.workspaces],
+    () =>
+      feedTab
+        ? query.pages.flatMap((page) => entries(page, page.captures ?? [], me.workspaces))
+        : [],
+    [query.pages, me.workspaces, feedTab],
   )
   return {
     items,
@@ -94,10 +103,10 @@ export function useInbox(workspaceId: string | undefined) {
     countsError: counts.error,
     retryCounts: () => void counts.refetch(),
     hide,
-    loading: query.loading,
-    error: query.error,
+    loading: feedTab && query.loading,
+    error: feedTab ? query.error : null,
     retry: query.retry,
-    loadMore: query.loadMore,
+    loadMore: feedTab ? query.loadMore : undefined,
   }
 }
 
