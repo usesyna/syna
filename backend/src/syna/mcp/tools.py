@@ -16,7 +16,7 @@ only with a token created with the conversations option.
 import dataclasses
 import hashlib
 import uuid
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -56,6 +56,8 @@ from syna import crypto, events, permissions
 from syna.ask import router as ask_router
 from syna.ask import service as ask_service
 from syna.auth.principal import still_valid
+from syna.contradictions.models import Relation
+from syna.contradictions.service import Disagreement, disagreements
 from syna.databases import access as database_access
 from syna.databases import rows as database_rows
 from syna.databases.access import Reader
@@ -940,6 +942,44 @@ async def list_projects(call: Call, args: ListProjects) -> Outcome:
 # --- Search and reading the memory ------------------------------------------
 
 
+def _disagreements_data(entries: Sequence[Disagreement]) -> list[Json]:
+    """The open contradictions of a fact the caller can read both sides of."""
+    return [
+        {
+            "id": entry.other_id,
+            "uri": content.memory_uri(entry.other_id),
+            "title": entry.other_title,
+            "relation": entry.relation,
+            "newer": entry.other_is_newer,
+            "untrusted": True,
+        }
+        for entry in entries
+    ]
+
+
+def _disagreements_lines(entries: Sequence[Disagreement]) -> list[str]:
+    """What an open contradiction tells of a fact: which of the two is newer, and that no
+    reviewer has decided, so neither is confirmed."""
+    lines = []
+    for entry in entries:
+        other = f"{entry.other_title or '(untitled)'} {content.memory_uri(entry.other_id)}"
+        updates = entry.relation is Relation.UPDATE
+        if entry.other_is_newer:
+            lines.append(
+                f"A newer fact may update this one: {other}. No reviewer has confirmed it: "
+                "prefer the newer fact and say that an older one said otherwise."
+                if updates
+                else f"Open contradiction: a newer fact says otherwise: {other}. No reviewer "
+                "has decided: prefer the newer fact and say that an older one said otherwise."
+            )
+        else:
+            lines.append(
+                f"Newer fact of an open contradiction: the older fact {other} said otherwise. "
+                "No reviewer has decided: prefer this one and mention the older."
+            )
+    return lines
+
+
 class Search(Arguments):
     query: str = Field(min_length=1, max_length=500, description="Words or a question.")
     workspace_id: Id | None = Field(default=None, description="Search only this workspace.")
@@ -976,7 +1016,9 @@ class Search(Arguments):
         "match first. Any meaningful word of the query matches; hits covering more of it, and "
         "its rarer words, rank first; double quotes keep a phrase whole. A hit has its id, "
         "title, kind, location, level, link and a snippet with matches in **bold**. Read it "
-        "with get_memory_item, or get_page when it has a page_id."
+        "with get_memory_item, or get_page when it has a page_id. Of two facts that "
+        "disagree and that no reviewer has decided, the newer ranks first and each names "
+        "the other (contradictions)."
     ),
 )
 async def search(call: Call, args: Search) -> Outcome:
@@ -1003,6 +1045,9 @@ async def search(call: Call, args: Search) -> Outcome:
         limit=args.limit,
         cursor=args.cursor,
         match="any",
+    )
+    results = await search_service.flag_disagreements(
+        call.session, call.principal, results, max_level_rank=args.max_level
     )
     # Hits are not loaded as objects: the person's access as it is right before the answer
     # leaves (project, level, audience, trash, review) is applied to them again then.
@@ -1045,6 +1090,11 @@ async def search(call: Call, args: Search) -> Outcome:
                 "occurred_at": hit.occurred_at,
                 "snippet": snippet,
                 "untrusted": True,
+                **(
+                    {"contradictions": _disagreements_data(hit.disagreements)}
+                    if hit.disagreements
+                    else {}
+                ),
             }
         )
         label = hit.kind.value if hit.kind is not MemoryKind.SOURCE else hit.item_type
@@ -1055,6 +1105,7 @@ async def search(call: Call, args: Search) -> Outcome:
             + (f" page_id={hit.page_id}" if hit.page_id else "")
             + (f" whiteboard_id={hit.whiteboard_id}" if hit.whiteboard_id else "")
             + f"\n   {' '.join(snippet.split())}"
+            + "".join(f"\n   {line}" for line in _disagreements_lines(hit.disagreements))
         )
     footer = []
     if results.mode == "text":
@@ -1241,7 +1292,8 @@ def _provenance(item: MemoryItem) -> Json:
     description=(
         "Read a memory item in full, or up to 10 with ids: its text, where it comes from "
         "(provenance and source link), its confidentiality level and, among what you can "
-        "read, the facts derived from it or, for a fact, the evidence it rests on. The "
+        "read, the facts derived from it or, for a fact, the evidence it rests on, and the "
+        "open contradictions of a fact with another you can read. The "
         "mirror of a whiteboard also lists the readable pages, databases and whiteboards it "
         "shows as cards. For a file, the pages that show it."
     ),
@@ -1320,6 +1372,10 @@ async def read_memory_item(call: Call, item_id: uuid.UUID) -> Outcome:
     if item.kind is MemoryKind.FACT:
         state = "verified by a person" if item.verified else f"{item.origin}, not verified"
         lines.append(f"Fact: {state}")
+        found = (await disagreements(call.session, call.principal, [item.id])).get(item.id, [])
+        if found:
+            data["contradictions"] = _disagreements_data(found)
+            lines += _disagreements_lines(found)
     if parent:
         lines.append(f"Part of: {_item_line(parent, names)}")
     lines += ["", item.body or "(no text)"]

@@ -15,6 +15,7 @@ from syna.memory.models import MemoryItem
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask, install_models
 from .conftest import Actor, Api, World
+from .mcp_support import connect, ok
 from .search_support import install_embeddings, run_jobs
 from .test_llm import set_ceiling
 from .test_memory_api import queue_reviews
@@ -858,3 +859,39 @@ async def test_search_stops_naming_a_contradiction_once_decided(
     assert [hit["item_id"] for hit in hits] == [second]
     assert hits[0]["contradictions"] == []
 
+
+async def test_mcp_search_and_reads_name_the_newer_fact(
+    api: Api, world: World, fake: FakeChat
+) -> None:
+    first = await fact(world.owner, world.general, THIRTY, level_rank=0)
+    await run_jobs()
+    second = await fact(world.owner, world.general, SIXTY, level_rank=10)
+    await run_jobs()
+    _, created = await api.token(world.editor)
+    async with connect(created["token"]) as client:
+        found = await ok(client, "search", query=QUERY)
+        hits = found.data["hits"]
+        assert [hit["id"] for hit in hits] == [second["id"], first["id"]]
+        assert hits[1]["contradictions"][0]["id"] == second["id"]
+        assert hits[1]["contradictions"][0]["newer"] is True
+        assert "a newer fact says otherwise" in found.text
+        assert "Newer fact of an open contradiction" in found.text
+        # A cap below the newer fact leaves it out and does not name it.
+        capped = await ok(client, "search", query=QUERY, max_level=0)
+        assert [hit["id"] for hit in capped.data["hits"]] == [first["id"]]
+        assert "contradictions" not in capped.data["hits"][0]
+        assert second["id"] not in capped.dump()
+
+        read = await ok(client, "get_memory_item", id=first["id"])
+        assert read.data["contradictions"][0]["id"] == second["id"]
+        assert "a newer fact says otherwise" in read.text
+        newer = await ok(client, "get_memory_item", id=second["id"])
+        assert newer.data["contradictions"][0]["newer"] is False
+        assert "the older fact" in newer.text
+
+    # The viewer (clearance 0) reads the older fact only: the newer one is never named.
+    _, created = await api.token(world.viewer)
+    async with connect(created["token"]) as client:
+        read = await ok(client, "get_memory_item", id=first["id"])
+        assert "contradictions" not in read.data
+        assert second["id"] not in read.dump()
