@@ -24,7 +24,7 @@ from .database_support import add_property, create_database, create_row
 from .mcp_support import connect, ok
 from .test_pages import create
 from .test_project_files import files, paste, shows, upload
-from .test_whiteboards_embedding import store
+from .test_whiteboards_embedding import board, store
 
 
 @pytest.fixture(autouse=True)
@@ -395,6 +395,30 @@ async def test_a_fact_resting_only_on_a_page_without_files_goes_and_comes_back_w
     assert str(back.project_id) == world.general
     assert back.evidence_lost is False
     assert await evidence(db, derived) == {(str(mirror), world.general)}
+
+
+async def test_a_fact_resting_only_on_a_nested_whiteboard_goes_with_it(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    lab = (await api.create_project(world.owner, world.acme, "Lab"))["id"]
+    root = await create(world.owner, world.general, "Root", level_rank=0)
+    child = await create(world.owner, world.general, "Child", parent_id=root["id"], level_rank=0)
+    sketch = await board(world.owner, world.general, "Sketch", parent_page_id=child["id"])
+    mirror = await db.scalar(
+        select(MemoryItem.id).where(
+            MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == sketch["id"]
+        )
+    )
+    assert mirror is not None
+    derived = await fact(db, str(mirror))
+
+    await move(world.owner, root["id"], lab)
+
+    went = await item(db, derived)
+    assert went is not None
+    assert (str(went.project_id), went.evidence_lost) == (lab, False)
+    assert await evidence(db, derived) == {(str(mirror), lab)}
+    assert str((await item(db, mirror)).project_id) == lab
 
 
 async def test_a_move_waits_for_its_pages_before_locking_the_facts_derived_from_them(

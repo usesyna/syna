@@ -1784,12 +1784,12 @@ async def plan_sources_move(
     """Which sources of a project move to another one with the facts derived from them.
 
     For the files that follow the pages showing them: ``sources`` are their items, with
-    the level of the pages, and ``mirrors`` the mirrors of the pages that move, at their
-    level. ``kept`` are sources among them that stay whatever the facts need (something
-    else in the project uses their file). A fact moves when all its evidence moves; a fact
-    that cannot (it rests on evidence that stays, is tied to its project
-    (:func:`tied_to_project`), or only editors read it and more of them would) keeps its
-    sources in place, and so on until nothing changes: no evidence is lost. ``allowed``
+    the level of the pages, and ``mirrors`` the mirrors of the pages and whiteboards that
+    move, at their level. ``kept`` are sources among them that stay whatever the facts
+    need (something else in the project uses their file). A fact moves when all its
+    evidence moves; a fact that cannot (it rests on evidence that stays, is tied to its
+    project (:func:`tied_to_project`), or only editors read it and more of them would)
+    keeps its sources in place, and so on until nothing changes: no evidence is lost. ``allowed``
     limits what may move (an undo moves back only what went). A source ends at least at the
     level given for it and a fact at least at the level of its evidence: no level goes
     down. A fact that stays while it rests on both a mirror that goes and a source held

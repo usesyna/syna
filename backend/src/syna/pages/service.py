@@ -958,12 +958,15 @@ async def _carried_files(
     page_levels: Mapping[uuid.UUID, int],
     target_id: uuid.UUID,
     *,
+    board_levels: Mapping[uuid.UUID, int] | None = None,
     only: Collection[uuid.UUID] | None = None,
     only_items: Collection[uuid.UUID] | None = None,
 ) -> _Carried:
     """The files of the project that pages leaving it show, and what goes along with them.
 
-    ``page_levels`` are the pages that leave, at their level in the target. A page shows the
+    ``page_levels`` are the pages that leave, at their level in the target, and
+    ``board_levels`` the whiteboards that go with them: the facts resting only on their
+    mirrors go too. A page shows the
     files of its blocks, of the Files cells of a row and the ones imported into it. A file
     stays when anything else holds it in the project: a page that stays (or one of another
     project) shows or cites it in its stored content, a row that stays has it in a cell, an
@@ -1079,6 +1082,7 @@ async def _carried_files(
     # The items of the files that stay too: a fact resting on one of them and on a page that
     # goes would lose its evidence.
     file_levels = {row.id: row.level_rank for row in rows}
+    mirrored = {**page_levels, **(board_levels or {})}
     plan = await memory.plan_sources_move(
         session,
         page.workspace_id,
@@ -1089,12 +1093,12 @@ async def _carried_files(
             for item_id, file_id in item_of.items()
         },
         {
-            mirror_id: page_levels[uuid.UUID(external_id)]
+            mirror_id: mirrored[uuid.UUID(external_id)]
             for mirror_id, external_id in await session.execute(
                 select(MemoryItem.id, MemoryItem.external_id).where(
                     MemoryItem.kind == MemoryKind.PAGE,
                     MemoryItem.project_id == page.project_id,
-                    MemoryItem.external_id.in_([str(page_id) for page_id in page_ids]),
+                    MemoryItem.external_id.in_([str(id_) for id_ in mirrored]),
                 )
             )
         },
@@ -1540,14 +1544,14 @@ async def move_page(
         # The pages and whiteboards that go, at their level in the target.
         placed: dict[uuid.UUID, int] = {}
         page_levels = {}
+        board_levels = {}
         for model, ids in [(Page, moving), (Whiteboard, moving_boards)]:
             for id_, rank in await session.execute(
                 select(model.id, model.level_rank).where(model.id.in_(ids))
             ):
                 levels.append(rank)
                 placed[id_] = max(rank, floor)
-                if model is Page:
-                    page_levels[id_] = max(rank, floor)
+                (page_levels if model is Page else board_levels)[id_] = max(rank, floor)
         # A project merge brings all the files of the project along on its own.
         if not whole_tree:
             carried = await _carried_files(
@@ -1555,6 +1559,7 @@ async def move_page(
                 page,
                 page_levels,
                 target_project,
+                board_levels=board_levels,
                 only=history.undo_files if history is not None else None,
                 only_items=history.undo_items if history is not None else None,
             )
