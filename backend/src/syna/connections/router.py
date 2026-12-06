@@ -747,7 +747,7 @@ async def inbox_routing(principal: SessionPrincipalDep, session: SessionDep) -> 
         rules=[
             InboxRoutingRuleOut(
                 rule=RoutingRuleOut.of(found.rule),
-                connection_name=found.connection.name,
+                connection_name=found.connection_name,
                 connector=found.connection.connector_key,
                 author_name=found.author_name,
                 waiting=found.waiting,

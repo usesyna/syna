@@ -890,12 +890,16 @@ class InboxRoutingRuleOut(BaseModel):
     """A rule that waits for you to accept it into a workspace you administer."""
 
     rule: RoutingRuleOut
-    connection_name: str
+    connection_name: str | None = Field(
+        description="Null for a personal connection of someone else: its name is theirs."
+    )
     connector: str
     author_name: str | None = Field(
         description="Who wrote the rule; its items file with their access."
     )
-    waiting: int = Field(description="Items the rule already holds here until it is accepted.")
+    waiting: int = Field(
+        description="Items the rule already holds here until it is accepted, that you may see."
+    )
 
 
 class InboxRoutingOut(BaseModel):

@@ -772,20 +772,33 @@ async def list_waiting(
     if connection_id is not None:
         connection = await service.get_connection(session, principal, connection_id)
         stmt = stmt.where(UnroutedItem.connection_id == connection.id)
-    rows = (
-        await session.execute(
-            stmt.order_by(UnroutedItem.created_at.desc(), UnroutedItem.id.desc()).limit(MAX_WAITING)
-        )
-    ).tuples()
-    return await _floors(session, principal, list(rows))
+    return await _visible(session, principal, stmt)
+
+
+async def _visible(session: AsyncSession, principal: Principal, stmt: Any) -> list[Waiting]:
+    """The newest of these rows the caller may see (see :func:`_floors`), up to
+    ``MAX_WAITING``: rows hidden from them never crowd out older ones they may see."""
+    ordered = stmt.order_by(UnroutedItem.created_at.desc(), UnroutedItem.id.desc())
+    seen: list[Waiting] = []
+    offset = 0
+    while len(seen) < MAX_WAITING:
+        rows = list((await session.execute(ordered.offset(offset).limit(MAX_WAITING))).tuples())
+        seen.extend(await _floors(session, principal, rows))
+        if len(rows) < MAX_WAITING:
+            break
+        offset += MAX_WAITING
+    return seen[:MAX_WAITING]
 
 
 @dataclass(frozen=True, slots=True)
 class PendingRule:
     rule: RoutingRule
     connection: Connection
+    # Null for a personal connection of someone else: its name is theirs.
+    connection_name: str | None
     author_name: str | None
-    # What the rule holds in its workspace until it is accepted.
+    # What the rule holds in its workspace until it is accepted, among what the caller
+    # may see of it.
     waiting: int
 
 
@@ -804,41 +817,50 @@ async def awaiting_decision(
     ]
     if not admin:
         return [], []
-    rows = (
+    items = select(UnroutedItem, Connection).join(
+        Connection, Connection.id == UnroutedItem.connection_id
+    )
+    waiting = await _visible(session, principal, items.where(UnroutedItem.workspace_id.in_(admin)))
+    found = (
         await session.execute(
-            select(UnroutedItem, Connection)
-            .join(Connection, Connection.id == UnroutedItem.connection_id)
-            .where(UnroutedItem.workspace_id.in_(admin))
-            .order_by(UnroutedItem.created_at.desc(), UnroutedItem.id.desc())
+            select(RoutingRule, Connection, User.name)
+            .join(Connection, Connection.id == RoutingRule.connection_id)
+            .outerjoin(User, User.id == RoutingRule.created_by_id)
+            .where(
+                RoutingRule.state == RouteState.PENDING,
+                RoutingRule.workspace_id.in_(admin),
+                Connection.state != ConnectionState.DISABLED,
+            )
+            .order_by(RoutingRule.created_at.desc(), RoutingRule.id)
             .limit(MAX_WAITING)
         )
     ).tuples()
-    waiting = await _floors(session, principal, list(rows))
-    held = (
-        select(func.count())
-        .where(
-            UnroutedItem.rule_id == RoutingRule.id,
-            UnroutedItem.workspace_id == RoutingRule.workspace_id,
-        )
-        .correlate(RoutingRule)
-        .scalar_subquery()
-    )
+    found = list(found)
+    # What each rule holds where it files, counted only where the caller may see it.
+    held: dict[uuid.UUID, int] = {}
+    if found:
+        for one in await _visible(
+            session,
+            principal,
+            items.join(RoutingRule, RoutingRule.id == UnroutedItem.rule_id).where(
+                RoutingRule.id.in_([rule.id for rule, _, _ in found]),
+                UnroutedItem.workspace_id == RoutingRule.workspace_id,
+            ),
+        ):
+            assert one.item.rule_id is not None
+            held[one.item.rule_id] = held.get(one.item.rule_id, 0) + 1
     pending = [
-        PendingRule(rule, connection, author, count)
-        for rule, connection, author, count in (
-            await session.execute(
-                select(RoutingRule, Connection, User.name, held)
-                .join(Connection, Connection.id == RoutingRule.connection_id)
-                .outerjoin(User, User.id == RoutingRule.created_by_id)
-                .where(
-                    RoutingRule.state == RouteState.PENDING,
-                    RoutingRule.workspace_id.in_(admin),
-                    Connection.state != ConnectionState.DISABLED,
-                )
-                .order_by(RoutingRule.created_at.desc(), RoutingRule.id)
-                .limit(MAX_WAITING)
-            )
-        ).tuples()
+        PendingRule(
+            rule,
+            connection,
+            None
+            if connection.scope is ConnectionScope.PERSONAL
+            and connection.owner_id != principal.user_id
+            else connection.name,
+            author,
+            held.get(rule.id, 0),
+        )
+        for rule, connection, author in found
     ]
     return waiting, pending
 

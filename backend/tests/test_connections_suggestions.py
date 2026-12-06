@@ -1,10 +1,14 @@
 """Suggestions for what waits, rules worth adding, and routing decisions in the Inbox."""
 
 import uuid
+from datetime import UTC, datetime
 
+import pytest
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.connections import service
+from syna.connections import rules, service
+from syna.connections.models import UnroutedItem
 
 from .conftest import Api, World
 from .connection_fakes import TOKEN, Scenario, install, item
@@ -171,8 +175,9 @@ async def test_what_waits_reaches_the_inbox_of_who_can_file_it(
     assert (await client.get("/me/inbox/routing")).status_code == 403
 
 
+@pytest.mark.parametrize("private", [True, False])
 async def test_a_rule_waiting_to_be_accepted_reaches_the_inbox_of_the_workspace_admins(
-    db: AsyncSession, world: World, monkeypatch
+    db: AsyncSession, world: World, monkeypatch, private: bool
 ) -> None:
     install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",)), item(2)]]))
     response = await world.editor.client.post(
@@ -181,6 +186,7 @@ async def test_a_rule_waiting_to_be_accepted_reaches_the_inbox_of_the_workspace_
             "connector": "fake",
             "name": "Mine",
             "scope": "personal",
+            "private": private,
             "secrets": {"token": TOKEN},
         },
     )
@@ -196,22 +202,52 @@ async def test_a_rule_waiting_to_be_accepted_reaches_the_inbox_of_the_workspace_
     rule = await add_rule(
         world.editor, connection_id, conditions={"labels": ["ops"]}, project_id=world.general
     )
-    assert rule["state"] == "pending"
+    assert (rule["state"], rule["private"]) == ("pending", private)
     await sync(connection_id)
 
     routing = (await world.admin.client.get("/me/inbox/routing")).json()
 
+    # The name of someone's personal source is theirs; what it holds for its owner alone is
+    # not even counted.
     assert [
         (found["rule"]["id"], found["connection_name"], found["waiting"])
         for found in routing["rules"]
-    ] == [(rule["id"], "Mine", 1)]
+    ] == [(rule["id"], None, 0 if private else 1)]
     assert routing["rules"][0]["author_name"]
-    # What the rule holds is the owner's alone: the admins decide on the rule, not the item.
-    assert routing["items"] == []
+    assert [row["external_id"] for row in routing["items"]] == ([] if private else ["1"])
     assert (await world.viewer.client.get("/me/inbox/routing")).json()["rules"] == []
+    owner = (await world.editor.client.get("/me/inbox/routing")).json()
+    assert owner == {"items": [], "rules": []}
 
     response = await world.admin.client.post(
         f"/connections/{connection_id}/routing-rules/{rule['id']}/accept"
     )
     assert response.status_code == 200, response.text
     assert (await world.admin.client.get("/me/inbox/routing")).json()["rules"] == []
+
+
+async def test_items_the_caller_may_not_see_never_crowd_out_those_they_may(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[_infra(1)]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    monkeypatch.setattr(rules, "MAX_WAITING", 2)
+    # Newer items that only the owner of a personal connection may see.
+    hidden = await create_instance(world)
+    await db.execute(
+        update(UnroutedItem)
+        .where(UnroutedItem.connection_id == connection_id)
+        .values(created_at=datetime(2026, 1, 1, tzinfo=UTC))
+    )
+    await db.commit()
+    install(monkeypatch, Scenario(pages=[[_infra(2), _infra(3), _infra(4)]]))
+    await sync(hidden)
+    await db.execute(
+        update(UnroutedItem).where(UnroutedItem.connection_id == hidden).values(private=True)
+    )
+    await db.commit()
+
+    routing = (await world.owner.client.get("/me/inbox/routing")).json()
+
+    assert [row["external_id"] for row in routing["items"]] == ["1"]
