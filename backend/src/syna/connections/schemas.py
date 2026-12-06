@@ -692,6 +692,27 @@ class RoutingRuleOut(BaseModel):
     accepted_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    hidden: bool = Field(
+        default=False,
+        description=(
+            "Its project or level is beyond your access: what it tests is left out, and its "
+            "project too when you cannot open it. You may remove it, not accept it."
+        ),
+    )
+
+    @classmethod
+    def seen(cls, rule: RoutingRule, *, readable: bool, project_known: bool) -> Self:
+        """As the caller may read it: see ``rules.SeenRule``."""
+        out = cls.of(rule)
+        if readable:
+            return out
+        return out.model_copy(
+            update={
+                "conditions": RouteConditions(),
+                "project_id": out.project_id if project_known else None,
+                "hidden": True,
+            }
+        )
 
     @classmethod
     def of(cls, rule: RoutingRule) -> Self:
@@ -928,16 +949,10 @@ class InboxRoutingRuleOut(BaseModel):
 
     @classmethod
     def of(cls, found: rules.PendingRule) -> Self:
-        rule = RoutingRuleOut.of(found.rule)
-        if not found.readable:
-            rule = rule.model_copy(
-                update={
-                    "conditions": RouteConditions(),
-                    "project_id": rule.project_id if found.project_known else None,
-                }
-            )
         return cls(
-            rule=rule,
+            rule=RoutingRuleOut.seen(
+                found.rule, readable=found.readable, project_known=found.project_known
+            ),
             connection_name=found.connection_name,
             connector=found.connection.connector_key,
             author_name=found.author_name,

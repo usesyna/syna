@@ -708,10 +708,11 @@ async def accept_routing_rule(
 async def list_workspace_routing_rules(
     workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> list[RoutingRuleOut]:
-    """For owners and admins: the rules of any connection that file into this workspace."""
+    """For owners and admins: the rules of any connection that file into this workspace. One
+    whose project or level is beyond your access is listed without what it tests."""
     return [
-        RoutingRuleOut.of(rule)
-        for rule in await rules.list_workspace_rules(session, principal, workspace_id)
+        RoutingRuleOut.seen(found.rule, readable=found.readable, project_known=found.project_known)
+        for found in await rules.list_workspace_rules(session, principal, workspace_id)
     ]
 
 

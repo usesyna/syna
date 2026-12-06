@@ -187,18 +187,50 @@ async def list_rules(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class SeenRule:
+    rule: RoutingRule
+    # The caller may read what it tests and where it files, as accepting it needs: they
+    # can open its project and are cleared for its level. Otherwise they may only remove it.
+    readable: bool
+    # The caller can open the project it files into.
+    project_known: bool
+
+
+async def _sight(
+    session: AsyncSession, principal: Principal
+) -> Callable[[RoutingRule], tuple[bool, bool]]:
+    """Whether the caller may read a rule into a workspace they administer, and whether they
+    can open its project: an admin is not cleared for every project and level there."""
+    projects = {
+        access.project_id: access
+        for access in await permissions.list_project_access(session, principal)
+    }
+
+    def sight(rule: RoutingRule) -> tuple[bool, bool]:
+        project = projects.get(rule.project_id) if rule.project_id else None
+        if project is None:
+            return False, False
+        return project.clearance_rank >= rule.level_rank, True
+
+    return sight
+
+
 async def list_workspace_rules(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
-) -> list[RoutingRule]:
-    """For owners and admins: the rules of any connection that file into their workspace."""
+) -> list[SeenRule]:
+    """For owners and admins: the rules of any connection that file into their workspace,
+    each with what the caller may read of it, as in the Inbox."""
     await permissions.require_workspace_access(session, principal, workspace_id, Role.ADMIN)
-    return list(
-        await session.scalars(
+    sight = await _sight(session, principal)
+    return [
+        SeenRule(rule, *sight(rule))
+        for rule in await session.scalars(
             select(RoutingRule)
             .where(RoutingRule.workspace_id == workspace_id)
             .order_by(RoutingRule.created_at, RoutingRule.id)
         )
-    )
+    ]
 
 
 async def create_rule(
@@ -1047,13 +1079,10 @@ async def _pending(
         ),
         lambda one: one.item.rule_id,
     )
-    projects = {
-        access.project_id: access
-        for access in await permissions.list_project_access(session, principal)
-    }
+    sight = await _sight(session, principal)
     pending = []
     for rule, connection, author in found:
-        project = projects.get(rule.project_id) if rule.project_id else None
+        readable, project_known = sight(rule)
         pending.append(
             PendingRule(
                 rule,
@@ -1061,8 +1090,8 @@ async def _pending(
                 source_name(connection, principal),
                 author,
                 held.get(rule.id, 0),
-                readable=project is not None and project.clearance_rank >= rule.level_rank,
-                project_known=project is not None,
+                readable=readable,
+                project_known=project_known,
             )
         )
     return pending

@@ -497,6 +497,36 @@ async def test_a_rule_beyond_the_clearance_of_an_admin_reaches_them_to_refuse_un
     assert response.status_code == 204, response.text
 
 
+async def test_sources_list_a_rule_beyond_the_clearance_of_an_admin_unread(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    _, rule = await _pending_personal_rule(
+        db, world, monkeypatch, conditions={"fields": {"repository": ["acme/secret-plans"]}}
+    )
+    url = f"/workspaces/{world.acme}/routing-rules"
+    [listed] = (await world.admin.client.get(url)).json()
+    assert (listed["hidden"], listed["conditions"]["fields"]) == (
+        False,
+        {"repository": ["acme/secret-plans"]},
+    )
+    # Above the admin's clearance (20).
+    await db.execute(
+        update(RoutingRule).where(RoutingRule.id == uuid.UUID(rule["id"])).values(level_rank=30)
+    )
+    await db.commit()
+
+    [listed] = (await world.admin.client.get(url)).json()
+
+    assert listed["hidden"] is True
+    assert listed["conditions"]["fields"] == {}
+    assert listed["project_id"] == world.general
+    [listed] = (await world.owner.client.get(url)).json()
+    assert (listed["hidden"], listed["conditions"]["fields"]) == (
+        False,
+        {"repository": ["acme/secret-plans"]},
+    )
+
+
 async def test_the_inbox_lists_one_workspace_before_it_limits_the_page(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
