@@ -1708,6 +1708,8 @@ async def test_move_and_edit_requests_do_not_feed_knowledge_health(
         "Remember that I lead the B2B accounts",
         "Ricorda che sono il referente per i clienti B2B",
         "Ricordati: seguo il progetto Northwind",
+        "Please also remember that I work part time",
+        "Vorrei che tu ricordassi che lavoro part time",
     ],
 )
 @pytest.mark.parametrize("path", ["not_proposed", "refused", "no_tools", "answer_mode"])

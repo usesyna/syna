@@ -61,13 +61,15 @@ _HELP = {
 # Asking Syna to remember something about the person (``remember_about_me``): what they say
 # about themselves, for them alone.
 _REMEMBER = re.compile(
-    r"^(?:(?:ok(?:ay)?|yes|and|then|now|please|va bene|si|bene|e|allora|ora|per favore|"
-    r"per piacere)\s+)*"
+    r"^(?:(?:ok(?:ay)?|yes|and|then|now|please|also|just|va bene|si|bene|e|allora|ora|"
+    r"per favore|per piacere|anche|pure)\s+)*"
     r"(?:(?:can|could|would|will) you(?: please)?\s+|i(?: would|'d) like you to\s+|"
-    r"(?:puoi|potresti|ti chiedo di|vorrei che tu)\s+)?"
+    r"i want you to\s+|(?:puoi|potresti|ti chiedo di|vorrei che tu|voglio che tu)\s+)?"
+    r"(?:(?:also|please|anche|pure)\s+)*"
     r"(?:remember|keep in mind|don'?t forget|do not forget|"
-    r"ricorda(?:ti|re|rti|telo|lo)?|tieni(?:lo)? (?:a mente|presente)|tenere a mente|"
-    r"memorizza(?:re)?|non dimenticare)\b"
+    r"ricorda(?:ti|re|rti|telo|lo)?|ricordi|ricordassi|"
+    r"tieni(?:lo)? (?:a mente|presente)|tenere a mente|tenga a mente|tenessi (?:a mente|presente)|"
+    r"memorizza(?:re)?|memorizzi|memorizzassi|non dimenticare|non dimenticarti)\b"
 )
 _REMEMBER_AFTER = re.compile(
     r"\b(?:remember (?:this|that|it) about me|keep (?:it|this|that) in mind|"
