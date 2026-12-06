@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/Input'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
+import { webHref } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import {
   decideUnrestricted,
@@ -348,12 +349,14 @@ function RestrictedRow({
     const level = levels.find((entry) => entry.rank === rank)
     return level ? levelName(level, tCommon) : String(rank)
   }
+  // The source gives the address: only a web one is opened.
+  const href = webHref(item.url)
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-3">
       <div className="grid min-w-0 flex-1 basis-60 gap-0.5">
-        {item.url ? (
+        {href ? (
           <a
-            href={item.url}
+            href={href}
             target="_blank"
             rel="noreferrer"
             className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline"

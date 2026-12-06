@@ -244,3 +244,21 @@ it('offers to refuse, unread, a rule beyond the access of the reader', async () 
   expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Refuse' })).toBeVisible()
 })
+
+it('links an item to its source only at a web address', async () => {
+  const item = { ...ROUTING.items[0]!, url: 'javascript:alert(1)' }
+  await setup(0, { items: [item], rules: [], next_cursor: null })
+
+  expect(screen.getByText('Update the VPC module')).toBeVisible()
+  expect(screen.queryByRole('link', { name: /Update the VPC module/ })).toBeNull()
+})
+
+it('links an item to its source at a web address', async () => {
+  const item = { ...ROUTING.items[0]!, url: 'https://github.com/acme/infra/pull/3' }
+  await setup(0, { items: [item], rules: [], next_cursor: null })
+
+  expect(screen.getByRole('link', { name: /Update the VPC module/ })).toHaveAttribute(
+    'href',
+    'https://github.com/acme/infra/pull/3',
+  )
+})

@@ -140,6 +140,17 @@ export function safeNext(value: string | null | undefined): string | null {
   return value
 }
 
+/**
+ * An address a source gave, as a link: only an absolute web address (http or https) is
+ * opened, so a crafted one cannot run script or reach another scheme. Null otherwise,
+ * and it is shown as text.
+ */
+export function webHref(value: string | null | undefined): string | null {
+  if (!value) return null
+  const url = URL.parse(value)
+  return url && (url.protocol === 'https:' || url.protocol === 'http:') ? url.href : null
+}
+
 const LAST_WORKSPACE_KEY = 'syna.workspace'
 
 export function rememberWorkspace(slug: string): void {

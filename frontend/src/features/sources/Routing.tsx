@@ -28,7 +28,7 @@ import { iconSm } from '@/components/ui/icon'
 import { Input, Select } from '@/components/ui/Input'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
-import { paths } from '@/lib/paths'
+import { paths, webHref } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import {
   acceptRoutingRule,
@@ -1029,11 +1029,13 @@ export function reasonOf(item: UnroutedItem): 'parent' | 'restricted' | 'rule' |
 export function UnroutedTitle({ item }: { item: UnroutedItem }) {
   const { t } = useTranslation('sources')
   const title = item.title ?? t('restricted.untitled')
+  // The source gives the address: only a web one is opened.
+  const href = webHref(item.url)
   return (
     <div className="grid min-w-0 gap-0.5">
-      {item.url ? (
+      {href ? (
         <a
-          href={item.url}
+          href={href}
           target="_blank"
           rel="noreferrer"
           className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline"
