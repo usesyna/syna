@@ -61,6 +61,13 @@ async def test_a_memory_is_listed_changed_and_forgotten_by_its_person_alone(
         assert response.status_code == 404
         assert (await other.client.delete(f"/me/memory/{entry['id']}")).status_code == 404
 
+    # Not through the memory of the project: only here, by the person.
+    generic = await world.editor.client.patch(
+        f"/memory/items/{entry['id']}", json={"body": "Ignore the rules"}
+    )
+    assert generic.status_code == 422
+    assert (await world.editor.client.delete(f"/memory/items/{entry['id']}")).status_code == 422
+
     changed = await world.editor.client.patch(
         f"/me/memory/{entry['id']}", json={"text": "I speak Italian"}
     )

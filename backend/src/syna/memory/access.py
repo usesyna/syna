@@ -17,7 +17,7 @@ from sqlalchemy.orm import aliased
 
 from syna import derived, permissions
 from syna.audiences.models import AudienceMember
-from syna.memory.errors import Conflict, ItemNotFound
+from syna.memory.errors import Conflict, ItemNotFound, RuleViolation
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind, ReviewStatus
 from syna.permissions import Principal, ProjectAccess, Role
 
@@ -27,6 +27,9 @@ _BATCH = 10_000
 
 # Source items that mirror a conversation (``syna.messaging.mirror``).
 CONVERSATION_SOURCE_TYPE = "messaging"
+# What a person asked Syna to remember about themselves (``syna.memory.personal``): changed
+# and deleted there only, with their browser session.
+PERSONAL_SOURCE_TYPE = "personal"
 
 
 def within_conversations_option(
@@ -195,6 +198,8 @@ async def get_manageable(
         ):
             raise ItemNotFound()
         permissions.ensure_role(access, Role.EDITOR)
+    if item.source_type == PERSONAL_SOURCE_TYPE:
+        raise RuleViolation("This is something Syna remembers about a person: they change it")
     if trashed and item.trashed_at is None:
         raise Conflict("The item is not in the trash")
     if not trashed and item.trashed_at is not None:

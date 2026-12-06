@@ -28,7 +28,7 @@ from syna.audiences.models import AudienceMember
 from syna.auth.principal import Principal
 from syna.errors import ApiError
 from syna.memory import service
-from syna.memory.access import readable_items
+from syna.memory.access import PERSONAL_SOURCE_TYPE, readable_items
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.workspaces.models import ConfidentialityLevel, Project
 
@@ -44,7 +44,7 @@ __all__ = [
     "update",
 ]
 
-SOURCE_TYPE = "personal"
+SOURCE_TYPE = PERSONAL_SOURCE_TYPE
 # Per person and workspace.
 MAX_ENTRIES = 50
 MAX_LENGTH = 500
