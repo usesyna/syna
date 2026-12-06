@@ -277,6 +277,7 @@
     "pagePreviewChanged": "Il pubblico è cambiato. Controlla di nuovo l’anteprima prima di confermare.",
     "pageTreeClearance": "Per modificare un database con tutte le sue righe serve l’accesso a tutti i livelli.",
     "pageMoveClearance": "Per spostare un albero di pagine tra progetti serve l’accesso a tutti i livelli.",
+    "pageMoveSplitsFact": "Un fatto si basa su queste pagine e su un file che resta in questo progetto. Spostare le pagine lo separerebbe dalle sue prove.",
     "pagePrivateEvidence": "Un fatto contiene prove provenienti da un altro pubblico privato.",
     "databaseRuleScope": "Controlla il database e le proprietà usate dalla regola.",
     "databaseRuleAudience": "Alcuni lettori della destinazione non possono aprire il database di origine. Scegli una destinazione più riservata.",

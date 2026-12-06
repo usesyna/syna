@@ -14,6 +14,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'page.preview_changed': 'pagePreviewChanged',
   'page.tree_clearance': 'pageTreeClearance',
   'page.move_clearance': 'pageMoveClearance',
+  'page.move_splits_fact': 'pageMoveSplitsFact',
   'page.private_clearance': 'levelAboveClearance',
   'page.private': 'pagePrivate',
   'page.private_files': 'pagePrivateFiles',
@@ -122,6 +123,7 @@ type ErrorKey =
   | 'pagePreviewChanged'
   | 'pageTreeClearance'
   | 'pageMoveClearance'
+  | 'pageMoveSplitsFact'
   | 'pagePrivateEvidence'
   | 'blockChanged'
   | 'contentSourceAudience'

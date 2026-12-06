@@ -277,6 +277,7 @@
     "pagePreviewChanged": "The audience changed. Preview it again before confirming.",
     "pageTreeClearance": "Changing a whole database tree requires clearance for every level.",
     "pageMoveClearance": "Moving a page tree between projects requires clearance for every level.",
+    "pageMoveSplitsFact": "A fact rests on these pages and on a file that stays in this project. Moving the pages would take it apart from its evidence.",
     "pagePrivateEvidence": "A fact has evidence from another private audience.",
     "databaseRuleScope": "Check the database and properties this rule uses.",
     "databaseRuleAudience": "Some destination readers cannot open the source database. Choose a more restricted destination.",
