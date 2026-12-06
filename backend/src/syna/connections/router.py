@@ -706,10 +706,8 @@ async def list_workspace_unrouted_items(
 
     Only those the caller could file are listed. Results depend on your access.
     """
-    return [
-        UnroutedItemOut.of(waiting)
-        for waiting in await rules.list_waiting(session, principal, workspace_id=workspace_id)
-    ]
+    waiting = await rules.list_waiting(session, principal, workspace_id=workspace_id)
+    return await UnroutedItemOut.many(session, principal, waiting)
 
 
 @router.get("/connections/{connection_id}/unrouted-items")
@@ -718,10 +716,8 @@ async def list_connection_unrouted_items(
 ) -> list[UnroutedItemOut]:
     """Items of this connection waiting for a destination, in the workspaces where the
     caller could file them. Results depend on your access."""
-    return [
-        UnroutedItemOut.of(waiting)
-        for waiting in await rules.list_waiting(session, principal, connection_id=connection_id)
-    ]
+    waiting = await rules.list_waiting(session, principal, connection_id=connection_id)
+    return await UnroutedItemOut.many(session, principal, waiting)
 
 
 @router.post("/unrouted-items/{unrouted_id}/file")

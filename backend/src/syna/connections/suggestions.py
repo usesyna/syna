@@ -1,0 +1,200 @@
+"""Where an item that waits might go, and rules worth adding, from where similar items went.
+
+A suggestion only proposes a destination shown next to an item: it never files it. It
+rests on the items of the same connection the caller reads, in the workspace where the
+item waits, that share a field of the source with it (the same repository, the same
+channel...), and names a project the caller administers there. Its level is never below
+the project's own, the level those items have there, or the lowest level the item may be
+filed at; a level the caller is not cleared for gives no suggestion. What it quotes (a
+field and its value) is data of the source, never instructions.
+
+Patterns are looked up once per field and value in a request, so a long list of items
+from the same repository costs one query.
+"""
+
+import uuid
+from collections import Counter
+from dataclasses import dataclass, replace
+from typing import Any
+
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import permissions
+from syna.auth.principal import Principal
+from syna.connections import service
+from syna.connections.models import Connection
+from syna.memory import access as memory_access
+from syna.memory.models import MemoryItem, MemoryKind
+from syna.permissions import ProjectAccess, Role
+from syna.workspaces.models import ConfidentialityLevel, Project
+
+#: Fields of the source that group its items, tried in this order.
+GROUP_FIELDS = (
+    "repository",
+    "project",
+    "channel",
+    "space",
+    "team",
+    "mailbox",
+    "folder",
+    "sender",
+    "from",
+)
+MAX_VALUE = 200
+
+
+def group_fields(item: dict[str, Any]) -> dict[str, str]:
+    """The fields that group an item, as the source describes it, with their values."""
+    metadata = item.get("metadata")
+    if not isinstance(metadata, dict):
+        return {}
+    found = {}
+    for name in GROUP_FIELDS:
+        value = metadata.get(name)
+        if isinstance(value, str) and 0 < len(value.strip()) <= MAX_VALUE:
+            found[name] = value.strip()
+    return found
+
+
+@dataclass(frozen=True, slots=True)
+class Suggestion:
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    level_rank: int
+    # Why: the items of this field and value already there.
+    field: str
+    value: str
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Pattern:
+    project_id: uuid.UUID
+    level_rank: int
+    count: int
+
+
+class Suggester:
+    """Suggestions for one caller, within one request."""
+
+    def __init__(self, session: AsyncSession, principal: Principal) -> None:
+        self.session = session
+        self.principal = principal
+        self._patterns: dict[tuple[uuid.UUID, uuid.UUID, str, str], _Pattern | None] = {}
+        self._admin: dict[uuid.UUID, ProjectAccess] | None = None
+        self._defaults: dict[uuid.UUID, int] = {}
+        self._levels: dict[uuid.UUID, list[int]] = {}
+        self._manages: dict[uuid.UUID, bool] = {}
+
+    async def _projects(self) -> dict[uuid.UUID, ProjectAccess]:
+        """The projects the caller administers: only there can they file."""
+        if self._admin is None:
+            self._admin = {
+                access.project_id: access
+                for access in await permissions.list_project_access(self.session, self.principal)
+                if access.role.at_least(Role.ADMIN)
+            }
+        return self._admin
+
+    async def _pattern(
+        self, connection_id: uuid.UUID, workspace_id: uuid.UUID, field: str, value: str
+    ) -> _Pattern | None:
+        """The project the caller administers that holds most of the readable items of the
+        connection with this value, when one does; None on a tie."""
+        key = (connection_id, workspace_id, field, value)
+        if key in self._patterns:
+            return self._patterns[key]
+        admin = await self._projects()
+        rows = (
+            await self.session.execute(
+                memory_access.readable_items(self.principal, workspace_id=workspace_id)
+                .with_only_columns(MemoryItem.project_id, MemoryItem.level_rank, func.count())
+                .where(
+                    MemoryItem.connection_id == connection_id,
+                    MemoryItem.kind == MemoryKind.SOURCE,
+                    MemoryItem.meta[field].astext == value,
+                )
+                .group_by(MemoryItem.project_id, MemoryItem.level_rank)
+            )
+        ).all()
+        counts: Counter[uuid.UUID] = Counter()
+        levels: dict[uuid.UUID, Counter[int]] = {}
+        for project_id, level_rank, count in rows:
+            if project_id not in admin:
+                continue
+            counts[project_id] += count
+            levels.setdefault(project_id, Counter())[level_rank] += count
+        ranked = counts.most_common(2)
+        pattern = None
+        if ranked and (len(ranked) == 1 or ranked[0][1] > ranked[1][1]):
+            project_id, count = ranked[0]
+            level_rank = levels[project_id].most_common(1)[0][0]
+            pattern = _Pattern(project_id, level_rank, count)
+        self._patterns[key] = pattern
+        return pattern
+
+    async def _level(
+        self, workspace_id: uuid.UUID, project_id: uuid.UUID, *floors: int
+    ) -> int | None:
+        """The first level of the workspace at or above the project's own and every floor."""
+        if project_id not in self._defaults:
+            default = await self.session.scalar(
+                select(Project.default_level_rank).where(Project.id == project_id)
+            )
+            self._defaults[project_id] = default or 0
+        if workspace_id not in self._levels:
+            self._levels[workspace_id] = sorted(
+                await self.session.scalars(
+                    select(ConfidentialityLevel.rank).where(
+                        ConfidentialityLevel.workspace_id == workspace_id
+                    )
+                )
+            )
+        rank = max(self._defaults[project_id], *floors)
+        return next((level for level in self._levels[workspace_id] if level >= rank), None)
+
+    async def suggest(
+        self,
+        connection_id: uuid.UUID,
+        workspace_id: uuid.UUID,
+        item: dict[str, Any],
+        minimum: int = 0,
+    ) -> Suggestion | None:
+        """Where an item that waits in this workspace might go, and why; None without a
+        pattern the caller may follow."""
+        for field, value in group_fields(item).items():
+            pattern = await self._pattern(connection_id, workspace_id, field, value)
+            if pattern is None:
+                continue
+            suggestion = Suggestion(
+                workspace_id, pattern.project_id, pattern.level_rank, field, value, pattern.count
+            )
+            level = await self.level_for(suggestion, minimum)
+            return None if level is None else replace(suggestion, level_rank=level)
+        return None
+
+    async def level_for(self, suggestion: Suggestion, floor: int) -> int | None:
+        """The level to suggest at or above a floor; None when the caller is not cleared
+        for it."""
+        level = await self._level(
+            suggestion.workspace_id, suggestion.project_id, suggestion.level_rank, floor
+        )
+        admin = await self._projects()
+        if level is None or admin[suggestion.project_id].clearance_rank < level:
+            return None
+        return level
+
+    async def manages(self, connection: Connection) -> bool:
+        """Whether the caller manages the connection: only then can they add a rule to it."""
+        if connection.id not in self._manages:
+            try:
+                await service.get_connection(
+                    self.session, self.principal, connection.id, manage=True
+                )
+            except HTTPException:
+                self._manages[connection.id] = False
+            else:
+                self._manages[connection.id] = True
+        return self._manages[connection.id]
