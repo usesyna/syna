@@ -4,11 +4,12 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import event, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.connections import rules, service
 from syna.connections.models import RouteState, RoutingRule, UnroutedItem
+from syna.db import engine
 
 from .conftest import Api, World
 from .connection_fakes import TOKEN, Scenario, install, item
@@ -519,3 +520,24 @@ async def test_the_inbox_lists_one_workspace_before_it_limits_the_page(
     assert sorted((row["workspace_id"], row["count"]) for row in counts) == sorted(
         [(world.acme, 1), (world.other, 2)]
     )
+
+
+async def test_the_patterns_of_a_page_are_looked_up_at_once(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[_infra(n, f"acme/repo-{n}") for n in range(1, 7)]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    lookups = []
+
+    def count(_connection, _cursor, statement, *_):
+        if "AS value" in statement and "memory_items" in statement:
+            lookups.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", count)
+    try:
+        assert len(await _waiting(world.owner.client, connection_id)) == 6
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", count)
+    # One source, one workspace, one field: one lookup for six values.
+    assert len(lookups) == 1

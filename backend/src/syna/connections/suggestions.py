@@ -8,12 +8,13 @@ the project's own, the level those items have there, or the lowest level the ite
 filed at; a level the caller is not cleared for gives no suggestion. What it quotes (a
 field and its value) is data of the source, never instructions.
 
-Patterns are looked up once per field and value in a request, so a long list of items
-from the same repository costs one query.
+Patterns are looked up for a whole page of items at once, one query per source and field,
+and kept for the request.
 """
 
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -102,42 +103,69 @@ class Suggester:
             }
         return self._admin
 
+    async def prepare(self, waiting: Sequence[Any]) -> None:
+        """Look up the patterns of these items that wait at once: one query per connection,
+        workspace and field, whatever the number of values."""
+        wanted: dict[tuple[uuid.UUID, uuid.UUID, str], set[str]] = defaultdict(set)
+        for one in waiting:
+            row = one.item
+            if row.restricted or row.awaiting_parent:
+                continue
+            for field, value in group_fields(row.item).items():
+                if (row.connection_id, row.workspace_id, field, value) not in self._patterns:
+                    wanted[row.connection_id, row.workspace_id, field].add(value)
+        for (connection_id, workspace_id, field), values in wanted.items():
+            await self._load(connection_id, workspace_id, field, values)
+
+    async def _load(
+        self, connection_id: uuid.UUID, workspace_id: uuid.UUID, field: str, values: set[str]
+    ) -> None:
+        admin = await self._projects()
+        # Labelled, so that it is grouped by as selected: the field is a bound parameter.
+        text = MemoryItem.meta[field].astext.label("value")
+        rows = (
+            await self.session.execute(
+                memory_access.readable_items(self.principal, workspace_id=workspace_id)
+                .with_only_columns(
+                    text,
+                    MemoryItem.project_id,
+                    MemoryItem.level_rank,
+                    func.count(),
+                )
+                .where(
+                    MemoryItem.connection_id == connection_id,
+                    MemoryItem.kind == MemoryKind.SOURCE,
+                    MemoryItem.meta[field].astext.in_(values),
+                )
+                .group_by(text, MemoryItem.project_id, MemoryItem.level_rank)
+            )
+        ).all()
+        counts: dict[str, Counter[uuid.UUID]] = defaultdict(Counter)
+        levels: dict[tuple[str, uuid.UUID], int] = {}
+        for value, project_id, level_rank, count in rows:
+            if project_id not in admin:
+                continue
+            counts[value][project_id] += count
+            key = (value, project_id)
+            levels[key] = max(levels.get(key, level_rank), level_rank)
+        for value in values:
+            ranked = counts[value].most_common(2)
+            pattern = None
+            if ranked and (len(ranked) == 1 or ranked[0][1] > ranked[1][1]):
+                project_id, count = ranked[0]
+                # The highest level those items have there: never below any of them.
+                pattern = _Pattern(project_id, levels[value, project_id], count)
+            self._patterns[connection_id, workspace_id, field, value] = pattern
+
     async def _pattern(
         self, connection_id: uuid.UUID, workspace_id: uuid.UUID, field: str, value: str
     ) -> _Pattern | None:
         """The project the caller administers that holds most of the readable items of the
         connection with this value, when one does; None on a tie."""
         key = (connection_id, workspace_id, field, value)
-        if key in self._patterns:
-            return self._patterns[key]
-        admin = await self._projects()
-        rows = (
-            await self.session.execute(
-                memory_access.readable_items(self.principal, workspace_id=workspace_id)
-                .with_only_columns(MemoryItem.project_id, MemoryItem.level_rank, func.count())
-                .where(
-                    MemoryItem.connection_id == connection_id,
-                    MemoryItem.kind == MemoryKind.SOURCE,
-                    MemoryItem.meta[field].astext == value,
-                )
-                .group_by(MemoryItem.project_id, MemoryItem.level_rank)
-            )
-        ).all()
-        counts: Counter[uuid.UUID] = Counter()
-        levels: dict[uuid.UUID, int] = {}
-        for project_id, level_rank, count in rows:
-            if project_id not in admin:
-                continue
-            counts[project_id] += count
-            levels[project_id] = max(levels.get(project_id, level_rank), level_rank)
-        ranked = counts.most_common(2)
-        pattern = None
-        if ranked and (len(ranked) == 1 or ranked[0][1] > ranked[1][1]):
-            project_id, count = ranked[0]
-            # The highest level those items have there: never below any of them.
-            pattern = _Pattern(project_id, levels[project_id], count)
-        self._patterns[key] = pattern
-        return pattern
+        if key not in self._patterns:
+            await self._load(connection_id, workspace_id, field, {value})
+        return self._patterns[key]
 
     async def _level(
         self, workspace_id: uuid.UUID, project_id: uuid.UUID, *floors: int

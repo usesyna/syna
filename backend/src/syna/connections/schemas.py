@@ -868,6 +868,7 @@ class UnroutedItemOut(BaseModel):
         """With a suggestion for each item, unless the source restricts it or it waits for
         its parent: those go where their parent or the top level sends them."""
         suggester = suggestions.Suggester(session, principal)
+        await suggester.prepare(waiting)
         listed = []
         for one in waiting:
             row = one.item
