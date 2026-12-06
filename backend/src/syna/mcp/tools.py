@@ -16,7 +16,7 @@ only with a token created with the conversations option.
 import dataclasses
 import hashlib
 import uuid
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -57,7 +57,7 @@ from syna.ask import router as ask_router
 from syna.ask import service as ask_service
 from syna.auth.principal import still_valid
 from syna.contradictions.models import Relation
-from syna.contradictions.service import MAX_DISAGREEMENTS, Disagreement, disagreements
+from syna.contradictions.service import Disagreement, disagreements, newer_first, told
 from syna.databases import access as database_access
 from syna.databases import rows as database_rows
 from syna.databases.access import Reader
@@ -73,7 +73,7 @@ from syna.mcp.authorization import Authorization
 from syna.memory import access as memory_access
 from syna.memory import service as memory
 from syna.memory.access import ReferenceState
-from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, mirrored
+from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind, mirrored
 from syna.pages import document, reading
 from syna.pages import references as page_references
 from syna.pages import service as pages
@@ -980,6 +980,40 @@ def _disagreements_lines(entries: Sequence[Disagreement]) -> list[str]:
     return lines
 
 
+class _Disagreed:
+    """The open contradictions of the facts one tool call reads, asked for together.
+
+    A read of several items asks once for the facts of all of them (:meth:`read`), not once
+    for each. What is told of a fact is checked again when the answer leaves, for all of it
+    at once (:meth:`recheck`): only the facts named, never the facts compared.
+    """
+
+    def __init__(self, call: "Call") -> None:
+        self.call = call
+        self.found: dict[uuid.UUID, list[Disagreement]] = {}
+        self.named: set[uuid.UUID] = set()
+
+    async def read(self, fact_ids: Iterable[uuid.UUID]) -> None:
+        asking = {fact_id for fact_id in fact_ids if fact_id not in self.found}
+        if not asking:
+            return
+        found = await disagreements(self.call.session, self.call.principal, asking)
+        for fact_id in asking:
+            self.found[fact_id] = found.get(fact_id, [])
+
+    def told(self, fact_id: uuid.UUID, *preferred: Collection[uuid.UUID]) -> list[Disagreement]:
+        """What to tell of a fact, those with a fact of ``preferred`` first."""
+        entries = told(self.found.get(fact_id, []), *preferred)
+        self.named.update(entry.other_id for entry in entries)
+        return entries
+
+    def newer_first[T](self, facts: list[T], fact_id: Callable[[T], uuid.UUID]) -> list[T]:
+        return newer_first(facts, fact_id, self.found)
+
+    def recheck(self) -> None:
+        _recheck_items(self.call, sorted(self.named))
+
+
 class Search(Arguments):
     query: str = Field(min_length=1, max_length=500, description="Words or a question.")
     workspace_id: Id | None = Field(default=None, description="Search only this workspace.")
@@ -1299,7 +1333,19 @@ def _provenance(item: MemoryItem) -> Json:
 )
 async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
     if args.ids is not None:
-        return await _read_each(call, args.ids, read_memory_item, "items", _max_chars(call, args))
+        disagreed = _Disagreed(call)
+        # The facts asked for and those derived from what is asked for, in one query each.
+        derived = await call.session.scalars(
+            select(FactEvidence.fact_id).where(FactEvidence.source_id.in_(args.ids))
+        )
+        await disagreed.read([*args.ids, *derived])
+
+        async def read(call: Call, item_id: uuid.UUID) -> Outcome:
+            return await read_memory_item(call, item_id, disagreed, set(args.ids or ()))
+
+        outcome = await _read_each(call, args.ids, read, "items", _max_chars(call, args))
+        disagreed.recheck()
+        return outcome
     assert args.id is not None
     return _capped(
         await read_memory_item(call, args.id),
@@ -1309,8 +1355,17 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
     )
 
 
-async def read_memory_item(call: Call, item_id: uuid.UUID) -> Outcome:
-    """A memory item, its text whole (see :func:`get_memory_item`)."""
+async def read_memory_item(
+    call: Call,
+    item_id: uuid.UUID,
+    disagreed: _Disagreed | None = None,
+    asked: Collection[uuid.UUID] = (),
+) -> Outcome:
+    """A memory item, its text whole (see :func:`get_memory_item`). Read with others, it
+    shares what is asked once for all of them (``disagreed``) and, of the facts that
+    disagree, names first those among ``asked``."""
+    own = disagreed is None
+    disagreed = disagreed or _Disagreed(call)
     item = await memory_access.get_readable(call.session, call.principal, item_id)
     related: list[MemoryItem] = []
     if item.kind is MemoryKind.FACT:
@@ -1326,6 +1381,12 @@ async def read_memory_item(call: Call, item_id: uuid.UUID) -> Outcome:
             for reference in await memory_access.facts_of(call.session, call.principal, item.id)
             if reference.state is ReferenceState.AVAILABLE and reference.item
         ]
+    if item.kind is MemoryKind.FACT:
+        await disagreed.read([item.id])
+    else:
+        # Of facts derived from it that disagree, the newer is read first.
+        await disagreed.read([fact.id for fact in related])
+        related = disagreed.newer_first(related, lambda fact: fact.id)
     parent = None
     if item.parent_id is not None:
         parent = (await _readable_items(call.session, call.principal, [item.parent_id])).get(
@@ -1337,6 +1398,10 @@ async def read_memory_item(call: Call, item_id: uuid.UUID) -> Outcome:
     )
     summary = _item_summary(item, names)
     key = "evidence" if item.kind is MemoryKind.FACT else "facts"
+    derived_ids = {fact.id for fact in related} if key == "facts" else set()
+    told_of = {
+        fact.id: disagreed.told(fact.id, derived_ids, asked) for fact in related if key == "facts"
+    }
     used_in = await _pages_using_file(call, item)
     data = {
         "item": {
@@ -1349,7 +1414,17 @@ async def read_memory_item(call: Call, item_id: uuid.UUID) -> Outcome:
             "provenance": _provenance(item),
             "parent": _item_summary(parent, names) if parent else None,
         },
-        key: [_item_summary(i, names) for i in related],
+        key: [
+            {
+                **_item_summary(i, names),
+                **(
+                    {"contradictions": _disagreements_data(told_of[i.id])}
+                    if told_of.get(i.id)
+                    else {}
+                ),
+            }
+            for i in related
+        ],
     }
     shown_cards = await _board_cards(call, mirrored(item).whiteboard_id)
     if shown_cards is not None:
@@ -1371,10 +1446,8 @@ async def read_memory_item(call: Call, item_id: uuid.UUID) -> Outcome:
     if item.kind is MemoryKind.FACT:
         state = "verified by a person" if item.verified else f"{item.origin}, not verified"
         lines.append(f"Fact: {state}")
-        found = (await disagreements(call.session, call.principal, [item.id])).get(item.id, [])
-        found = found[:MAX_DISAGREEMENTS]
+        found = disagreed.told(item.id, asked)
         if found:
-            _recheck_items(call, [entry.other_id for entry in found])
             data["contradictions"] = _disagreements_data(found)
             lines += _disagreements_lines(found)
     if parent:
@@ -1382,13 +1455,17 @@ async def read_memory_item(call: Call, item_id: uuid.UUID) -> Outcome:
     lines += ["", item.body or "(no text)"]
     if related:
         lines += ["", "Evidence:" if key == "evidence" else "Facts derived from it:"]
-        lines += [f"- {_item_line(i, names)}" for i in related]
+        for i in related:
+            lines.append(f"- {_item_line(i, names)}")
+            lines += [f"  {line}" for line in _disagreements_lines(told_of.get(i.id, []))]
     if shown_cards:
         lines += ["", "Cards on the whiteboard:"]
         lines += [
             f"- {entry.get('title') or entry.get('state')} [{entry['kind']}] {entry['uri']}"
             for entry in shown_cards
         ]
+    if own:
+        disagreed.recheck()
     return Outcome(data, "\n".join(lines))
 
 

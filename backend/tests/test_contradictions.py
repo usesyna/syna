@@ -13,6 +13,7 @@ from syna.auth.principal import principal_of_user
 from syna.contradictions import service
 from syna.contradictions.models import Relation
 from syna.db import SessionLocal
+from syna.mcp import tools as mcp_tools
 from syna.memory.models import MemoryItem
 from syna.search import service as search_service
 
@@ -1030,3 +1031,97 @@ async def test_mcp_search_and_reads_name_the_newer_fact(
         read = await ok(client, "get_memory_item", id=first["id"])
         assert "contradictions" not in read.data
         assert second["id"] not in read.dump()
+
+
+async def derived_from_a_note(
+    world: World, *bodies: str, levels: tuple[int, ...] | None = None
+) -> tuple[dict, list[dict]]:
+    """A note and the facts written from it, each checked against the ones before."""
+    response = await world.owner.client.post(
+        "/memory/items",
+        json={
+            "kind": "note",
+            "project_id": world.general,
+            "body": "Payment terms",
+            "level_rank": 0,
+        },
+    )
+    assert response.status_code == 201, response.text
+    note = response.json()
+    facts = []
+    for number, body in enumerate(bodies):
+        facts.append(
+            await fact(
+                world.owner,
+                world.general,
+                body,
+                evidence_ids=[note["id"]],
+                level_rank=levels[number] if levels else 0,
+            )
+        )
+        await run_jobs()
+    return note, facts
+
+
+async def test_mcp_reads_the_contradictions_of_many_facts_at_once(
+    api: Api, world: World, fake: FakeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ninety = THIRTY.replace("30", "90")
+    created = [await fact(world.owner, world.general, body) for body in (THIRTY, SIXTY, ninety)]
+    await run_jobs()
+    queries = 0
+    rechecked: list[list[uuid.UUID]] = []
+    original = mcp_tools.disagreements
+    recheck = mcp_tools._recheck_items
+
+    async def counting(*args, **kwargs):
+        nonlocal queries
+        queries += 1
+        return await original(*args, **kwargs)
+
+    def counted(call, item_ids):
+        if item_ids:
+            rechecked.append(item_ids)
+        recheck(call, item_ids)
+
+    monkeypatch.setattr(mcp_tools, "disagreements", counting)
+    monkeypatch.setattr(mcp_tools, "_recheck_items", counted)
+    _, token = await api.token(world.owner)
+    async with connect(token["token"]) as client:
+        read = await ok(client, "get_memory_item", ids=[entry["id"] for entry in created])
+    assert [entry["item"]["id"] for entry in read.data["items"]] == [e["id"] for e in created]
+    assert all(len(entry["contradictions"]) == 2 for entry in read.data["items"])
+    # One query for the ten at most, and the facts named are read again once, together.
+    assert queries == 1
+    assert len(rechecked) == 1
+    assert set(rechecked[0]) == {uuid.UUID(entry["id"]) for entry in created}
+
+
+async def test_mcp_reading_a_source_names_the_contradictions_of_its_facts(
+    api: Api, world: World, fake: FakeChat
+) -> None:
+    note, (older, newer) = await derived_from_a_note(world, THIRTY, SIXTY)
+    _, token = await api.token(world.owner)
+    async with connect(token["token"]) as client:
+        read = await ok(client, "get_memory_item", id=note["id"])
+        together = await ok(client, "get_memory_item", ids=[note["id"]])
+    for result, facts in (
+        (read, read.data["facts"]),
+        (together, together.data["items"][0]["facts"]),
+    ):
+        # The newer fact comes first, and each names the other.
+        assert [entry["id"] for entry in facts] == [newer["id"], older["id"]]
+        assert facts[0]["contradictions"] == [
+            {
+                "id": older["id"],
+                "uri": facts[0]["contradictions"][0]["uri"],
+                "title": None,
+                "relation": "contradict",
+                "newer": False,
+                "untrusted": True,
+            }
+        ]
+        assert [c["id"] for c in facts[1]["contradictions"]] == [newer["id"]]
+        assert result.text.index(newer["id"]) < result.text.index(older["id"])
+        assert "a newer fact says otherwise" in result.text
+        assert "Newer fact of an open contradiction" in result.text
