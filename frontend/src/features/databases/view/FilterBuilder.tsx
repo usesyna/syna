@@ -12,8 +12,6 @@ import {
   asRootGroup,
   defaultLeaf,
   fromRootGroup,
-  groupChildren,
-  groupJoin,
   isGroup,
   isRecordId,
   leafFits,
@@ -33,7 +31,7 @@ const inputClasses =
 
 /**
  * Conditions that read as a sentence: "Where Status is Done, and Due is
- * before today". Groups nest one level, each with its own and / or.
+ * before today". Each group has its own and / or.
  */
 export function FilterBuilder({
   filter,
@@ -50,97 +48,61 @@ export function FilterBuilder({
   const properties = (allowedProperties ?? database.properties).filter(
     (prop) => OPERATORS[prop.type].length,
   )
-  const first = properties[0]!
-
-  const setChildren = (children: FilterNode[], join = root.join) =>
-    onChange(fromRootGroup(join, children))
-
   return (
     <div className="grid gap-2" role="group" aria-label={t('filter.title')}>
       {root.children.length === 0 ? (
         <p className="px-1 text-sm text-fg-subtle">{t('filter.empty')}</p>
       ) : null}
+      <GroupEditor {...root} properties={properties} depth={1} onChange={onChange} />
+    </div>
+  )
+}
+
+function GroupEditor({
+  children,
+  join,
+  properties,
+  depth,
+  onChange,
+}: {
+  children: FilterNode[]
+  join: 'and' | 'or'
+  properties: Property[]
+  depth: number
+  onChange: (node: FilterNode | null) => void
+}) {
+  const { t } = useTranslation('databases')
+  const first = properties[0]
+  const replace = (index: number, next: FilterNode | null) => {
+    const updated = [...children]
+    updated.splice(index, 1, ...(next ? [next] : []))
+    onChange(fromRootGroup(join, updated))
+  }
+  return (
+    <>
       <ol className="grid gap-1.5">
-        {root.children.map((child, index) => (
-          <li key={index} className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-start gap-2">
+        {children.map((child, index) => (
+          <li key={index} className="grid gap-2 sm:grid-cols-[4.5rem_minmax(0,1fr)] sm:items-start">
             <Joiner
               index={index}
-              join={root.join}
-              onJoin={(join) => setChildren(root.children, join)}
+              join={join}
+              onJoin={(next) => onChange(makeGroup(next, children))}
             />
             {isGroup(child) ? (
-              <div className="grid gap-1.5 rounded-md border border-glass-divider bg-glass-hover p-2">
-                {groupChildren(child).map((leaf, inner) => (
-                  <div
-                    key={inner}
-                    className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-start gap-2"
-                  >
-                    <Joiner
-                      index={inner}
-                      join={groupJoin(child)}
-                      onJoin={(join) =>
-                        setChildren(
-                          root.children.map((item, i) =>
-                            i === index ? makeGroup(join, groupChildren(child)) : item,
-                          ),
-                        )
-                      }
-                    />
-                    <Condition
-                      leaf={leaf as FilterLeaf}
-                      properties={properties}
-                      onChange={(next) => {
-                        const items = groupChildren(child).map((item, i) =>
-                          i === inner ? next : item,
-                        )
-                        setChildren(
-                          root.children.map((item, i) =>
-                            i === index ? makeGroup(groupJoin(child), items) : item,
-                          ),
-                        )
-                      }}
-                      onRemove={() => {
-                        const items = groupChildren(child).filter((_, i) => i !== inner)
-                        setChildren(
-                          items.length
-                            ? root.children.map((item, i) =>
-                                i === index ? makeGroup(groupJoin(child), items) : item,
-                              )
-                            : root.children.filter((_, i) => i !== index),
-                        )
-                      }}
-                    />
-                  </div>
-                ))}
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  className="justify-self-start"
-                  onClick={() =>
-                    setChildren(
-                      root.children.map((item, i) =>
-                        i === index
-                          ? makeGroup(groupJoin(child), [
-                              ...groupChildren(child),
-                              defaultLeaf(first),
-                            ])
-                          : item,
-                      ),
-                    )
-                  }
-                >
-                  <Plus aria-hidden className="size-3" />
-                  {t('filter.addCondition')}
-                </Button>
+              <div className="min-w-0 grid gap-1.5 rounded-md border border-glass-divider bg-glass-hover p-2">
+                <GroupEditor
+                  {...asRootGroup(child)}
+                  properties={properties}
+                  depth={depth + 1}
+                  onChange={(next) => replace(index, next)}
+                />
               </div>
             ) : (
               <Condition
                 leaf={child}
                 properties={properties}
-                onChange={(next) =>
-                  setChildren(root.children.map((item, i) => (i === index ? next : item)))
-                }
-                onRemove={() => setChildren(root.children.filter((_, i) => i !== index))}
+                onChange={(next) => replace(index, next)}
+                onRemove={() => replace(index, null)}
               />
             )}
           </li>
@@ -150,31 +112,38 @@ export function FilterBuilder({
         <Button
           size="sm"
           variant="ghost"
-          onClick={() => setChildren([...root.children, defaultLeaf(first)])}
+          disabled={!first}
+          onClick={() => first && onChange(makeGroup(join, [...children, defaultLeaf(first)]))}
         >
           <Plus aria-hidden className="size-3.5" />
           {t('filter.addCondition')}
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() =>
-            setChildren([
-              ...root.children,
-              makeGroup(root.join === 'and' ? 'or' : 'and', [defaultLeaf(first)]),
-            ])
-          }
-        >
-          <ListPlus aria-hidden className="size-3.5" />
-          {t('filter.addGroup')}
-        </Button>
-        {root.children.length ? (
+        {depth < 3 ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!first}
+            onClick={() =>
+              first &&
+              onChange(
+                makeGroup(join, [
+                  ...children,
+                  makeGroup(join === 'and' ? 'or' : 'and', [defaultLeaf(first)]),
+                ]),
+              )
+            }
+          >
+            <ListPlus aria-hidden className="size-3.5" />
+            {t('filter.addGroup')}
+          </Button>
+        ) : null}
+        {depth === 1 && children.length ? (
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => onChange(null)}>
             {t('filter.clear')}
           </Button>
         ) : null}
       </div>
-    </div>
+    </>
   )
 }
 
@@ -241,7 +210,7 @@ function Condition({
           {t(leaf.needs_repair ? 'filter.repairCondition' : 'filter.misfit')}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
+      <div className="flex flex-wrap items-center gap-1.5">
         <Select
           aria-label={t('filter.property')}
           value={prop.id}
