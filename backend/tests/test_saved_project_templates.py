@@ -470,11 +470,12 @@ async def test_text_built_from_other_content_goes_only_where_its_sources_are_rea
 
     # Whether such text comes is known only when the project is made: the preview leaves it out.
     offered = (await gallery(world.owner, world.acme))[template["id"]]
-    assert next(page for page in offered["pages"] if page["title"] == "Digest")["sections"] == []
+    assert [page["sections"] for page in offered["pages"] if page["title"] == ""] == [[], []]
 
     pages = await tree(db, await start(world.owner, world.acme, template["id"]))
-    # The vault's readers are not the new project's: the digest arrives empty.
-    assert "Digest text" not in await content(world.owner, pages["Digest"])
+    # The vault's readers are not the new project's: the digest arrives empty and untitled.
+    assert "Digest" not in pages
+    assert "Digest text" not in await content(world.owner, pages[""])
     assert "Summary text" in await content(world.owner, pages["Summary"])
     assert "See" in await content(world.owner, pages["Brief"])
     assert pages["Brief"].has_inserted_answer is True
@@ -486,7 +487,8 @@ async def test_text_built_from_other_content_goes_only_where_its_sources_are_rea
     )
     await db.commit()
     pages = await tree(db, await start(world.owner, world.acme, template["id"]))
-    assert "Summary text" not in await content(world.owner, pages["Summary"])
+    assert "Summary" not in pages
+    assert "Summary text" not in await content(world.owner, pages[""])
 
 
 async def test_views_that_filter_on_rows_point_at_the_copies(
@@ -612,7 +614,8 @@ async def test_text_and_its_inputs_are_read_at_one_moment(
     assert withdrawn
     # The text read keeps the restrictions of the inputs it was read with.
     pages = await tree(db, await start(world.owner, world.acme, template["id"]))
-    assert "Digest text" not in await content(world.owner, pages["Digest"])
+    assert "Digest" not in pages
+    assert "Digest text" not in await content(world.owner, pages[""])
 
 
 async def test_originals_stay_as_read_until_the_project_is_made(
@@ -645,3 +648,47 @@ async def test_originals_stay_as_read_until_the_project_is_made(
     # The raise waits for the project: the brief is copied at the level it was read at.
     assert tried == ["waited"]
     assert (await tree(db, created))["Brief"].level_rank == 0
+
+
+async def test_titles_built_from_other_content_go_only_where_its_sources_are_read(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, _ = await source_project(api, world)
+    vault = (await api.create_project(world.owner, world.acme, "Vault", visibility="private"))["id"]
+    memo = await create(world.owner, vault, "Vault memo", level_rank=0)
+    handbook = await create(world.owner, world.general, "Handbook", level_rank=0)
+    asked = await create(world.owner, project, "Who signs the vault lease?", level_rank=0)
+    summary = await create(world.owner, project, "Handbook in short", level_rank=0)
+    for source, target in [(memo, asked), (handbook, summary)]:
+        original = await db.get(Page, uuid.UUID(source["id"]))
+        assert original is not None
+        await dependencies.inherit(db, original, uuid.UUID(target["id"]))
+    await db.commit()
+    # Structure only: the titles are all that travels of them.
+    template = await save(world.owner, project, "Studio kit")
+
+    # Whether such a title comes is known only when the project is made.
+    titles = [
+        page["title"] for page in (await gallery(world.owner, world.acme))[template["id"]]["pages"]
+    ]
+    assert "Who signs the vault lease?" not in titles
+    assert "Handbook in short" not in titles
+    pages = await tree(db, await start(world.owner, world.acme, template["id"]))
+    assert "Who signs the vault lease?" not in pages
+    assert "" in pages
+    assert "Handbook in short" in pages
+
+    # In another workspace none of them does.
+    assert (
+        await world.owner.client.patch(
+            f"/project-templates/{template['id']}", json={"instance_wide": True}
+        )
+    ).status_code == 200
+    response = await world.owner.client.post(
+        f"/workspaces/{world.other}/projects",
+        json={"name": "Copied", "default_level_rank": 10, "template": {"id": template["id"]}},
+    )
+    assert response.status_code == 201, response.text
+    pages = await tree(db, response.json()["id"])
+    assert "Who signs the vault lease?" not in pages
+    assert "Handbook in short" not in pages

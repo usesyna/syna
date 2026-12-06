@@ -415,7 +415,6 @@ async def _snapshot(
     if len(tree) + len(row_pages) > MAX_PARTS:
         raise _too_large("pages and rows", MAX_PARTS)
     part_ids = {str(page.id) for page in [*tree, *row_pages]}
-    titles = {str(page.id): (page.title, page.level_rank) for page in found}
     databases = {
         database.id: database
         for database in await session.scalars(select(Database).where(Database.id.in_(database_ids)))
@@ -446,7 +445,7 @@ async def _snapshot(
             and_(DatabaseRow.id == Page.id, Page.id.in_([page.id for page in row_pages])),
         )
         .outerjoin(ContentDependency, ContentDependency.target_id == Page.id)
-        .where(Page.id.in_([page.id for page in [*tree, *row_pages]]))
+        .where(Page.id.in_([page.id for page in found]))
         .execution_options(populate_existing=True)
     ):
         if state is not None:
@@ -459,6 +458,11 @@ async def _snapshot(
         _, snapshot = document.derive(document.for_copy(state))
         if snapshot is not None:
             contents[page_id] = snapshot
+    # A title built from other content (an answer named after its question) is content too: a
+    # mention of such a page outside the template is not written out as its title.
+    titles = {
+        str(page.id): (page.title, page.level_rank) for page in found if page.id not in with_inputs
+    }
 
     # Files: those the pages show and the rows hold, that the caller reads in this project.
     wanted: set[uuid.UUID] = set()
@@ -555,9 +559,8 @@ async def _snapshot(
             "cover_offset": page.cover_offset,
             "content": detached(page),
             "views": owned_views.get(page.id, []),
-            # A row is content even without text; a page only through its text.
-            "restricted": (page.kind is PageKind.ROW or page.id in contents)
-            and page.id in with_inputs,
+            # Its title, its text and, for a row, its values may come from its inputs.
+            "restricted": page.id in with_inputs,
             "inputs": sorted(with_inputs.get(page.id, ())),
             "answer": page.has_inserted_answer and page.id in contents,
         }
@@ -777,7 +780,10 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
 
     def text(part: Json) -> Json:
         # A copy: what is cut here is not cut from the template.
-        if held(part) or (preview and part.get("restricted")):
+        if part.get("restricted") and (reader.foreign or preview):
+            # Its title may come from its inputs too: until the project is made, it has none.
+            return {**part, "title": "", "content": None, "views": []}
+        if held(part):
             return {**part, "content": None, "views": []}
         return dict(part)
 
@@ -1194,7 +1200,7 @@ async def apply_saved_template(
     levels: dict[str, int] = {}
     views: dict[str, str] = {}
     files: dict[str, str] = {}
-    written: list[tuple[uuid.UUID, Json, Page | None]] = []
+    written: list[tuple[uuid.UUID, Json]] = []
     references: list[tuple[uuid.UUID, list[Json], Json]] = []
     created_views: list[tuple[str, DatabaseView]] = []
     parts = {str(part_id) for part_id in _part_ids(template.snapshot)}
@@ -1246,8 +1252,8 @@ async def apply_saved_template(
     }
 
     async def original_of(part: Json, rank: int) -> Page | Literal[False] | None:
-        """For a part whose text keeps the restrictions of its original: the original, when
-        the new project may hold that text, else False. None for any other part."""
+        """For a part whose title and text keep the restrictions of its original: the
+        original, when the new project may hold them, else False. None for any other part."""
         if not part.get("restricted"):
             return None
         original = originals.get(part["id"])
@@ -1281,15 +1287,20 @@ async def apply_saved_template(
             return False
         return original
 
-    async def place(node: Json, kind: PageKind, parent: str | None, floor: int) -> Page | None:
+    async def place(
+        node: Json, kind: PageKind, parent: str | None, floor: int
+    ) -> tuple[Page, Page | Literal[False] | None] | None:
+        """The copy of a page or a database, and what :func:`original_of` says of it: one
+        whose original may not come gets no title."""
         rank = level(node, floor)
         if rank is None:
             return None
+        original = await original_of(node, rank)
         [page] = await pages.create_pages(
             session,
             principal,
             access,
-            entries=[(node["title"], node["icon"])],
+            entries=[(node["title"] if original is not False else "", node["icon"])],
             kind=kind,
             parent_id=uuid.UUID(parent) if parent else None,
             level_rank=rank,
@@ -1300,9 +1311,11 @@ async def apply_saved_template(
         if node["cover_token"] and kind is not PageKind.DATABASE:
             page.cover_token = node["cover_token"]
             page.cover_offset = node["cover_offset"]
+        if original:
+            await dependencies.inherit(session, original, page.id)
         ids[node["id"]] = str(page.id)
         levels[node["id"]] = rank
-        return page
+        return page, original
 
     schemas: dict[str, list[Json]] = {}
     for node in snapshot["pages"]:
@@ -1311,13 +1324,13 @@ async def apply_saved_template(
             continue
         floor = levels[parent] if parent is not None else project.default_level_rank
         kind = PageKind.DATABASE if "database" in node else PageKind.DOC
-        page = await place(node, kind, ids.get(parent) if parent else None, floor)
-        if page is None:
+        placed = await place(node, kind, ids.get(parent) if parent else None, floor)
+        if placed is None:
             continue
+        page, original = placed
         if kind is PageKind.DOC:
-            original = await original_of(node, page.level_rank)
             if original is not False:
-                written.append((page.id, node, original))
+                written.append((page.id, node))
             continue
         spec = node["database"]
         schemas[node["id"]] = spec["properties"]
@@ -1407,7 +1420,7 @@ async def apply_saved_template(
                 await dependencies.inherit(session, original, row_id)
             ids[row["id"]] = str(row_id)
             levels[row["id"]] = rank
-            written.append((row_id, row, None))
+            written.append((row_id, row))
             references.append((row_id, properties, row["values"]))
 
     # Relations, pages and files once every row has its copy.
@@ -1452,7 +1465,7 @@ async def apply_saved_template(
     await session.flush()
 
     # The views the blocks of a page show, then the text of every page.
-    for page_id, node, _ in written:
+    for page_id, node in written:
         for view in node.get("views", []):
             database = ids.get(view["database"])
             if database is None or _missing(view["config"], parts, set(ids)):
@@ -1468,7 +1481,7 @@ async def apply_saved_template(
             session.add(new)
             await session.flush()
             views[view["id"]] = str(new.id)
-    for page_id, node, original in written:
+    for page_id, node in written:
         content = node.get("content")
         if not content:
             continue
@@ -1485,8 +1498,6 @@ async def apply_saved_template(
             editor_id=access.user_id,
             has_inserted_answer=bool(node.get("answer")),
         )
-        if original is not None:
-            await dependencies.inherit(session, original, page_id)
 
     if "automations" not in skip:
         limits = await envelope.of(session, principal) if principal.token_id else None
