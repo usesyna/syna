@@ -8,7 +8,7 @@ from sqlalchemy import delete, event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.automations.models import AutomationRule
-from syna.databases.models import Database, DatabaseRow, DatabaseView
+from syna.databases.models import Database, DatabaseForm, DatabaseRow, DatabaseView
 from syna.db import engine
 from syna.pages import dependencies
 from syna.pages.models import ContentDependency, Page
@@ -882,3 +882,60 @@ async def test_the_pages_under_a_row_come_with_it(world: World, api: Api, db: As
         db, await start(world.admin, world.acme, (await save(world.owner, project, "Kit"))["id"])
     )
     assert "Call notes" not in bare
+
+
+async def test_forms_keep_their_fields_and_start_closed(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    route = f"/databases/{parts['clients']['id']}"
+    response = await world.owner.client.post(
+        f"{route}/views", json={"name": "Intake", "layout": "form"}
+    )
+    assert response.status_code == 201, response.text
+    manager = f"{route}/forms/{response.json()['id']}"
+    lead = next(
+        item["id"] for item in parts["stage"]["config"]["options"] if item["name"] == "Lead"
+    )
+    settings = {
+        "enabled": True,
+        "description": "Tell us about the client.",
+        "confirmation": "Thanks.",
+        "redirect_url": "https://example.com/thanks",
+        "notify_user_ids": [str(world.admin.id)],
+        "fields": [
+            {"property_id": "title", "property_type": "title", "label": "Company"},
+            {
+                "property_id": parts["stage"]["id"],
+                "property_type": "select",
+                "label": "Where are they?",
+                "help_text": "Pick one",
+                "required": True,
+                "option_ids": [lead],
+            },
+        ],
+    }
+    response = await world.owner.client.put(manager, json=settings)
+    assert response.status_code == 200, response.text
+    template = await save(world.owner, project, "Studio kit")
+
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    view = await db.scalar(
+        select(DatabaseView).where(
+            DatabaseView.database_id == pages["Clients"].id, DatabaseView.name == "Intake"
+        )
+    )
+    assert view is not None
+    form = await db.get_one(DatabaseForm, view.id)
+    assert form.token_hash is None
+    copied = (
+        await world.admin.client.get(f"/databases/{pages['Clients'].id}/forms/{view.id}")
+    ).json()
+    assert copied["public_url"] is None
+    assert copied["settings"]["enabled"] is False
+    assert copied["settings"]["description"] == "Tell us about the client."
+    assert (copied["settings"]["notify_user_ids"], copied["settings"]["redirect_url"]) == ([], None)
+    assert [
+        (field["label"], field["help_text"], field["required"], field["option_ids"])
+        for field in copied["settings"]["fields"]
+    ] == [("Company", "", False, []), ("Where are they?", "Pick one", True, [lead])]

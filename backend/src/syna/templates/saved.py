@@ -50,13 +50,22 @@ from syna import events, permissions
 from syna.automations import envelope
 from syna.automations.models import AutomationRule
 from syna.automations.schemas import RuleDefinition
+from syna.databases import forms as database_forms
 from syna.databases import rows as database_rows
 from syna.databases import views as database_views
 from syna.databases.access import get_database
-from syna.databases.models import Database, DatabaseRow, DatabaseView, DatabaseViewLayout
+from syna.databases.form_schemas import FormSettings
+from syna.databases.models import (
+    Database,
+    DatabaseForm,
+    DatabaseRow,
+    DatabaseView,
+    DatabaseViewLayout,
+)
 from syna.databases.properties import (
     AUTOMATIC,
     COMPUTED,
+    OPTION_TYPES,
     PropertyType,
     Schema,
     clean_value,
@@ -341,6 +350,47 @@ def _stored_values(properties: list[Json], values: Json) -> Json:
         if value not in (None, []):
             kept[key] = value
     return kept
+
+
+def _form(settings: Json) -> Json:
+    """What a form view keeps of its settings: its fields and texts, without the people it
+    notifies or asks for and without the address it sends respondents to."""
+    return {
+        **settings,
+        "enabled": False,
+        "notify_user_ids": [],
+        "redirect_url": None,
+        "fields": [
+            field
+            for field in settings.get("fields", [])
+            if field.get("property_type") != PropertyType.PERSON
+        ],
+    }
+
+
+def _form_settings(name: str, form: Json, properties: list[Json]) -> Json:
+    """The settings of a copied form: the fields of the properties the copy kept, with the
+    options it kept. It starts closed and unpublished."""
+    schema = Schema(properties)
+    fields = []
+    for field in form.get("fields", []):
+        prop = schema.get(str(field.get("property_id", "")))
+        if prop is None or prop.type != field.get("property_type"):
+            continue
+        if prop.type in OPTION_TYPES:
+            field = {
+                **field,
+                "option_ids": [item for item in field.get("option_ids", []) if prop.option(item)],
+            }
+            if not field["option_ids"]:
+                continue
+        fields.append(field)
+    try:
+        settings = FormSettings.model_validate({**_form(form), "fields": fields})
+        database_forms._project(name, settings, schema)
+    except (ValidationError, HTTPException):
+        settings = FormSettings()
+    return settings.model_dump(mode="json")
 
 
 def _uuids(value: Any) -> Iterable[str]:
@@ -633,15 +683,8 @@ async def _snapshot(
             properties = [
                 copy.deepcopy(prop) for prop in database.properties if not prop.get("deleted_at")
             ]
-            database_views = [
-                {
-                    "id": str(view.id),
-                    "name": view.name,
-                    "layout": view.layout.value,
-                    "position": view.position,
-                    "config": copy.deepcopy(view.active_config),
-                }
-                for view in await session.scalars(
+            own_views = list(
+                await session.scalars(
                     select(DatabaseView)
                     .where(
                         DatabaseView.database_id == page.id,
@@ -650,6 +693,31 @@ async def _snapshot(
                     )
                     .order_by(DatabaseView.position, DatabaseView.created_at, DatabaseView.id)
                 )
+            )
+            forms = {
+                form.id: form.settings
+                for form in await session.scalars(
+                    select(DatabaseForm).where(
+                        DatabaseForm.id.in_(
+                            [
+                                view.id
+                                for view in own_views
+                                if view.layout is DatabaseViewLayout.FORM
+                            ]
+                        )
+                    )
+                )
+            }
+            database_views = [
+                {
+                    "id": str(view.id),
+                    "name": view.name,
+                    "layout": view.layout.value,
+                    "position": view.position,
+                    "config": copy.deepcopy(view.active_config),
+                    **({"form": _form(forms[view.id])} if view.id in forms else {}),
+                }
+                for view in own_views
             ]
             view_ids.update(view["id"] for view in database_views)
             node["database"] = {
@@ -1279,6 +1347,7 @@ async def apply_saved_template(
     written: list[tuple[uuid.UUID, Json]] = []
     references: list[tuple[uuid.UUID, list[Json], Json]] = []
     created_views: list[tuple[str, DatabaseView]] = []
+    forms: dict[str, Json] = {}
     parts = {str(part_id) for part_id in _part_ids(template.snapshot)}
 
     owned = {
@@ -1472,6 +1541,8 @@ async def apply_saved_template(
             await session.flush()
             views[view["id"]] = str(new.id)
             created_views.append((view["id"], new))
+            if "form" in view:
+                forms[view["id"]] = view["form"]
         await events.emit(
             session,
             "database.create",
@@ -1571,6 +1642,19 @@ async def apply_saved_template(
         else:
             view.config = _remap(view.config, ids)
             left.add(view.database_id)
+    # A form keeps its fields and texts, closed until someone opens it again.
+    for old, view in created_views:
+        if old in views and old in forms:
+            database = await session.get_one(Database, view.database_id)
+            session.add(
+                DatabaseForm(
+                    id=view.id,
+                    settings=_form_settings(view.name, forms[old], database.properties),
+                    editor_id=access.user_id,
+                    project_id=access.project_id,
+                    level_rank=(await session.get_one(Page, view.database_id)).level_rank,
+                )
+            )
     # A database keeps at least one view: the table every new database starts with.
     for database_id in {uuid.UUID(ids[node_id]) for node_id in schemas} - left:
         session.add(
