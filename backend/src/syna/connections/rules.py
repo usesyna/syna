@@ -19,7 +19,7 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import Row, case, func, select
+from sqlalchemy import Row, case, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
@@ -775,19 +775,33 @@ async def list_waiting(
     return await _visible(session, principal, stmt)
 
 
-async def _visible(session: AsyncSession, principal: Principal, stmt: Any) -> list[Waiting]:
+async def _visible(
+    session: AsyncSession, principal: Principal, stmt: Any, *, everything: bool = False
+) -> list[Waiting]:
     """The newest of these rows the caller may see (see :func:`_floors`), up to
-    ``MAX_WAITING``: rows hidden from them never crowd out older ones they may see."""
-    ordered = stmt.order_by(UnroutedItem.created_at.desc(), UnroutedItem.id.desc())
+    ``MAX_WAITING`` unless ``everything``: rows hidden from them never crowd out older ones
+    they may see. Read in batches, each after the last row of the one before."""
+    limit = None if everything else MAX_WAITING
     seen: list[Waiting] = []
-    offset = 0
-    while len(seen) < MAX_WAITING:
-        rows = list((await session.execute(ordered.offset(offset).limit(MAX_WAITING))).tuples())
+    after: tuple[datetime, uuid.UUID] | None = None
+    while limit is None or len(seen) < limit:
+        batch = stmt
+        if after is not None:
+            batch = batch.where(tuple_(UnroutedItem.created_at, UnroutedItem.id) < after)
+        rows = list(
+            (
+                await session.execute(
+                    batch.order_by(UnroutedItem.created_at.desc(), UnroutedItem.id.desc()).limit(
+                        MAX_WAITING
+                    )
+                )
+            ).tuples()
+        )
         seen.extend(await _floors(session, principal, rows))
         if len(rows) < MAX_WAITING:
             break
-        offset += MAX_WAITING
-    return seen[:MAX_WAITING]
+        after = (rows[-1][0].created_at, rows[-1][0].id)
+    return seen if limit is None else seen[:limit]
 
 
 @dataclass(frozen=True, slots=True)
@@ -846,6 +860,7 @@ async def awaiting_decision(
                 RoutingRule.id.in_([rule.id for rule, _, _ in found]),
                 UnroutedItem.workspace_id == RoutingRule.workspace_id,
             ),
+            everything=True,
         ):
             assert one.item.rule_id is not None
             held[one.item.rule_id] = held.get(one.item.rule_id, 0) + 1

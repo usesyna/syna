@@ -179,7 +179,10 @@ async def test_what_waits_reaches_the_inbox_of_who_can_file_it(
 async def test_a_rule_waiting_to_be_accepted_reaches_the_inbox_of_the_workspace_admins(
     db: AsyncSession, world: World, monkeypatch, private: bool
 ) -> None:
-    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",)), item(2)]]))
+    install(
+        monkeypatch,
+        Scenario(pages=[[item(1, labels=("ops",)), item(2), item(3, labels=("ops",))]]),
+    )
     response = await world.editor.client.post(
         f"/workspaces/{world.acme}/connections",
         json={
@@ -204,6 +207,8 @@ async def test_a_rule_waiting_to_be_accepted_reaches_the_inbox_of_the_workspace_
     )
     assert (rule["state"], rule["private"]) == ("pending", private)
     await sync(connection_id)
+    # Counted beyond what one list shows.
+    monkeypatch.setattr(rules, "MAX_WAITING", 1)
 
     routing = (await world.admin.client.get("/me/inbox/routing")).json()
 
@@ -212,9 +217,9 @@ async def test_a_rule_waiting_to_be_accepted_reaches_the_inbox_of_the_workspace_
     assert [
         (found["rule"]["id"], found["connection_name"], found["waiting"])
         for found in routing["rules"]
-    ] == [(rule["id"], None, 0 if private else 1)]
+    ] == [(rule["id"], None, 0 if private else 2)]
     assert routing["rules"][0]["author_name"]
-    assert [row["external_id"] for row in routing["items"]] == ([] if private else ["1"])
+    assert len(routing["items"]) == (0 if private else 1)
     assert (await world.viewer.client.get("/me/inbox/routing")).json()["rules"] == []
     owner = (await world.editor.client.get("/me/inbox/routing")).json()
     assert owner == {"items": [], "rules": []}
