@@ -1,0 +1,406 @@
+"""What a skill is made of, independently of the database: limits, paths, hashes,
+validation, diffs and the automatic reading of what a script touches.
+
+A skill is the ``SKILL.md`` of the Agent Skills format (front matter with its
+``name`` and ``description``, then the instructions) plus attached text files.
+``SKILL.md`` is rendered from the fields, so it is reviewed, diffed and hashed
+like any other file.
+"""
+
+import difflib
+import hashlib
+import json
+import re
+import unicodedata
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+
+# The limits of Claude Code, the strictest client.
+MAX_FILE_BYTES = 100 * 1024
+MAX_SKILL_BYTES = 400 * 1024
+MAX_SKILLS_PER_PROJECT = 100
+MAX_FILES = 100
+MAX_PATH_LENGTH = 255
+MAX_NAME_LENGTH = 120
+MAX_SLUG_LENGTH = 64
+MAX_DESCRIPTION_LENGTH = 1024
+
+SKILL_FILE = "SKILL.md"
+# Written next to a synced skill by the clients: never part of its content.
+RESERVED_PATHS = {SKILL_FILE.lower(), ".syna.json"}
+
+SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+RESERVED_SLUG_WORDS = ("anthropic", "claude")
+_SEGMENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*$")
+
+ARCHIVE_OR_BINARY = {
+    "7z", "a", "apk", "bin", "bz2", "class", "deb", "dll", "dmg", "dylib", "egg", "exe",
+    "gz", "iso", "jar", "lz", "lzma", "msi", "o", "pyc", "pyo", "rar", "rpm", "so", "tar",
+    "tgz", "war", "whl", "xz", "zip", "zst",
+}  # fmt: skip
+SCRIPT_EXTENSIONS = {
+    "bash", "bat", "cjs", "cmd", "fish", "go", "js", "lua", "mjs", "php", "pl", "ps1", "py",
+    "r", "rb", "sh", "swift", "ts", "zsh",
+}  # fmt: skip
+SHELL_EXTENSIONS = {"bash", "sh", "zsh", "fish"}
+
+
+class ContentError(ValueError):
+    """A file or a draft out of the limits: ``code`` and ``params`` for the API error."""
+
+    def __init__(self, code: str, detail: str, status: int = 422, **params: object) -> None:
+        super().__init__(detail)
+        self.code = code
+        self.detail = detail
+        self.status = status
+        self.params = params
+
+
+@dataclass(frozen=True, slots=True)
+class Snapshot:
+    """The content of a skill: what a version freezes and what the content hash covers."""
+
+    slug: str
+    name: str
+    description: str
+    body: str
+    files: Mapping[str, str]
+
+
+def sha256(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def size_of(text: str) -> int:
+    return len(text.encode())
+
+
+def slugify(name: str) -> str:
+    """A valid agent name from a display name, e.g. ``Note di rilascio`` -> ``note-di-rilascio``."""
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")
+    return slug[:MAX_SLUG_LENGTH].strip("-") or "skill"
+
+
+def check_slug(slug: str) -> None:
+    if len(slug) > MAX_SLUG_LENGTH or not SLUG.fullmatch(slug):
+        raise ContentError(
+            "skill.slug_invalid",
+            "The agent name uses lowercase letters, digits and single hyphens, up to 64",
+            slug=slug,
+        )
+    if any(word in slug for word in RESERVED_SLUG_WORDS):
+        raise ContentError(
+            "skill.slug_reserved", "The agent name cannot contain a reserved word", slug=slug
+        )
+
+
+def _render_scalar(value: str) -> str:
+    # JSON strings are valid YAML double-quoted scalars.
+    return json.dumps(value, ensure_ascii=False)
+
+
+def render_skill_md(slug: str, description: str, body: str) -> str:
+    """The ``SKILL.md`` of the Agent Skills format."""
+    text = body if body.endswith("\n") or not body else body + "\n"
+    return f"---\nname: {slug}\ndescription: {_render_scalar(description)}\n---\n\n{text}"
+
+
+def all_files(snapshot: Snapshot) -> dict[str, str]:
+    """Every file of the skill, ``SKILL.md`` first."""
+    return {
+        SKILL_FILE: render_skill_md(snapshot.slug, snapshot.description, snapshot.body),
+        **dict(sorted(snapshot.files.items())),
+    }
+
+
+def content_hash(snapshot: Snapshot) -> str:
+    """The hash an approval is bound to: the display name and every file with its digest."""
+    canonical = json.dumps(
+        {
+            "format": 1,
+            "name": snapshot.name,
+            "files": sorted((path, sha256(text)) for path, text in all_files(snapshot).items()),
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return sha256(canonical)
+
+
+# --- Files ------------------------------------------------------------------
+
+
+def extension(path: str) -> str:
+    name = path.rsplit("/", 1)[-1]
+    return name.rsplit(".", 1)[-1].lower() if "." in name else ""
+
+
+def check_path(path: str) -> str:
+    """The path of an attached file, relative to the skill folder, or ``ContentError``."""
+    segments = path.split("/")
+    if (
+        not path
+        or len(path) > MAX_PATH_LENGTH
+        or not all(_SEGMENT.fullmatch(segment) for segment in segments)
+        or path.lower() in RESERVED_PATHS
+    ):
+        raise ContentError(
+            "skill.file_path_invalid",
+            "A file path is relative, made of letters, digits, dots, hyphens and underscores,"
+            " and cannot be SKILL.md or start a folder or file with a dot",
+            path=path,
+        )
+    if extension(path) in ARCHIVE_OR_BINARY:
+        raise ContentError(
+            "skill.file_type_not_allowed", "Archives and binaries are not allowed", path=path
+        )
+    return path
+
+
+def check_file(path: str, content: str) -> None:
+    check_path(path)
+    if "\x00" in content:
+        raise ContentError(
+            "skill.file_type_not_allowed", "Archives and binaries are not allowed", path=path
+        )
+    if size_of(content) > MAX_FILE_BYTES:
+        raise ContentError(
+            "skill.file_too_large",
+            "A file of a skill is at most 100 KB",
+            status=413,
+            path=path,
+            limit=MAX_FILE_BYTES,
+        )
+
+
+def check_snapshot(snapshot: Snapshot) -> None:
+    """The limits every draft and version keeps, whatever else it lacks."""
+    if len(snapshot.files) > MAX_FILES:
+        raise ContentError(
+            "skill.too_many_files", "A skill has at most 100 attached files", limit=MAX_FILES
+        )
+    for path, content in snapshot.files.items():
+        check_file(path, content)
+    files = all_files(snapshot)
+    if size_of(files[SKILL_FILE]) > MAX_FILE_BYTES:
+        raise ContentError(
+            "skill.file_too_large",
+            "A file of a skill is at most 100 KB",
+            status=413,
+            path=SKILL_FILE,
+            limit=MAX_FILE_BYTES,
+        )
+    if sum(size_of(text) for text in files.values()) > MAX_SKILL_BYTES:
+        raise ContentError(
+            "skill.too_large",
+            "A skill is at most 400 KB, its files together",
+            status=413,
+            limit=MAX_SKILL_BYTES,
+        )
+
+
+def is_script(path: str, content: str) -> bool:
+    """Code an agent can run: under ``scripts/``, with the extension of a language or a shebang."""
+    return (
+        path.startswith("scripts/")
+        or extension(path) in SCRIPT_EXTENSIONS
+        or content.startswith("#!")
+    )
+
+
+# --- Validation -------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Issue:
+    code: str
+    severity: str  # "error" blocks a proposal, "warning" does not
+    path: str | None = None
+
+
+def validate(snapshot: Snapshot) -> list[Issue]:
+    """What a proposal checks: errors block it, warnings are shown."""
+    issues: list[Issue] = []
+    if not snapshot.name.strip():
+        issues.append(Issue("name.missing", "error"))
+    description = snapshot.description.strip()
+    if not description:
+        issues.append(Issue("description.missing", "error"))
+    elif len(snapshot.description) > MAX_DESCRIPTION_LENGTH:
+        issues.append(Issue("description.too_long", "error"))
+    elif re.search(r"<[^>]*>", snapshot.description):
+        issues.append(Issue("description.markup", "error"))
+    if not snapshot.body.strip():
+        issues.append(Issue("body.missing", "warning"))
+    for path, content in sorted(snapshot.files.items()):
+        if is_script(path, content) and path not in snapshot.body:
+            issues.append(Issue("script.not_mentioned", "warning", path))
+    return issues
+
+
+# --- Diffs ------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class FileChange:
+    path: str
+    status: str  # "added", "modified", "removed" or "unchanged"
+    sha256: str | None  # of the new content; None once removed
+    old_sha256: str | None
+    script: bool
+    added: int
+    removed: int
+    diff: str
+
+
+def _lines(text: str | None) -> list[str]:
+    return text.splitlines(keepends=True) if text else []
+
+
+def file_change(path: str, old: str | None, new: str | None) -> FileChange:
+    if old is None and new is None:
+        raise ValueError("A file is on at least one side")
+    if old is None:
+        status = "added"
+    elif new is None:
+        status = "removed"
+    else:
+        status = "unchanged" if old == new else "modified"
+    added = removed = 0
+    diff = ""
+    if status != "unchanged":
+        lines = list(
+            difflib.unified_diff(
+                _lines(old), _lines(new), f"a/{path}", f"b/{path}", lineterm="\n", n=3
+            )
+        )
+        lines = [line if line.endswith("\n") else line + "\n" for line in lines]
+        diff = "".join(lines)
+        added = sum(1 for line in lines[2:] if line.startswith("+"))
+        removed = sum(1 for line in lines[2:] if line.startswith("-"))
+    return FileChange(
+        path=path,
+        status=status,
+        sha256=sha256(new) if new is not None else None,
+        old_sha256=sha256(old) if old is not None else None,
+        script=is_script(path, new if new is not None else old or ""),
+        added=added,
+        removed=removed,
+        diff=diff,
+    )
+
+
+def _order(change: FileChange) -> tuple[int, str]:
+    # Scripts first, then the instructions, then the rest.
+    rank = 0 if change.script else 1 if change.path == SKILL_FILE else 2
+    return rank, change.path
+
+
+def compare(old: Mapping[str, str], new: Mapping[str, str]) -> list[FileChange]:
+    """Every file of either side, scripts first."""
+    paths = set(old) | set(new)
+    return sorted((file_change(path, old.get(path), new.get(path)) for path in paths), key=_order)
+
+
+# --- What a script touches --------------------------------------------------
+
+_NETWORK = [
+    re.compile(p)
+    for p in (
+        r"\b(?:requests|httpx|aiohttp|urllib3?|http\.client|socket|websockets?|ftplib|smtplib"
+        r"|paramiko|axios|XMLHttpRequest|net/http|Net::HTTP)\b",
+        r"\bfetch\s*\(",
+        r"(?:^|[\s;|&(`$])(?:curl|wget|nc|ssh|scp|sftp|rsync|ftp|telnet)\b",
+        r"\b(?:https?|wss?|ftp)://[^\s'\"<>)`]+",
+    )
+]
+_PROGRAMS = [
+    re.compile(p)
+    for p in (
+        r"\bsubprocess\b",
+        r"\bos\.(?:system|popen|exec\w*|spawn\w*)\b",
+        r"\b(?:child_process|execSync|execFileSync|spawnSync|execFile|Deno\.run|Bun\.spawn)\b",
+        r"(?<![\w.])(?:exec|eval|system|popen|spawn)\s*\(",
+        r"\bRuntime\.getRuntime\b",
+    )
+]
+_FILES = [
+    re.compile(p)
+    for p in (
+        r"(?<![\w.])open\s*\(",
+        r"\.(?:write_text|write_bytes|read_text|read_bytes|unlink|mkdir|rmdir|rename|touch)\s*\(",
+        r"\bos\.(?:remove|unlink|rename|replace|makedirs|mkdir|rmdir|chmod|chown|walk|listdir)\b",
+        r"\bshutil\.\w+",
+        r"\bfs\.\w+",
+        r"\b(?:readFileSync|writeFileSync|appendFileSync|readFile|writeFile|appendFile|rmSync)\b",
+        r"(?:^|[\s;|&(])(?:rm|mv|cp|mkdir|rmdir|touch|chmod|chown|tee|dd|ln|find)\s",
+        r"(?:^|[^<>&\d=])>>?\s*[\w./~$\"']",
+    )
+]
+_SHELL_BUILTINS = {
+    "", ":", "[", "[[", "]]", "alias", "break", "case", "cd", "continue", "declare", "do",
+    "done", "echo", "elif", "else", "esac", "eval", "exit", "export", "false", "fi", "for",
+    "function", "getopts", "if", "in", "local", "printf", "pwd", "read", "readonly",
+    "return", "set", "shift", "source", "test", "then", "trap", "true", "type", "typeset",
+    "unset", "until", "wait", "while", "{", "}", "(", ")", ";;",
+}  # fmt: skip
+MAX_HINTS = 20
+
+
+@dataclass(frozen=True, slots=True)
+class Hint:
+    kind: str  # "files", "network" or "programs"
+    line: int
+    match: str
+
+
+def _shell(path: str, content: str) -> bool:
+    first = content.split("\n", 1)[0]
+    return extension(path) in SHELL_EXTENSIONS or (
+        first.startswith("#!") and re.search(r"\b(?:ba|z|fi|da|k)?sh\b", first) is not None
+    )
+
+
+def _add(found: dict[tuple[str, str], Hint], kind: str, line: int, match: str) -> None:
+    match = match.strip()[:80]
+    if match and (kind, match) not in found:
+        found[(kind, match)] = Hint(kind, line, match)
+
+
+def touches(path: str, content: str) -> list[Hint]:
+    """What a script seems to touch: files, the network, other programs.
+
+    A reading of the text with patterns, so a hint and never a guarantee: code can
+    always do more than it shows.
+    """
+    found: dict[tuple[str, str], Hint] = {}
+    shell = _shell(path, content)
+    for number, line in enumerate(content.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped or (stripped.startswith("#") and not stripped.startswith("#!")):
+            continue
+        if stripped.startswith("#!"):
+            continue
+        for kind, patterns in (("network", _NETWORK), ("programs", _PROGRAMS), ("files", _FILES)):
+            for pattern in patterns:
+                for match in pattern.finditer(line):
+                    _add(found, kind, number, match.group(0).lstrip(" \t;|&(`$>"))
+        if shell:
+            for command in re.split(r"[;|&]+|\$\(|`", stripped):
+                words = command.split()
+                while words and "=" in words[0] and not words[0].startswith("="):
+                    words.pop(0)
+                if words and words[0] not in _SHELL_BUILTINS and not words[0].startswith("#"):
+                    _add(found, "programs", number, words[0])
+    hints = sorted(found.values(), key=lambda hint: (hint.kind, hint.line, hint.match))
+    by_kind: dict[str, list[Hint]] = {}
+    for hint in hints:
+        by_kind.setdefault(hint.kind, []).append(hint)
+    return [hint for kind in sorted(by_kind) for hint in by_kind[kind][:MAX_HINTS]]
+
+
+def snapshot_of(
+    slug: str, name: str, description: str, body: str, files: Iterable[tuple[str, str]]
+) -> Snapshot:
+    return Snapshot(slug, name, description, body, dict(files))
