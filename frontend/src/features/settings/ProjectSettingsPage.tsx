@@ -45,6 +45,7 @@ import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
 import { visibilityChange } from './access'
 import { pageKeys } from '@/features/pages/api'
 import { ExportSection } from '@/features/exports/ExportSection'
+import { ProjectTemplatesSection } from '@/features/projects/ProjectTemplates'
 import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
 import { settingsKeys, useAccess, useProjectMembers } from './api'
 import type { ProjectMember } from './api'
@@ -105,6 +106,9 @@ export function ProjectSettingsBody({ project }: { project: Project }) {
       <SettingsForm key={project.id} project={project} />
       {isAdminRole(workspace.role) && (
         <DefaultProjectSection key={`default-${project.id}`} project={project} />
+      )}
+      {isAdminRole(workspace.role) && (
+        <ProjectTemplatesSection key={`templates-${project.id}`} project={project} />
       )}
       <ProjectPageDisplay workspace={workspace} project={project} editable />
       <AgentGuideSection

@@ -1,0 +1,132 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { queryKeys } from '@/api/hooks'
+import type { Project } from '@/api/hooks'
+import type { components } from '@/api/schema'
+import i18n from '@/i18n'
+import { Toaster } from '@/lib/toast'
+import { ProjectTemplatesSection, projectTemplateKeys } from './ProjectTemplates'
+
+const call = vi.fn()
+vi.mock('@/api/client', async (original) => {
+  const actual = await original<typeof import('@/api/client')>()
+  const method =
+    (name: string) =>
+    (...args: unknown[]) =>
+      call(name, ...args)
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      GET: method('GET'),
+      POST: method('POST'),
+      PATCH: method('PATCH'),
+      DELETE: method('DELETE'),
+    },
+  }
+})
+
+const project = {
+  id: 'p1',
+  workspace_id: 'w1',
+  name: 'Studio',
+  slug: 'studio',
+  role: 'admin',
+} as Project
+const kit: components['schemas']['SavedProjectTemplateOut'] = {
+  id: 't1',
+  name: 'Studio kit',
+  description: '',
+  icon: null,
+  include_content: false,
+  include_automations: false,
+  instance_wide: false,
+  source_project_id: 'p1',
+  pages: 3,
+  databases: 1,
+  rows: 0,
+  files: 0,
+  automations: 0,
+  updated_at: '2026-12-06T10:00:00Z',
+  deleted_at: null,
+}
+
+function show(instanceAdmin = false) {
+  const queries = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  })
+  queries.setQueryData(queryKeys.me, { user: { is_instance_admin: instanceAdmin } })
+  queries.setQueryData(projectTemplateKeys.ofProject(project.id), [kit])
+  render(
+    <QueryClientProvider client={queries}>
+      <Toaster>
+        <ProjectTemplatesSection project={project} />
+      </Toaster>
+    </QueryClientProvider>,
+  )
+}
+
+const ok = (data: unknown) => ({ data, response: new Response(null, { status: 200 }) })
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+  call.mockReset()
+  call.mockImplementation((method: string) =>
+    method === 'GET' ? Promise.resolve(ok([kit])) : Promise.resolve(ok(kit)),
+  )
+})
+
+describe('the templates of a project', () => {
+  it('saves the project as a template with its content when asked', async () => {
+    const user = userEvent.setup()
+    show()
+    await user.click(screen.getByRole('button', { name: 'Save as template' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Save as template' }))
+    expect(dialog.getByRole('textbox', { name: 'Template name' })).toHaveValue('Studio')
+    expect(dialog.getByText(/the page tree with empty pages/)).toBeVisible()
+    await user.click(dialog.getByRole('checkbox', { name: /Include content/ }))
+    expect(dialog.getByText(/only what their clearance lets them read/)).toBeVisible()
+    await user.click(dialog.getByRole('button', { name: 'Save template' }))
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith('POST', '/api/v1/projects/{project_id}/project-templates', {
+        params: { path: { project_id: 'p1' } },
+        body: {
+          name: 'Studio',
+          description: '',
+          include_content: true,
+          include_automations: false,
+        },
+      }),
+    )
+  })
+
+  it('lists the saved templates and deletes one', async () => {
+    const user = userEvent.setup()
+    show()
+    expect(screen.getByText('Studio kit')).toBeVisible()
+    expect(screen.getByText('Structure only · 3 pages · 1 database')).toBeVisible()
+    // Only an instance admin offers a template to every workspace.
+    expect(screen.queryByRole('button', { name: 'Offer to every workspace' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith('DELETE', '/api/v1/project-templates/{template_id}', {
+        params: { path: { template_id: 't1' } },
+      }),
+    )
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeVisible()
+  })
+
+  it('lets an instance admin offer a template to every workspace', async () => {
+    const user = userEvent.setup()
+    show(true)
+    await user.click(screen.getByRole('button', { name: 'Offer to every workspace' }))
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith('PATCH', '/api/v1/project-templates/{template_id}', {
+        params: { path: { template_id: 't1' } },
+        body: { instance_wide: true },
+      }),
+    )
+  })
+})
