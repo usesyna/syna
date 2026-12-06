@@ -534,6 +534,9 @@ export function ChartGraphic({
           }
         />
       )}
+      {!error && (chart.axis_overlaps || chart.split_overlaps) ? (
+        <p className="text-xs text-fg-subtle">{t('chart.overlapNote')}</p>
+      ) : null}
       {!error &&
       hot &&
       data.some((datum) => datum.label === hot.label && datum.amount === hot.amount) ? (

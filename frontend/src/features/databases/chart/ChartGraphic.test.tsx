@@ -25,6 +25,7 @@ function chart(type: ChartConfig['type'], buckets: ChartBucket[]): ChartResult {
     axis_name: 'Plan',
     split_name: null,
     split_overlaps: false,
+    axis_overlaps: false,
     value_name: null,
     number_format: null,
     precision: null,
@@ -132,6 +133,19 @@ describe('database charts', () => {
     rerender(<ChartGraphic title="Tasks" chart={{ ...base, config: average }} />)
     expect(labels()).not.toContain('80')
     expect(labels()).toEqual(expect.arrayContaining(['30', '50']))
+  })
+
+  it('notes that totals can exceed the row count when rows fall in several buckets', () => {
+    const note = /totals can exceed the number of rows/
+    const base = chart('bar', [bucket('Design', 1), bucket('Review', 2)])
+    const { rerender } = render(<ChartGraphic title="Tasks" chart={base} />)
+    expect(screen.queryByText(note)).not.toBeInTheDocument()
+
+    rerender(<ChartGraphic title="Tasks" chart={{ ...base, axis_overlaps: true }} />)
+    expect(screen.getByText(note)).toBeInTheDocument()
+
+    rerender(<ChartGraphic title="Tasks" chart={{ ...base, split_overlaps: true }} />)
+    expect(screen.getByText(note)).toBeInTheDocument()
   })
 
   it('formats the single number with the measure’s currency and precision', () => {

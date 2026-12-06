@@ -156,6 +156,7 @@
     "empty": "Non ci sono valori da rappresentare.",
     "noValue": "Nessun valore",
     "zeroSlices": "Tutti i valori delle fette sono zero.",
+    "overlapNote": "Una riga con più opzioni conta in ciascuna, quindi i totali possono superare il numero di righe.",
     "openRows": "Apri righe",
     "noRows": "Nessuna riga accessibile corrisponde.",
     "moreRows": "Mostra altre righe",
