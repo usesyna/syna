@@ -882,10 +882,39 @@ def _file_targets(content: Json | None) -> set[str]:
     return found
 
 
-def _missing(config: Any, parts: set[str], received: set[str]) -> bool:
-    """Whether a view's ``config`` names a part of the template that is not received: without
-    it, a filter on it would show what it was meant to leave out."""
-    return any(item.lower() in parts - received for item in _uuids(config))
+_GROUP_KEYS = ("group_order", "hidden_groups")
+_CHART_PROPERTIES = ("axis", "split", "value", "comparison_date")
+
+
+def _view_config(config: Json, properties: list[Json], ids: dict[str, str]) -> Json | None:
+    """The configuration of a view in a copy whose parts are ``ids`` (each part received, to
+    its copy) and whose database has ``properties``; None when the view names something the
+    copy lacks: a part not received, a row, page or person of elsewhere, or a property left
+    out in its filter or chart. Without it, the view would show what it was meant to leave
+    out. The other options of a property left out go, as when a property is deleted."""
+    retained = {prop["id"] for prop in properties}
+    named = {key: value for key, value in config.items() if key not in _GROUP_KEYS}
+    if any(item not in ids for item in _uuids(named)):
+        return None
+    if any(
+        leaf.get("property") not in retained
+        for leaf in database_views._filter_leaves(config.get("filter"))
+    ):
+        return None
+    chart = config.get("chart")
+    if isinstance(chart, dict) and any(
+        chart.get(key) is not None and chart.get(key) not in retained for key in _CHART_PROPERTIES
+    ):
+        return None
+    kept = database_views._prune_config(config, lambda prop: prop not in retained)
+    for key in _GROUP_KEYS:
+        # A group of a row or a person the copy does not have is no longer a group there.
+        kept[key] = [
+            item
+            for item in kept.get(key) or []
+            if not (isinstance(item, str) and _UUID.fullmatch(item)) or item.lower() in ids
+        ]
+    return _remap(kept, ids)
 
 
 def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json:
@@ -897,7 +926,7 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
     whose original is now in a private project stay behind, and so, in another workspace, do
     those that keep the restrictions of their original. A ``preview`` leaves out the text of
     those too: whether it comes is known only when the project is created. The schemas lose
-    the relations to databases left out, the views those that name parts left out, the files
+    the relations to databases left out, the views those that name what is not received, the files
     are those the parts kept still show, and the rules those that refer to nothing else.
     """
     now = reader.now
@@ -937,16 +966,26 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
             }
             kept.update(row["id"] for row in node["database"]["rows"])
         nodes.append(node)
-    parts = {str(part_id) for part_id in _part_ids(snapshot)}
     databases = {node["id"] for node in nodes if "database" in node}
+    schemas = {
+        node["id"]: _schema(node["database"]["properties"], databases)
+        for node in nodes
+        if "database" in node
+    }
+    received = {part: part for part in kept}
 
-    def views(found: list[Json]) -> list[Json]:
-        return [
-            view
-            for view in found
-            if view.get("database", "") in databases | {""}
-            and not _missing(view["config"], parts, kept)
-        ]
+    def views(found: list[Json], database: str | None = None) -> list[Json]:
+        shown = []
+        for view in found:
+            properties = schemas.get(database or view.get("database", ""))
+            config = (
+                _view_config(view["config"], properties, received)
+                if properties is not None
+                else None
+            )
+            if config is not None:
+                shown.append({**view, "config": config})
+        return shown
 
     shown: set[str] = set()
     known: set[str] = {reader.project, *kept}
@@ -961,8 +1000,8 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
         if "database" not in node:
             continue
         spec = node["database"]
-        spec["properties"] = _schema(spec["properties"], databases)
-        spec["views"] = views(spec["views"])
+        spec["properties"] = schemas[node["id"]]
+        spec["views"] = views(spec["views"], node["id"])
         known.update(view["id"] for view in spec["views"])
         file_properties = {
             prop["id"] for prop in spec["properties"] if prop.get("type") == PropertyType.FILES
@@ -1348,8 +1387,6 @@ async def apply_saved_template(
     references: list[tuple[uuid.UUID, list[Json], Json]] = []
     created_views: list[tuple[str, DatabaseView]] = []
     forms: dict[str, Json] = {}
-    parts = {str(part_id) for part_id in _part_ids(template.snapshot)}
-
     owned = {
         str(attachment.id): attachment
         for attachment in await session.scalars(
@@ -1632,15 +1669,20 @@ async def apply_saved_template(
         if linked:
             row = await session.get_one(DatabaseRow, row_id)
             row.values = {**row.values, **linked}
-    # Views that filter on rows or pages point at their copies; one that names a part left
-    # out would show what it was meant to leave out, and is not kept.
+    # Views that filter on rows or pages point at their copies; one that names something the
+    # copy lacks would show what it was meant to leave out, and is not kept.
+    properties_of: dict[uuid.UUID, list[Json]] = {}
+    for node_id in schemas:
+        database = await session.get_one(Database, uuid.UUID(ids[node_id]))
+        properties_of[database.id] = database.properties
     left: set[uuid.UUID] = set()
     for old, view in created_views:
-        if _missing(view.config, parts, set(ids)):
+        config = _view_config(view.config, properties_of[view.database_id], ids)
+        if config is None:
             views.pop(old)
             await session.delete(view)
         else:
-            view.config = _remap(view.config, ids)
+            view.config = config
             left.add(view.database_id)
     # A form keeps its fields and texts, closed until someone opens it again.
     for old, view in created_views:
@@ -1673,14 +1715,19 @@ async def apply_saved_template(
     for page_id, node in written:
         for view in node.get("views", []):
             database = ids.get(view["database"])
-            if database is None or _missing(view["config"], parts, set(ids)):
+            config = (
+                _view_config(view["config"], properties_of[uuid.UUID(database)], ids)
+                if database is not None and uuid.UUID(database) in properties_of
+                else None
+            )
+            if database is None or config is None:
                 continue
             new = DatabaseView(
                 database_id=uuid.UUID(database),
                 page_id=page_id,
                 name=view["name"],
                 layout=view["layout"],
-                config=_remap(copy.deepcopy(view["config"]), ids),
+                config=copy.deepcopy(config),
                 created_by_id=access.user_id,
             )
             session.add(new)

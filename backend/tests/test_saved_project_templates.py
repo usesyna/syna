@@ -939,3 +939,63 @@ async def test_forms_keep_their_fields_and_start_closed(
         (field["label"], field["help_text"], field["required"], field["option_ids"])
         for field in copied["settings"]["fields"]
     ] == [("Company", "", False, []), ("Where are they?", "Pick one", True, [lead])]
+
+
+async def test_views_naming_what_the_copy_lacks_are_left_out(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    vault = await create_database(world.owner, project, "Vault deals", level_rank=30)
+    secret = await add_property(
+        world.owner, parts["deals"], "Vault", "relation", database_id=vault["id"]
+    )
+    rossi = await db.scalar(
+        select(Page.id).where(
+            Page.parent_id == uuid.UUID(parts["clients"]["id"]), Page.title == "Rossi"
+        )
+    )
+
+    async def view(name: str, config: dict) -> None:
+        response = await world.owner.client.post(
+            f"/databases/{parts['deals']['id']}/views",
+            json={"name": name, "layout": "table", "config": config},
+        )
+        assert response.status_code == 201, response.text
+
+    leaf = {"property": parts["client"]["id"], "operator": "contains", "value": str(rossi)}
+    await view("Rossi only", {"filter": leaf})
+    await view(
+        "Mine",
+        {
+            "filter": {
+                "property": parts["owner"]["id"],
+                "operator": "contains",
+                "value": str(world.owner.id),
+            }
+        },
+    )
+    await view("In the vault", {"filter": {"property": secret["id"], "operator": "is_not_empty"}})
+    await view(
+        "By vault",
+        {"group_by": secret["id"], "property_widths": {secret["id"]: 300}},
+    )
+    # Structure only: the rows the views name are not in the template.
+    template = await save(world.owner, project, "Studio kit")
+
+    offered = (await gallery(world.admin, world.acme))[template["id"]]
+    deals = next(item for item in offered["databases"] if item["title"] == "Deals")
+    shown = [item["name"] for item in deals["views"]]
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    made = {
+        item.name: item
+        for item in await db.scalars(
+            select(DatabaseView).where(DatabaseView.database_id == pages["Deals"].id)
+        )
+    }
+    for name in ("Rossi only", "Mine", "In the vault"):
+        assert name not in made
+        assert name not in shown
+    # Grouped by a relation to a database the admin does not receive, it is no longer grouped.
+    assert made["By vault"].config["group_by"] is None
+    assert made["By vault"].config["property_widths"] == {}
+    assert "By vault" in shown
