@@ -2756,8 +2756,12 @@ async def _memory_project(item_id: str) -> MemoryItem:
         return await session.get_one(MemoryItem, uuid.UUID(item_id))
 
 
+@pytest.mark.parametrize(
+    "question",
+    ["Create a page titled Meeting agenda", "I need you to create a page titled Meeting agenda"],
+)
 async def test_a_change_for_others_is_proposed_without_the_memories(
-    world: World, agent: ScriptedAgent
+    world: World, agent: ScriptedAgent, question: str
 ) -> None:
     """A change the person asks for is work for others: what they asked Syna to remember is
     not given to the model, and does not hold back where the change may go."""
@@ -2768,9 +2772,7 @@ async def test_a_change_for_others_is_proposed_without_the_memories(
     page = {"project_id": world.general, "title": "Meeting agenda"}
     agent.script = [("", [("create_page", page)]), "I proposed the page."]
 
-    events = await ask_stream(
-        world.editor.client, "Create a page titled Meeting agenda", workspace_id=world.acme
-    )
+    events = await ask_stream(world.editor.client, question, workspace_id=world.acme)
 
     [proposal] = _events(events, "proposal")
     assert (proposal["tool"], proposal["status"]) == ("create_page", "pending")

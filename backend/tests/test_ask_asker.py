@@ -373,6 +373,9 @@ def test_what_the_asker_asked_to_remember_goes_only_with_questions_about_them() 
         "Please also remember that I work part time",
         "What\u2019s my role?",
         "i\u2019ve just joined the team",
+        "I think the launch slipped",
+        "What should I read first?",
+        "I need you to remember that I work part time",
     ):
         assert asker.gives_memory(question), question
     for question in (
@@ -381,5 +384,9 @@ def test_what_the_asker_asked_to_remember_goes_only_with_questions_about_them() 
         "Summarize the launch plan",
         "Create a page titled Meeting agenda",
         "Crea una pagina con le mie note",
+        "I need you to create a page titled Meeting agenda",
+        "I want you to update my notes on the launch",
+        "I clienti hanno confermato il piano?",
+        "Ciao. I clienti hanno confermato il piano?",
     ):
         assert not asker.gives_memory(question), question

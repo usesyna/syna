@@ -80,15 +80,16 @@ def asks_about_self(question: str) -> bool:
     return bool(_SELF.search(straight(question)))
 
 
-# The person speaking of themselves, in English or Italian. A capital "I" alone, or a small
-# one next to a verb: the Italian "i" is an article.
+# The person speaking of themselves, in English or Italian. A capital "I" alone within a
+# sentence, or one next to a verb: the Italian "i" is an article, with a capital at the start
+# of a sentence ("I clienti hanno confermato?").
 _FIRST_PERSON = re.compile(
-    r"(?-i:(?<![\w'])I(?![\w]))|\bi'(?:m|ve|d|ll)\b|"
+    r"(?-i:(?<=[\w,;:)] )I(?![\w']))|\bi'(?:m|ve|d|ll)\b|"
     r"\b(?:do|did|can|could|should|would|will|shall|must|may|am|have|what|where|how|when|"
     r"why|who) i\b|"
     r"\bi (?:am|was|have|had|do|did|can|could|should|would|will|need|want|work|follow|"
     r"speak|lead|look|manage|own|handle|write|wrote|edited|created|told|asked|like|prefer|"
-    r"use|know)\b|"
+    r"use|know|think|feel|live|joined|started|mean)\b|"
     r"\b(?:me|my|mine|myself|io|mi|mio|mia|miei|mie|ho|devo|posso|voglio|vorrei|dovrei|"
     r"potrei|faccio|seguo|parlo|gestisco|sto)\b",
     re.IGNORECASE,

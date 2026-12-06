@@ -27,7 +27,8 @@ def _words(question: str, punctuation: str) -> str:
 
 _ENGLISH = re.compile(
     r"^(?:(?:ok(?:ay)?|yes|and|then|now|please)\s+)*"
-    r"(?:(?:can|could|would|will) you(?: please)?\s+|i(?: would|'d) like you to\s+)?"
+    r"(?:(?:can|could|would|will) you(?: please)?\s+|"
+    r"i(?: would|'d)? (?:like|need|want) you to\s+)?"
     r"(?P<verb>create|make|write|draft|add|change|edit|update|rename|move|trash|delete|"
     r"remove|archive|restore|publish|post|send|save)\s+(?P<target>.+)"
 )
@@ -84,7 +85,7 @@ _REMEMBER = re.compile(
     r"^(?:(?:ok(?:ay)?|yes|and|then|now|please|also|just|va bene|si|bene|e|allora|ora|"
     r"per favore|per piacere|anche|pure)\s+)*"
     r"(?:(?:can|could|would|will) you(?: please)?\s+|i(?: would|'d) like you to\s+|"
-    r"i want you to\s+|(?:puoi|potresti|ti chiedo di|vorrei che tu|voglio che tu)\s+)?"
+    r"i (?:want|need) you to\s+|(?:puoi|potresti|ti chiedo di|vorrei che tu|voglio che tu)\s+)?"
     r"(?:(?:also|please|anche|pure)\s+)*"
     r"(?:remember|keep in mind|don'?t forget|do not forget|"
     r"ricorda(?:ti|re|rti|telo|lo)?|ricordi|ricordassi|"

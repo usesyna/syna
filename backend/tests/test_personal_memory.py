@@ -267,3 +267,28 @@ async def test_an_answer_for_others_is_made_without_the_memories(
     assert fake.sent(B2B)
     refused = await save_as_page(world.editor, mine, world.general)
     assert refused.status_code == 422, refused.text
+
+
+async def test_an_answer_to_a_question_starting_with_the_italian_article_can_be_shared(
+    db: AsyncSession, world: World, fake: FakeChat
+) -> None:
+    """ "I clienti" is not the asker speaking of themselves: the answer is made without what
+    they asked Syna to remember, and can be saved where others read it."""
+    await note(
+        db,
+        world.owner,
+        world.general,
+        "Piano clienti",
+        "I clienti hanno confermato il piano di lancio.",
+        level_rank=0,
+    )
+    await run_jobs()
+    await remember(world.editor, world.acme, B2B)
+    fake.reply = "Sì, lo hanno confermato [1]."
+
+    shared = await ask(
+        world.editor.client, "I clienti hanno confermato il piano?", workspace_id=world.acme
+    )
+    assert shared["outcome"] == "answered", shared
+    assert not fake.sent(B2B)
+    assert (await save_as_page(world.editor, shared, world.general)).status_code == 200
