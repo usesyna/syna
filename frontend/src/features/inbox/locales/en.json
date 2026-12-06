@@ -105,6 +105,7 @@
     "refused": "Rule refused and removed",
     "itemHeading": "To sort",
     "itemLead": "No rule could file it. It is not in the memory, in search, in chat or for agents until someone puts it in a project.",
-    "itemNote": "A suggestion only says where and why: it files nothing by itself and never picks a level below the project’s."
+    "itemNote": "A suggestion only says where and why: it files nothing by itself and never picks a level below the project’s.",
+    "error": "Items to sort couldn’t load."
   }
 }

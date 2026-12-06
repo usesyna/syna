@@ -391,6 +391,14 @@ function Queue({
               </Button>
             </div>
           )}
+          {tab === 'sort' && routing.isError && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 px-1 pt-3 text-sm">
+              <span>{t('routing.error')}</span>
+              <Button size="xs" onClick={() => void routing.refetch()}>
+                {common('load.retry')}
+              </Button>
+            </div>
+          )}
           {(loading || pairsLoading || (tab === 'sort' && routing.isPending)) && (
             <ListLoading className="px-6" />
           )}
