@@ -1063,12 +1063,25 @@ def told(entries: Sequence[Disagreement], *preferred: Collection[uuid.UUID]) -> 
     """The ``MAX_DISAGREEMENTS`` contradictions to tell of a fact, of all it has.
 
     Those with a fact in the first of ``preferred`` come first, then the next, and the most
-    recent last: a fact that took the place of another fact of the results names it.
+    recent last: a fact that took the place of another fact of the results names it. One
+    mention is kept for the older fact of the first group that it took the place of, so that
+    the newer facts around it never push it out.
     """
     chosen = sorted(
         entries, key=lambda entry: tuple(entry.other_id not in group for group in preferred)
     )
-    return chosen[:MAX_DISAGREEMENTS]
+    passed = next(
+        (
+            entry
+            for entry in chosen
+            if preferred and not entry.other_is_newer and entry.other_id in preferred[0]
+        ),
+        None,
+    )
+    if passed is None or passed in chosen[:MAX_DISAGREEMENTS]:
+        return chosen[:MAX_DISAGREEMENTS]
+    kept = [entry for entry in chosen if entry is not passed][: MAX_DISAGREEMENTS - 1]
+    return sorted([*kept, passed], key=chosen.index)
 
 
 def newer_first[T](

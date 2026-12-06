@@ -884,6 +884,42 @@ def test_told_names_first_the_facts_that_rank_with_it() -> None:
     ]
 
 
+def test_told_keeps_a_mention_for_the_older_fact_it_took_the_place_of() -> None:
+    ids = [uuid.UUID(int=number) for number in range(1, 6)]
+    older, *newer = ids
+    # Most recent first, as they are read: three newer facts and one older one.
+    entries = [
+        *(service.Disagreement(other, None, Relation.CONTRADICT, True) for other in newer[::-1]),
+        service.Disagreement(older, None, Relation.CONTRADICT, False),
+    ]
+    page = set(ids)
+    assert [entry.other_id for entry in service.told(entries, page)] == [
+        newer[3],
+        newer[2],
+        older,
+    ]
+    # An older fact that is not among the results does not take a mention.
+    assert [entry.other_id for entry in service.told(entries, page - {older})] == newer[::-1][:3]
+    assert [entry.other_id for entry in service.told(entries)] == newer[::-1][:3]
+
+
+async def test_search_names_the_older_fact_a_hit_passed_among_newer_ones(
+    world: World, fake: FakeChat
+) -> None:
+    text = "Quarterly Farmacie Riunite pays its invoices at {} days from the invoice date."
+    created = []
+    for days in (30, 40, 50, 60, 70):
+        created.append(await fact(world.owner, world.general, text.format(days)))
+        await run_jobs()
+    older, middle, *newer = created
+    hits = await searched(world.owner, q="Quarterly")
+    ids = [hit["item_id"] for hit in hits]
+    assert ids.index(middle["id"]) < ids.index(older["id"])
+    # The fact has one older and three newer facts against it, all among the results.
+    named = [entry["item_id"] for entry in hits[ids.index(middle["id"])]["contradictions"]]
+    assert named == [newer[2]["id"], newer[1]["id"], older["id"]]
+
+
 async def test_search_names_the_older_hit_among_many_contradictions(
     world: World, fake: FakeChat
 ) -> None:
