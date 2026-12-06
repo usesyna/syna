@@ -649,6 +649,14 @@ function Fallback({ connection }: { connection: Connection }) {
     <>
       {t('routing.restTo')}{' '}
       <Destination workspaceId={connection.workspace_id} projectId={connection.project_id} />
+      {connection.level_rank !== null ? (
+        <>
+          {' '}
+          {t('routing.at')}{' '}
+          <LevelOf workspaceId={connection.workspace_id} rank={connection.level_rank} />
+        </>
+      ) : null}
+      {connection.private ? ` ${t('routing.privately')}` : ''}
     </>
   ) : (
     <>
