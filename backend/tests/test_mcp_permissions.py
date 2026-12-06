@@ -311,6 +311,7 @@ INTERNAL_TOOLS = {
     # Syna's own databases.
     "list_databases",
     "list_my_tasks",
+    "list_my_pages",
     "get_database",
     "list_database_forms",
     "list_automations",

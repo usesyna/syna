@@ -88,7 +88,7 @@ from syna.pages import document, reading
 from syna.pages import references as page_references
 from syna.pages import service as pages
 from syna.pages.markdown import CALLOUT_OPTIONS, mark_inserted_answer, take_inserted_answer
-from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevisionAgent
+from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision, PageRevisionAgent
 from syna.pages.realtime import (
     DocumentTooLarge,
     DraftChange,
@@ -1654,6 +1654,93 @@ async def list_pages(call: Call, args: ListPages) -> Outcome:
             lines,
             "No row here that you can open." if in_database else "No page here that you can open.",
         ),
+    )
+
+
+class ListMyPages(Arguments):
+    workspace_id: Id | None = Field(default=None, description="Only this workspace.")
+    project_id: Id | None = Field(default=None, description="Only this project.")
+    limit: int = Field(default=20, ge=1, le=50)
+    offset: int = Field(default=0, ge=0, le=10_000, description="Skip this many, to go on.")
+
+
+# The pages a person writes: not the rows of a database (their tasks) nor whiteboards.
+_MY_PAGE_KINDS = (PageKind.DOC, PageKind.HTML, PageKind.DATABASE)
+
+
+def wrote(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """Whether the person created the page or edited its content, as far as it is known."""
+    return or_(
+        Page.created_by_id == user_id,
+        Page.updated_by_id == user_id,
+        Page.content_author_id == user_id,
+        select(PageRevision.id)
+        .where(PageRevision.page_id == Page.id, PageRevision.content_author_id == user_id)
+        .exists(),
+    )
+
+
+@tool(
+    "list_my_pages",
+    ListMyPages,
+    target="page",
+    description=(
+        "List the pages you (the person asking) created or edited, among those you can open, "
+        "the latest edited first: the answer to 'my pages' or 'what did I write'. Mentions "
+        "are not included. Filter by workspace or project."
+    ),
+)
+async def list_my_pages(call: Call, args: ListMyPages) -> Outcome:
+    # As for list_my_tasks: Ask reads only the page, a direct call one row past it.
+    lookahead = 0 if isinstance(call.actor, AssistantActor) else 1
+    stmt = (
+        pages.visible_pages(call.principal, project_id=args.project_id)
+        .where(
+            Page.trashed_at.is_(None),
+            Page.kind.in_(_MY_PAGE_KINDS),
+            wrote(call.principal.user_id),
+        )
+        .order_by(Page.updated_at.desc(), Page.id)
+        .offset(args.offset)
+        .limit(args.limit + lookahead)
+    )
+    if args.workspace_id is not None:
+        stmt = stmt.where(Page.workspace_id == args.workspace_id)
+    found = [row.Page for row in await call.session.execute(stmt)]
+    page = found[: args.limit]
+    more = len(found) >= args.limit if not lookahead else len(found) > args.limit
+    names = await Names.load(
+        call.session, {row.workspace_id for row in page}, {row.project_id for row in page}
+    )
+    out = [
+        {
+            "id": row.id,
+            "uri": content.page_uri(row.id),
+            "kind": row.kind,
+            "title": row.title,
+            "icon": row.icon,
+            **names.where(row.workspace_id, row.project_id),
+            "level": names.level(row.workspace_id, row.level_rank),
+            "created_by_you": row.created_by_id == call.principal.user_id,
+            "updated_at": row.updated_at,
+            "link": content.page_link(row.id),
+            "untrusted": True,
+        }
+        for row in page
+    ]
+    lines = [
+        f"- {_with_icon(row.icon, row.title or '(untitled)')} "
+        f"[{names.place(row.workspace_id, row.project_id)}, {row.kind}, "
+        f"{names.level_name(row.workspace_id, row.level_rank)}, "
+        f"{'created' if row.created_by_id == call.principal.user_id else 'edited'} by you, "
+        f"updated {row.updated_at:%Y-%m-%d}] id={row.id}"
+        for row in page
+    ]
+    if more:
+        lines.append(f"(More: call again with offset={args.offset + args.limit}.)")
+    return Outcome(
+        {"pages": out, "has_more": more},
+        _lines("Pages you created or edited:", lines, "No page you created or edited here."),
     )
 
 
