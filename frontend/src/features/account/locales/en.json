@@ -47,6 +47,26 @@
       "throttled": "Too many photos in a short time. Try again in {{seconds}} seconds."
     }
   },
+  "memory": {
+    "title": "What Syna remembers about you",
+    "lead": "What you told Ask about yourself. Only you read it, and Ask uses it only for your own questions, in its workspace.",
+    "empty": "Nothing yet. Tell Ask something about yourself, like the language you prefer or the customers you look after, or add it here.",
+    "add": "Something about you",
+    "addHelp": "In your own words, one thing at a time. Nobody else reads it, not even the workspace admins.",
+    "placeholder": "I look after the B2B customers",
+    "workspace": "Workspace",
+    "remember": "Remember",
+    "edit": "Edit",
+    "editLabel": "What Syna remembers",
+    "save": "Save",
+    "cancel": "Cancel",
+    "forget": "Forget",
+    "forgetLabel": "Forget “{{text}}”",
+    "forgotten": "Forgotten",
+    "full": "Syna already remembers 50 things about you in this workspace. Forget one first.",
+    "unavailable": "Syna cannot remember things about you in this workspace.",
+    "invalid": "Write between 1 and 500 characters."
+  },
   "language": {
     "title": "Language",
     "lead": "The language Syna speaks to you. It follows you to every browser you sign in from.",

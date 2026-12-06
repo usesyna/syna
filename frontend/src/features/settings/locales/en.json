@@ -533,6 +533,7 @@
     "rows": {
       "meetingLink": "Your meeting link",
       "googleAccount": "Google account",
+      "personalMemory": "What Syna remembers about you",
       "theme": "Theme",
       "textSize": "Text size",
       "transparency": "Transparency",

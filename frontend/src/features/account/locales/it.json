@@ -47,6 +47,26 @@
       "throttled": "Troppe foto in poco tempo. Riprova tra {{seconds}} secondi."
     }
   },
+  "memory": {
+    "title": "Cosa Syna ricorda di te",
+    "lead": "Quello che hai detto di te a Chiedi a Syna. Lo leggi solo tu, e Syna lo usa solo per le tue domande, nel suo spazio.",
+    "empty": "Ancora niente. Racconta a Syna qualcosa di te, come la lingua che preferisci o i clienti che segui, oppure aggiungilo qui.",
+    "add": "Qualcosa di te",
+    "addHelp": "Con parole tue, una cosa alla volta. Nessun altro lo legge, nemmeno chi amministra lo spazio.",
+    "placeholder": "Seguo i clienti B2B",
+    "workspace": "Spazio",
+    "remember": "Ricorda",
+    "edit": "Modifica",
+    "editLabel": "Cosa ricorda Syna",
+    "save": "Salva",
+    "cancel": "Annulla",
+    "forget": "Dimentica",
+    "forgetLabel": "Dimentica «{{text}}»",
+    "forgotten": "Dimenticato",
+    "full": "Syna ricorda già 50 cose di te in questo spazio. Prima dimenticane una.",
+    "unavailable": "Syna non può ricordare cose di te in questo spazio.",
+    "invalid": "Scrivi da 1 a 500 caratteri."
+  },
   "language": {
     "title": "Lingua",
     "lead": "La lingua in cui Syna ti parla. Ti segue in ogni browser da cui accedi.",

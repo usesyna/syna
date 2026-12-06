@@ -190,6 +190,10 @@ const YOU_PAGES: Record<YouSection, PageDef> = {
     rows: [
       { id: 'meetingLink', keywords: 'call meeting zoom meet link chiamata riunione' },
       { id: 'googleAccount', keywords: 'google account meet connect collega', google: true },
+      {
+        id: 'personalMemory',
+        keywords: 'memory remember ask about me memoria ricorda ricordi chiedi di me',
+      },
     ],
   },
   appearance: {

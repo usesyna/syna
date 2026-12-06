@@ -18,6 +18,7 @@ import { MeetingLinkSection } from '@/features/calls/MeetingLinkSection'
 import { GoogleAccountSection } from '@/features/google/GoogleAccountSection'
 import { RestoreChecklist } from '@/features/home/RestoreChecklist'
 import { PhotoSection } from './avatar/PhotoSection'
+import { PersonalMemorySection } from './PersonalMemorySection'
 import { AccountSection } from './Section'
 
 export function ProfilePage() {
@@ -34,6 +35,7 @@ export function ProfilePage() {
         <ProfileForm key={user.name} user={user} />
       </AccountSection>
       <PhotoSection user={user} />
+      <PersonalMemorySection />
       <MeetingLinkSection />
       <GoogleAccountSection />
       <AccountSection title={tHome('checklist.restoreTitle')} lead={tHome('checklist.restoreLead')}>
