@@ -11778,7 +11778,7 @@
       "DatabasePropertyConversion": {
         "properties": {
           "affected_rollups": {
-            "description": "Rollup names that depend on the source relation.",
+            "description": "Readable rollups affected by the new relation, target or filter type.",
             "items": {
               "type": "string"
             },
@@ -11995,7 +11995,7 @@
         "type": "object"
       },
       "DatabasePropertyOut": {
-        "description": "A property of a database.\n\n``config`` depends on ``type``: ``number``: ``{format, precision}``;\n``select``, ``multi_select``: ``{options: [{id, name, color}]}``; ``status``:\n``{options: [{id, name, color, group}], default_option_id}``; ``date``:\n``{date_format, time_format}``; ``relation``: ``{database_id, two_way,\nrelated_property_id}``; ``rollup``: ``{relation_property_id,\ntarget_property_id, function}``; ``formula``: ``{expression}``;\n``unique_id``: ``{prefix}``; the others: ``{}``.",
+        "description": "A property of a database.\n\n``config`` depends on ``type``: ``number``: ``{format, precision}``;\n``select``, ``multi_select``: ``{options: [{id, name, color}]}``; ``status``:\n``{options: [{id, name, color, group}], default_option_id}``; ``date``:\n``{date_format, time_format}``; ``relation``: ``{database_id, two_way,\nrelated_property_id}``; ``rollup``: ``{relation_property_id,\ntarget_property_id, function, filter}``; ``formula``: ``{expression}``;\n``unique_id``: ``{prefix}``; the others: ``{}``.\n\nA rollup's optional filter uses the view filter tree (and/or groups and\nproperty/operator/value conditions) with property ids of the related database.\nFunctions are count, count_values, count_unique, count_empty, count_not_empty,\npercent_empty, percent_not_empty, sum, average, median, range, min, max,\nearliest, latest, date_range, count_checked, count_unchecked, percent_checked,\npercent_unchecked, show_original and show_unique.",
         "properties": {
           "config": {
             "additionalProperties": true,
