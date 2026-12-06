@@ -1293,6 +1293,41 @@ async def test_a_row_renamed_through_its_page_since_the_preview_makes_a_rename_s
     assert (await world.editor.client.get(f"/pages/{row['id']}")).json()["title"] == "Launch"
 
 
+async def test_a_saved_row_update_keeps_no_row_its_two_way_relation_changed(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    projects = await create_database(world.editor, world.general, "Projects")
+    tasks = await create_database(world.editor, world.general, "Tasks")
+    relation = await add_property(
+        world.editor,
+        tasks,
+        "Project",
+        "relation",
+        database_id=projects["id"],
+        two_way=True,
+        related_property_name="Tasks",
+    )
+    alpha = await create_row(world.editor, projects, "Alpha")
+    task = await create_row(world.editor, tasks, "Design", values={relation["id"]: [alpha["id"]]})
+    proposed = await _propose(
+        world.editor, conversation, "update_row", {"row_id": task["id"], "values": {"Project": []}}
+    )
+
+    response = await _apply(world.editor, conversation, proposed.proposal.id)
+
+    assert response.status_code == 200, response.text
+    assert alpha["id"] not in str(response.json()["result"])
+    # The removed project goes out of the person's reach; the edited row stays readable.
+    await db.execute(update(Page).where(Page.id == uuid.UUID(alpha["id"])).values(level_rank=20))
+    await db.commit()
+    [shown] = (
+        await world.editor.client.get(f"/ask/conversations/{conversation.id}/proposals")
+    ).json()
+    assert (shown["status"], shown["restricted"]) == ("applied", False)
+    assert alpha["id"] not in str(shown["result"])
+    assert alpha["id"] not in str((await _stored(db, proposed.proposal.id)).result)
+
+
 async def test_an_explicit_base_version_is_kept_when_the_row_changed_before_the_proposal(
     db: AsyncSession, world: World, conversation: AskConversation
 ) -> None:

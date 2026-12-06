@@ -1087,6 +1087,9 @@ _RESULT_KEYS = frozenset(
         "mode",
     }
 )
+# Left out of what is kept: the other rows a two-way relation changed are none of the
+# targets a reopened proposal checks again, so their ids could outlive the person's access.
+_RESULT_LEFT_OUT = frozenset({"related_rows"})
 
 
 def _result(data: Mapping[str, Any]) -> Json:
@@ -1105,6 +1108,8 @@ def _result(data: Mapping[str, Any]) -> Json:
 
     result: Json = {}
     for key, value in data.items():
+        if key in _RESULT_LEFT_OUT:
+            continue
         if key in _RESULT_KEYS:
             result[key] = value if not isinstance(value, Mapping) else kept(value)
         elif isinstance(value, Mapping | list):
