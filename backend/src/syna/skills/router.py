@@ -252,9 +252,16 @@ async def diff_skill(
 
 @router.get("/skill-versions/{version_id}", responses=responses(404))
 async def get_skill_version(
-    version_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    version_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+    revision: Annotated[
+        int | None, Query(ge=1, description="An earlier revision of a proposal.")
+    ] = None,
 ) -> SkillVersionOut:
-    return await _version(session, principal, version_id)
+    """A version with its content; earlier revisions of a proposal stay readable."""
+    found, version = await service.get_version(session, principal, version_id)
+    return await service.version_out(session, found, version, revision)
 
 
 @router.get("/skill-versions/{version_id}/review", responses=responses(404))
@@ -290,7 +297,7 @@ async def add_skill_comment(
 ) -> SkillCommentOut:
     """Comment on a line of a file of an open proposal, or on the whole file."""
     _found, comment = await service.add_comment(
-        session, principal, version_id, payload.path, payload.line, payload.body
+        session, principal, version_id, payload.path, payload.line, payload.body, payload.revision
     )
     await session.commit()
     found, version = await service.get_version(session, principal, version_id)

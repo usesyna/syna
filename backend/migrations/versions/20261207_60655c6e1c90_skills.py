@@ -161,6 +161,7 @@ def upgrade() -> None:
         sa.Column("approved_hash", sa.String(length=64), nullable=True),
         sa.Column("suspended_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("suspended_by_id", sa.Uuid(), nullable=True),
+        sa.Column("draft_revision", sa.Integer(), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -288,6 +289,40 @@ def upgrade() -> None:
         ),
     )
     op.create_table(
+        "skill_revisions",
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.Column("version_id", sa.Uuid(), nullable=False),
+        sa.Column("revision", sa.Integer(), nullable=False),
+        sa.Column("slug", sa.String(length=64), nullable=False),
+        sa.Column("name", sa.String(length=120), nullable=False),
+        sa.Column("description", sa.Text(), nullable=False),
+        sa.Column("body", sa.Text(), nullable=False),
+        sa.Column("content_hash", sa.String(length=64), nullable=False),
+        sa.Column("proposed_by_id", sa.Uuid(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["proposed_by_id"],
+            ["users.id"],
+            name=op.f("fk_skill_revisions_proposed_by_id_users"),
+            ondelete="SET NULL",
+        ),
+        sa.ForeignKeyConstraint(
+            ["version_id"],
+            ["skill_versions.id"],
+            name=op.f("fk_skill_revisions_version_id_skill_versions"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_skill_revisions")),
+        sa.UniqueConstraint(
+            "version_id", "revision", name=op.f("uq_skill_revisions_version_id_revision")
+        ),
+    )
+    op.create_table(
         "skill_usage",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("skill_id", sa.Uuid(), nullable=False),
@@ -347,6 +382,7 @@ def upgrade() -> None:
         "skill_version_files",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("version_id", sa.Uuid(), nullable=False),
+        sa.Column("revision", sa.Integer(), nullable=False),
         sa.Column("path", sa.String(length=255), nullable=False),
         sa.Column("content", sa.Text(), nullable=False),
         sa.Column("sha256", sa.String(length=64), nullable=False),
@@ -365,7 +401,10 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_skill_version_files")),
         sa.UniqueConstraint(
-            "version_id", "path", name=op.f("uq_skill_version_files_version_id_path")
+            "version_id",
+            "revision",
+            "path",
+            name=op.f("uq_skill_version_files_version_id_revision_path"),
         ),
     )
 
@@ -373,6 +412,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("skill_version_files")
     op.drop_table("skill_usage")
+    op.drop_table("skill_revisions")
     op.drop_table("skill_review_marks")
     op.drop_index(
         op.f("ix_skill_review_comments_version_id_created_at"), table_name="skill_review_comments"

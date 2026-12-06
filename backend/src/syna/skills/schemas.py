@@ -71,6 +71,9 @@ class SkillVersionSummary(BaseModel):
 
 class SkillVersionOut(SkillVersionSummary):
     skill_id: uuid.UUID
+    shown_revision: int = Field(
+        description="The revision whose content is returned: the current one unless asked."
+    )
     slug: str
     name: str
     description: str
@@ -182,6 +185,10 @@ class SkillSeen(BaseModel):
 
 
 class SkillCommentIn(BaseModel):
+    revision: int = Field(
+        description="The revision of the proposal the comment is written on: 409 "
+        "`skill.content_changed` when it was revised since."
+    )
     path: Path
     line: int | None = Field(default=None, ge=1, description="A line of the proposed file.")
     body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]

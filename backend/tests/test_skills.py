@@ -377,23 +377,72 @@ async def test_whoever_wrote_a_version_never_approves_it(world: World) -> None:
     await see_all(world.owner, revised)
     assert (await approve(world.owner, revised)).status_code == 403
 
+    # Withdrawing and proposing the same draft again keeps who wrote it.
+    await world.editor.client.post(f"/skill-versions/{revised['id']}/withdraw")
+    again = await propose(world.editor, skill)
+    assert {str(world.admin.id), str(world.owner.id)} <= set(again["author_ids"])
+
+
+async def test_who_wrote_the_content_never_approves_it_back(world: World) -> None:
+    skill = await create(world.admin, world.general)
+    first = await publish(world.admin, world.owner, skill)
+    await save(world.editor, skill, body=BODY + "Two.\n")
+    await publish(world.editor, world.owner, skill)
+
+    # The admin wrote the first version: an editor bringing it back does not make it theirs.
+    rolled = await world.editor.client.post(
+        f"/skills/{skill['id']}/rollback", json={"version_id": first["id"]}
+    )
+    assert set(rolled.json()["author_ids"]) == {str(world.admin.id), str(world.editor.id)}
+    await see_all(world.admin, rolled.json())
+    assert (await approve(world.admin, rolled.json())).status_code == 403
+
+    # A copy keeps who wrote the original as authors too.
+    copied = await world.editor.client.post(
+        f"/skills/{skill['id']}/duplicate", json={"project_id": world.general, "slug": "copy"}
+    )
+    copy = copied.json()["skill"]
+    proposal = await propose(world.editor, copy)
+    assert str(world.admin.id) in proposal["author_ids"]
+    await see_all(world.admin, proposal)
+    assert (await approve(world.admin, proposal)).status_code == 403
+
+
+async def test_the_agent_name_is_fixed_while_proposed(world: World) -> None:
+    skill = await create(world.editor, world.general)
+    await propose(world.editor, skill)
+    renamed = await save(world.editor, skill, slug="other-name")
+    assert (renamed.status_code, renamed.json()["code"]) == (409, "skill.slug_locked")
+    conflict = await save(
+        world.editor,
+        skill,
+        put_files=[{"path": "scripts", "content": "x"}],
+    )
+    assert (conflict.status_code, conflict.json()["code"]) == (422, "skill.file_path_conflict")
+
 
 async def test_changes_requested_with_line_comments(world: World) -> None:
     skill = await create(world.editor, world.general)
     version = await propose(world.editor, skill)
     comment = await world.admin.client.post(
         f"/skill-versions/{version['id']}/comments",
-        json={"path": "scripts/check.py", "line": 6, "body": "Stop outside a git repository."},
+        json={
+            "revision": 1,
+            "path": "scripts/check.py",
+            "line": 6,
+            "body": "Stop outside a git repository.",
+        },
     )
     assert comment.status_code == 201, comment.text
     assert (comment.json()["line"], comment.json()["revision"]) == (6, 1)
     out_of_range = await world.admin.client.post(
         f"/skill-versions/{version['id']}/comments",
-        json={"path": "scripts/check.py", "line": 999, "body": "?"},
+        json={"revision": 1, "path": "scripts/check.py", "line": 999, "body": "?"},
     )
     assert out_of_range.json()["code"] == "skill.line_out_of_range"
     unknown = await world.admin.client.post(
-        f"/skill-versions/{version['id']}/comments", json={"path": "nope.md", "body": "?"}
+        f"/skill-versions/{version['id']}/comments",
+        json={"revision": 1, "path": "nope.md", "body": "?"},
     )
     assert unknown.json()["code"] == "skill.file_not_found"
 
@@ -421,6 +470,21 @@ async def test_changes_requested_with_line_comments(world: World) -> None:
     revised = await propose(world.editor, skill)
     assert (revised["state"], revised["revision"], revised["decided_by"]) == ("in_review", 2, None)
     assert [c["revision"] for c in (await review(world.admin, revised))["comments"]] == [1]
+    # A comment written on the first revision lands nowhere else; the first one stays readable.
+    late = await world.admin.client.post(
+        f"/skill-versions/{version['id']}/comments",
+        json={"revision": 1, "path": "SKILL.md", "line": 1, "body": "?"},
+    )
+    assert (late.status_code, late.json()["code"]) == (409, "skill.content_changed")
+    first = await world.admin.client.get(f"/skill-versions/{version['id']}", params={"revision": 1})
+    assert (first.json()["shown_revision"], first.json()["body"]) == (1, BODY)
+    assert (await world.admin.client.get(f"/skill-versions/{version['id']}")).json()[
+        "body"
+    ] == BODY + "Stop outside a git repository.\n"
+    missing = await world.admin.client.get(
+        f"/skill-versions/{version['id']}", params={"revision": 9}
+    )
+    assert missing.status_code == 404
     assert (await world.admin.client.delete(url)).status_code == 204
     assert (await review(world.admin, revised))["comments"] == []
 
@@ -510,6 +574,13 @@ async def test_content_changed_behind_the_approval_is_not_served(
     )
     assert stored is not None
     assert stored.approved_hash == version["content_hash"]
+    # Every answer that says what clients receive checks the content too.
+    shown = (await world.editor.client.get(f"/skill-versions/{version['id']}")).json()
+    assert shown["published"] is False
+    out = (await world.editor.client.get(f"/skills/{skill['id']}")).json()
+    assert out["published_number"] is None
+    listed = (await world.editor.client.get(f"/projects/{world.general}/skills")).json()
+    assert listed[0]["published_number"] is None
 
 
 # --- Trash, duplicates, usage, activity -------------------------------------------
@@ -668,3 +739,16 @@ async def test_skills_follow_their_project_when_it_is_merged_or_moved(
         uuid.UUID(world.other_general),
     )
     assert (await world.outsider.client.get(f"/skills/{travelling['id']}")).status_code == 200
+
+
+async def test_a_merge_preview_counts_who_gains_a_skill(api: Api, world: World) -> None:
+    reader = await api.join(world.owner, world.acme, "reader@example.com", clearance_rank=20)
+    source = await api.create_project(world.owner, world.acme, "Vault", visibility="private")
+    await create(world.owner, source["id"], "Vault notes", level_rank=20)
+    preview = await world.owner.client.get(
+        f"/projects/{source['id']}/merge-into/preview",
+        params={"target_project_id": world.general},
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["gained_total"] >= 1
+    assert (await reader.client.get(f"/projects/{world.general}/skills")).json() == []

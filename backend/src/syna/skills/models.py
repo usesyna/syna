@@ -170,17 +170,42 @@ class SkillVersion(Base):
     suspended_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    # The revision of the draft a rollback was proposed from: the draft follows the
+    # approved rollback only when nobody saved it since.
+    draft_revision: Mapped[int | None] = mapped_column(Integer)
 
 
-class SkillVersionFile(Base):
-    """A file attached to a version, as it was proposed."""
+class SkillRevision(Base):
+    """A revision of a proposal, kept as it was proposed so that what was reviewed and
+    commented on stays readable. The version holds a copy of its current revision."""
 
-    __tablename__ = "skill_version_files"
-    __table_args__ = (UniqueConstraint("version_id", "path"),)
+    __tablename__ = "skill_revisions"
+    __table_args__ = (UniqueConstraint("version_id", "revision"),)
 
     version_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("skill_versions.id", ondelete="CASCADE")
     )
+    revision: Mapped[int] = mapped_column(Integer)
+    slug: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    proposed_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+
+class SkillVersionFile(Base):
+    """A file attached to a revision of a version, as it was proposed."""
+
+    __tablename__ = "skill_version_files"
+    __table_args__ = (UniqueConstraint("version_id", "revision", "path"),)
+
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("skill_versions.id", ondelete="CASCADE")
+    )
+    revision: Mapped[int] = mapped_column(Integer)
     path: Mapped[str] = mapped_column(String(255))
     content: Mapped[str] = mapped_column(Text)
     sha256: Mapped[str] = mapped_column(String(64))
