@@ -52,7 +52,7 @@ from syna.messaging.models import (
 )
 from syna.messaging.references import mentioned_users as message_mentions
 from syna.notifications.models import Notification
-from syna.pages.models import ContentDependency, Page, PageRevision
+from syna.pages.models import ContentDependency, Page, PageRevision, PurgedTarget
 from syna.sharing.content import mentioned_users
 from syna.sharing.models import PublicLink, PublicLinkStatus, SuspendReason
 from syna.sites.models import PublicSite
@@ -670,6 +670,11 @@ async def move_content(session, source, target, ranks, container_id):
         update(PageRevision)
         .where(PageRevision.page_id.in_(page_ids))
         .values(level_rank=mapped_rank(PageRevision, ranks))
+    )
+    await session.execute(
+        update(PurgedTarget)
+        .where(PurgedTarget.project_id == source_id)
+        .values(project_id=target.id, level_rank=mapped_rank(PurgedTarget, ranks))
     )
     channel_members = (
         update(ConversationMember)

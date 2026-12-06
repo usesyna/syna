@@ -27,7 +27,13 @@ from syna.memory import service as memory
 from syna.memory.content import SourceItem
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind, TrashReason
 from syna.pages import dependencies, realtime
-from syna.pages.models import ContentDependency, Page, PageRevision, PageRevisionKind
+from syna.pages.models import (
+    ContentDependency,
+    Page,
+    PageRevision,
+    PageRevisionKind,
+    PurgedTarget,
+)
 from syna.realtime.models import RealtimeEvent
 from syna.sites.models import PublicSite, site_slug_reservations
 from syna.storage.models import Attachment, AttachmentPurpose
@@ -418,6 +424,29 @@ async def test_preview_includes_trashed_content(world: World, db: AsyncSession, 
     assert content.trashed_at is not None
 
 
+async def test_merge_keeps_who_could_read_what_was_purged_from_the_source(
+    world: World, db: AsyncSession
+) -> None:
+    source_id, target_id = uuid.UUID(world.secret), uuid.UUID(world.general)
+    gone = await note(db, world.owner, world.secret, "gone", "Gone for good", level_rank=20)
+    await memory.purge_item(db, gone.id)
+    await db.commit()
+    assert (await db.get_one(PurgedTarget, gone.id)).project_id == source_id
+    merged = await world.owner.client.post(
+        route(world.secret), json={"target_project_id": world.general, "confirm_name": "Secret"}
+    )
+    assert merged.status_code == 200, merged.text
+    await db.execute(
+        update(Project)
+        .where(Project.id == source_id)
+        .values(trashed_at=datetime.now(UTC) - trash.RETENTION)
+    )
+    assert await trash.purge(db, "project", source_id)
+    await db.commit()
+    kept = await db.get_one(PurgedTarget, gone.id, populate_existing=True)
+    assert (kept.project_id, kept.level_rank) == (target_id, 20)
+
+
 async def test_merge_keeps_ask_history_after_the_source_is_purged(
     world: World, db: AsyncSession
 ) -> None:
@@ -801,6 +830,10 @@ async def test_cross_workspace_move(
     )
     await db.commit()
     ciphertext = connection.secrets
+    # A target purged before the move is still known afterwards: where it went, at the mapped level.
+    purged = PurgedTarget(id=uuid.uuid4(), project_id=uuid.UUID(source_id), level_rank=15)
+    db.add(purged)
+    await db.commit()
     thread = await open_thread(world.admin, root["id"])
     attachment = await owner.client.post(
         f"/projects/{source_id}/attachments",
@@ -922,6 +955,8 @@ async def test_cross_workspace_move(
     assert connection.secrets == ciphertext
     await db.refresh(revision)
     assert revision.level_rank == 20
+    await db.refresh(purged)
+    assert (purged.project_id, purged.level_rank) == (uuid.UUID(project_id), 20)
     assert await db.scalar(
         select(Page.updated_by_agent).where(Page.id == uuid.UUID(root["id"]))
     ) == {**written, "level_rank": 20}

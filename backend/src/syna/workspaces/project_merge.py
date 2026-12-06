@@ -28,7 +28,7 @@ from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation, Message
 from syna.pages import dependencies
 from syna.pages import service as pages
-from syna.pages.models import ContentDependency, Page, PageKind
+from syna.pages.models import ContentDependency, Page, PageKind, PurgedTarget
 from syna.sites import service as sites
 from syna.sites.models import PublicSite
 from syna.storage.models import Attachment
@@ -48,6 +48,7 @@ _PROJECT_RECORDS = (
     ClaudeCodeDatabase,
     ClaudeCodeInstall,
     ClaudeCodeReceipt,
+    PurgedTarget,
 )
 
 
