@@ -197,6 +197,7 @@ async def update(
         item.body = body
         item.content_hash = service._item_hash(item)
         await session.flush()
+        await service._refresh_evidence_changed(session, [item.id])
         await service._emit(session, "update", item, changed=["body"])
     return item
 
