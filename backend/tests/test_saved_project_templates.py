@@ -613,3 +613,35 @@ async def test_text_and_its_inputs_are_read_at_one_moment(
     # The text read keeps the restrictions of the inputs it was read with.
     pages = await tree(db, await start(world.owner, world.acme, template["id"]))
     assert "Digest text" not in await content(world.owner, pages["Digest"])
+
+
+async def test_originals_stay_as_read_until_the_project_is_made(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    template = await save(world.owner, project, "Studio full", include_content=True)
+    address = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+    tried: list[str] = []
+
+    def meanwhile(_conn, _cursor, statement: str, *_args: object) -> None:
+        # Right after the originals are read, someone raises the brief above the admin.
+        if tried or "projects.visibility" not in statement or "pages.audience_id" not in statement:
+            return
+        with psycopg.connect(address) as other:
+            other.execute("SET lock_timeout = '300ms'")
+            try:
+                other.execute(
+                    "UPDATE pages SET level_rank = 30 WHERE id = %s", (parts["brief"]["id"],)
+                )
+                tried.append("raised")
+            except psycopg.errors.LockNotAvailable:
+                tried.append("waited")
+
+    event.listen(engine.sync_engine, "after_cursor_execute", meanwhile)
+    try:
+        created = await start(world.admin, world.acme, template["id"])
+    finally:
+        event.remove(engine.sync_engine, "after_cursor_execute", meanwhile)
+    # The raise waits for the project: the brief is copied at the level it was read at.
+    assert tried == ["waited"]
+    assert (await tree(db, created))["Brief"].level_rank == 0

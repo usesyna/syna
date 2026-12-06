@@ -674,39 +674,57 @@ def _part_ids(snapshot: Json) -> list[uuid.UUID]:
     return found
 
 
-async def _now(session: AsyncSession, template: SavedProjectTemplate) -> _Now:
+async def _now(
+    session: AsyncSession, template: SavedProjectTemplate, *, hold: bool = False
+) -> _Now:
+    """With ``hold``, the originals, their projects and files stay as they are read until the
+    caller commits: a level raised or a page made private meanwhile waits for it."""
     snapshot = template.snapshot
     levels: dict[str, int] = {}
     private: set[str] = set()
     held: set[str] = set()
-    for page_id, rank, audience_id, visibility in await session.execute(
+    originals = (
         select(Page.id, Page.level_rank, Page.audience_id, Project.visibility)
         .join(Project, Project.id == Page.project_id)
         .where(Page.id.in_(_part_ids(snapshot)), Page.workspace_id == template.workspace_id)
+        .order_by(Page.id)
+    )
+    for page_id, rank, audience_id, visibility in await session.execute(
+        originals.with_for_update(read=True) if hold else originals
     ):
         levels[str(page_id)] = rank
         if audience_id is not None:
             private.add(str(page_id))
         if visibility == ProjectVisibility.PRIVATE:
             held.add(str(page_id))
+    attachments = (
+        select(Attachment.id, Attachment.level_rank)
+        .where(
+            Attachment.id.in_([uuid.UUID(key) for key in snapshot.get("files", {})]),
+            Attachment.workspace_id == template.workspace_id,
+            Attachment.level_rank.is_not(None),
+        )
+        .order_by(Attachment.id)
+    )
     files = {
         str(attachment_id): rank
         for attachment_id, rank in await session.execute(
-            select(Attachment.id, Attachment.level_rank).where(
-                Attachment.id.in_([uuid.UUID(key) for key in snapshot.get("files", {})]),
-                Attachment.workspace_id == template.workspace_id,
-                Attachment.level_rank.is_not(None),
-            )
+            attachments.with_for_update(read=True) if hold else attachments
         )
     }
     return _Now(levels, private, held, files)
 
 
 async def _reader(
-    session: AsyncSession, template: SavedProjectTemplate, access: WorkspaceAccess | ProjectAccess
+    session: AsyncSession,
+    template: SavedProjectTemplate,
+    access: WorkspaceAccess | ProjectAccess,
+    *,
+    hold: bool = False,
 ) -> _Reader:
-    """Which parts of the template a user of it receives (see the module notes)."""
-    now = await _now(session, template)
+    """Which parts of the template a user of it receives (see the module notes); ``hold``
+    keeps the originals as they are read (see :func:`_now`)."""
+    now = await _now(session, template, hold=hold)
     # Snapshots name the project they were saved from; the first ones did not.
     project = template.snapshot.get("project") or str(template.source_project_id)
     if template.workspace_id == access.workspace_id:
@@ -1137,8 +1155,12 @@ async def apply_saved_template(
     workspace = await permissions.require_workspace_access(
         session, principal, access.workspace_id, Role.ADMIN
     )
+    # Held until the project is made: saving the template again or changing it waits.
     template = await session.scalar(
-        _usable(workspace.workspace_id).where(SavedProjectTemplate.id == template_id)
+        _usable(workspace.workspace_id)
+        .where(SavedProjectTemplate.id == template_id)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
     )
     if template is None:
         raise _not_found()
@@ -1149,7 +1171,8 @@ async def apply_saved_template(
             "These parts are not optional in this template",
             params={"parts": sorted(unknown)},
         )
-    reader = await _reader(session, template, access)
+    # The originals decide what comes, as they are until the project is made.
+    reader = await _reader(session, template, access, hold=True)
     foreign = reader.foreign
     snapshot = _readable(template.snapshot, reader)
     project = await session.get_one(Project, access.project_id)
