@@ -1044,6 +1044,16 @@ export function UnroutedTitle({ item }: { item: UnroutedItem }) {
   )
 }
 
+/** The level an item is suggested at: never below its project's level as it is now. */
+function useSuggestedLevel(item: UnroutedItem): number | undefined {
+  const { suggestion } = item
+  const project = useProjects(suggestion?.workspace_id).data?.find(
+    (entry) => entry.id === suggestion?.project_id,
+  )
+  if (!suggestion) return undefined
+  return Math.max(suggestion.level_rank, project?.default_level_rank ?? 0)
+}
+
 /**
  * Where the item might go and why: a project where the items sharing its repository (or
  * channel...) already are. It only proposes; without a pattern it says so.
@@ -1051,6 +1061,7 @@ export function UnroutedTitle({ item }: { item: UnroutedItem }) {
 export function SuggestionNote({ item }: { item: UnroutedItem }) {
   const { t } = useTranslation('sources')
   const { suggestion } = item
+  const level = useSuggestedLevel(item)
   if (item.awaiting_parent || item.restricted) return null
   if (!suggestion) {
     const field = Object.keys(item.fields)[0]
@@ -1065,7 +1076,7 @@ export function SuggestionNote({ item }: { item: UnroutedItem }) {
       <span className="text-fg-muted">{t('suggestion.label')}</span>
       <Destination workspaceId={suggestion.workspace_id} projectId={suggestion.project_id} />
       <span className="text-fg-muted">{t('routing.at')}</span>
-      <LevelOf workspaceId={suggestion.workspace_id} rank={suggestion.level_rank} />
+      <LevelOf workspaceId={suggestion.workspace_id} rank={level ?? suggestion.level_rank} />
       <span className="text-xs text-fg-subtle">
         {t('suggestion.why', {
           count: suggestion.count,
@@ -1097,13 +1108,7 @@ export function WaitingActions({
   const [projectId, setProjectId] = useState('')
   const project = projects.find((entry) => entry.id === projectId) ?? projects[0]
   const { suggestion } = item
-  // Never below the project's level as it is now, should it have risen since.
-  const suggestedLevel =
-    suggestion &&
-    Math.max(
-      suggestion.level_rank,
-      projects.find((entry) => entry.id === suggestion.project_id)?.default_level_rank ?? 0,
-    )
+  const suggestedLevel = useSuggestedLevel(item)
   const file = useMutation({
     mutationFn: (to: { projectId: string; levelRank?: number }) =>
       fileUnrouted(item.id, to.projectId, to.levelRank),
@@ -1127,7 +1132,7 @@ export function WaitingActions({
           onClick={() =>
             file.mutate({
               projectId: suggestion.project_id,
-              levelRank: suggestedLevel ?? undefined,
+              levelRank: suggestedLevel,
             })
           }
         >

@@ -151,6 +151,7 @@ it('never puts an item below the level its project has now', async () => {
   item.suggestion = { ...item.suggestion!, project_id: 'infra', level_rank: 10 }
   const { user, fetch, done } = await setup(0, { items: [item], rules: [] })
 
+  expect(screen.getByText('Restricted')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Put it there' }))
 
   await waitFor(() => expect(done).toHaveBeenCalled())
