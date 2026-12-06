@@ -3,11 +3,13 @@
 import json
 import uuid
 
-from sqlalchemy import delete, select
+import psycopg
+from sqlalchemy import delete, event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.automations.models import AutomationRule
 from syna.databases.models import Database, DatabaseRow, DatabaseView
+from syna.db import engine
 from syna.pages import dependencies
 from syna.pages.models import ContentDependency, Page
 
@@ -577,3 +579,37 @@ async def test_parts_whose_original_is_gone_or_moved_stay_behind(
     offered = (await gallery(world.owner, world.acme))[template["id"]]
     assert (offered["pages"], offered["databases"], offered["files"]) == ([], [], 0)
     assert await tree(db, await start(world.owner, world.acme, template["id"])) == {}
+
+
+async def test_text_and_its_inputs_are_read_at_one_moment(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, _ = await source_project(api, world)
+    vault = (await api.create_project(world.owner, world.acme, "Vault", visibility="private"))["id"]
+    memo = await create(world.owner, vault, "Vault memo", level_rank=0)
+    digest = await create(world.owner, project, "Digest", level_rank=0)
+    await store(digest["id"], paragraph(t("Digest text")))
+    original = await db.get(Page, uuid.UUID(memo["id"]))
+    assert original is not None
+    await dependencies.inherit(db, original, uuid.UUID(digest["id"]))
+    await db.commit()
+    address = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+    withdrawn: list[bool] = []
+
+    def meanwhile(_conn, _cursor, statement: str, *_args: object) -> None:
+        # Right after the text is read, its input is withdrawn by someone else.
+        if withdrawn or "pages.state" not in statement or not statement.startswith("SELECT"):
+            return
+        withdrawn.append(True)
+        with psycopg.connect(address) as other:
+            other.execute("DELETE FROM content_dependencies WHERE target_id = %s", (digest["id"],))
+
+    event.listen(engine.sync_engine, "after_cursor_execute", meanwhile)
+    try:
+        template = await save(world.owner, project, "Studio full", include_content=True)
+    finally:
+        event.remove(engine.sync_engine, "after_cursor_execute", meanwhile)
+    assert withdrawn
+    # The text read keeps the restrictions of the inputs it was read with.
+    pages = await tree(db, await start(world.owner, world.acme, template["id"]))
+    assert "Digest text" not in await content(world.owner, pages["Digest"])

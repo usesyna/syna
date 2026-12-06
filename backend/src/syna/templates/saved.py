@@ -42,7 +42,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import status
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
-from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy import Select, and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -420,31 +420,45 @@ async def _snapshot(
         database.id: database
         for database in await session.scalars(select(Database).where(Database.id.in_(database_ids)))
     }
-    values = {
-        row.id: row
-        for row in await session.scalars(
-            select(DatabaseRow).where(DatabaseRow.id.in_([page.id for page in row_pages]))
-        )
+    # Text, values and the inputs they were built from are read in one statement, so they
+    # are of one moment: an input withdrawn meanwhile took its text out with it, or neither
+    # is seen yet. Text and rows built from other content keep the restrictions of their
+    # original: they travel only while the original is there to inherit them from, with
+    # every input they were built from (one withdrawn since is no longer among them).
+    documents = {
+        page.id
+        for page in [*tree, *row_pages]
+        if include_content and page.kind is not PageKind.DATABASE
     }
+    values: dict[uuid.UUID, DatabaseRow] = {}
     contents: dict[uuid.UUID, Json] = {}
-    if include_content:
-        documents = [page.id for page in [*tree, *row_pages] if page.kind is not PageKind.DATABASE]
-        for page_id, state in await session.execute(
-            select(Page.id, Page.state).where(Page.id.in_(documents), Page.state.is_not(None))
-        ):
-            _, snapshot = document.derive(document.for_copy(state))
-            if snapshot is not None:
-                contents[page_id] = snapshot
-    # Text and rows built from other content keep the restrictions of their original: they
-    # travel only while the original is there to inherit them from, with every input they
-    # were built from (one withdrawn since is no longer among them).
     with_inputs: dict[uuid.UUID, set[str]] = {}
-    for target_id, source_ids in await session.execute(
-        select(ContentDependency.target_id, ContentDependency.source_ids).where(
-            ContentDependency.target_id.in_([page.id for page in [*tree, *row_pages]])
+    states: dict[uuid.UUID, bytes] = {}
+    for page_id, state, row, source_ids in await session.execute(
+        select(
+            Page.id,
+            case((Page.id.in_(documents), Page.state), else_=None),
+            DatabaseRow,
+            ContentDependency.source_ids,
         )
+        .outerjoin(
+            DatabaseRow,
+            and_(DatabaseRow.id == Page.id, Page.id.in_([page.id for page in row_pages])),
+        )
+        .outerjoin(ContentDependency, ContentDependency.target_id == Page.id)
+        .where(Page.id.in_([page.id for page in [*tree, *row_pages]]))
+        .execution_options(populate_existing=True)
     ):
-        with_inputs.setdefault(target_id, set()).update(str(item) for item in source_ids)
+        if state is not None:
+            states[page_id] = state
+        if row is not None:
+            values[page_id] = row
+        if source_ids is not None:
+            with_inputs.setdefault(page_id, set()).update(str(item) for item in source_ids)
+    for page_id, state in states.items():
+        _, snapshot = document.derive(document.for_copy(state))
+        if snapshot is not None:
+            contents[page_id] = snapshot
 
     # Files: those the pages show and the rows hold, that the caller reads in this project.
     wanted: set[uuid.UUID] = set()
