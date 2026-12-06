@@ -28,6 +28,7 @@ from syna.pages.models import Page
 from .automation_support import create_rule, only_defaults, waiting_jobs
 from .conftest import BACKEND_DIR, Api, World, wait_for_waiters
 from .database_support import add_property, create_database, create_row
+from .mcp_support import connect, ok
 from .messaging import create_channel, post
 from .migration_support import (
     FORMS_REVISION,
@@ -36,6 +37,7 @@ from .migration_support import (
     run_migration,
 )
 from .test_pages import create as new_page
+from .test_pages import write as write_page
 from .test_sharing import allow, page, publish
 from .test_whiteboards import create as create_whiteboard
 
@@ -413,7 +415,9 @@ async def test_the_page_contributors_upgrade_keeps_the_authors_of_the_checkpoint
     try:
         await asyncio.to_thread(command.downgrade, config, PAGE_CONTRIBUTORS_PARENT)
         await asyncio.to_thread(command.upgrade, config, "head")
-        kept = (await db.execute(select(PageContributor))).scalars().all()
+        kept = await db.scalars(
+            select(PageContributor).where(PageContributor.user_id == world.editor.id)
+        )
         # At the lowest level a checkpoint kept them at.
         assert [(row.page_id, row.user_id, row.level_rank) for row in kept] == [
             (uuid.UUID(page["id"]), world.editor.id, 10)
@@ -421,6 +425,34 @@ async def test_the_page_contributors_upgrade_keeps_the_authors_of_the_checkpoint
     finally:
         await db.rollback()
         await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def test_the_page_contributors_upgrade_keeps_the_authors_of_the_pages(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    """Who last wrote in a page, with no checkpoint of it, stays one who wrote in it once
+    someone else saves."""
+    from syna.pages.models import PageRevision
+
+    config = Config(BACKEND_DIR / "alembic.ini")
+    page = await new_page(world.owner, world.general, "Last written by the editor")
+    await write_page(world.editor, page, "A line of the editor.")
+    try:
+        await asyncio.to_thread(command.downgrade, config, PAGE_CONTRIBUTORS_PARENT)
+        await db.execute(
+            PageRevision.__table__.delete().where(PageRevision.page_id == uuid.UUID(page["id"]))
+        )
+        await db.commit()
+        await asyncio.to_thread(command.upgrade, config, "head")
+    finally:
+        await db.rollback()
+        await asyncio.to_thread(command.upgrade, config, "head")
+    await write_page(world.owner, page, "A later line of the owner.")
+
+    _, token = await api.token(world.editor, read_only=True)
+    async with connect(token["token"]) as client:
+        result = await ok(client, "list_my_pages")
+        assert [found["title"] for found in result.data["pages"]] == ["Last written by the editor"]
 
 
 async def test_row_automation_rollback_leaves_previous_scheduler_runnable(world, db):

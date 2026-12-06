@@ -2,7 +2,8 @@
 
 A collaborative save keeps one author at most on the page and in its checkpoints: who
 else wrote in it between two checkpoints was not known. Each save now records every one of
-its editors, at the level the page had then. What the checkpoints kept is carried over.
+its editors, at the level the page had then. What the checkpoints and the pages kept is
+carried over.
 
 Revision ID: a14b27f50979
 Revises: 7c3e5a91d204
@@ -50,13 +51,23 @@ def upgrade() -> None:
         ),
     )
     op.create_index(op.f("ix_page_contributors_user_id"), "page_contributors", ["user_id"])
-    # The authors the checkpoints kept, each at the lowest level they were kept at.
+    # The authors the checkpoints kept, and those the page keeps now (the next save by someone
+    # else replaces them), each at the lowest level they were kept at.
     op.execute("""
         INSERT INTO page_contributors (page_id, user_id, level_rank)
-        SELECT page_id, content_author_id, min(level_rank)
-        FROM page_revisions
-        WHERE content_author_id IS NOT NULL
-        GROUP BY page_id, content_author_id
+        SELECT page_id, user_id, min(level_rank)
+        FROM (
+            SELECT page_id, content_author_id AS user_id, level_rank
+            FROM page_revisions
+            WHERE content_author_id IS NOT NULL
+            UNION ALL
+            SELECT id, content_author_id, level_rank FROM pages
+            WHERE content_author_id IS NOT NULL
+            UNION ALL
+            SELECT id, updated_by_id, level_rank FROM pages
+            WHERE updated_by_id IS NOT NULL
+        ) AS authors
+        GROUP BY page_id, user_id
     """)
 
 
