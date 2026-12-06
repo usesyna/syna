@@ -8275,6 +8275,57 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/projects/{project_id}/skill-trash': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Skill Trash
+     * @description Trashed skills the caller can read, newest first.
+     */
+    get: operations['list_skill_trash']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/skills': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Skills
+     * @description The skills of the project the caller can read, by name.
+     *
+     *     ``q`` searches their name, description and instructions.
+     */
+    get: operations['list_skills']
+    put?: never
+    /**
+     * Create Skill
+     * @description Create a skill with its draft. Clients receive nothing until a version is approved.
+     *
+     *     Limits: 100 skills per project (409 ``skill.limit_reached``), 100 KB per file and
+     *     400 KB per skill (413 ``skill.file_too_large``, ``skill.too_large``), text only
+     *     without archives (422 ``skill.file_type_not_allowed``). The agent name is unique
+     *     in the project (409 ``skill.slug_taken``).
+     */
+    post: operations['create_skill']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}/trash': {
     parameters: {
       query?: never
@@ -8711,6 +8762,416 @@ export interface paths {
      *     title word. Results depend on the caller's access.
      */
     get: operations['suggest_memory']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skill-comments/{comment_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /** Delete Skill Comment */
+    delete: operations['delete_skill_comment']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skill-versions/{version_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Skill Version */
+    get: operations['get_skill_version']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skill-versions/{version_id}/approve': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Approve Skill Version
+     * @description Approve a proposal: clients receive it from their next sync.
+     *
+     *     Only an admin of the project who did not write it, at a browser (403
+     *     ``skill.author_cannot_approve``, ``auth.session_required``), for the exact
+     *     ``content_hash`` shown (409 ``skill.content_changed``) and once every changed file
+     *     is marked as seen (409 ``skill.unseen_files`` with ``params.paths``).
+     */
+    post: operations['approve_skill_version']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skill-versions/{version_id}/comments': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Add Skill Comment
+     * @description Comment on a line of a file of an open proposal, or on the whole file.
+     */
+    post: operations['add_skill_comment']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skill-versions/{version_id}/request-changes': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Request Skill Changes
+     * @description Send a proposal back to its authors with a note; they revise it from the draft.
+     */
+    post: operations['request_skill_changes']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skill-versions/{version_id}/review': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Skill Review
+     * @description The proposal as its reviewer sees it, with whether the caller can approve it now.
+     */
+    get: operations['get_skill_review']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skill-versions/{version_id}/seen': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Mark Skill File Seen
+     * @description Mark a changed file as seen, for the content it has now (``sha256``), or unmark it.
+     *     A later revision that changes the file voids the mark.
+     */
+    put: operations['mark_skill_file_seen']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skill-versions/{version_id}/withdraw': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Withdraw Skill Version
+     * @description Withdraw an open proposal: its authors or an admin.
+     */
+    post: operations['withdraw_skill_version']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Skill
+     * @description The skill with its draft, what a proposal of it would check, and how it differs
+     *     from the last approved version. 404 ``skill.not_found`` for whoever cannot read it.
+     */
+    get: operations['get_skill']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /**
+     * Update Skill Draft
+     * @description Save the draft (autosave). Clients keep receiving the approved version.
+     */
+    patch: operations['update_skill_draft']
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}/activity': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Skill Activity
+     * @description What happened to the skill, newest first: proposals, decisions, suspensions, trash.
+     */
+    get: operations['list_skill_activity']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}/diff': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Diff Skill
+     * @description Two versions compared, or a version with the draft, file by file, scripts first.
+     */
+    get: operations['diff_skill']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}/duplicate': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Duplicate Skill
+     * @description Copy the draft into another project of the workspace, as an independent draft
+     *     approved there. When more people would read it, preview with ``dry_run`` and
+     *     confirm with ``confirm_widening`` at a browser (409
+     *     ``skill.widening_confirmation_required`` with ``params.move_change``).
+     */
+    post: operations['duplicate_skill']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}/propose': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Propose Skill Version
+     * @description Propose the draft for approval, or revise the open proposal with it.
+     *
+     *     A validation error is 422 ``skill.invalid`` with ``params.issues``. Any admin of the
+     *     project other than its authors can then approve it.
+     */
+    post: operations['propose_skill_version']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}/purge': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Purge Skill
+     * @description Delete a trashed skill for good, with its versions and their review.
+     */
+    post: operations['purge_skill']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}/restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Restore Skill */
+    post: operations['restore_skill']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}/rollback': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Rollback Skill
+     * @description Propose an approved version again, as a new version: a second admin approves it.
+     */
+    post: operations['rollback_skill']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}/suspend': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Suspend Skill
+     * @description Take the published version away from every client at their next sync, without an
+     *     approval. Publishing again goes through an approval (a rollback or a new version).
+     */
+    post: operations['suspend_skill']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}/trash': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Trash Skill */
+    post: operations['trash_skill']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}/usage': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Skill Usage
+     * @description Who has which version, and who is behind. Admins see everybody, others themselves.
+     */
+    get: operations['get_skill_usage']
+    put?: never
+    /**
+     * Report Skill Usage
+     * @description A client of the caller reports the content of the skill it has now.
+     */
+    post: operations['report_skill_usage']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}/versions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Skill Versions
+     * @description Every version, newest first: who proposed and decided it, its hash, its state.
+     */
+    get: operations['list_skill_versions']
     put?: never
     post?: never
     delete?: never
@@ -26564,6 +27025,740 @@ export interface components {
        * @enum {string}
        */
       row_open: 'side' | 'center' | 'full'
+    }
+    /** SkillActivity */
+    SkillActivity: {
+      /** Action */
+      action: string
+      actor: components['schemas']['SkillPerson'] | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Metadata */
+      metadata: {
+        [key: string]: unknown
+      }
+      /**
+       * Occurred At
+       * Format: date-time
+       */
+      occurred_at: string
+    }
+    /**
+     * SkillClient
+     * @enum {string}
+     */
+    SkillClient: 'claude_code' | 'claude_ai'
+    /** SkillCommentIn */
+    SkillCommentIn: {
+      /** Body */
+      body: string
+      /**
+       * Line
+       * @description A line of the proposed file.
+       */
+      line?: number | null
+      /** Path */
+      path: string
+    }
+    /** SkillCommentOut */
+    SkillCommentOut: {
+      author: components['schemas']['SkillPerson'] | null
+      /** Body */
+      body: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Line */
+      line: number | null
+      /** Path */
+      path: string
+      /** Revision */
+      revision: number
+      /**
+       * Version Id
+       * Format: uuid
+       */
+      version_id: string
+    }
+    /** SkillCreate */
+    SkillCreate: {
+      /** Body */
+      body?: string
+      /** Description */
+      description?: string
+      /** Files */
+      files?: components['schemas']['SkillFileIn'][]
+      /**
+       * Level Rank
+       * @description Defaults to the default level of the project, never below it.
+       */
+      level_rank?: number | null
+      /** Name */
+      name: string
+      /**
+       * Slug
+       * @description The name agents know it by. Derived from `name` when omitted.
+       */
+      slug?: string | null
+    }
+    /** SkillDecision */
+    SkillDecision: {
+      /**
+       * Content Hash
+       * @description The `content_hash` the reviewer saw: 409 `skill.content_changed` when the proposal changed since.
+       */
+      content_hash: string
+      /** Note */
+      note?: string
+    }
+    /** SkillDiff */
+    SkillDiff: {
+      /** Files */
+      files: components['schemas']['SkillFileChange'][]
+      /** From Number */
+      from_number: number | null
+      /**
+       * To Number
+       * @description Null when comparing with the draft.
+       */
+      to_number: number | null
+    }
+    /**
+     * SkillDraftUpdate
+     * @description A save of the draft. Omitted fields stay as they are.
+     */
+    SkillDraftUpdate: {
+      /** Body */
+      body?: string | null
+      /**
+       * Delete Paths
+       * @description Files to remove.
+       */
+      delete_paths?: string[]
+      /** Description */
+      description?: string | null
+      /**
+       * Expected Revision
+       * @description The `draft_revision` the change starts from: 409 `skill.draft_conflict` when somebody saved in between.
+       */
+      expected_revision: number
+      /** Name */
+      name?: string | null
+      /**
+       * Put Files
+       * @description Files to add or replace.
+       */
+      put_files?: components['schemas']['SkillFileIn'][]
+      /**
+       * Slug
+       * @description Fixed once a version is approved.
+       */
+      slug?: string | null
+    }
+    /** SkillDuplicate */
+    SkillDuplicate: {
+      /** Confirm Widening */
+      confirm_widening?: boolean
+      /** Dry Run */
+      dry_run?: boolean
+      /**
+       * Project Id
+       * Format: uuid
+       * @description A project of the same workspace.
+       */
+      project_id: string
+      /**
+       * Slug
+       * @description Defaults to the slug of the skill.
+       */
+      slug?: string | null
+    }
+    /** SkillDuplicated */
+    SkillDuplicated: {
+      /** @description Who gains access through the copy. */
+      move_change: components['schemas']['ContentMoveChange']
+      /** @description Null on a dry run. */
+      skill: components['schemas']['SkillOut'] | null
+    }
+    /** SkillFileChange */
+    SkillFileChange: {
+      /** Added */
+      added: number
+      /**
+       * Diff
+       * @description Unified diff; empty when unchanged.
+       */
+      diff: string
+      /**
+       * Hints
+       * @description For scripts: what it seems to touch, read from its text. A hint, not a guarantee.
+       */
+      hints: components['schemas']['SkillHint'][]
+      /** Old Sha256 */
+      old_sha256: string | null
+      /** Path */
+      path: string
+      /** Removed */
+      removed: number
+      /** Script */
+      script: boolean
+      /**
+       * Sha256
+       * @description Of the new content; null once removed.
+       */
+      sha256: string | null
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'added' | 'modified' | 'removed' | 'unchanged'
+    }
+    /** SkillFileIn */
+    SkillFileIn: {
+      /**
+       * Content
+       * @description UTF-8 text, at most 100 KB once encoded.
+       */
+      content: string
+      /**
+       * Path
+       * @description Relative to the skill folder, e.g. `scripts/check.py`.
+       */
+      path: string
+    }
+    /** SkillFileOut */
+    SkillFileOut: {
+      /** Content */
+      content: string
+      /** Path */
+      path: string
+      /**
+       * Script
+       * @description Code an agent can run.
+       */
+      script: boolean
+      /** Sha256 */
+      sha256: string
+      /** Size */
+      size: number
+    }
+    /** SkillHint */
+    SkillHint: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'files' | 'network' | 'programs'
+      /** Line */
+      line: number
+      /** Match */
+      match: string
+    }
+    /** SkillIssue */
+    SkillIssue: {
+      /**
+       * Code
+       * @description `name.missing`, `description.missing`, `description.too_long`, `description.markup`, `body.missing` or `script.not_mentioned`.
+       */
+      code: string
+      /** Path */
+      path: string | null
+      /**
+       * Severity
+       * @description Errors block a proposal.
+       * @enum {string}
+       */
+      severity: 'error' | 'warning'
+    }
+    /** SkillOut */
+    SkillOut: {
+      /** Body */
+      body: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /** Description */
+      description: string
+      /** Draft Hash */
+      draft_hash: string
+      /**
+       * Draft Revision
+       * @description Pass it as `expected_revision` to save the draft.
+       */
+      draft_revision: number
+      /** Duplicated From Id */
+      duplicated_from_id: string | null
+      /**
+       * File Changes
+       * @description The draft against the last approved version, scripts first, unchanged files included.
+       */
+      file_changes: components['schemas']['SkillFileChange'][]
+      /** Files */
+      files: components['schemas']['SkillFileOut'][]
+      /**
+       * Has Unproposed Changes
+       * @description The draft differs from the last version proposed or approved.
+       */
+      has_unproposed_changes: boolean
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Issues
+       * @description What a proposal of the draft would check.
+       */
+      issues: components['schemas']['SkillIssue'][]
+      /** Level Rank */
+      level_rank: number
+      /** Name */
+      name: string
+      /** @description The proposal in review or with changes requested. */
+      open_proposal: components['schemas']['SkillVersionSummary'] | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Published At */
+      published_at: string | null
+      /**
+       * Published Number
+       * @description The version clients receive, if any.
+       */
+      published_number: number | null
+      /** @description Role of the caller in the project. */
+      role: components['schemas']['Role']
+      /** Skill Md */
+      skill_md: string
+      /** Slug */
+      slug: string
+      /**
+       * Suspended
+       * @description The last approved version is suspended.
+       */
+      suspended: boolean
+      /** Trashed At */
+      trashed_at: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /** SkillPerson */
+    SkillPerson: {
+      /**
+       * Name
+       * @description Null when the account no longer exists.
+       */
+      name: string | null
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
+    /** SkillPropose */
+    SkillPropose: {
+      /**
+       * Expected Revision
+       * @description The `draft_revision` the proposer saw, to propose nothing else.
+       */
+      expected_revision?: number | null
+      /**
+       * Note
+       * @description What changes, for the reviewer and the history.
+       */
+      note?: string
+      /**
+       * Reviewer Id
+       * @description An admin of the project, other than the authors, to ask.
+       */
+      reviewer_id?: string | null
+    }
+    /** SkillReview */
+    SkillReview: {
+      /**
+       * Base Name
+       * @description The display name of the compared version.
+       */
+      base_name: string | null
+      /**
+       * Blockers
+       * @description Why the caller cannot approve now: `not_open`, `not_admin`, `author`, `browser_session_required`, `unseen_files`.
+       */
+      blockers: string[]
+      /** Can Approve */
+      can_approve: boolean
+      /** Comments */
+      comments: components['schemas']['SkillCommentOut'][]
+      /**
+       * Eligible Reviewers
+       * @description Admins of the project who can approve it: not its authors.
+       */
+      eligible_reviewers: components['schemas']['SkillPerson'][]
+      /**
+       * Files
+       * @description Changed files only, scripts first.
+       */
+      files: components['schemas']['SkillReviewFile'][]
+      /** Name */
+      name: string
+      /**
+       * Needs Another Admin
+       * @description No admin other than the authors can approve.
+       */
+      needs_another_admin: boolean
+      /**
+       * Skill Id
+       * Format: uuid
+       */
+      skill_id: string
+      /** Unchanged */
+      unchanged: string[]
+      /**
+       * Unseen
+       * @description Changed files the caller has not marked as seen.
+       */
+      unseen: string[]
+      version: components['schemas']['SkillVersionSummary']
+    }
+    /** SkillReviewFile */
+    SkillReviewFile: {
+      /** Added */
+      added: number
+      /**
+       * Diff
+       * @description Unified diff; empty when unchanged.
+       */
+      diff: string
+      /**
+       * Hints
+       * @description For scripts: what it seems to touch, read from its text. A hint, not a guarantee.
+       */
+      hints: components['schemas']['SkillHint'][]
+      /** Old Sha256 */
+      old_sha256: string | null
+      /** Path */
+      path: string
+      /** Removed */
+      removed: number
+      /** Script */
+      script: boolean
+      /**
+       * Seen
+       * @description The caller marked this exact content as seen.
+       */
+      seen: boolean
+      /**
+       * Sha256
+       * @description Of the new content; null once removed.
+       */
+      sha256: string | null
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'added' | 'modified' | 'removed' | 'unchanged'
+    }
+    /** SkillRollback */
+    SkillRollback: {
+      /**
+       * Note
+       * @description Why it is brought back.
+       */
+      note?: string
+      /** Reviewer Id */
+      reviewer_id?: string | null
+      /**
+       * Version Id
+       * Format: uuid
+       * @description An approved version of the skill to bring back.
+       */
+      version_id: string
+    }
+    /** SkillSeen */
+    SkillSeen: {
+      /** Path */
+      path: string
+      /** Seen */
+      seen?: boolean
+      /**
+       * Sha256
+       * @description The `sha256` of the file as reviewed; null for a removed file.
+       */
+      sha256: string | null
+    }
+    /** SkillSummary */
+    SkillSummary: {
+      /** Description */
+      description: string
+      /**
+       * Has Unproposed Changes
+       * @description The draft differs from the last version proposed or approved.
+       */
+      has_unproposed_changes: boolean
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Level Rank */
+      level_rank: number
+      /** Name */
+      name: string
+      /** @description The proposal in review or with changes requested. */
+      open_proposal: components['schemas']['SkillVersionSummary'] | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Published At */
+      published_at: string | null
+      /**
+       * Published Number
+       * @description The version clients receive, if any.
+       */
+      published_number: number | null
+      /** @description Role of the caller in the project. */
+      role: components['schemas']['Role']
+      /** Slug */
+      slug: string
+      /**
+       * Suspended
+       * @description The last approved version is suspended.
+       */
+      suspended: boolean
+      /** Trashed At */
+      trashed_at: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /** SkillTrashed */
+    SkillTrashed: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Level Rank */
+      level_rank: number
+      /** Name */
+      name: string
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Purge At
+       * Format: date-time
+       */
+      purge_at: string
+      /** Slug */
+      slug: string
+      /**
+       * Trashed At
+       * Format: date-time
+       */
+      trashed_at: string
+    }
+    /** SkillUsageEntry */
+    SkillUsageEntry: {
+      /**
+       * Behind
+       * @description A version other than the published one.
+       */
+      behind: boolean
+      client: components['schemas']['SkillClient']
+      /** Installation Id */
+      installation_id: string
+      /**
+       * Reported At
+       * Format: date-time
+       */
+      reported_at: string
+      user: components['schemas']['SkillPerson']
+      /**
+       * Version Number
+       * @description Null when the content is no known version.
+       */
+      version_number: number | null
+    }
+    /** SkillUsageOut */
+    SkillUsageOut: {
+      /**
+       * Entries
+       * @description Admins see everybody; other members only themselves. Only Claude Code reports what it has; a Claude.ai zip is known only as downloaded; MCP clients always get the published version and do not appear.
+       */
+      entries: components['schemas']['SkillUsageEntry'][]
+      /** Published Number */
+      published_number: number | null
+    }
+    /** SkillUsageReport */
+    SkillUsageReport: {
+      client: components['schemas']['SkillClient']
+      /** Content Hash */
+      content_hash: string
+      /** Installation Id */
+      installation_id?: string
+    }
+    /** SkillVersionOut */
+    SkillVersionOut: {
+      /** Approved Hash */
+      approved_hash: string | null
+      /** Author Ids */
+      author_ids: string[]
+      /**
+       * Base Number
+       * @description The approved version it was compared with.
+       */
+      base_number: number | null
+      /** Body */
+      body: string
+      /** Content Hash */
+      content_hash: string
+      /** Decided At */
+      decided_at: string | null
+      decided_by: components['schemas']['SkillPerson'] | null
+      /** Decision Note */
+      decision_note: string
+      /** Description */
+      description: string
+      /** Files */
+      files: components['schemas']['SkillFileOut'][]
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+      /** Note */
+      note: string
+      /** Number */
+      number: number
+      /**
+       * Proposed At
+       * Format: date-time
+       */
+      proposed_at: string
+      proposed_by: components['schemas']['SkillPerson'] | null
+      /**
+       * Published
+       * @description What clients receive now.
+       */
+      published: boolean
+      /** @description The admin the proposer asked. */
+      reviewer: components['schemas']['SkillPerson'] | null
+      /** Revision */
+      revision: number
+      /**
+       * Rollback Of Number
+       * @description The version this one brings back.
+       */
+      rollback_of_number: number | null
+      /**
+       * Skill Id
+       * Format: uuid
+       */
+      skill_id: string
+      /**
+       * Skill Md
+       * @description The rendered `SKILL.md`.
+       */
+      skill_md: string
+      /** Slug */
+      slug: string
+      state: components['schemas']['SkillVersionState']
+      /** Suspended At */
+      suspended_at: string | null
+      suspended_by: components['schemas']['SkillPerson'] | null
+    }
+    /**
+     * SkillVersionState
+     * @enum {string}
+     */
+    SkillVersionState: 'in_review' | 'changes_requested' | 'approved' | 'withdrawn'
+    /** SkillVersionSummary */
+    SkillVersionSummary: {
+      /** Approved Hash */
+      approved_hash: string | null
+      /**
+       * Base Number
+       * @description The approved version it was compared with.
+       */
+      base_number: number | null
+      /** Content Hash */
+      content_hash: string
+      /** Decided At */
+      decided_at: string | null
+      decided_by: components['schemas']['SkillPerson'] | null
+      /** Decision Note */
+      decision_note: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Note */
+      note: string
+      /** Number */
+      number: number
+      /**
+       * Proposed At
+       * Format: date-time
+       */
+      proposed_at: string
+      proposed_by: components['schemas']['SkillPerson'] | null
+      /**
+       * Published
+       * @description What clients receive now.
+       */
+      published: boolean
+      /** @description The admin the proposer asked. */
+      reviewer: components['schemas']['SkillPerson'] | null
+      /** Revision */
+      revision: number
+      /**
+       * Rollback Of Number
+       * @description The version this one brings back.
+       */
+      rollback_of_number: number | null
+      state: components['schemas']['SkillVersionState']
+      /** Suspended At */
+      suspended_at: string | null
+      suspended_by: components['schemas']['SkillPerson'] | null
     }
     /**
      * SnippetPartOut
@@ -56484,6 +57679,204 @@ export interface operations {
       }
     }
   }
+  list_skill_trash: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillTrashed'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_skills: {
+    parameters: {
+      query?: {
+        q?: string | null
+      }
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillSummary'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_skill: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SkillCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_trashed_pages: {
     parameters: {
       query?: never
@@ -57862,6 +59255,1443 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  delete_skill_comment: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        comment_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_skill_version: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        version_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillVersionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  approve_skill_version: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        version_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SkillDecision']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillVersionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  add_skill_comment: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        version_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SkillCommentIn']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillCommentOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  request_skill_changes: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        version_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SkillDecision']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillVersionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_skill_review: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        version_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillReview']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  mark_skill_file_seen: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        version_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SkillSeen']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillReview']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  withdraw_skill_version: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        version_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillVersionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_skill: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_skill_draft: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SkillDraftUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_skill_activity: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillActivity'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  diff_skill: {
+    parameters: {
+      query?: {
+        /** @description Omit to compare with nothing. */
+        from_version?: string | null
+        /** @description Omit for the draft. */
+        to_version?: string | null
+      }
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillDiff']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  duplicate_skill: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SkillDuplicate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillDuplicated']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  propose_skill_version: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SkillPropose']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillVersionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  purge_skill: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  restore_skill: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  rollback_skill: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SkillRollback']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillVersionOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  suspend_skill: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  trash_skill: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_skill_usage: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillUsageOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  report_skill_usage: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SkillUsageReport']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_skill_versions: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillVersionSummary'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
