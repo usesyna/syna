@@ -50,6 +50,7 @@ from syna.ask.provenance import (
     Place,
     Provenance,
     Rechecked,
+    Refusal,
     Target,
     audience_preview,
     check_target,
@@ -333,7 +334,7 @@ async def _remembered(session: AsyncSession, principal: Principal) -> _Resolved:
         project = await personal.home(session, principal, principal.workspace_id)
     except ApiError:
         raise _unreachable() from None
-    level = await personal.level(session, principal, project)
+    level = await personal.level(session, project)
     return _Resolved(
         project.workspace_id,
         project.id,
@@ -474,10 +475,37 @@ async def _target(
     return resolved, level, _placed(resolved, level)
 
 
+def _for_the_person(provenance: Provenance, target: Target) -> Refusal | None:
+    """Why something kept for the person alone cannot be derived from ``provenance``: they
+    read every input, so only where the inputs are and their level count. An input of
+    another workspace, of a conversation without a level or above the target's level
+    would reach that workspace's model, or be held lower than it was read."""
+    assert isinstance(target, Place)
+    for source in provenance.sources.values():
+        if source.workspace_id != target.workspace_id:
+            return Refusal("workspace", frozenset({source.key}))
+        if source.level_rank is None:
+            return Refusal("private_audience", frozenset({source.key}))
+        if source.level_rank > target.level_rank:
+            return Refusal("level", frozenset({source.key}))
+    return None
+
+
 async def _check(
-    session: AsyncSession, principal: Principal, provenance: Provenance, target: Target
+    session: AsyncSession,
+    principal: Principal,
+    provenance: Provenance,
+    target: Target,
+    *,
+    personal: bool = False,
 ) -> None:
-    refusal = await check_target(session, principal, provenance, target)
+    """Refused when the write would let more people read what it was derived from; with
+    ``personal``, the target is read by the person alone (:func:`_for_the_person`)."""
+    refusal = (
+        _for_the_person(provenance, target)
+        if personal
+        else await check_target(session, principal, provenance, target)
+    )
     if refusal is None:
         return
     messages = {
@@ -784,7 +812,13 @@ async def propose(
         args["level_rank"] = level
     current_markdown, base_version = None, None
     try:
-        await _check(session, principal, stored, _placed(resolved, level))
+        await _check(
+            session,
+            principal,
+            stored,
+            _placed(resolved, level),
+            personal=resolved.only_reader is not None,
+        )
         if tool == "update_page":
             current_markdown, base_version = await _current_page(
                 principal, conversation.id, model.id, model
@@ -1065,7 +1099,9 @@ def _hold(
                 raise ProposalRefused(
                     "ask.target_refused", "Where this goes changed since it was confirmed."
                 )
-            await _check(session, principal, stored, target)
+            await _check(
+                session, principal, stored, target, personal=resolved.only_reader is not None
+            )
         except ProposalRefused as refused:
             raise tools.ToolError(refused.code, refused.message) from None
         now = (
@@ -1188,7 +1224,7 @@ async def apply(
         raise _outdated("sources")
     try:
         resolved, level, target = await _target(session, principal, proposal.tool, model)
-        await _check(session, principal, stored, target)
+        await _check(session, principal, stored, target, personal=resolved.only_reader is not None)
     except ProposalRefused as refused:
         if edited:
             raise _edit_refused(refused) from None

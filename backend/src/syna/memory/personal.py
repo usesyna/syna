@@ -3,9 +3,10 @@
 Each entry is a note of the person (a source item of type ``note`` with the source type
 :data:`SOURCE_TYPE`) in the default project of a workspace, restricted to an audience of
 one: only they read it, whatever anyone else's role (``permissions.audience_visible``), so
-it never reaches anyone else's search, answers, exports or agent tools. It takes the
-default level of the project, or the person's clearance when that is lower, so they always
-read it.
+it never reaches anyone else's search, answers, exports or agent tools. Like the rest of
+what is restricted to them (their direct conversations), it is read by their own tokens
+only when those reach their audiences; managing it needs their browser session. It takes
+the lowest level of the workspace (:func:`level`).
 
 The person adds entries in Settings, or from the chat once they confirm what Ask proposed
 (``remember_about_me``), and changes or deletes them in Settings; a deleted entry is purged.
@@ -18,7 +19,7 @@ Functions flush; the caller commits.
 import uuid
 
 from fastapi import status
-from sqlalchemy import Select, and_, select
+from sqlalchemy import Select, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
@@ -29,7 +30,7 @@ from syna.errors import ApiError
 from syna.memory import service
 from syna.memory.access import readable_items
 from syna.memory.models import MemoryItem, MemoryKind
-from syna.workspaces.models import Project
+from syna.workspaces.models import ConfidentialityLevel, Project
 
 __all__ = [
     "MAX_ENTRIES",
@@ -128,13 +129,17 @@ async def home(session: AsyncSession, principal: Principal, workspace_id: uuid.U
     return project
 
 
-async def level(session: AsyncSession, principal: Principal, project: Project) -> int:
-    """The level an entry takes: the project's default, or the person's clearance when that
-    is lower, so that they always read it."""
-    access = await permissions.get_project_access(session, principal, project.id)
-    if access is None:
-        raise _not_found()
-    return min(project.default_level_rank, access.clearance_rank)
+async def level(session: AsyncSession, project: Project) -> int:
+    """The level an entry takes: the lowest of the workspace. It is the person's own words, not
+    the organisation's content, and it is read by them alone: at that level every reader of
+    the workspace may hold it, and it goes to the workspace's model whenever anything does."""
+    rank = await session.scalar(
+        select(func.min(ConfidentialityLevel.rank)).where(
+            ConfidentialityLevel.workspace_id == project.workspace_id
+        )
+    )
+    assert rank is not None
+    return rank
 
 
 async def add(
@@ -143,7 +148,7 @@ async def add(
     """Remember ``text`` about the person in ``workspace_id``."""
     body = _text(text)
     project = await home(session, principal, workspace_id)
-    level_rank = await level(session, principal, project)
+    level_rank = await level(session, project)
     if not await permissions.lock_active_tenancy(session, workspace_id, project.id):
         raise _not_found()
     if len(await entries(session, principal, workspace_id)) >= MAX_ENTRIES:

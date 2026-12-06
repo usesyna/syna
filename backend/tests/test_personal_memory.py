@@ -4,7 +4,7 @@ import re
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences.models import Audience
@@ -69,7 +69,8 @@ async def test_a_memory_is_listed_changed_and_forgotten_by_its_person_alone(
 
     item = await db.get_one(MemoryItem, entry["id"])
     audience_id = item.audience_id
-    assert (item.project_id, item.level_rank) == (uuid.UUID(world.general), 10)
+    # The lowest level of the workspace: the person's own words, read by them alone.
+    assert (item.project_id, item.level_rank) == (uuid.UUID(world.general), 0)
     gone = await world.editor.client.delete(f"/me/memory/{entry['id']}")
     assert gone.status_code == 204, gone.text
     assert await remembered(world.editor) == []
@@ -148,9 +149,15 @@ async def test_a_memory_above_the_ceiling_is_not_given_to_the_model(
         db, world.owner, world.general, "Falcon nesting", "It nests on the tower.", level_rank=0
     )
     await run_jobs()
-    await remember(world.editor, world.acme, B2B)
+    entry = await remember(world.editor, world.acme, B2B)
+    kept = await remember(world.editor, world.acme, "I speak Italian")
+    # Kept at the lowest level, within any ceiling; one raised by hand above the ceiling is not.
+    await db.execute(
+        update(MemoryItem).where(MemoryItem.id == uuid.UUID(entry["id"])).values(level_rank=20)
+    )
+    await db.commit()
     response = await world.owner.client.patch(
-        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 0}
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
     )
     assert response.status_code == 200, response.text
     fake.reply = "On the tower [1]."
@@ -158,3 +165,4 @@ async def test_a_memory_above_the_ceiling_is_not_given_to_the_model(
     await ask(world.editor.client, "Where does the falcon nest?", workspace_id=world.acme)
 
     assert not fake.sent(B2B)
+    assert f"- {kept['text']}" in block_of(fake)

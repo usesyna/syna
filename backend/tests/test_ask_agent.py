@@ -2562,6 +2562,27 @@ async def test_what_the_asker_says_about_themselves_is_remembered_once_they_conf
     assert "I am the contact for the B2B customers" in agent.requests[-1]["messages"][0]["content"]
 
 
+async def test_nothing_read_above_the_memory_level_is_remembered(
+    db: AsyncSession, world: World, agent: ScriptedAgent
+) -> None:
+    """A memory is kept at the lowest level: what the turn read above it cannot go into one."""
+    await note(db, world.editor, world.general, "Customers", "Northwind is a B2B customer.")
+    await run_jobs()
+    agent.script = [
+        ("", [("search", {"query": "B2B customer"})]),
+        ("", [("remember_about_me", {"text": "I look after Northwind"})]),
+        "It could not be proposed.",
+    ]
+
+    events = await ask_stream(
+        world.editor.client, "Remember that I look after our B2B customer", workspace_id=world.acme
+    )
+
+    assert _events(events, "proposal") == []
+    assert [step["outcome"] for step in _result(events)["steps"]][-1] != "proposed"
+    assert (await world.editor.client.get("/me/memory")).json() == []
+
+
 async def test_remembering_is_never_a_tool_of_a_token(
     db: AsyncSession, api: Api, world: World
 ) -> None:
