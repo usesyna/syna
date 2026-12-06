@@ -1125,3 +1125,33 @@ async def test_mcp_reading_a_source_names_the_contradictions_of_its_facts(
         assert result.text.index(newer["id"]) < result.text.index(older["id"])
         assert "a newer fact says otherwise" in result.text
         assert "Newer fact of an open contradiction" in result.text
+
+
+async def test_mcp_never_names_a_fact_the_token_cannot_read(
+    api: Api, world: World, fake: FakeChat
+) -> None:
+    note, (older, newer) = await derived_from_a_note(world, THIRTY, SIXTY, levels=(0, 10))
+    _, whole = await api.token(world.owner)
+    _, capped = await api.token(world.owner, max_level_rank=0)
+    _, viewer = await api.token(world.viewer)
+
+    async with connect(whole["token"]) as client:
+        both = await ok(client, "get_memory_item", id=older["id"])
+        assert both.data["contradictions"][0]["id"] == newer["id"]
+
+    for created in (capped, viewer):
+        async with connect(created["token"]) as client:
+            reads = [
+                await ok(client, "get_memory_item", id=older["id"]),
+                await ok(client, "get_memory_item", ids=[older["id"], newer["id"]]),
+                await ok(client, "get_memory_item", id=note["id"]),
+                await ok(client, "search", query=QUERY),
+            ]
+        for number, read in enumerate(reads):
+            # Neither the id, the uri nor the words of the fact above the cap are given:
+            # the id asked for is the one thing a read of it echoes back.
+            assert number == 1 or newer["id"] not in read.dump()
+            assert "contradictions" not in json.dumps(read.data)
+            assert "otherwise" not in read.text
+        assert [entry["id"] for entry in reads[2].data["facts"]] == [older["id"]]
+        assert reads[1].data["items"][1] == {"id": newer["id"], "found": False}
