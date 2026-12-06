@@ -500,6 +500,13 @@ async def _snapshot(
     wanted: set[uuid.UUID] = set()
     for snapshot in contents.values():
         wanted |= document.attachment_ids(snapshot)
+    if include_content:
+        # The image of a cover, which its page owns.
+        wanted.update(
+            page.cover_attachment_id
+            for page in [*tree, *row_pages]
+            if page.cover_attachment_id is not None and page.kind is not PageKind.DATABASE
+        )
     for page in row_pages:
         database = databases[page.parent_id]  # type: ignore[index]
         row = values.get(page.id)
@@ -589,6 +596,9 @@ async def _snapshot(
             "show_backlinks": page.show_backlinks,
             "cover_token": page.cover_token,
             "cover_offset": page.cover_offset,
+            "cover_file": str(page.cover_attachment_id)
+            if str(page.cover_attachment_id) in files
+            else None,
             "content": detached(page),
             "views": owned_views.get(page.id, []),
             # Its title, its text and, for a row, its values may come from its inputs.
@@ -862,6 +872,8 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
             part["views"] = views(part.get("views", []))
             known.update(view["id"] for view in part["views"])
             shown |= _file_targets(part.get("content"))
+            if part.get("cover_file"):
+                shown.add(part["cover_file"])
         if "database" not in node:
             continue
         spec = node["database"]
@@ -1289,6 +1301,26 @@ async def apply_saved_template(
             )
             files[key] = str(copied.id)
 
+    async def copy_cover(part: Json, page: Page) -> None:
+        """The image of the part's cover, as the copy's own (a page owns its cover)."""
+        file = snapshot["files"].get(part.get("cover_file") or "")
+        attachment = owned.get(file["id"]) if file is not None else None
+        data = await _read_blob(attachment.storage_key) if attachment is not None else None
+        if attachment is None or data is None:
+            return
+        copied = await storage.create_attachment(
+            session,
+            access,
+            _Bytes(data),
+            file_name=attachment.file_name,
+            content_type=attachment.content_type,
+            level_rank=page.level_rank,
+            purpose=AttachmentPurpose.COVER,
+            limit_bytes=max(len(data), storage.upload_limit_bytes()),
+        )
+        page.cover_attachment_id = copied.id
+        page.cover_offset = part["cover_offset"]
+
     originals = {
         str(page.id): page
         for page in await session.scalars(
@@ -1359,6 +1391,8 @@ async def apply_saved_template(
         if node["cover_token"] and kind is not PageKind.DATABASE:
             page.cover_token = node["cover_token"]
             page.cover_offset = node["cover_offset"]
+        elif kind is not PageKind.DATABASE:
+            await copy_cover(node, page)
         if original:
             await dependencies.inherit(session, original, page.id)
         ids[node["id"]] = str(page.id)
@@ -1465,6 +1499,8 @@ async def apply_saved_template(
             if row["cover_token"]:
                 page.cover_token = row["cover_token"]
                 page.cover_offset = row["cover_offset"]
+            else:
+                await copy_cover(row, page)
             if original is not None:
                 await dependencies.inherit(session, original, row_id)
             ids[row["id"]] = str(row_id)

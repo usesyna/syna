@@ -12,6 +12,7 @@ from syna.databases.models import Database, DatabaseRow, DatabaseView
 from syna.db import engine
 from syna.pages import dependencies
 from syna.pages.models import ContentDependency, Page
+from syna.storage.models import Attachment, AttachmentPurpose
 
 from .automation_support import create_rule
 from .conftest import Actor, Api, World
@@ -822,3 +823,36 @@ async def test_values_that_no_longer_fit_their_property_read_as_empty(
     pages = await tree(db, await start(world.admin, world.acme, template["id"]))
     copied = await db.get_one(DatabaseRow, pages["Rossi"].id)
     assert parts["stage"]["id"] not in copied.values
+
+
+async def test_image_covers_come_as_the_copies_own(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    rossi = await db.scalar(
+        select(Page.id).where(
+            Page.parent_id == uuid.UUID(parts["clients"]["id"]), Page.title == "Rossi"
+        )
+    )
+    picture = b"\x89PNG\r\n\x1a\n" + b"pixels"
+    for page_id in (parts["brief"]["id"], str(rossi)):
+        response = await world.owner.client.post(
+            f"/pages/{page_id}/cover", files={"file": ("cover.png", picture, "image/png")}
+        )
+        assert response.status_code == 200, response.text
+    template = await save(world.owner, project, "Studio full", include_content=True)
+    assert template["files"] == 3
+
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    for title in ("Brief", "Rossi"):
+        page = pages[title]
+        assert page.cover_attachment_id is not None
+        cover = await db.get_one(Attachment, page.cover_attachment_id)
+        assert (cover.project_id, cover.level_rank) == (page.project_id, page.level_rank)
+        assert cover.purpose == AttachmentPurpose.COVER
+        opened = await world.admin.client.get(f"/attachments/{cover.id}/content")
+        assert opened.content == picture
+    # Without the text and rows, the template keeps no files, covers included.
+    bare = await save(world.owner, project, "Studio kit")
+    pages = await tree(db, await start(world.admin, world.acme, bare["id"]))
+    assert pages["Brief"].cover_attachment_id is None
