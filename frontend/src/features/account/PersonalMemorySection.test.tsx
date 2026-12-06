@@ -1,12 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearSessionData } from '@/api/session'
 import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
 import { PersonalMemorySection } from './PersonalMemorySection'
 
+const signedIn = vi.hoisted(() => ({ id: 'ada' }))
+
 vi.mock('@/api/hooks', async (original) => ({
   ...(await original<typeof import('@/api/hooks')>()),
+  useMe: () => ({ data: { user: { id: signedIn.id } } }),
   useWorkspaces: () => [
     { id: 'acme', name: 'Acme', role: 'editor' },
     { id: 'other', name: 'Other', role: 'viewer' },
@@ -23,13 +27,16 @@ const entry = (id: string, workspace: string, text: string) => ({
   updated_at: '2026-12-01T10:00:00Z',
 })
 
-function mount(entries: ReturnType<typeof entry>[]) {
+function mount(
+  entries: ReturnType<typeof entry>[],
+  read: () => Promise<Response> = async () => Response.json(entries),
+) {
   const calls: { method: string; path: string; body: unknown }[] = []
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url)
     const body = request.method === 'GET' ? null : await request.text()
     calls.push({ method: request.method, path: url.pathname, body: body ? JSON.parse(body) : null })
-    if (request.method === 'GET') return Response.json(entries)
+    if (request.method === 'GET') return read()
     if (request.method === 'POST') {
       const sent = JSON.parse(body!)
       return Response.json(entry('new', sent.workspace_id, sent.text), { status: 201 })
@@ -40,18 +47,20 @@ function mount(entries: ReturnType<typeof entry>[]) {
     return new Response(null, { status: 204 })
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <Toaster>
         <PersonalMemorySection />
       </Toaster>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
-  return calls
+  const { rerender } = render(tree())
+  return Object.assign(calls, { client, rerender: () => rerender(tree()) })
 }
 
 describe('what Syna remembers about you', () => {
   beforeEach(async () => {
+    signedIn.id = 'ada'
     await i18n.changeLanguage('en')
   })
   afterEach(() => vi.unstubAllGlobals())
@@ -99,5 +108,33 @@ describe('what Syna remembers about you', () => {
       expect(screen.queryByText('I look after the B2B and B2G customers')).not.toBeInTheDocument(),
     )
     expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/api/v1/me/memory/b2b' })
+  })
+
+  async function signInAgain(cleared: boolean) {
+    let pending = false
+    const mounted = mount([], async () =>
+      pending
+        ? new Promise<Response>(() => {})
+        : Response.json([entry('b2b', 'acme', 'I look after the B2B customers')]),
+    )
+    await screen.findByText('I look after the B2B customers')
+    pending = true
+    if (cleared) clearSessionData(mounted.client)
+    signedIn.id = 'grace'
+    mounted.rerender()
+    await waitFor(() =>
+      expect(screen.queryByText('I look after the B2B customers')).not.toBeInTheDocument(),
+    )
+    expect(screen.queryByText(/Nothing yet/)).not.toBeInTheDocument()
+    return mounted.client
+  }
+
+  it('drops the memories of the account when its session is cleared', async () => {
+    const client = await signInAgain(true)
+    expect(client.getQueryData(['me', 'memory', 'ada'])).toBeUndefined()
+  })
+
+  it('never shows the memories of another account while those of the new one load', async () => {
+    await signInAgain(false)
   })
 })

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { api, isApiError, unwrap } from '@/api/client'
 import type { components } from '@/api/schema'
 import { errorMessage } from '@/api/errors'
-import { useWorkspaces } from '@/api/hooks'
+import { useMe, useWorkspaces } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
@@ -17,7 +17,9 @@ import { AccountSection } from './Section'
 type Entry = components['schemas']['PersonalMemoryOut']
 
 const MAX_LENGTH = 500
-export const personalMemoryKey = ['me', 'memory'] as const
+type MemoryKey = readonly ['me', 'memory', string]
+/** Per account: a tab signed in again as someone else never shows the previous one's. */
+export const personalMemoryKey = (userId: string): MemoryKey => ['me', 'memory', userId]
 
 /** A refusal of the server, in the person's language when it is one of ours. */
 function useMemoryError() {
@@ -39,9 +41,12 @@ function useMemoryError() {
 export function PersonalMemorySection() {
   const { t } = useTranslation('account')
   const workspaces = useWorkspaces().filter((workspace) => workspace.role !== 'guest')
+  const userId = useMe().data?.user.id
+  const memoryKey = personalMemoryKey(userId ?? '')
   const entries = useQuery({
-    queryKey: personalMemoryKey,
+    queryKey: memoryKey,
     queryFn: () => unwrap(api.GET('/api/v1/me/memory')),
+    enabled: Boolean(userId),
   })
   const many = workspaces.length > 1
   const groups = workspaces
@@ -68,19 +73,21 @@ export function PersonalMemorySection() {
               ) : null}
               <ul className="divide-y divide-border rounded-sm shadow-[inset_0_0_0_1px_var(--color-border)]">
                 {group.entries.map((entry) => (
-                  <EntryRow key={entry.id} entry={entry} />
+                  <EntryRow key={entry.id} entry={entry} memoryKey={memoryKey} />
                 ))}
               </ul>
             </div>
           ))
         )}
-        {workspaces.length > 0 ? <AddForm workspaces={workspaces} many={many} /> : null}
+        {workspaces.length > 0 ? (
+          <AddForm workspaces={workspaces} many={many} memoryKey={memoryKey} />
+        ) : null}
       </div>
     </AccountSection>
   )
 }
 
-function EntryRow({ entry }: { entry: Entry }) {
+function EntryRow({ entry, memoryKey }: { entry: Entry; memoryKey: MemoryKey }) {
   const { t } = useTranslation('account')
   const queryClient = useQueryClient()
   const notify = useToast()
@@ -98,7 +105,7 @@ function EntryRow({ entry }: { entry: Entry }) {
         }),
       ),
     onSuccess: (saved) => {
-      queryClient.setQueryData<Entry[]>(personalMemoryKey, (all) =>
+      queryClient.setQueryData<Entry[]>(memoryKey, (all) =>
         all?.map((item) => (item.id === saved.id ? saved : item)),
       )
       setEditing(false)
@@ -110,7 +117,7 @@ function EntryRow({ entry }: { entry: Entry }) {
         api.DELETE('/api/v1/me/memory/{item_id}', { params: { path: { item_id: entry.id } } }),
       ),
     onSuccess: () => {
-      queryClient.setQueryData<Entry[]>(personalMemoryKey, (all) =>
+      queryClient.setQueryData<Entry[]>(memoryKey, (all) =>
         all?.filter((item) => item.id !== entry.id),
       )
       notify({ title: t('memory.forgotten') })
@@ -195,9 +202,11 @@ function EntryRow({ entry }: { entry: Entry }) {
 function AddForm({
   workspaces,
   many,
+  memoryKey,
 }: {
   workspaces: { id: string; name: string }[]
   many: boolean
+  memoryKey: MemoryKey
 }) {
   const { t } = useTranslation('account')
   const queryClient = useQueryClient()
@@ -210,7 +219,7 @@ function AddForm({
     mutationFn: () =>
       unwrap(api.POST('/api/v1/me/memory', { body: { workspace_id: workspaceId, text: trimmed } })),
     onSuccess: (saved) => {
-      queryClient.setQueryData<Entry[]>(personalMemoryKey, (all) => [...(all ?? []), saved])
+      queryClient.setQueryData<Entry[]>(memoryKey, (all) => [...(all ?? []), saved])
       setText('')
     },
   })

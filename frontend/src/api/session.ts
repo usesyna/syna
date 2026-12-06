@@ -31,7 +31,10 @@ export function clearSessionData(client: QueryClient) {
   dropIdleDocuments()
   for (const clear of clearers) clear()
   client.setQueryData(queryKeys.me, null)
+  // Only the account itself (null now) and the instance stay: what is kept under the
+  // account, like what Syna remembers about the person, goes with it.
   client.removeQueries({
-    predicate: ({ queryKey: [domain] }) => domain !== 'me' && domain !== 'instance',
+    predicate: ({ queryKey }) =>
+      queryKey[0] !== 'instance' && !(queryKey[0] === 'me' && queryKey.length === 1),
   })
 }
