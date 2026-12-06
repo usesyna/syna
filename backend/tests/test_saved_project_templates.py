@@ -549,3 +549,31 @@ async def test_views_that_filter_on_rows_point_at_the_copies(
         select(DatabaseView.name).where(DatabaseView.database_id == pages["Deals"].id)
     )
     assert names.all() == ["Table"]
+
+
+async def test_parts_whose_original_is_gone_or_moved_stay_behind(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    template = await save(world.owner, project, "Studio full", include_content=True)
+    # Saved at 0, raised, then purged: its saved level no longer says who may read it.
+    raised = await world.owner.client.put(
+        f"/pages/{parts['notes']['id']}/level", json={"level_rank": 30}
+    )
+    assert raised.status_code == 200, raised.text
+    assert (await world.owner.client.delete(f"/pages/{parts['notes']['id']}")).status_code == 204
+    purged = await world.owner.client.post(f"/pages/{parts['notes']['id']}/purge")
+    assert purged.is_success, purged.text
+    offered = (await gallery(world.admin, world.acme))[template["id"]]
+    assert [page["title"] for page in offered["pages"]] == ["Brief"]
+    assert "Notes" not in await tree(db, await start(world.admin, world.acme, template["id"]))
+
+    # Moved to another workspace, the project no longer tells what its parts are now.
+    moved = await world.owner.client.post(
+        f"/projects/{project}/merge-into",
+        json={"target_workspace_id": world.other, "confirm_name": "Studio"},
+    )
+    assert moved.status_code == 200, moved.text
+    offered = (await gallery(world.owner, world.acme))[template["id"]]
+    assert (offered["pages"], offered["databases"], offered["files"]) == ([], [], 0)
+    assert await tree(db, await start(world.owner, world.acme, template["id"])) == {}

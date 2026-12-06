@@ -18,7 +18,9 @@ saver cannot read, embedded whiteboards and synced blocks are dropped.
 
 Using
 -----
-Every part of the snapshot keeps its level. Who uses the template receives the parts at or
+Every part of the snapshot keeps its level, and follows its original: a part whose original
+was raised comes at the new level, and one whose original was made private, purged or moved
+to another workspace no longer comes. Who uses the template receives the parts at or
 below their own clearance in the workspace of the template, at their own level or the new
 project's, whichever is higher. An instance admin may make a template available to every
 workspace: there only the parts at the lowest level of the template's workspace travel, and
@@ -721,7 +723,8 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
     """The parts of a snapshot a reader receives.
 
     A part comes at the higher of its saved level and the level of its original now, and not
-    at all once its original is private; its children come only with it. The text and rows
+    at all once its original is private, gone or in another workspace; its children come
+    only with it. The text and rows
     whose original is now in a private project stay behind, and so, in another workspace, do
     those that keep the restrictions of their original. A ``preview`` leaves out the text of
     those too: whether it comes is known only when the project is created. The schemas lose
@@ -731,9 +734,11 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
     now = reader.now
 
     def admitted(part: Json) -> bool:
-        if part["id"] in now.private:
+        # An original gone, or moved to another workspace, no longer says how far its part
+        # was restricted since: the part stays behind.
+        if part["id"] in now.private or part["id"] not in now.levels:
             return False
-        return reader.admits(max(part["level"], now.levels.get(part["id"], part["level"])))
+        return reader.admits(max(part["level"], now.levels[part["id"]]))
 
     def held(part: Json) -> bool:
         return part["id"] in now.held or (reader.foreign and bool(part.get("restricted")))
@@ -810,7 +815,8 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
             key: value
             for key, value in snapshot.get("files", {}).items()
             if key in shown
-            and reader.admits(max(value["level"], now.files.get(key, value["level"])))
+            and key in now.files
+            and reader.admits(max(value["level"], now.files[key]))
         },
         "automations": rules,
     }
