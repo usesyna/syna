@@ -2,9 +2,10 @@
 
 import json
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import psycopg
-from sqlalchemy import delete, event, select
+from sqlalchemy import delete, event, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.automations.models import AutomationRule
@@ -13,6 +14,8 @@ from syna.db import engine
 from syna.pages import dependencies
 from syna.pages.models import ContentDependency, Page
 from syna.storage.models import Attachment, AttachmentPurpose
+from syna.workspaces import trash
+from syna.workspaces.models import Project
 
 from .automation_support import create_rule
 from .conftest import Actor, Api, World
@@ -1035,3 +1038,34 @@ async def test_the_plan_counts_rows_built_from_other_content_as_an_estimate(
     # The vault's readers are not the new project's: the row stays behind.
     assert "Rossi" not in pages
     assert "Secret deal" in pages
+
+
+async def test_the_templates_of_a_workspace_are_managed_without_their_project(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, _ = await source_project(api, world)
+    kept = await save(world.owner, project, "Studio kit")
+    put_aside = await save(world.owner, project, "Old kit")
+    assert (await world.admin.client.delete(f"/project-templates/{put_aside['id']}")).is_success
+    # The project is purged: its templates stay reachable from the workspace.
+    response = await world.owner.client.post(f"/trash/project/{project}", json={"name": "Studio"})
+    assert response.is_success, response.text
+    await db.execute(
+        update(Project)
+        .where(Project.id == uuid.UUID(project))
+        .values(trashed_at=datetime.now(UTC) - timedelta(days=31))
+    )
+    assert await trash.purge(db, "project", uuid.UUID(project))
+    await db.commit()
+
+    url = f"/workspaces/{world.acme}/project-templates/saved"
+    listed = await world.admin.client.get(url)
+    assert listed.status_code == 200, listed.text
+    found = {item["name"]: item for item in listed.json()}
+    assert set(found) == {"Studio kit", "Old kit"}
+    assert {item["source_project_id"] for item in found.values()} == {None}
+    assert found["Old kit"]["deleted_at"] is not None
+    restored = await world.admin.client.post(f"/project-templates/{put_aside['id']}/restore")
+    assert restored.status_code == 200, restored.text
+    assert (await world.admin.client.delete(f"/project-templates/{kept['id']}")).is_success
+    assert (await world.editor.client.get(url)).status_code == 403

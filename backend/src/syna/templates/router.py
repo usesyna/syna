@@ -42,6 +42,15 @@ async def list_project_templates(
     return [*project_catalog.catalog(language), *await saved.catalog(session, access)]
 
 
+@router.get("/workspaces/{workspace_id}/project-templates/saved", responses=responses(403, 404))
+async def list_workspace_saved_project_templates(
+    workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> list[saved.SavedProjectTemplateOut]:
+    """Every template saved in the workspace, deleted ones and those whose project is gone
+    included (workspace admins)."""
+    return await saved.list_workspace_templates(session, principal, workspace_id)
+
+
 @router.post(
     "/projects/{project_id}/project-templates",
     status_code=status.HTTP_201_CREATED,

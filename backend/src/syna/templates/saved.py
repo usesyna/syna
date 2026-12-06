@@ -1219,6 +1219,24 @@ async def list_project_templates(
     ]
 
 
+async def list_workspace_templates(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> list[SavedProjectTemplateOut]:
+    """Every template saved in a workspace, deleted ones included, for its admins: also those
+    whose project is gone, which only this list still reaches."""
+    manager = await permissions.require_workspace_access(
+        session, principal, workspace_id, Role.ADMIN
+    )
+    return [
+        await template_out(session, template, manager)
+        for template in await session.scalars(
+            select(SavedProjectTemplate)
+            .where(SavedProjectTemplate.workspace_id == workspace_id)
+            .order_by(func.lower(SavedProjectTemplate.name), SavedProjectTemplate.id)
+        )
+    ]
+
+
 async def update_template(
     session: AsyncSession, principal: Principal, template_id: uuid.UUID, args: UpdateProjectTemplate
 ) -> SavedProjectTemplateOut:
