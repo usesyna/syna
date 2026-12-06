@@ -9,7 +9,7 @@ import { useConnections } from './api'
 import { canManage, creatableScopes, targetProjects } from './access'
 import { abilities, sortConnections } from './health'
 import { sourcePaths } from './paths'
-import { connectionPath, isFailing, sourcesTab } from './scope'
+import { connectionPath, isFailing, sourcesTab, useWaitingIn } from './scope'
 import { useConnectionOps } from './useOps'
 
 /**
@@ -25,13 +25,19 @@ export function useSourceShell(workspace: Workspace | undefined, pathname: strin
   const connections = useConnections(workspace?.id).data ?? []
   const projects = useProjects(workspace?.id).data ?? []
   const ops = useConnectionOps()
+  const waiting = useWaitingIn(workspace ?? { id: '', role: 'guest' })
   if (!workspace) return { attention: new Set<string>(), commands: [], place: undefined }
 
   const slug = workspace.slug
   const viewer = { role: workspace.role, kind: workspace.kind, userId }
   const canCreate = creatableScopes(workspace).length > 0
   const sorted = sortConnections(connections)
-  const attention = new Set(connections.filter(isFailing).map((item) => item.project_id))
+  // A source that fails, or whose items wait to be sorted by the person.
+  const attention = new Set(
+    connections
+      .filter((item) => isFailing(item) || waiting.has(item.id))
+      .map((item) => item.project_id),
+  )
   // Inside a project the person may import into, a new source starts there.
   const here = matchPath('/w/:workspace/p/:project/*', pathname)?.params.project
   const startIn = targetProjects(projects).find((project) => project.slug === here)?.slug

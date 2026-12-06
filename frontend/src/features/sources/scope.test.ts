@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Role } from '@/api/hooks'
 import type { Connection } from './api'
 import { sourcePaths } from './paths'
-import { connectionGroups, connectionPath, isFailing, sourcesTab } from './scope'
+import { connectionGroups, connectionPath, isFailing, sourcesTab, waitingIn } from './scope'
 
 function connection(
   overrides: Partial<Connection> = {},
@@ -118,6 +118,43 @@ describe('the Sources tab', () => {
     })
     expect(sourcesTab(company('editor'), [], [support, sales]).canAdd).toBe(true)
     expect(sourcesTab(company('editor'), [], [sales]).canAdd).toBe(false)
+  })
+})
+
+describe('what waits to be sorted', () => {
+  const counts = {
+    items: [
+      { workspace_id: 'w1', connection_id: 'c1', count: 240 },
+      { workspace_id: 'w1', connection_id: 'instance', count: 2 },
+      { workspace_id: 'w2', connection_id: 'c1', count: 5 },
+    ],
+    rules: [],
+  }
+
+  it('counts in full, by source, what waits in the workspace', () => {
+    expect(waitingIn(counts, 'w1')).toEqual(
+      new Map([
+        ['c1', 240],
+        ['instance', 2],
+      ]),
+    )
+    expect(waitingIn(undefined, 'w1').size).toBe(0)
+  })
+
+  it('marks the tab of the project whose source has items to sort', () => {
+    const source = connection({ project_id: 'p2' })
+    const waiting = waitingIn(counts, 'w1')
+    expect(sourcesTab(company('admin'), [source], [sales], sales, waiting).attention).toBe(true)
+    expect(sourcesTab(company('admin'), [source], [support], support, waiting).attention).toBe(
+      false,
+    )
+    expect(sourcesTab(company('admin'), [source], [sales], sales).attention).toBe(false)
+    // On "All projects", what any source sent here.
+    expect(sourcesTab(company('admin'), [], [sales], undefined, waitingIn(counts, 'w1'))).toEqual({
+      shown: true,
+      attention: true,
+      canAdd: false,
+    })
   })
 })
 

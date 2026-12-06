@@ -15,14 +15,8 @@ import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
 import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
-import {
-  useConnections,
-  useOverview,
-  useRoutingCounts,
-  useWorkspaceRoutingRules,
-  useWorkspaceUnrouted,
-} from './api'
-import type { Connection, InboxRoutingCounts, Overview } from './api'
+import { useConnections, useOverview, useWorkspaceRoutingRules, useWorkspaceUnrouted } from './api'
+import type { Connection, Overview } from './api'
 import { canManage } from './access'
 import { Catalogue } from './CatalogPage'
 import { ConnectionActions } from './ConnectionActions'
@@ -39,7 +33,7 @@ import {
   useNow,
 } from './parts'
 import { sourcePaths } from './paths'
-import { connectionGroups, connectionPath, sourcesTab } from './scope'
+import { connectionGroups, connectionPath, sourcesTab, useWaitingIn } from './scope'
 
 /**
  * The Sources tab: on a project's page the sources that import into it, on "All
@@ -56,7 +50,8 @@ export function SourcesPage() {
   const overview = useOverview(workspace.id, isAdmin && !scope)
   const incoming = useWorkspaceRoutingRules(workspace.id, isAdmin && !scope)
   const unrouted = useWorkspaceUnrouted(workspace.id, isAdmin && !scope)
-  const waitingCounts = useRoutingCounts(isAdmin && !scope)
+  // On a project's tab too: the rows say what of theirs waits to be sorted.
+  const waiting = useWaitingIn(workspace)
   const canCreate = sourcesTab(workspace, [], projects, scope ?? undefined).canAdd
   const createPath = sourcePaths.catalogue(workspace.slug, scope?.slug)
   useScopedTitle(t('title'))
@@ -105,11 +100,7 @@ export function SourcesPage() {
         ) : (
           <>
             {isAdmin && !scope && overview.data ? <AdminOverview overview={overview.data} /> : null}
-            <ConnectionGroups
-              connections={list}
-              scoped={Boolean(scope)}
-              waiting={waitingBy(waitingCounts.data, workspace.id)}
-            />
+            <ConnectionGroups connections={list} scoped={Boolean(scope)} waiting={waiting} />
           </>
         )}
         {/* What sources of the whole instance, or of other workspaces, send here. */}
@@ -221,18 +212,6 @@ function AdminOverview({ overview }: { overview: Overview }) {
 const columns =
   'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 @3xl:grid-cols-[minmax(0,1fr)_7.5rem_10rem_7.5rem_auto]'
 const row = 'col-span-full grid grid-cols-subgrid'
-
-/** How many items of each source wait to be sorted in this workspace, in full. */
-function waitingBy(
-  counts: InboxRoutingCounts | undefined,
-  workspaceId: string,
-): Map<string, number> {
-  return new Map(
-    (counts?.items ?? [])
-      .filter((row) => row.workspace_id === workspaceId)
-      .map((row) => [row.connection_id, row.count]),
-  )
-}
 
 function ConnectionGroups({
   connections,

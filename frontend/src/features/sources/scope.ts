@@ -1,13 +1,14 @@
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
-import { useProjects } from '@/api/hooks'
+import { useMemo } from 'react'
+import { isAdminRole, useProjects } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { useProjectScope } from '@/features/projects/scope'
 import type { Crumb } from '@/features/shell/TopBar'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
-import { useConnections } from './api'
-import type { Connection } from './api'
+import { useConnections, useRoutingCounts } from './api'
+import type { Connection, InboxRoutingCounts } from './api'
 import { creatableScopes, targetProjects } from './access'
 import { healthKind } from './health'
 import { sourcePaths } from './paths'
@@ -16,6 +17,27 @@ import { sourcePaths } from './paths'
 export function isFailing(connection: Connection): boolean {
   const kind = healthKind(connection)
   return kind === 'stopped' || kind === 'failing'
+}
+
+/**
+ * How many items of each source wait to be sorted in a workspace, in full, among those
+ * the person could file: by connection.
+ */
+export function waitingIn(
+  counts: InboxRoutingCounts | undefined,
+  workspaceId: string,
+): Map<string, number> {
+  return new Map(
+    (counts?.items ?? [])
+      .filter((row) => row.workspace_id === workspaceId && row.count > 0)
+      .map((row) => [row.connection_id, row.count]),
+  )
+}
+
+/** What waits to be sorted in a workspace, for those who administer it. */
+export function useWaitingIn(workspace: Pick<Workspace, 'id' | 'role'>): Map<string, number> {
+  const counts = useRoutingCounts(isAdminRole(workspace.role)).data
+  return useMemo(() => waitingIn(counts, workspace.id), [counts, workspace.id])
 }
 
 /**
@@ -48,7 +70,7 @@ export function connectionPath(
 export interface SourcesTab {
   /** Whether the tab is shown: there is a source the person can see, or they may add one. */
   shown: boolean
-  /** One of those sources is failing or stopped. */
+  /** One of those sources is failing or stopped, or has items waiting to be sorted. */
   attention: boolean
   /** The person may add a source here. */
   canAdd: boolean
@@ -57,13 +79,16 @@ export interface SourcesTab {
 /**
  * The Sources tab of a project, or of "All projects" without one: shown to whoever
  * may see at least one of its sources or may add one there, and marked while one
- * of them needs attention. What the person may see is what the API lists for them.
+ * of them needs attention: it fails, or items of it wait here to be sorted (on "All
+ * projects", items of any source). What the person may see is what the API lists for
+ * them; `waiting` counts what they could file, by connection (see `waitingIn`).
  */
 export function sourcesTab(
   workspace: Pick<Workspace, 'role' | 'kind'>,
   connections: Connection[],
   projects: Pick<Project, 'id' | 'role'>[],
   project?: Pick<Project, 'id' | 'role'>,
+  waiting: Map<string, number> = new Map(),
 ): SourcesTab {
   const own = project
     ? connections.filter((connection) => connection.project_id === project.id)
@@ -71,7 +96,12 @@ export function sourcesTab(
   const canAdd =
     creatableScopes(workspace).length > 0 &&
     targetProjects(project ? [project] : projects).length > 0
-  return { shown: own.length > 0 || canAdd, attention: own.some(isFailing), canAdd }
+  const sorting = project ? own.some((connection) => waiting.has(connection.id)) : waiting.size > 0
+  return {
+    shown: own.length > 0 || canAdd || sorting,
+    attention: own.some(isFailing) || sorting,
+    canAdd,
+  }
 }
 
 /** The Sources tab of `project`, or of "All projects", for the person signed in. */
@@ -81,7 +111,8 @@ export function useSourcesTab(
 ): SourcesTab {
   const connections = useConnections(workspace.id).data ?? []
   const projects = useProjects(workspace.id).data ?? []
-  return sourcesTab(workspace, connections, projects, project)
+  const waiting = useWaitingIn(workspace)
+  return sourcesTab(workspace, connections, projects, project, waiting)
 }
 
 /**
