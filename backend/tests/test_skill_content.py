@@ -32,6 +32,13 @@ def test_paths_files_and_limits() -> None:
     with pytest.raises(content.ContentError) as error:
         content.check_file("notes.txt", "x" * (content.MAX_FILE_BYTES + 1))
     assert (error.value.code, error.value.status) == ("skill.file_too_large", 413)
+    for paths in (["scripts", "scripts/check.py"], ["Notes.md", "notes.md"], ["A/b", "a"]):
+        with pytest.raises(content.ContentError) as error:
+            content.check_tree(paths)
+        assert error.value.code == "skill.file_path_conflict", paths
+    content.check_tree(["scripts/a.py", "scripts/b.py", "Scripts.md"])
+    with pytest.raises(content.ContentError):
+        content.check_path("SKILL.md/notes.md")
     big = {f"ref/{index}.md": "x" * 90_000 for index in range(5)}
     with pytest.raises(content.ContentError) as error:
         content.check_snapshot(content.Snapshot("notes", "Notes", "d", "", big))

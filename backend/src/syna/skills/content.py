@@ -116,12 +116,22 @@ def all_files(snapshot: Snapshot) -> dict[str, str]:
 
 def content_hash(snapshot: Snapshot) -> str:
     """The hash an approval is bound to: the display name and every file with its digest."""
+    return digest_hash(
+        snapshot.slug,
+        snapshot.name,
+        snapshot.description,
+        snapshot.body,
+        {path: sha256(text) for path, text in snapshot.files.items()},
+    )
+
+
+def digest_hash(
+    slug: str, name: str, description: str, body: str, digests: Mapping[str, str]
+) -> str:
+    """:func:`content_hash` from the digests of the attached files."""
+    files = {SKILL_FILE: sha256(render_skill_md(slug, description, body)), **digests}
     canonical = json.dumps(
-        {
-            "format": 1,
-            "name": snapshot.name,
-            "files": sorted((path, sha256(text)) for path, text in all_files(snapshot).items()),
-        },
+        {"format": 1, "name": name, "files": sorted(files.items())},
         ensure_ascii=False,
         separators=(",", ":"),
     )
@@ -143,7 +153,7 @@ def check_path(path: str) -> str:
         not path
         or len(path) > MAX_PATH_LENGTH
         or not all(_SEGMENT.fullmatch(segment) for segment in segments)
-        or path.lower() in RESERVED_PATHS
+        or segments[0].lower() in RESERVED_PATHS
     ):
         raise ContentError(
             "skill.file_path_invalid",
@@ -174,6 +184,33 @@ def check_file(path: str, content: str) -> None:
         )
 
 
+def check_tree(paths: Iterable[str]) -> None:
+    """Paths that can all be written in one folder, also where case does not count: no two
+    paths that differ only by case, no file where another one needs a folder."""
+    seen: dict[str, str] = {}
+    for path in sorted(paths):
+        lowered = path.lower()
+        if lowered in seen:
+            raise ContentError(
+                "skill.file_path_conflict",
+                "Two files have the same path, letter case aside",
+                path=path,
+                other=seen[lowered],
+            )
+        seen[lowered] = path
+    for lowered, path in seen.items():
+        parts = lowered.split("/")
+        for depth in range(1, len(parts)):
+            folder = "/".join(parts[:depth])
+            if folder in seen:
+                raise ContentError(
+                    "skill.file_path_conflict",
+                    "A file has the path of a folder another file is in",
+                    path=path,
+                    other=seen[folder],
+                )
+
+
 def check_snapshot(snapshot: Snapshot) -> None:
     """The limits every draft and version keeps, whatever else it lacks."""
     if len(snapshot.files) > MAX_FILES:
@@ -182,6 +219,7 @@ def check_snapshot(snapshot: Snapshot) -> None:
         )
     for path, content in snapshot.files.items():
         check_file(path, content)
+    check_tree(snapshot.files)
     files = all_files(snapshot)
     if size_of(files[SKILL_FILE]) > MAX_FILE_BYTES:
         raise ContentError(
