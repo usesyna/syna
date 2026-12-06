@@ -8,13 +8,13 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.connections import rules, service
-from syna.connections.models import UnroutedItem
+from syna.connections.models import RouteState, UnroutedItem
 
 from .conftest import Api, World
 from .connection_fakes import TOKEN, Scenario, install, item
 from .search_support import run_jobs
-from .test_connections_engine import sync
-from .test_connections_routing import add_rule, create_instance, held
+from .test_connections_engine import connect, sync
+from .test_connections_routing import add_rule, create_instance, held, set_state
 
 
 def _infra(n: int, repository: str = "acme/infra"):
@@ -374,3 +374,33 @@ async def test_what_waits_from_a_personal_source_leaves_it_unnamed_to_others(
     assert [found["connection_name"] for found in routing["rules"]] == [None]
     listed = await world.admin.client.get(f"/workspaces/{world.acme}/unrouted-items")
     assert {row["connection_name"] for row in listed.json()} == {None}
+
+
+async def test_what_waits_and_what_it_suggests_stay_out_of_reach_of_tokens(
+    db: AsyncSession, world: World, api: Api, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1, labels=("ops",), title="Held")]]))
+    connection_id = await connect(db, world)
+    rule = await add_rule(
+        world.owner, connection_id, conditions={"labels": ["ops"]}, project_id=world.secret
+    )
+    await set_state(db, rule, RouteState.PENDING)
+    await sync(connection_id)
+    assert set(await held(db)) == {"1"}
+    preview = f"/connections/{connection_id}/routing-rules/preview"
+    conditions = {"conditions": {"labels": ["ops"]}, "rule_id": rule["id"]}
+    shown = (await world.owner.client.post(preview, json=conditions)).json()
+    assert "Held" in shown["examples"]
+
+    client, _ = await api.token(world.owner)
+
+    for url in (
+        f"/workspaces/{world.acme}/unrouted-items",
+        f"/connections/{connection_id}/unrouted-items",
+        f"/connections/{connection_id}/routing-rules/suggestions",
+    ):
+        assert (await client.get(url)).status_code == 403, url
+    response = await client.post(preview, json=conditions)
+    assert response.status_code == 200, response.text
+    assert "Held" not in response.json()["examples"]
+    assert response.json()["checked"] == shown["checked"] - 1

@@ -454,9 +454,10 @@ async def preview_conditions(
     rule_id: uuid.UUID | None = None,
 ) -> Preview:
     """How the conditions fare on the latest items of the connection the caller reads,
-    and on the items that wait which the caller may see, with a few titles of what they
-    take. The rules tried before them take their items first: every rule for new
-    conditions, those above it for the rule ``rule_id``."""
+    and on the items that wait which the caller may see (in a browser session only: what
+    waits is in no agent's reach), with a few titles of what they take. The rules tried
+    before them take their items first: every rule for new conditions, those above it for
+    the rule ``rule_id``."""
     connection = await _managed(session, principal, connection_id)
     matcher = Matcher.of(conditions)
     earlier: list[Matcher | None] = []
@@ -479,14 +480,18 @@ async def preview_conditions(
     )
     sources = [(_as_source(item), item.title or item.item_type) for item in items]
     rows = (
-        await session.execute(
-            select(UnroutedItem, Connection)
-            .join(Connection, Connection.id == UnroutedItem.connection_id)
-            .where(UnroutedItem.connection_id == connection.id)
-            .order_by(UnroutedItem.created_at.desc(), UnroutedItem.id.desc())
-            .limit(PREVIEW_ITEMS)
-        )
-    ).all()
+        (
+            await session.execute(
+                select(UnroutedItem, Connection)
+                .join(Connection, Connection.id == UnroutedItem.connection_id)
+                .where(UnroutedItem.connection_id == connection.id)
+                .order_by(UnroutedItem.created_at.desc(), UnroutedItem.id.desc())
+                .limit(PREVIEW_ITEMS)
+            )
+        ).all()
+        if principal.token_id is None
+        else []
+    )
     for waiting in await _floors(session, principal, rows):
         source = SourceItem.model_validate(waiting.item.item)
         sources.append((source, source.title or source.type))
@@ -795,7 +800,9 @@ async def list_waiting(
     connection_id: uuid.UUID | None = None,
 ) -> list[Waiting]:
     """Items waiting for a destination, in a workspace or of a connection, that the caller
-    could file: see :func:`_floors`."""
+    could file: see :func:`_floors`. Only in a browser session: what waits is in no
+    memory, search or agent."""
+    permissions.ensure_browser_session(principal)
     stmt = select(UnroutedItem, Connection).join(
         Connection, Connection.id == UnroutedItem.connection_id
     )

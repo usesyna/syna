@@ -236,7 +236,9 @@ async def suggest_rules(
 ) -> list[RuleSuggestion]:
     """Rules worth adding to a connection, for who manages it: one per field and value
     shared by items that wait, where the items of that value the caller reads already
-    are. A rule already testing that value is not suggested again; nothing is saved."""
+    are. A rule already testing that value is not suggested again; nothing is saved. Only
+    in a browser session, as what waits that they rest on."""
+    permissions.ensure_browser_session(principal)
     connection = await service.get_connection(session, principal, connection_id, manage=True)
     existing = list(
         await session.scalars(select(RoutingRule).where(RoutingRule.connection_id == connection.id))
