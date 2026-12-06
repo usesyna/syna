@@ -30,6 +30,7 @@ const entry = (id: string, workspace: string, text: string) => ({
 function mount(
   entries: ReturnType<typeof entry>[],
   read: () => Promise<Response> = async () => Response.json(entries),
+  added?: Promise<void>,
 ) {
   const calls: { method: string; path: string; body: unknown }[] = []
   vi.stubGlobal('fetch', async (request: Request) => {
@@ -38,6 +39,7 @@ function mount(
     calls.push({ method: request.method, path: url.pathname, body: body ? JSON.parse(body) : null })
     if (request.method === 'GET') return read()
     if (request.method === 'POST') {
+      await added
       const sent = JSON.parse(body!)
       return Response.json(entry('new', sent.workspace_id, sent.text), { status: 201 })
     }
@@ -137,4 +139,31 @@ describe('what Syna remembers about you', () => {
   it('never shows the memories of another account while those of the new one load', async () => {
     await signInAgain(false)
   })
+
+  it.each([true, false])(
+    'keeps what one account adds from the next one signed in before it is saved (cleared: %s)',
+    async (cleared) => {
+      let save = () => {}
+      const added = new Promise<void>((resolve) => (save = resolve))
+      const mounted = mount([], async () => Response.json([]), added)
+      await screen.findByText(/Nothing yet/)
+      fireEvent.change(screen.getByLabelText(/Something about you/), {
+        target: { value: 'I speak Italian' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Remember' }))
+      await waitFor(() => expect(mounted.some((call) => call.method === 'POST')).toBe(true))
+
+      if (cleared) clearSessionData(mounted.client)
+      signedIn.id = 'grace'
+      mounted.rerender()
+      await screen.findByText(/Nothing yet/)
+      expect(screen.getByLabelText(/Something about you/)).toHaveValue('')
+      save()
+      await waitFor(() => expect(mounted.client.isMutating()).toBe(0))
+
+      expect(screen.queryByText('I speak Italian')).not.toBeInTheDocument()
+      expect(mounted.client.getQueryData(['me', 'memory', 'grace'])).toEqual([])
+      if (cleared) expect(mounted.client.getQueryData(['me', 'memory', 'ada'])).toBeUndefined()
+    },
+  )
 })

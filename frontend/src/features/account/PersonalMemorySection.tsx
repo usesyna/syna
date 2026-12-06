@@ -79,8 +79,8 @@ export function PersonalMemorySection() {
             </div>
           ))
         )}
-        {workspaces.length > 0 ? (
-          <AddForm workspaces={workspaces} many={many} memoryKey={memoryKey} />
+        {workspaces.length > 0 && userId ? (
+          <AddForm key={userId} workspaces={workspaces} many={many} userId={userId} />
         ) : null}
       </div>
     </AccountSection>
@@ -202,11 +202,11 @@ function EntryRow({ entry, memoryKey }: { entry: Entry; memoryKey: MemoryKey }) 
 function AddForm({
   workspaces,
   many,
-  memoryKey,
+  userId,
 }: {
   workspaces: { id: string; name: string }[]
   many: boolean
-  memoryKey: MemoryKey
+  userId: string
 }) {
   const { t } = useTranslation('account')
   const queryClient = useQueryClient()
@@ -216,17 +216,25 @@ function AddForm({
   const trimmed = text.trim()
 
   const add = useMutation({
-    mutationFn: () =>
-      unwrap(api.POST('/api/v1/me/memory', { body: { workspace_id: workspaceId, text: trimmed } })),
-    onSuccess: (saved) => {
-      queryClient.setQueryData<Entry[]>(memoryKey, (all) => [...(all ?? []), saved])
+    mutationFn: (sent: { userId: string; workspaceId: string; text: string }) =>
+      unwrap(
+        api.POST('/api/v1/me/memory', {
+          body: { workspace_id: sent.workspaceId, text: sent.text },
+        }),
+      ),
+    onSuccess: (saved, sent) => {
+      // Under the account that added it, and only while its list is still kept: one signed
+      // out meanwhile has had it dropped, and nobody else's list ever takes it.
+      queryClient.setQueryData<Entry[]>(personalMemoryKey(sent.userId), (all) =>
+        all ? [...all, saved] : all,
+      )
       setText('')
     },
   })
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (trimmed) add.mutate()
+    if (trimmed) add.mutate({ userId, workspaceId, text: trimmed })
   }
 
   return (
