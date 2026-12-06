@@ -861,6 +861,10 @@ async def create_pages(
             position=first + index,
             created_by_id=None if anonymous_author else author_id or access.user_id,
             updated_by_id=None if anonymous_author else author_id or access.user_id,
+            updated_level_rank=level_rank,
+            updated_by_agent=None
+            if anonymous_author
+            else agent_writer(session, author_id or access.user_id, level_rank),
         )
         for index, (title, icon) in enumerate(entries)
     ]
@@ -1250,7 +1254,8 @@ async def set_cover_image(
     page.cover_offset = DEFAULT_COVER_OFFSET
     page.updated_at = datetime.now(UTC)
     page.updated_by_id = found.access.user_id
-    page.updated_by_agent = agent.writer(found.access.user_id, page.level_rank) if agent else None
+    page.updated_level_rank = page.level_rank
+    page.updated_by_agent = agent_writer(session, found.access.user_id, page.level_rank, agent)
     await session.flush()
     await _record_cover(session, page, {"from": before, "to": "image"})
     return page
@@ -1326,7 +1331,8 @@ async def update_page(
         return
     page.updated_at = datetime.now(UTC)
     page.updated_by_id = found.access.user_id
-    page.updated_by_agent = agent.writer(found.access.user_id, page.level_rank) if agent else None
+    page.updated_level_rank = page.level_rank
+    page.updated_by_agent = agent_writer(session, found.access.user_id, page.level_rank, agent)
     await session.flush()
     if display_changes:
         await events.emit(
@@ -2128,6 +2134,18 @@ class AgentRevision:
         }
 
 
+def agent_writer(
+    session: AsyncSession,
+    user_id: uuid.UUID | None,
+    level_rank: int,
+    agent: AgentRevision | None = None,
+) -> dict[str, Any] | None:
+    # Nested writes (including CSV rows and templates) share the tool's session.
+    # A realtime room writes in its own session and supplies the agent explicitly.
+    agent = agent or session.info.get(AgentRevision)
+    return agent.writer(user_id, level_rank) if agent else None
+
+
 async def _add_revision(
     session: AsyncSession,
     *,
@@ -2280,6 +2298,16 @@ async def store_content(
     ):
         title = agent_revision.title
         renamed_by_id = agent_revision.renamed_by_id
+    # A maintenance rewrite without an editor keeps the last writer at the level of that edit.
+    writer = (
+        {}
+        if editor_id is None
+        else {
+            "updated_by_id": editor_id,
+            "updated_level_rank": page.level_rank,
+            "updated_by_agent": agent_writer(session, editor_id, page.level_rank, agent_revision),
+        }
+    )
     await session.execute(
         update(Page)
         .where(Page.id == page_id)
@@ -2290,12 +2318,7 @@ async def store_content(
             content_json=snapshot,
             version=version,
             updated_at=now,
-            updated_by_id=editor_id or page.updated_by_id,
-            updated_by_agent=(
-                agent_revision.writer(editor_id or page.updated_by_id, page.level_rank)
-                if agent_revision
-                else None
-            ),
+            **writer,
             content_author_id=content_author_id,
             has_inserted_answer=Page.has_inserted_answer | has_inserted_answer,
         )
@@ -2471,7 +2494,7 @@ async def mark_agent_change(
     await session.execute(
         update(Page)
         .where(Page.id == page_id)
-        .values(updated_by_agent=agent.writer(user_id, level_rank))
+        .values(updated_by_agent=agent.writer(user_id, level_rank), updated_level_rank=level_rank)
         .execution_options(synchronize_session=False)
     )
 

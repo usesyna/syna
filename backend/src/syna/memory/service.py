@@ -123,6 +123,17 @@ _FACT_TEXT_FIELDS = frozenset({"title", "body"})
 # --- Building blocks --------------------------------------------------------
 
 
+_UNKNOWN_WRITER = Provenance()
+
+
+def _record_changer(
+    item: MemoryItem, writer: Provenance = _UNKNOWN_WRITER, *, agent: bool = False
+) -> None:
+    item.updated_by_user_id = writer.user_id
+    item.updated_by_is_agent = agent or writer.token_id is not None
+    item.updated_by_client = writer.client_name
+
+
 _IMPORT_VERBS = frozenset({"create", "update", "trash", "restore", "purge"})
 
 
@@ -295,7 +306,10 @@ async def _refresh_evidence_changed(
         )
     )
     for fact in facts:
-        fact.evidence_changed = fact.evidence_needs_confirmation or fact.id in outdated
+        changed = fact.evidence_needs_confirmation or fact.id in outdated
+        if changed != fact.evidence_changed:
+            _record_changer(fact)
+            fact.evidence_changed = changed
     await session.flush()
 
 
@@ -385,7 +399,9 @@ async def _trash(
     return len(items) + len(facts)
 
 
-async def _restore(session: AsyncSession, item: MemoryItem) -> None:
+async def _restore(
+    session: AsyncSession, item: MemoryItem, writer: Provenance = _UNKNOWN_WRITER
+) -> None:
     """Take an item out of the trash with its descendants and facts that went with it."""
     tree = [item.id, *await _descendant_ids(session, [item.id])]
     derived = select(FactEvidence.fact_id).where(FactEvidence.source_id.in_(tree))
@@ -400,6 +416,7 @@ async def _restore(session: AsyncSession, item: MemoryItem) -> None:
         )
     )
     for restored in batch:
+        _record_changer(restored, writer)
         restored.trashed_at = None
         restored.trash_reason = None
     await session.flush()
@@ -436,7 +453,8 @@ async def _detach_derived_facts(
             or (fact.origin is FactOrigin.AUTO and not fact.verified)
         ):
             doomed.append(fact.id)
-        else:
+        elif not fact.evidence_lost:
+            _record_changer(fact)
             fact.evidence_lost = True
     await session.flush()
     await session.execute(
@@ -490,7 +508,7 @@ async def restore_item(
     await _ensure_reachable(
         session, principal, descendants, MemoryItem.trashed_at == item.trashed_at
     )
-    await _restore(session, item)
+    await _restore(session, item, Provenance.of(principal))
     return item
 
 
@@ -642,7 +660,11 @@ async def _insert_source(
 
 
 async def _update_source(
-    session: AsyncSession, existing: MemoryItem, item: SourceItem, seen_at: datetime | None
+    session: AsyncSession,
+    existing: MemoryItem,
+    item: SourceItem,
+    seen_at: datetime | None,
+    writer: Provenance,
 ) -> UpsertOutcome:
     if seen_at is not None:
         # Not a change of the item: leave its updated_at alone.
@@ -664,10 +686,12 @@ async def _update_source(
     creation_time_changed = (
         item.created_at is not None and item.created_at != existing.source_created_at
     )
+    new_hash = _source_hash(item)
+    if creation_time_changed or new_hash != existing.content_hash:
+        _record_changer(existing, writer)
     if creation_time_changed:
         existing.source_created_at = item.created_at
         existing.occurred_at = item.created_at
-    new_hash = _source_hash(item)
     if new_hash != existing.content_hash:
         outcome = UpsertOutcome.UPDATED
         if item.parent_external_id != existing.parent_external_id:
@@ -702,7 +726,7 @@ async def _update_source(
     await session.flush()
     if existing.trash_reason is TrashReason.SOURCE:
         # The source has it again: the deletion that trashed it is undone.
-        await _restore(session, existing)
+        await _restore(session, existing, writer)
     if outcome is UpsertOutcome.UPDATED:
         await _refresh_evidence_changed(session, [existing.id])
         if existing.trashed_at is None:
@@ -762,7 +786,9 @@ async def upsert_source_item(
         if created is not None:
             return UpsertResult(created, UpsertOutcome.CREATED)
         existing = await _find_source(session, match)
-    return UpsertResult(existing, await _update_source(session, existing, item, seen_at))
+    return UpsertResult(
+        existing, await _update_source(session, existing, item, seen_at, provenance or Provenance())
+    )
 
 
 async def delete_source_item(
@@ -850,6 +876,7 @@ async def restrict_source_item(session: AsyncSession, item_id: uuid.UUID, level_
     item = await session.get(MemoryItem, item_id, with_for_update=True)
     if item is None or item.level_rank >= level_rank:
         return False
+    _record_changer(item)
     previous, item.level_rank = item.level_rank, level_rank
     await session.flush()
     await _emit(
@@ -908,7 +935,10 @@ async def ingest(
     except ItemNotFound:
         # Their own item, above what this credential can reach (a token with a level limit).
         raise Conflict("This external id belongs to an item this credential cannot reach") from None
-    return UpsertResult(existing, await _update_source(session, existing, item, None))
+    return UpsertResult(
+        existing,
+        await _update_source(session, existing, item, None, Provenance.of(principal, client_name)),
+    )
 
 
 # --- Notes and edits --------------------------------------------------------
@@ -1014,6 +1044,7 @@ async def set_extracted_text(
         raise ItemNotFound()
     if (item.body, item.body_format) == (body, body_format):
         return item
+    _record_changer(item)
     item.body, item.body_format = body, body_format
     item.content_hash = _item_hash(item)
     await session.flush()
@@ -1069,6 +1100,7 @@ async def update_item(
     if "labels" in changed:
         _track_labels(item, before, user_id=principal.user_id)
     if changed:
+        _record_changer(item, Provenance.of(principal))
         await session.flush()
         await _refresh_evidence_changed(session, [item.id])
         await _emit(session, "update", item, changed=changed)
@@ -1081,6 +1113,7 @@ async def set_summary(session: AsyncSession, item_id: uuid.UUID, summary: str | 
     if item is None:
         raise ItemNotFound()
     if item.summary != summary:
+        _record_changer(item, agent=True)
         item.summary = summary
         await session.flush()
         await _emit(session, "update", item, changed=["summary"])
@@ -1112,6 +1145,7 @@ async def set_labels(
     labels += [label for label in dict.fromkeys(add) if label not in labels]
     if labels != item.labels:
         before = item.labels
+        _record_changer(item, agent=True)
         item.labels = labels
         _track_labels(item, before, rule_id=rule_id)
         await session.flush()
@@ -1304,6 +1338,8 @@ async def review_fact(
     *,
     review_revision: str | None = None,
     safe_only: bool = False,
+    agent: bool = False,
+    client_name: str | None = None,
     title: str | None = _UNSET_TITLE,
     body: str | None = None,
     expected_updated_at: datetime | None = None,
@@ -1370,8 +1406,9 @@ async def review_fact(
     fact.review_status = (
         ReviewStatus.APPROVED if decision is ReviewDecision.APPROVE else ReviewStatus.REJECTED
     )
-    await session.flush()
     if changed or fact.review_status is not previous:
+        _record_changer(fact, Provenance.of(principal, client_name), agent=agent)
+        await session.flush()
         await _emit(session, decision.value, fact, previous=previous, edited=changed)
     return fact
 
@@ -1452,6 +1489,8 @@ async def set_verified(
     permissions.ensure_browser_session(principal)
     if verified and fact.review_status is not ReviewStatus.APPROVED:
         raise RuleViolation("Approve the fact before verifying it")
+    if verified or fact.verified:
+        _record_changer(fact, Provenance.of(principal))
     if verified:
         fact.verified = True
         fact.verified_by_id = principal.user_id
@@ -1543,6 +1582,7 @@ async def raise_level(
     permissions.ensure_can_assign_level(access, level_rank)
     audience = await _audience_change(session, item, level_rank)
     item.level_rank = level_rank
+    _record_changer(item, Provenance.of(principal))
     await session.flush()
     await _emit(
         session,
@@ -1559,6 +1599,7 @@ async def raise_level(
 async def _raise_derived_facts(session: AsyncSession, evidence: MemoryItem) -> None:
     for fact in await _derived_facts(session, [evidence.id]):
         if fact.level_rank < evidence.level_rank:
+            _record_changer(fact)
             previous, fact.level_rank = fact.level_rank, evidence.level_rank
             await session.flush()
             await _emit(
@@ -1593,6 +1634,7 @@ async def lower_level(
             raise RuleViolation("A fact cannot have a level below its evidence")
     audience = await _audience_change(session, item, level_rank)
     item.level_rank = level_rank
+    _record_changer(item, Provenance.of(principal))
     await session.flush()
     await _emit(
         session,

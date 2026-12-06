@@ -20,12 +20,13 @@ from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Project, Workspace
 
 from .conftest import Api, World
-from .database_support import create_database, create_row
+from .database_support import add_property, create_database, create_row, update_row
 from .mcp_support import Result, call, connect, ok
 from .migration_support import historical_downgrade
 from .search_support import note
 from .test_mcp_conversations import revoke
 from .test_memory_service import Connection
+from .test_pages import create as create_page
 
 BEFORE_RECENT_CHANGES = "1a8e679fd821"
 
@@ -410,7 +411,10 @@ async def test_recent_changes_filters_before_limiting_and_respects_scope(
         [board.data["whiteboard"]["id"], "whiteboard"]
     ]
     assert boards.data["more"] is False
-    assert boards.data["people"] == [{"name": "Olivia Owner", "agent": False, "client": None}]
+    [writer] = boards.data["people"]
+    assert writer["name"] == "Olivia Owner"
+    assert writer["agent"] is True
+    assert writer["client"].startswith("mcp")
     assert boards.data["changes"][0][-1] == 0
     assert "Secret board" not in boards.dump()
     assert "Hidden project note" not in continued.dump()
@@ -420,6 +424,101 @@ async def test_recent_changes_filters_before_limiting_and_respects_scope(
     assert empty.data["more"] is False
     assert empty.data["checkpoint"]
     assert invalid.error["code"] == "request.invalid"
+
+
+async def test_manual_writer_hidden_after_lowering(api: Api, world: World) -> None:
+    since = datetime.now(UTC).isoformat()
+    page = await create_page(world.editor, world.general, "Original", level_rank=0)
+    page_id = page["id"]
+    raised = await world.owner.client.put(f"/pages/{page_id}/level", json={"level_rank": 30})
+    assert raised.status_code == 200, raised.text
+    renamed = await world.owner.client.patch(f"/pages/{page_id}", json={"title": "Released"})
+    assert renamed.status_code == 200, renamed.text
+    lowered = await world.owner.client.put(
+        f"/pages/{page_id}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+    options = {"since": since, "project_id": world.general, "kinds": ["doc"]}
+    for actor, expected in ((world.owner, "Olivia Owner"), (world.viewer, None)):
+        _, credential = await api.token(actor)
+        async with connect(credential["token"]) as client:
+            result = await ok(client, "recent_changes", **options)
+        [row] = result.data["changes"]
+        assert (row["id"], row["title"], row["by"]) == (
+            page_id,
+            "Released",
+            {"name": expected, "agent": False, "client": None},
+        )
+        if expected is None:
+            assert "Olivia Owner" not in result.dump()
+
+
+async def test_fact_change_credits_the_last_editor(api: Api, world: World) -> None:
+    since = datetime.now(UTC).isoformat()
+    pat, credential = await api.token(world.editor)
+    async with connect(credential["token"]) as client:
+        created = await ok(client, "add_fact", project_id=world.general, text="Announcement")
+        agent_fact = created.data["item"]["id"]
+        human = await world.owner.client.post(
+            "/memory/items", json={"kind": "fact", "project_id": world.general, "body": "Schedule"}
+        )
+        assert human.status_code == 201, human.text
+        human_fact = human.json()["id"]
+        verified = await world.owner.client.put(
+            f"/memory/items/{agent_fact}/verified", json={"verified": True}
+        )
+        assert verified.status_code == 200, verified.text
+        edited = await pat.patch(f"/memory/items/{human_fact}", json={"body": "Revised schedule"})
+        assert edited.status_code == 200, edited.text
+        options = {"since": since, "project_id": world.general, "kinds": ["fact"]}
+        full = await ok(client, "recent_changes", compact=False, **options)
+        compact = await ok(client, "recent_changes", compact=True, **options)
+
+    expected = {
+        agent_fact: {"name": "Olivia Owner", "agent": False, "client": None},
+        human_fact: {"name": "Editor", "agent": True, "client": None},
+    }
+    assert {row["id"]: row["by"] for row in full.data["changes"]} == expected
+    assert " by Olivia Owner" in full.text
+    assert " by Editor (agent)" in full.text
+    payload = _compact_text(compact)
+    assert {row[0]: payload["people"][row[-1]] for row in payload["changes"]} == expected
+
+
+async def test_browser_edits_replace_board_and_row_agents(api: Api, world: World) -> None:
+    since = datetime.now(UTC).isoformat()
+    database = await create_database(world.owner, world.general)
+    prop = await add_property(world.owner, database, "Points", "number")
+    _, credential = await api.token(world.editor)
+    async with connect(credential["token"]) as client:
+        created = await ok(client, "create_whiteboard", project_id=world.general, title="Design")
+        board_id = created.data["whiteboard"]["id"]
+        added = await ok(
+            client, "create_rows", database_id=database["id"], rows=[{"title": "Task"}]
+        )
+        [row] = added.data["rows"]
+        await ok(client, "update_page", id=row["id"], base_version=0, markdown="Description")
+        options = {"since": since, "kinds": ["row", "whiteboard"], "project_id": world.general}
+        before = await ok(client, "recent_changes", **options)
+        assert all(
+            change["by"]["agent"] and change["by"]["name"] == "Editor"
+            for change in before.data["changes"]
+        )
+        renamed = await world.owner.client.patch(
+            f"/whiteboards/{board_id}", json={"title": "Revised design"}
+        )
+        assert renamed.status_code == 200, renamed.text
+        await update_row(world.owner, row, {prop["id"]: 3})
+        after = await ok(client, "recent_changes", **options)
+        assert {change["id"] for change in after.data["changes"]} == {board_id, row["id"]}
+        assert all(
+            change["by"] == {"name": "Olivia Owner", "agent": False, "client": None}
+            for change in after.data["changes"]
+        )
+        await ok(client, "update_row", row_id=row["id"], values={"Points": 4})
+        again = await ok(client, "recent_changes", **options)
+        assert again.data["changes"][0]["id"] == row["id"]
+        assert again.data["changes"][0]["by"]["agent"] is True
 
 
 async def test_recent_changes_names_writers_in_each_workspace(

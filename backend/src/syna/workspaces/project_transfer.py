@@ -196,11 +196,13 @@ async def _level_plan(session, principal, source, source_access, destination, sc
         .where(Page.project_id == source.id)
     )
     required.update(await session.scalars(revisions.distinct()))
-    # The level a page had when an agent last changed it says who learns which agent it was.
-    writers = select(Page.updated_by_agent["level_rank"].as_integer()).where(
-        Page.project_id == source.id, Page.updated_by_agent.is_not(None)
-    )
-    required.update(rank for rank in await session.scalars(writers.distinct()) if rank is not None)
+    # Writer identities keep the level of their edit across workspaces.
+    for model in (Page, Whiteboard):
+        written_at = func.coalesce(
+            model.updated_level_rank, model.updated_by_agent["level_rank"].as_integer()
+        )
+        writers = select(written_at).where(model.project_id == source.id, written_at.is_not(None))
+        required.update(await session.scalars(writers.distinct()))
     # The floor an imported file keeps is mapped with the move, even when nothing else uses it.
     floors = select(ImportAsset.level_floor).where(
         ImportAsset.attachment_id.in_(_ids(source.id)), ImportAsset.level_floor.is_not(None)
@@ -637,7 +639,18 @@ async def move_content(session, source, target, ranks, container_id):
         )
     )
 
-    written_at = Page.updated_by_agent["level_rank"].as_integer()
+    def writer_levels(model):
+        rank = model.updated_level_rank
+        agent_rank = model.updated_by_agent["level_rank"].as_integer()
+        return {
+            "updated_level_rank": case(ranks, value=rank, else_=rank),
+            "updated_by_agent": func.jsonb_set(
+                model.updated_by_agent,
+                literal_column("'{level_rank}'::text[]"),
+                func.to_jsonb(case(ranks, value=agent_rank, else_=agent_rank)),
+            ),
+        }
+
     # The composite parent foreign keys are checked at the end of each statement.
     boards = (
         update(Whiteboard)
@@ -645,6 +658,7 @@ async def move_content(session, source, target, ranks, container_id):
         .values(
             **location,
             level_rank=mapped_rank(Whiteboard, ranks),
+            **writer_levels(Whiteboard),
             parent_page_id=func.coalesce(
                 Whiteboard.parent_page_id, container_id, type_=Whiteboard.parent_page_id.type
             ),
@@ -658,11 +672,7 @@ async def move_content(session, source, target, ranks, container_id):
             **location,
             level_rank=mapped_rank(Page, ranks),
             parent_id=func.coalesce(Page.parent_id, container_id, type_=Page.parent_id.type),
-            updated_by_agent=func.jsonb_set(
-                Page.updated_by_agent,
-                literal_column("'{level_rank}'::text[]"),
-                func.to_jsonb(case(ranks, value=written_at, else_=written_at)),
-            ),
+            **writer_levels(Page),
         )
         .add_cte(boards)
     )

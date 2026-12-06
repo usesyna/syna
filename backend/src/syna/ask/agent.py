@@ -144,8 +144,7 @@ PREVIOUS_ANSWER = "get_previous_answer"
 # The tools the assistant reads with. Writes are proposed (``proposals.WRITE_TOOLS``);
 # everything else (``ask``, feedback, channels and members, scheduling, reactions, pins,
 # database structure, purges, moves, restores) does not exist in the chat. Neither do the
-# revisions of a page: one is kept at the level the page had then, which may be above the
-# page's level now, and only the current page is followed in what the turn read. Nor do the
+# revisions of a page, kept at the level the page had then. Nor do the
 # mentions and threads of the person, which give messages without the conversations they
 # are in. The rows assigned to the person are read: they are rows the person can already
 # read, followed like the rows of a query.
@@ -257,9 +256,13 @@ _ROW_CLASSES: dict[type, SourceKind] = {
     Whiteboard: SourceKind.WHITEBOARD,
     Conversation: SourceKind.CONVERSATION,
 }
-# What a result may be computed from without showing it: rows of databases, and the
-# files they name.
-_BEHIND: dict[type, SourceKind] = {Page: SourceKind.PAGE, Attachment: SourceKind.ATTACHMENT}
+# What a result may be computed from without showing it: rows of databases, the files they
+# name, and the write-time level of a page or whiteboard whose writer is shown.
+_BEHIND: dict[type, SourceKind] = {
+    Page: SourceKind.PAGE,
+    Whiteboard: SourceKind.WHITEBOARD,
+    Attachment: SourceKind.ATTACHMENT,
+}
 _UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 _NUMBERED_SUGGESTION = re.compile(
     r"\b(?:for|per|items?|options?|points?|voci|opzioni|punti)\s+(?:#\s*)?\d{1,2}"
@@ -651,9 +654,7 @@ class AgentTurn:
         return rows if len(rows) == sum(map(len, wanted.values())) else None
 
     def _behind(self, computed: dict[tuple[type, Any], dict[str, Any]]) -> list[Source]:
-        """The rows of a database a result was made from without showing them (counted,
-        related, rolled up), where they were when it was computed: a row lowered since still
-        counts at the level it was read at."""
+        """Inputs to a result, including row calculations and the level of an attributed edit."""
         return [
             Source(
                 _BEHIND[cls],

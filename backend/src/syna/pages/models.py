@@ -231,6 +231,8 @@ class Page(ChangeSequence, Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), sort_order=101
     )
+    # The level at the last attributed edit, even after the page changes level.
+    updated_level_rank: Mapped[int | None] = mapped_column(Integer, deferred=True)
     # The agent that made the change of ``updated_at`` for a person, null when they made it
     # by hand: its kind, token, client name and user, and the level of the page then.
     # Deferred so that earlier data migrations can still load a page.

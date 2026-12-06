@@ -206,6 +206,8 @@ async def invoke(
         if snapshot:
             await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
         call = tools.Call(session, principal, client_name, spec.name, actor, idempotency_key=key)
+        if spec.writes:
+            session.info[pages.AgentRevision] = tools.agent_revision(call)
         try:
             await tools.start(call)
             if isinstance(actor, tools.AssistantActor):

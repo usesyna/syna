@@ -335,6 +335,17 @@ async def test_a_fact_is_approved_through_mcp_but_never_verified(
         )
         visible = await found(client, "seals")
         listed = await ok(client, "list_review_items")
+        feed = await ok(
+            client,
+            "recent_changes",
+            project_id=queue,
+            kinds=["fact"],
+            since=fact.created_at.isoformat(),
+        )
+    [change] = feed.data["changes"]
+    assert change["by"]["name"] == "Olivia Owner"
+    assert change["by"]["agent"] is True
+    assert change["by"]["client"].startswith("mcp")
     assert done.data["item"]["review_status"] == "approved"
     assert done.data["item"]["verified"] is False
     assert "not verified" in done.text

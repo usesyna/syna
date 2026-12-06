@@ -154,7 +154,13 @@ async def _decide(
             "saves facts approved.",
         )
     fact = await memory.review_fact(
-        call.session, call.principal, fact_id, decision, review_revision=review_revision
+        call.session,
+        call.principal,
+        fact_id,
+        decision,
+        review_revision=review_revision,
+        agent=True,
+        client_name=call.client_name,
     )
     await _audit_write(
         call,

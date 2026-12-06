@@ -87,6 +87,7 @@ class WhiteboardRoom(Room):
             text=text,
             snapshot=snapshot,
             editor_id=self.last_editor_id,
+            agent_revision=agent_revision,
         )
 
     async def check_draft(self, session: AsyncSession, draft: Doc) -> None:
@@ -104,7 +105,13 @@ class WhiteboardRoom(Room):
     ) -> int | None:
         text, snapshot = document.derive(draft)
         return await service.store_content(
-            session, self.page_id, state=state, text=text, snapshot=snapshot, editor_id=editor_id
+            session,
+            self.page_id,
+            state=state,
+            text=text,
+            snapshot=snapshot,
+            editor_id=editor_id,
+            agent_revision=agent_revision,
         )
 
 

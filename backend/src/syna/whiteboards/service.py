@@ -431,6 +431,8 @@ async def create_whiteboard(
         level_rank=level_rank,
         created_by_id=access.user_id,
         updated_by_id=access.user_id,
+        updated_level_rank=level_rank,
+        updated_by_agent=pages.agent_writer(session, access.user_id, level_rank),
     )
     session.add(board)
     await session.flush()
@@ -466,6 +468,8 @@ async def update_whiteboard(
         board.icon = changes.icon
     board.updated_at = datetime.now(UTC)
     board.updated_by_id = found.access.user_id
+    board.updated_level_rank = board.level_rank
+    board.updated_by_agent = pages.agent_writer(session, found.access.user_id, board.level_rank)
     await session.flush()
     if renamed:
         await _mirror(session, board, await _text(session, board))
@@ -883,6 +887,7 @@ async def store_content(
     text: str,
     snapshot: dict[str, Any],
     editor_id: uuid.UUID | None,
+    agent_revision: pages.AgentRevision | None = None,
 ) -> int | None:
     """Store the document of a whiteboard with what was derived from it; returns the new version.
 
@@ -897,7 +902,7 @@ async def store_content(
                 Whiteboard.version,
                 Whiteboard.content_text,
                 Whiteboard.trashed_at,
-                Whiteboard.updated_by_id,
+                Whiteboard.level_rank,
             )
             .where(Whiteboard.id == whiteboard_id)
             # Not a key update: a replacement of the scene holds a key share lock meanwhile.
@@ -917,8 +922,15 @@ async def store_content(
         "preview": None,
         "preview_type": None,
         "updated_at": datetime.now(UTC),
-        "updated_by_id": editor_id or board.updated_by_id,
     }
+    if editor_id is not None:
+        values.update(
+            updated_by_id=editor_id,
+            updated_level_rank=board.level_rank,
+            updated_by_agent=pages.agent_writer(
+                session, editor_id, board.level_rank, agent_revision
+            ),
+        )
     pending = text_changed and board.trashed_at is None
     if pending:
         values |= {"mirror_state": MirrorState.PENDING, "mirror_requested_at": func.now()}

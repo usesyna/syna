@@ -61,6 +61,7 @@ from syna.mcp.tools import (
     _lines,
     _room_write,
     _with_icon,
+    agent_revision,
     tool,
 )
 from syna.pages.realtime import DocumentTooLarge, PageGone
@@ -608,6 +609,7 @@ async def _draw[T](
             workspace_id=found.whiteboard.workspace_id,
             target_type="whiteboard",
             editor_id=found.access.user_id,
+            agent_revision=agent_revision(call),
             metadata=lambda: {
                 "elements": len(result["written"]),
                 "derived_elements": result["written"],

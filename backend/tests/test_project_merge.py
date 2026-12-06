@@ -937,6 +937,16 @@ async def test_cross_workspace_move(
     assert moved_board.workspace_id == uuid.UUID(world.other)
     assert moved_board.parent_page_id == uuid.UUID(root["id"])
     assert moved_board.level_rank == 20
+    assert (
+        await db.scalar(
+            select(Whiteboard.updated_level_rank).where(Whiteboard.id == moved_board.id)
+        )
+        == 20
+    )
+    assert (
+        await db.scalar(select(Page.updated_level_rank).where(Page.id == uuid.UUID(root["id"])))
+        == 20
+    )
     row = await get_row(world.outsider, task)
     assert row["values"][relation["id"]][0]["title"] == "Garden"
     for path in (

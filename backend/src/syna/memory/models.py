@@ -223,6 +223,13 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
         string_enum(TrashReason, "trash_reason")
     )
 
+    # A null actor kind uses the creation provenance until a later change records a writer.
+    updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), deferred=True
+    )
+    updated_by_is_agent: Mapped[bool | None] = mapped_column(Boolean, deferred=True)
+    updated_by_client: Mapped[str | None] = mapped_column(String(120), deferred=True)
+
     # Facts only.
     origin: Mapped[FactOrigin | None] = mapped_column(string_enum(FactOrigin, "origin"))
     # Title and body edits record their writer separately from the original creator.

@@ -47,6 +47,7 @@ from syna.storage.models import Attachment
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask_stream, install_models, sse
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row, update_row
+from .mcp_support import connect, ok
 from .messaging import add_member, create_channel, post
 from .search_support import note, run_jobs
 from .test_messaging_derived import item_ids, mirror_now
@@ -588,6 +589,48 @@ async def _left_out(agent: ScriptedAgent, actor: Actor, workspace_id: str, call:
     assert (result["outcome"], result["ceiling_limited"]) == ("not_covered", True)
     assert result["steps"][0]["outcome"] == "left_out"
     return result
+
+
+@pytest.mark.parametrize(
+    ("target", "agent_edit"), [("page", True), ("page", False), ("whiteboard", True)]
+)
+async def test_recent_changes_holds_the_level_of_the_edit(
+    api: Api, world: World, agent: ScriptedAgent, target: str, agent_edit: bool
+) -> None:
+    since = datetime.now(UTC).isoformat()
+    title = "Published minutes"
+    if agent_edit:
+        _, credential = await api.token(world.owner)
+        async with connect(credential["token"]) as client:
+            created = await ok(
+                client, f"create_{target}", project_id=world.general, title=title, level_rank=30
+            )
+        path = f"/{target}s/{created.data[target]['id']}"
+    else:
+        page = await create_page(world.owner, world.general, "Draft", level_rank=30)
+        path = f"/pages/{page['id']}"
+        edited = await world.owner.client.patch(path, json={"title": title})
+        assert edited.status_code == 200, edited.text
+    lowered = await world.owner.client.put(
+        f"{path}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 0}
+    )
+    assert response.status_code == 200, response.text
+
+    kind = "doc" if target == "page" else "whiteboard"
+    read = ("recent_changes", {"since": since, "project_id": world.general, "kinds": [kind]})
+    await _left_out(agent, world.owner, world.acme, read)
+    assert "Olivia Owner" not in tool_results(agent.requests[1])[0]
+
+    agent.script = [("", [read]), "The minutes changed."]
+    events = await ask_stream(world.viewer.client, "What changed?", workspace_id=world.acme)
+    assert _result(events)["steps"][0]["outcome"] == "ok"
+    [result] = tool_results(agent.requests[-1])
+    assert title in result
+    assert "Olivia Owner" not in result
 
 
 async def test_a_calculation_over_rows_above_the_ceiling_is_left_out(

@@ -538,11 +538,22 @@ async def lock_row_snapshot(session: AsyncSession, row_id: uuid.UUID) -> Databas
     return row
 
 
-async def _touch(session: AsyncSession, row_ids: Sequence[uuid.UUID], user_id: uuid.UUID) -> None:
+async def _touch(
+    session: AsyncSession,
+    row_ids: Sequence[uuid.UUID],
+    user_id: uuid.UUID,
+    *,
+    writer: dict[str, Any] | None = None,
+) -> None:
     await session.execute(
         update(Page)
         .where(Page.id.in_(row_ids))
-        .values(updated_at=datetime.now(UTC), updated_by_id=user_id)
+        .values(
+            updated_at=datetime.now(UTC),
+            updated_by_id=user_id,
+            updated_by_agent=writer,
+            updated_level_rank=Page.level_rank,
+        )
         .execution_options(synchronize_session=False)
     )
 
@@ -1175,7 +1186,12 @@ async def update_row(
     if page_changes:
         # The version moved on above, once for the values and the title together.
         await pages.update_page(session, found.page_access, page_changes, advance_row_version=False)
-    await _touch(session, [row.id], found.access.user_id)
+    await _touch(
+        session,
+        [row.id],
+        found.access.user_id,
+        writer=pages.agent_writer(session, found.access.user_id, found.page.level_rank),
+    )
     version = await session.scalar(select(DatabaseRow.version).where(DatabaseRow.id == row.id))
     await events.emit(
         session,

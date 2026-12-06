@@ -118,6 +118,10 @@ class Whiteboard(ChangeSequence, Base):
     updated_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    updated_level_rank: Mapped[int | None] = mapped_column(Integer, deferred=True)
+    updated_by_agent: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), deferred=True
+    )
     # Last change of the title, icon or content.
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), sort_order=101

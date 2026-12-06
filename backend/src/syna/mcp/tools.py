@@ -34,7 +34,9 @@ from pydantic import (
 )
 from pydantic_core import to_json
 from sqlalchemy import (
+    CTE,
     BigInteger,
+    ColumnElement,
     Select,
     String,
     Uuid,
@@ -51,7 +53,7 @@ from sqlalchemy import (
 from sqlalchemy import text as sql_text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import with_expression
+from sqlalchemy.orm import undefer, with_expression
 
 from syna import crypto, events, permissions
 from syna.ask import router as ask_router
@@ -2107,12 +2109,14 @@ def _change_kind(entry: ChangeEntry, since: datetime | None, after: int) -> str:
 
 def _change_writer(entry: ChangeEntry) -> tuple[uuid.UUID | None, bool, str | None]:
     if isinstance(entry, MemoryItem):
+        if entry.updated_by_is_agent is not None:
+            return entry.updated_by_user_id, entry.updated_by_is_agent, entry.updated_by_client
         agent = entry.created_by_token_id is not None or entry.source_type in (
             memory.MCP_SOURCE_TYPE,
             memory.ASSISTANT_SOURCE_TYPE,
         )
         return entry.created_by_user_id, agent, entry.client_name
-    if isinstance(entry, Page) and entry.updated_by_agent:
+    if entry.updated_by_agent:
         writer = entry.updated_by_agent
         user_id = uuid.UUID(writer["user_id"]) if writer.get("user_id") else entry.updated_by_id
         return user_id, True, writer.get("client_name")
@@ -2141,6 +2145,24 @@ async def _change_authors(call: Call, entries: list[ChangeEntry]) -> dict[Change
         entry: {"name": names.get((entry.workspace_id, user_id)), "agent": agent, "client": client}
         for entry, (user_id, agent, client) in writers.items()
     }
+
+
+def _depend_on_writers(
+    call: Call, entries: list[ChangeEntry], authors: dict[ChangeEntry, Json]
+) -> None:
+    for entry in entries:
+        if (
+            isinstance(entry, (Page, Whiteboard))
+            and entry.updated_level_rank is not None
+            and any(authors[entry].values())
+        ):
+            call.authorization.depend(
+                type(entry),
+                entry.id,
+                workspace_id=entry.workspace_id,
+                project_id=entry.project_id,
+                level_rank=entry.updated_level_rank,
+            )
 
 
 def _compact_changes(
@@ -2269,6 +2291,16 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
         return await _read_recent_changes(dataclasses.replace(call, session=session), args)
 
 
+def _visible_change_level(
+    call: Call, scope: CTE, model: type[Page] | type[Whiteboard]
+) -> ColumnElement[int | None]:
+    written_at = func.coalesce(
+        model.updated_level_rank, model.updated_by_agent["level_rank"].as_integer()
+    )
+    visible = permissions.content_visible(call.principal, scope, model.project_id, written_at)
+    return case((visible, written_at))
+
+
 async def _read_recent_changes(call: Call, args: RecentChanges) -> Outcome:
     if args.project_id is not None:
         await permissions.require_project_access(call.session, call.principal, args.project_id)
@@ -2298,49 +2330,53 @@ async def _read_recent_changes(call: Call, args: RecentChanges) -> Outcome:
         if args.kinds is None or kind in args.kinds
     ]
     if memory_kinds:
-        stmt = select(MemoryItem).where(
-            memory_access.readable(call.principal, scope),
-            MemoryItem.kind.in_(memory_kinds),
+        stmt = (
+            select(MemoryItem)
+            .options(
+                undefer(MemoryItem.updated_by_is_agent),
+                undefer(MemoryItem.updated_by_user_id),
+                undefer(MemoryItem.updated_by_client),
+            )
+            .where(
+                memory_access.readable(call.principal, scope),
+                MemoryItem.kind.in_(memory_kinds),
+            )
         )
         sources.append((MemoryItem, stmt))
     page_kinds = [kind for kind in PageKind if args.kinds is None or kind in args.kinds]
-    if page_kinds:
-        written_at = Page.updated_by_agent["level_rank"].as_integer()
-        writer_visible = permissions.content_visible(
-            call.principal, scope, Page.project_id, written_at
-        )
+    for model in (Page, Whiteboard):
+        if model is Page and not page_kinds:
+            continue
+        if model is Whiteboard and args.kinds is not None and "whiteboard" not in args.kinds:
+            continue
+        level = _visible_change_level(call, scope, model)
+        # Human edits predating write-time levels keep their original visibility.
+        legacy = model.updated_level_rank.is_(None) & model.updated_by_agent.is_(None)
         stmt = (
-            select(Page)
+            select(model)
             .options(
+                with_expression(model.updated_level_rank, level),
                 with_expression(
-                    Page.updated_by_agent, case((writer_visible, Page.updated_by_agent))
+                    model.updated_by_agent, case((level.is_not(None), model.updated_by_agent))
                 ),
                 with_expression(
-                    Page.updated_by_id,
-                    case((Page.updated_by_agent.is_(None) | writer_visible, Page.updated_by_id)),
+                    model.updated_by_id, case((legacy | level.is_not(None), model.updated_by_id))
                 ),
             )
             .where(
                 permissions.content_visible(
                     call.principal,
                     scope,
-                    Page.project_id,
-                    Page.level_rank,
-                    audience_id=Page.audience_id,
+                    model.project_id,
+                    model.level_rank,
+                    audience_id=Page.audience_id if model is Page else None,
                 ),
-                Page.trashed_at.is_(None),
-                Page.kind.in_(page_kinds),
+                model.trashed_at.is_(None),
             )
         )
-        sources.append((Page, stmt))
-    if args.kinds is None or "whiteboard" in args.kinds:
-        stmt = select(Whiteboard).where(
-            permissions.content_visible(
-                call.principal, scope, Whiteboard.project_id, Whiteboard.level_rank
-            ),
-            Whiteboard.trashed_at.is_(None),
-        )
-        sources.append((Whiteboard, stmt))
+        if model is Page:
+            stmt = stmt.where(Page.kind.in_(page_kinds))
+        sources.append((model, stmt))
 
     position = _changes_position(args.cursor) if args.cursor is not None else None
     if position is not None:
@@ -2408,14 +2444,10 @@ async def _read_recent_changes(call: Call, args: RecentChanges) -> Outcome:
         if not matching:
             continue
         query = stmt.where(model.id.in_([entry.id for entry in matching]))
-        if model is Page:
-            # The page can be readable at a lower level than its last agent edit.
+        if model in (Page, Whiteboard):
             call.authorization.recheck(
-                query.with_only_columns(Page.id, case((writer_visible, written_at))),
-                [
-                    (p.id, p.updated_by_agent["level_rank"] if p.updated_by_agent else None)
-                    for p in matching
-                ],
+                query.with_only_columns(model.id, _visible_change_level(call, scope, model)),
+                [(entry.id, entry.updated_level_rank) for entry in matching],
             )
         else:
             call.authorization.recheck(
@@ -2429,7 +2461,10 @@ async def _read_recent_changes(call: Call, args: RecentChanges) -> Outcome:
     if isinstance(call.actor, McpActor) and (
         args.compact is True or (args.compact is None and args.limit >= _COMPACT_CHANGES_LIMIT)
     ):
-        return _compact_changes(entries, names, authors, args, after, more, checkpoint)
+        compact = _compact_changes(entries, names, authors, args, after, more, checkpoint)
+        _depend_on_writers(call, entries[: len(compact.data["changes"])], authors)
+        return compact
+    _depend_on_writers(call, entries, authors)
     changes, lines = [], []
     for entry in entries:
         at = _change_time(entry)
