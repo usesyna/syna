@@ -724,3 +724,32 @@ async def test_what_an_offered_template_says_is_published_by_an_instance_admin(
     )
     assert response.status_code == 200, response.text
     assert response.json()["instance_wide"] is False
+
+
+async def test_media_point_at_their_copies_and_never_at_other_hosts(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project = (await api.create_project(world.owner, world.acme, "Studio"))["id"]
+    brief = await create(world.owner, project, "Brief", level_rank=0)
+    upload = await world.owner.client.post(
+        f"/projects/{project}/attachments",
+        files={"file": ("plan.png", b"picture", "image/png")},
+        data={"level_rank": "0"},
+    )
+    assert upload.status_code == 201, upload.text
+    shown = f"https://syna.example{attachment_url(upload.json()['id'])}?signature=abc"
+    await store(
+        brief["id"],
+        image(shown),
+        image("https://tracker.example/pixel.png"),
+        paragraph(t("Kept")),
+    )
+    template = await save(world.owner, project, "Studio full", include_content=True)
+
+    pages = await tree(db, await start(world.owner, world.acme, template["id"]))
+    body = await content(world.owner, pages["Brief"])
+    assert "Kept" in body
+    for left in ("tracker.example", "syna.example", "signature", upload.json()["id"]):
+        assert left not in body
+    [copied] = {piece.split("/")[0] for piece in body.split('"/api/v1/attachments/')[1:]}
+    assert f'"/api/v1/attachments/{copied}/content"' in body

@@ -79,6 +79,8 @@ _DETACHED_BLOCKS = frozenset(
     {document.WHITEBOARD_BLOCK, document.HTML_PAGE_BLOCK, document.SYNCED_BLOCK}
 )
 _REFERENCES = frozenset({PropertyType.RELATION, PropertyType.PAGE, PropertyType.FILES})
+# Blocks a reader's browser loads from their address (see "Attachments" in syna.pages.document).
+_MEDIA = frozenset({"image", "video", "audio", "file"})
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
@@ -176,6 +178,15 @@ def _attachment_targets(attrs: Json) -> set[str]:
     return found
 
 
+def _elsewhere(kind: Any, attrs: Json) -> bool:
+    """Whether a media block loads something from outside Syna: a copy would call that host
+    each time it is opened."""
+    if kind not in _MEDIA:
+        return False
+    url = attrs.get("url")
+    return isinstance(url, str) and bool(url.strip()) and not document.ATTACHMENT_URL.search(url)
+
+
 def _walk(node: Json, visit: Callable[[Json], Json | None]) -> Json | None:
     """Rebuild a node depth first; ``visit`` returns the node to keep, a replacement or None."""
     result = visit(node)
@@ -213,7 +224,7 @@ def _detach(
                 return node
             title, rank = titles.get(target, ("", level + 1))
             return {"type": "text", "text": title} if title and rank <= level else None
-        if kind in _DETACHED_BLOCKS:
+        if kind in _DETACHED_BLOCKS or _elsewhere(kind, attrs):
             return _paragraph()
         if kind == document.DATABASE_VIEW_BLOCK and (
             str(attrs.get(document.DATABASE_ATTRIBUTE, "")).lower() not in databases
@@ -230,14 +241,20 @@ def _relink(
     content: Json, *, ids: dict[str, str], views: dict[str, str], files: dict[str, str]
 ) -> Json:
     """Point the references a template page keeps at their copies in the new project; drop
-    those whose target the reader does not receive."""
+    those whose target the reader does not receive. A file is shown by the plain path of its
+    copy, whatever host or query its address had."""
 
-    def replace_file(match: re.Match[str]) -> str:
-        return f"/api/v1/attachments/{files[match.group(1).lower()]}/content"
+    def relinked(value: Any) -> Any:
+        if not isinstance(value, str) or not document.ATTACHMENT_URL.search(value):
+            return value
+        [shown] = {match.lower() for match in document.ATTACHMENT_URL.findall(value)}
+        return f"/api/v1/attachments/{files[shown]}/content"
 
     def visit(node: Json) -> Json | None:
         kind = node.get("type")
         attrs = node.get("attrs") or {}
+        if _elsewhere(kind, attrs):
+            return _paragraph()
         if kind == document.PAGE_MENTION:
             target = ids.get(str(attrs.get(document.MENTION_ATTRIBUTE, "")).lower())
             if target is None:
@@ -260,20 +277,14 @@ def _relink(
                     document.VIEW_ATTRIBUTE: view,
                 },
             }
-        shown = _attachment_targets(attrs)
-        if not shown:
+        if not _attachment_targets(attrs):
             return node
-        if shown - files.keys():
+        if any(
+            len(found := _attachment_targets({key: value})) > 1 or found - files.keys()
+            for key, value in attrs.items()
+        ):
             return _paragraph()
-        return {
-            **node,
-            "attrs": {
-                key: document.ATTACHMENT_URL.sub(replace_file, value)
-                if isinstance(value, str)
-                else value
-                for key, value in attrs.items()
-            },
-        }
+        return {**node, "attrs": {key: relinked(value) for key, value in attrs.items()}}
 
     return _walk(content, visit) or {"type": "doc", "content": []}
 
