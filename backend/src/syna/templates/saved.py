@@ -1015,8 +1015,8 @@ async def _keep_offered(
     session: AsyncSession, principal: Principal, template: SavedProjectTemplate
 ) -> None:
     """A template offered to every workspace stays so only while an instance admin publishes
-    what it holds: a new snapshot, or one brought back, from anyone else is kept in its
-    workspace until it is offered again."""
+    what it holds: a new snapshot, name or description, or one brought back, from anyone else
+    is kept in its workspace until it is offered again."""
     if template.instance_wide and not (
         principal.token_id is None and await permissions.is_instance_admin(session, principal)
     ):
@@ -1048,20 +1048,27 @@ async def update_template(
     session: AsyncSession, principal: Principal, template_id: uuid.UUID, args: UpdateProjectTemplate
 ) -> SavedProjectTemplateOut:
     template, manager = await _managed(session, principal, template_id)
+    described = (args.name not in (None, template.name)) or (
+        args.description not in (None, template.description)
+    )
     if args.name is not None:
         template.name = args.name
     if args.description is not None:
         template.description = args.description
+    if args.instance_wide is None:
+        if described:
+            # Every workspace reads the name and the description of a template offered to all.
+            await _keep_offered(session, principal, template)
+    elif args.instance_wide and (described or not template.instance_wide):
+        # Offering a template to every workspace, or what it says there, widens who reads it.
+        permissions.ensure_browser_session(principal)
+        if not await permissions.is_instance_admin(session, principal):
+            raise ApiError(
+                403,
+                "project_template.instance_admin",
+                "Only an instance admin offers a template to every workspace",
+            )
     if args.instance_wide is not None and args.instance_wide != template.instance_wide:
-        if args.instance_wide:
-            # Offering a template to every workspace widens who reads it.
-            permissions.ensure_browser_session(principal)
-            if not await permissions.is_instance_admin(session, principal):
-                raise ApiError(
-                    403,
-                    "project_template.instance_admin",
-                    "Only an instance admin offers a template to every workspace",
-                )
         template.instance_wide = args.instance_wide
         await _record(session, "instance_wide" if args.instance_wide else "workspace", template)
     await session.flush()

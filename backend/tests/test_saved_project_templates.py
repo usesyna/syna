@@ -692,3 +692,35 @@ async def test_titles_built_from_other_content_go_only_where_its_sources_are_rea
     pages = await tree(db, response.json()["id"])
     assert "Who signs the vault lease?" not in pages
     assert "Handbook in short" not in pages
+
+
+async def test_what_an_offered_template_says_is_published_by_an_instance_admin(
+    world: World, api: Api
+) -> None:
+    project, _ = await source_project(api, world)
+    template = await save(world.owner, project, "Kit")
+    url = f"/project-templates/{template['id']}"
+    assert (await world.owner.client.patch(url, json={"instance_wide": True})).status_code == 200
+
+    # An instance admin renames it where it is.
+    renamed = await world.owner.client.patch(url, json={"name": "Studio kit"})
+    assert renamed.json()["instance_wide"] is True
+    assert (await gallery(world.owner, world.other))[template["id"]]["name"] == "Studio kit"
+    # Renamed by anyone else, or through a token, it goes back to its workspace.
+    refused = await world.admin.client.patch(
+        url, json={"description": "Read me", "instance_wide": True}
+    )
+    assert refused.status_code == 403, refused.text
+    described = await world.admin.client.patch(url, json={"description": "Read me"})
+    assert described.status_code == 200, described.text
+    assert described.json()["instance_wide"] is False
+    assert template["id"] not in await gallery(world.owner, world.other)
+    assert (await world.owner.client.patch(url, json={"instance_wide": True})).status_code == 200
+    _, token = await api.token(world.owner)
+    response = await world.owner.client.patch(
+        url,
+        json={"name": "Everyone's kit"},
+        headers={"Authorization": f"Bearer {token['token']}"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["instance_wide"] is False
