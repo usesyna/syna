@@ -63,6 +63,9 @@ class ProjectTemplatePageOut(BaseModel):
     title: str
     sections: list[str] = Field(description="Headings the page starts with.")
     depth: int = Field(default=0, description="How deep the page sits in the tree.")
+    position: int = Field(
+        default=0, description="Its place in the tree, among the pages and the databases."
+    )
 
 
 class ProjectTemplateFieldOut(BaseModel):
@@ -96,6 +99,9 @@ class ProjectTemplateDatabaseOut(BaseModel):
     automations: list[str] = Field(description="Created paused.")
     rows: int = Field(default=0, description="Rows the database starts with.")
     depth: int = Field(default=0, description="How deep the database sits in the tree.")
+    position: int = Field(
+        default=0, description="Its place in the tree, among the pages and the databases."
+    )
 
 
 class ProjectTemplateOut(BaseModel):
@@ -206,7 +212,7 @@ def _headings(content: dict[str, Any] | None) -> list[str]:
     return headings
 
 
-def _saved_database(node: dict[str, Any], depth: int) -> ProjectTemplateDatabaseOut:
+def _saved_database(node: dict[str, Any], depth: int, position: int) -> ProjectTemplateDatabaseOut:
     spec = node["database"]
     properties = spec["properties"]
     names = {prop["id"]: prop.get("name", "") for prop in properties}
@@ -237,6 +243,7 @@ def _saved_database(node: dict[str, Any], depth: int) -> ProjectTemplateDatabase
         automations=[],
         rows=len(spec["rows"]),
         depth=depth,
+        position=position,
     )
 
 
@@ -253,11 +260,11 @@ def saved_plan(
     depths: dict[str, int] = {}
     pages: list[ProjectTemplatePageOut] = []
     databases: list[ProjectTemplateDatabaseOut] = []
-    for node in snapshot.get("pages", []):
+    for position, node in enumerate(snapshot.get("pages", [])):
         depth = depths[node["parent"]] + 1 if node["parent"] in depths else 0
         depths[node["id"]] = depth
         if "database" in node:
-            databases.append(_saved_database(node, depth))
+            databases.append(_saved_database(node, depth, position))
         else:
             pages.append(
                 ProjectTemplatePageOut(
@@ -265,6 +272,7 @@ def saved_plan(
                     title=node["title"],
                     sections=_headings(node.get("content")),
                     depth=depth,
+                    position=position,
                 )
             )
     return ProjectTemplateOut(
