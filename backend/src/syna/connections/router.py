@@ -657,19 +657,45 @@ async def update_routing_rule(
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def delete_routing_rule(
-    connection_id: uuid.UUID, rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    connection_id: uuid.UUID,
+    rule_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+    expected_updated_at: Annotated[
+        datetime | None,
+        Query(description="The revision you saw: 409 when the rule changed since."),
+    ] = None,
+    pending: Annotated[
+        bool, Query(description="A refusal: 409 unless the rule still waits to be accepted.")
+    ] = False,
 ) -> None:
     """What the rule filed stays where it is."""
-    await rules.delete_rule(session, principal, connection_id, rule_id)
+    await rules.delete_rule(
+        session,
+        principal,
+        connection_id,
+        rule_id,
+        expected_updated_at=expected_updated_at,
+        pending=pending,
+    )
     await session.commit()
 
 
 @router.post("/connections/{connection_id}/routing-rules/{rule_id}/accept")
 async def accept_routing_rule(
-    connection_id: uuid.UUID, rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    connection_id: uuid.UUID,
+    rule_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+    expected_updated_at: Annotated[
+        datetime | None,
+        Query(description="The revision you saw: 409 when the rule changed since."),
+    ] = None,
 ) -> RoutingRuleOut:
     """For owners and admins of the workspace a pending rule files into."""
-    rule = await rules.accept_rule(session, principal, connection_id, rule_id)
+    rule = await rules.accept_rule(
+        session, principal, connection_id, rule_id, expected_updated_at=expected_updated_at
+    )
     await session.commit()
     return RoutingRuleOut.of(rule)
 

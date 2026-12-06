@@ -404,3 +404,33 @@ async def test_what_waits_and_what_it_suggests_stay_out_of_reach_of_tokens(
     assert response.status_code == 200, response.text
     assert "Held" not in response.json()["examples"]
     assert response.json()["checked"] == shown["checked"] - 1
+
+
+async def test_a_rule_is_accepted_or_refused_only_as_it_was_seen(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    connection_id, rule = await _pending_personal_rule(db, world, monkeypatch)
+    url = f"/connections/{connection_id}/routing-rules/{rule['id']}"
+    [card] = (await world.admin.client.get("/me/inbox/routing")).json()["rules"]
+    seen = {"expected_updated_at": card["rule"]["updated_at"]}
+
+    # The author widens it after the admin read the card.
+    response = await world.editor.client.patch(url, json={"conditions": {}})
+    assert response.status_code == 200, response.text
+
+    response = await world.admin.client.post(f"{url}/accept", params=seen)
+    assert response.status_code == 409
+    response = await world.admin.client.delete(url, params={**seen, "pending": True})
+    assert response.status_code == 409
+    [card] = (await world.admin.client.get("/me/inbox/routing")).json()["rules"]
+    assert card["rule"]["conditions"]["labels"] == []
+    seen = {"expected_updated_at": card["rule"]["updated_at"]}
+    response = await world.admin.client.post(f"{url}/accept", params=seen)
+    assert response.status_code == 200, response.text
+
+    # A refusal sent from a card read before another admin accepted it removes nothing.
+    response = await world.owner.client.delete(url, params={**seen, "pending": True})
+    assert response.status_code == 409
+    response = await world.owner.client.delete(url, params=seen)
+    assert response.status_code == 409
+    assert (await world.editor.client.get(f"/connections/{connection_id}/routing-rules")).json()
