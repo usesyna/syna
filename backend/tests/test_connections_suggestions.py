@@ -554,6 +554,32 @@ async def test_a_rule_is_never_accepted_or_refused_without_the_revision_seen(
     assert still["state"] == "active"
 
 
+async def test_an_item_that_waits_is_read_alone_however_old_by_who_could_file_it(
+    db: AsyncSession, world: World, api: Api, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[_infra(1), _infra(2), _infra(3)]]))
+    connection_id = await create_instance(world)
+    await sync(connection_id)
+    waiting = await _waiting(world.owner.client, connection_id)
+    await _file(world.owner.client, waiting["1"], world.secret, 20)
+    # Fewer listed at once than wait.
+    monkeypatch.setattr(rules, "MAX_WAITING", 1)
+    [newest] = (await _waiting(world.owner.client, connection_id)).values()
+    older = waiting["3" if newest["external_id"] == "2" else "2"]
+
+    response = await world.owner.client.get(f"/unrouted-items/{older['id']}")
+
+    assert response.status_code == 200, response.text
+    found = response.json()
+    assert (found["id"], found["connection_id"]) == (older["id"], str(connection_id))
+    assert found["suggestion"]["project_id"] == world.secret
+    url = f"/unrouted-items/{older['id']}"
+    assert (await world.viewer.client.get(url)).status_code == 404
+    assert (await world.outsider.client.get(url)).status_code == 404
+    client, _ = await api.token(world.owner)
+    assert (await client.get(url)).status_code == 403
+
+
 async def test_the_inbox_lists_one_workspace_before_it_limits_the_page(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:

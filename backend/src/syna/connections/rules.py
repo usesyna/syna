@@ -878,6 +878,19 @@ async def list_waiting(
     return await _visible(session, principal, stmt)
 
 
+async def get_waiting(
+    session: AsyncSession, principal: Principal, waiting_id: uuid.UUID
+) -> Waiting:
+    """An item waiting for a destination, for who could file it (see :func:`_floors`), however
+    old; 404 for anyone else. Only in a browser session, as :func:`list_waiting`."""
+    permissions.ensure_browser_session(principal)
+    rows = (await session.execute(_waiting_rows().where(UnroutedItem.id == waiting_id))).all()
+    seen = await _floors(session, principal, rows)
+    if not seen:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Item not found")
+    return seen[0]
+
+
 async def every_waiting(
     session: AsyncSession, principal: Principal, connection_id: uuid.UUID
 ) -> AsyncIterator[list[Waiting]]:

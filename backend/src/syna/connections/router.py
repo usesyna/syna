@@ -822,6 +822,17 @@ async def inbox_routing_counts(
     )
 
 
+@router.get("/unrouted-items/{unrouted_id}", responses=errors.responses(403, 404))
+async def get_unrouted_item(
+    unrouted_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> UnroutedItemOut:
+    """An item waiting for a destination, however old, for those who could file it. Results
+    depend on your access."""
+    waiting = await rules.get_waiting(session, principal, unrouted_id)
+    [found] = await UnroutedItemOut.many(session, principal, [waiting])
+    return found
+
+
 @router.post("/unrouted-items/{unrouted_id}/file")
 async def file_unrouted_item(
     unrouted_id: uuid.UUID,
