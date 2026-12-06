@@ -112,9 +112,12 @@ function RouteRow({
   const Icon = entry.kind === 'rule' ? Waypoints : Split
   const title =
     entry.kind === 'rule'
-      ? t('routing.ruleRow', { connection: entry.rule.connection_name })
+      ? t('routing.ruleRow', { connection: entry.rule.connection_name ?? t('routing.aSource') })
       : (entry.item.title ?? t('untitled'))
-  const source = entry.kind === 'rule' ? entry.rule.connection_name : entry.item.connection_name
+  const source =
+    entry.kind === 'rule'
+      ? (entry.rule.connection_name ?? t('routing.aSource'))
+      : entry.item.connection_name
   return (
     <button
       type="button"
@@ -148,7 +151,9 @@ export function RoutingDetail({ entry, onDone }: { entry: RouteEntry; onDone: ()
         <WorkspaceMark workspace={entry.workspace} />
         {[
           label(entry.workspace),
-          entry.kind === 'rule' ? entry.rule.connection_name : entry.item.connection_name,
+          entry.kind === 'rule'
+            ? (entry.rule.connection_name ?? t('routing.aSource'))
+            : entry.item.connection_name,
           formatRelative(entry.at, i18n.language),
         ].join(' · ')}
       </p>
@@ -229,7 +234,7 @@ function RuleDecision({
       <p className="mt-2 text-sm text-fg-muted">
         {t('routing.ruleLead', {
           author,
-          connection: entry.rule.connection_name,
+          connection: entry.rule.connection_name ?? t('routing.aSource'),
           workspace: label(entry.workspace),
         })}
       </p>

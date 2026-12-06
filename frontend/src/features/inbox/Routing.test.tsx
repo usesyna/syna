@@ -157,3 +157,12 @@ it('never puts an item below the level its project has now', async () => {
   const request = fetch.mock.calls.map(([call]) => call).find((call) => call.method === 'POST')!
   expect(await request.json()).toEqual({ project_id: 'infra', level_rank: 20 })
 })
+
+it('does not name the personal source of someone else', async () => {
+  const rule = { ...ROUTING.rules[0]!, connection_name: null }
+  await setup(0, { items: [], rules: [rule] })
+
+  expect(
+    screen.getByText('Marta Rossi wants to send items of a personal source into Acme.'),
+  ).toBeVisible()
+})
