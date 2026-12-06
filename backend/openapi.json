@@ -29425,6 +29425,12 @@
             "title": "Fields",
             "type": "array"
           },
+          "position": {
+            "default": 0,
+            "description": "Its place in the tree, among the pages and the databases.",
+            "title": "Position",
+            "type": "integer"
+          },
           "rows": {
             "default": 0,
             "description": "Rows the database starts with.",
@@ -29449,7 +29455,8 @@
           "views",
           "automations",
           "rows",
-          "depth"
+          "depth",
+          "position"
         ],
         "title": "ProjectTemplateDatabaseOut",
         "type": "object"
@@ -29630,6 +29637,12 @@
             "title": "Id",
             "type": "string"
           },
+          "position": {
+            "default": 0,
+            "description": "Its place in the tree, among the pages and the databases.",
+            "title": "Position",
+            "type": "integer"
+          },
           "sections": {
             "description": "Headings the page starts with.",
             "items": {
@@ -29647,7 +29660,8 @@
           "id",
           "title",
           "sections",
-          "depth"
+          "depth",
+          "position"
         ],
         "title": "ProjectTemplatePageOut",
         "type": "object"

@@ -22703,6 +22703,12 @@ export interface components {
       /** Fields */
       fields: components['schemas']['ProjectTemplateFieldOut'][]
       /**
+       * Position
+       * @description Its place in the tree, among the pages and the databases.
+       * @default 0
+       */
+      position: number
+      /**
        * Rows
        * @description Rows the database starts with.
        * @default 0
@@ -22796,6 +22802,12 @@ export interface components {
       depth: number
       /** Id */
       id: string
+      /**
+       * Position
+       * @description Its place in the tree, among the pages and the databases.
+       * @default 0
+       */
+      position: number
       /**
        * Sections
        * @description Headings the page starts with.
