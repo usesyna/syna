@@ -886,7 +886,7 @@ it('drops what waits for a routing decision when access is revoked', async () =>
   vi.stubGlobal('fetch', async () => Response.json([]))
   const routing = sourceKeys.inbox('ada')
   const counts = sourceKeys.inboxCounts('ada')
-  const suggestions = sourceKeys.suggestions('github')
+  const suggestions = sourceKeys.suggestions('github', 'ada')
   for (const key of [routing, counts, suggestions]) client.setQueryData(key, { cached: true })
   try {
     renderHook(() => useInbox(undefined), {

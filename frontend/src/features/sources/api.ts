@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef } from 'react'
-import { api, unwrap } from '@/api/client'
+import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useMe, useReadsWorkspace } from '@/api/hooks'
 
@@ -45,11 +45,14 @@ export const sourceKeys = {
   actions: (connectionId: string) => ['connections', 'one', connectionId, 'actions'] as const,
   audience: (connectionId: string, target?: AudienceTarget) =>
     ['connections', 'one', connectionId, 'audience', target ?? null] as const,
-  rules: (connectionId: string) => ['connections', 'one', connectionId, 'rules'] as const,
+  // What the person reads of the rules and of what waits depends on their access: kept per
+  // person.
+  rules: (connectionId: string, userId: string) =>
+    ['connections', 'one', connectionId, 'rules', userId] as const,
   preview: (connectionId: string, conditions: Partial<RouteConditions>, ruleId?: string) =>
     ['connections', 'one', connectionId, 'rules', 'preview', conditions, ruleId ?? null] as const,
-  suggestions: (connectionId: string) =>
-    ['connections', 'one', connectionId, 'rules', 'suggestions'] as const,
+  suggestions: (connectionId: string, userId: string) =>
+    ['connections', 'one', connectionId, 'rules', 'suggestions', userId] as const,
   ruleAudience: (connectionId: string, ruleId: string) =>
     ['connections', 'one', connectionId, 'rules', 'audience', ruleId] as const,
   // Under the rules: a change of them, or of what waits, refreshes it.
@@ -57,10 +60,14 @@ export const sourceKeys = {
     ['connections', 'one', connectionId, 'rules', 'routed'] as const,
   reroute: (connectionId: string) =>
     ['connections', 'one', connectionId, 'rules', 'reroute'] as const,
-  unrouted: (connectionId: string) => ['connections', 'one', connectionId, 'unrouted'] as const,
-  unroutedItem: (unroutedId: string) => ['connections', 'unrouted', 'item', unroutedId] as const,
-  workspaceRules: (workspaceId: string) => ['connections', 'rules', workspaceId] as const,
-  workspaceUnrouted: (workspaceId: string) => ['connections', 'unrouted', workspaceId] as const,
+  unrouted: (connectionId: string, userId: string) =>
+    ['connections', 'one', connectionId, 'unrouted', userId] as const,
+  unroutedItem: (unroutedId: string, userId: string) =>
+    ['connections', 'unrouted', 'item', unroutedId, userId] as const,
+  workspaceRules: (workspaceId: string, userId: string) =>
+    ['connections', 'rules', workspaceId, userId] as const,
+  workspaceUnrouted: (workspaceId: string, userId: string) =>
+    ['connections', 'unrouted', workspaceId, userId] as const,
   // What waits for the person's decision, theirs alone: any change of the rules or of what
   // waits refreshes it.
   inbox: (userId: string, workspaceId?: string) =>
@@ -450,15 +457,16 @@ export function useReroutePlan(connectionId: string, enabled: boolean) {
 }
 
 export function useRoutingRules(connectionId: string, enabled = true) {
+  const userId = useMe().data?.user.id ?? ''
   return useQuery({
-    queryKey: sourceKeys.rules(connectionId),
+    queryKey: sourceKeys.rules(connectionId, userId),
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/connections/{connection_id}/routing-rules', {
           params: { path: { connection_id: connectionId } },
         }),
       ),
-    enabled,
+    enabled: enabled && Boolean(userId),
   })
 }
 
@@ -571,42 +579,54 @@ export function deleteRoutingRule(
 
 /** For owners and admins: the rules of any source that file into the workspace. */
 export function useWorkspaceRoutingRules(workspaceId: string, enabled: boolean) {
+  const userId = useMe().data?.user.id ?? ''
   return useQuery({
-    queryKey: sourceKeys.workspaceRules(workspaceId),
+    queryKey: sourceKeys.workspaceRules(workspaceId, userId),
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/routing-rules', {
           params: { path: { workspace_id: workspaceId } },
         }),
       ),
-    enabled,
+    enabled: enabled && Boolean(userId),
   })
 }
 
 export function useUnrouted(connectionId: string, enabled = true) {
+  const userId = useMe().data?.user.id ?? ''
   return useQuery({
-    queryKey: sourceKeys.unrouted(connectionId),
+    queryKey: sourceKeys.unrouted(connectionId, userId),
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/connections/{connection_id}/unrouted-items', {
           params: { path: { connection_id: connectionId } },
         }),
       ),
-    enabled,
+    enabled: enabled && Boolean(userId),
   })
 }
 
-/** An item that waits, however old, for who could file it: 404 for anyone else. */
+/**
+ * An item that waits, however old, for who could file it: null once it is gone or theirs
+ * no longer (404), so what was cached of it is dropped.
+ */
 export function useUnroutedItem(unroutedId: string | null, enabled = true) {
+  const userId = useMe().data?.user.id ?? ''
   return useQuery({
-    queryKey: sourceKeys.unroutedItem(unroutedId ?? ''),
-    queryFn: () =>
-      unwrap(
-        api.GET('/api/v1/unrouted-items/{unrouted_id}', {
-          params: { path: { unrouted_id: unroutedId! } },
-        }),
-      ),
-    enabled: enabled && Boolean(unroutedId),
+    queryKey: sourceKeys.unroutedItem(unroutedId ?? '', userId),
+    queryFn: async () => {
+      try {
+        return await unwrap(
+          api.GET('/api/v1/unrouted-items/{unrouted_id}', {
+            params: { path: { unrouted_id: unroutedId! } },
+          }),
+        )
+      } catch (error) {
+        if (isApiError(error, 404) || isApiError(error, 403)) return null
+        throw error
+      }
+    },
+    enabled: enabled && Boolean(unroutedId) && Boolean(userId),
     retry: false,
   })
 }
@@ -621,20 +641,23 @@ export function useWaitingItem(
   listed: UnroutedItem[] | undefined,
 ): UnroutedItem | undefined {
   const found = unroutedId ? listed?.find((item) => item.id === unroutedId) : undefined
-  const alone = useUnroutedItem(unroutedId, listed !== undefined && !found).data
+  const read = useUnroutedItem(unroutedId, listed !== undefined && !found)
+  // Never what was cached of it before a read that failed: it may no longer be theirs.
+  const alone = read.isError ? undefined : read.data
   return found ?? (alone?.connection_id === connectionId ? alone : undefined)
 }
 
 export function useWorkspaceUnrouted(workspaceId: string, enabled: boolean) {
+  const userId = useMe().data?.user.id ?? ''
   return useQuery({
-    queryKey: sourceKeys.workspaceUnrouted(workspaceId),
+    queryKey: sourceKeys.workspaceUnrouted(workspaceId, userId),
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/unrouted-items', {
           params: { path: { workspace_id: workspaceId } },
         }),
       ),
-    enabled,
+    enabled: enabled && Boolean(userId),
   })
 }
 
@@ -662,15 +685,16 @@ export function fileUnrouted(
 
 /** Rules worth adding, from what waits and where similar items already are. */
 export function useRuleSuggestions(connectionId: string, enabled = true) {
+  const userId = useMe().data?.user.id ?? ''
   return useQuery({
-    queryKey: sourceKeys.suggestions(connectionId),
+    queryKey: sourceKeys.suggestions(connectionId, userId),
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/connections/{connection_id}/routing-rules/suggestions', {
           params: { path: { connection_id: connectionId } },
         }),
       ),
-    enabled,
+    enabled: enabled && Boolean(userId),
     staleTime: 60_000,
   })
 }
