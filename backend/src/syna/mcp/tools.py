@@ -2805,6 +2805,9 @@ async def remember_about_me(call: Call, args: RememberAboutMe) -> Outcome:
             "tool.not_available", "Only Ask Syna remembers things about a person, in Syna."
         )
     item = await personal.add(call.session, call.principal, workspace_id, args.text)
+    await _audit_write(
+        call, workspace_id=workspace_id, target_type="memory_item", target_id=item.id
+    )
     return Outcome({"item": {"id": item.id}}, "Remembered for the person's own questions.")
 
 
