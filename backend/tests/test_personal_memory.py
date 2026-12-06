@@ -224,3 +224,22 @@ async def test_a_memory_added_while_the_person_is_suspended_is_not_kept(
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "memory.personal_unavailable"
     assert await db.scalar(select(func.count(MemoryItem.id)).where(MemoryItem.body == B2B)) == 0
+
+
+async def test_a_down_vote_on_an_answer_given_a_memory_stays_with_its_person(
+    world: World, fake: FakeChat
+) -> None:
+    """The reason of a down-vote may repeat what the answer said: an answer made from what
+    the person asked Syna to remember never reaches the owners and admins of the feed."""
+    await remember(world.editor, world.acme, B2B)
+    fake.reply = f"[ABOUT_YOU] You are Editor. {B2B}."
+    turn = await ask(world.editor.client, "Who am I?", workspace_id=world.acme)
+    assert turn["outcome"] == "answered"
+    url = f"/ask/conversations/{turn['conversation_id']}/turns/{turn['id']}/feedback"
+    voted = await world.editor.client.put(url, json={"vote": "down", "reason": B2B})
+    assert voted.status_code == 200, voted.text
+
+    for reader in (world.owner, world.admin):
+        feed = await reader.client.get(f"/workspaces/{world.acme}/ask/unanswered")
+        assert feed.status_code == 200, feed.text
+        assert feed.json()["items"] == []

@@ -111,10 +111,29 @@ async def restrictions_of(session: AsyncSession, turn: AskTurn) -> Restrictions 
     ).all()
     if len(rows) < len(item_ids):
         return None
+    # And everything else the turn read, as it was then: the notes of the person given to
+    # the model with the question are of an audience of one (``syna.ask.asker``).
+    read = turn.provenance or ()
     return Restrictions(
-        level_rank=max([turn.level_rank or 0, *(row.level_rank for row in rows)]),
-        project_ids=frozenset(row.project_id for row in rows),
-        audience_ids=frozenset(row.audience_id for row in rows if row.audience_id is not None),
+        level_rank=max(
+            [
+                turn.level_rank or 0,
+                *(row.level_rank for row in rows),
+                *(source["level_rank"] or 0 for source in read),
+            ]
+        ),
+        project_ids=frozenset(
+            [
+                *(row.project_id for row in rows),
+                *(uuid.UUID(source["project_id"]) for source in read if source["project_id"]),
+            ]
+        ),
+        audience_ids=frozenset(
+            [
+                *(row.audience_id for row in rows if row.audience_id is not None),
+                *(uuid.UUID(source["audience_id"]) for source in read if source["audience_id"]),
+            ]
+        ),
     )
 
 
