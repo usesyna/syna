@@ -68,6 +68,8 @@ class ChartResult(BaseModel):
     split_name: str | None = None
     # A row counted in several series of one stack, so the segments add up to more than its rows.
     split_overlaps: bool = False
+    # A row counted in several categories of the axis, so the totals can exceed its rows.
+    axis_overlaps: bool = False
     value_name: str | None = None
     number_format: str | None = None
     precision: int | None = None
@@ -262,6 +264,8 @@ async def calculate(
                 categories = await _dimensions(computer, schema, row, axis, config.date_bucket)
                 if config.running_total and categories == [EMPTY]:
                     continue
+                if len(dict.fromkeys(categories)) > 1:
+                    result.axis_overlaps = True
                 series = await _dimensions(computer, schema, row, split, config.date_bucket)
                 if len(dict.fromkeys(series)) > 1:
                     result.split_overlaps = True
