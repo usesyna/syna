@@ -546,6 +546,10 @@ async def test_an_admin_who_wrote_a_version_approves_it_and_an_editor_never_does
     # The admin may also be asked as the reviewer of what they wrote.
     await save(world.admin, skill, body=BODY + "Two more steps.\n")
     revised = await propose(world.admin, skill, reviewer_id=str(world.admin.id))
+    # A revision by the reviewer keeps them as the reviewer: they can still approve it.
+    await save(world.admin, skill, body=BODY + "Three more steps.\n")
+    revised = await propose(world.admin, skill)
+    assert revised["reviewer"]["user_id"] == str(world.admin.id)
     await see_all(world.admin, revised)
     assert (await approve(world.admin, revised)).status_code == 200
 

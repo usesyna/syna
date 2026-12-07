@@ -1720,7 +1720,10 @@ async def propose(
         await _check_reviewer(session, skill, reviewer_id)
         if reviewer_id is not None:
             proposal.reviewer_id = reviewer_id
-        elif proposal.reviewer_id in authors:
+        elif proposal.reviewer_id is not None and proposal.reviewer_id not in (
+            await eligible_reviewers(session, skill)
+        ):
+            # Asked once, kept while they can still approve it, authors included.
             proposal.reviewer_id = None
         # The revision it replaces keeps where its review stood.
         await session.execute(
