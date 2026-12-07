@@ -8903,7 +8903,8 @@ export interface paths {
     /**
      * Mark Skill File Seen
      * @description Mark a changed file as seen, for the content it has now (``sha256``), or unmark it.
-     *     A later revision that changes the file voids the mark.
+     *     A later revision that changes the file voids the mark. At a browser only (403
+     *     ``auth.session_required``): a mark counts toward an approval.
      */
     put: operations['mark_skill_file_seen']
     post?: never
@@ -8990,6 +8991,47 @@ export interface paths {
      * @description Two versions compared, or a version with the draft, file by file, scripts first.
      */
     get: operations['diff_skill']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}/draft-revisions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Skill Draft Revisions
+     * @description Every save of the draft, newest first: who saved it and when.
+     */
+    get: operations['list_skill_draft_revisions']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}/draft-revisions/{revision}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Skill Draft Revision
+     * @description The draft as a save left it, its files included, to read back what was overwritten.
+     *     404 ``skill.draft_revision_not_found``.
+     */
+    get: operations['get_skill_draft_revision']
     put?: never
     post?: never
     delete?: never
@@ -27115,7 +27157,7 @@ export interface components {
       name: string
       /**
        * Slug
-       * @description The name agents know it by. Derived from `name` when omitted.
+       * @description The name agents know it by, derived from `name` when omitted. Only someone who reads every level of the workspace chooses it (403 `skill.slug_choice_not_allowed`): for anyone else the derived one carries a random suffix, so that taken or free tells nothing about skills they cannot read.
        */
       slug?: string | null
     }
@@ -27133,13 +27175,60 @@ export interface components {
     SkillDiff: {
       /** Files */
       files: components['schemas']['SkillFileChange'][]
+      /**
+       * From Name
+       * @description The display name on the old side; null when comparing with nothing. It is part of what an approval covers, though no file holds it.
+       */
+      from_name: string | null
       /** From Number */
       from_number: number | null
+      /** To Name */
+      to_name: string
       /**
        * To Number
        * @description Null when comparing with the draft.
        */
       to_number: number | null
+    }
+    /** SkillDraftRevisionOut */
+    SkillDraftRevisionOut: {
+      /** Body */
+      body: string
+      /** Description */
+      description: string
+      editor: components['schemas']['SkillPerson'] | null
+      /** Files */
+      files: components['schemas']['SkillFileOut'][]
+      /** Name */
+      name: string
+      /**
+       * Revision
+       * @description The `draft_revision` the save made.
+       */
+      revision: number
+      /**
+       * Saved At
+       * Format: date-time
+       */
+      saved_at: string
+      /** Skill Md */
+      skill_md: string
+      /** Slug */
+      slug: string
+    }
+    /** SkillDraftRevisionSummary */
+    SkillDraftRevisionSummary: {
+      editor: components['schemas']['SkillPerson'] | null
+      /**
+       * Revision
+       * @description The `draft_revision` the save made.
+       */
+      revision: number
+      /**
+       * Saved At
+       * Format: date-time
+       */
+      saved_at: string
     }
     /**
      * SkillDraftUpdate
@@ -27169,7 +27258,7 @@ export interface components {
       put_files?: components['schemas']['SkillFileIn'][]
       /**
        * Slug
-       * @description Fixed once a version is approved.
+       * @description Fixed once a version is approved. Changed only by someone who reads every level of the workspace (403 `skill.slug_choice_not_allowed`).
        */
       slug?: string | null
     }
@@ -27187,7 +27276,7 @@ export interface components {
       project_id: string
       /**
        * Slug
-       * @description Defaults to the slug of the skill.
+       * @description Defaults to the slug of the skill, with a random suffix unless the caller reads every level of the workspace; only they choose one.
        */
       slug?: string | null
     }
@@ -27605,7 +27694,7 @@ export interface components {
     SkillUsageEntry: {
       /**
        * Behind
-       * @description A version other than the published one.
+       * @description Content other than what is published now.
        */
       behind: boolean
       client: components['schemas']['SkillClient']
@@ -60022,6 +60111,123 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['SkillDiff']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_skill_draft_revisions: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillDraftRevisionSummary'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_skill_draft_revision: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        revision: number
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillDraftRevisionOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

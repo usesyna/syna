@@ -38643,7 +38643,7 @@
                 "type": "null"
               }
             ],
-            "description": "The name agents know it by. Derived from `name` when omitted.",
+            "description": "The name agents know it by, derived from `name` when omitted. Only someone who reads every level of the workspace chooses it (403 `skill.slug_choice_not_allowed`): for anyone else the derived one carries a random suffix, so that taken or free tells nothing about skills they cannot read.",
             "title": "Slug"
           }
         },
@@ -38682,6 +38682,18 @@
             "title": "Files",
             "type": "array"
           },
+          "from_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The display name on the old side; null when comparing with nothing. It is part of what an approval covers, though no file holds it.",
+            "title": "From Name"
+          },
           "from_number": {
             "anyOf": [
               {
@@ -38692,6 +38704,10 @@
               }
             ],
             "title": "From Number"
+          },
+          "to_name": {
+            "title": "To Name",
+            "type": "string"
           },
           "to_number": {
             "anyOf": [
@@ -38709,9 +38725,106 @@
         "required": [
           "from_number",
           "to_number",
+          "from_name",
+          "to_name",
           "files"
         ],
         "title": "SkillDiff",
+        "type": "object"
+      },
+      "SkillDraftRevisionOut": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "editor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillPerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/SkillFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The `draft_revision` the save made.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "saved_at": {
+            "format": "date-time",
+            "title": "Saved At",
+            "type": "string"
+          },
+          "skill_md": {
+            "title": "Skill Md",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "editor",
+          "saved_at",
+          "slug",
+          "name",
+          "description",
+          "body",
+          "skill_md",
+          "files"
+        ],
+        "title": "SkillDraftRevisionOut",
+        "type": "object"
+      },
+      "SkillDraftRevisionSummary": {
+        "properties": {
+          "editor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillPerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "description": "The `draft_revision` the save made.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "saved_at": {
+            "format": "date-time",
+            "title": "Saved At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "editor",
+          "saved_at"
+        ],
+        "title": "SkillDraftRevisionSummary",
         "type": "object"
       },
       "SkillDraftUpdate": {
@@ -38787,7 +38900,7 @@
                 "type": "null"
               }
             ],
-            "description": "Fixed once a version is approved.",
+            "description": "Fixed once a version is approved. Changed only by someone who reads every level of the workspace (403 `skill.slug_choice_not_allowed`).",
             "title": "Slug"
           }
         },
@@ -38823,7 +38936,7 @@
                 "type": "null"
               }
             ],
-            "description": "Defaults to the slug of the skill.",
+            "description": "Defaults to the slug of the skill, with a random suffix unless the caller reads every level of the workspace; only they choose one.",
             "title": "Slug"
           }
         },
@@ -39741,7 +39854,7 @@
       "SkillUsageEntry": {
         "properties": {
           "behind": {
-            "description": "A version other than the published one.",
+            "description": "Content other than what is published now.",
             "title": "Behind",
             "type": "boolean"
           },
@@ -91116,7 +91229,7 @@
     },
     "/api/v1/skill-versions/{version_id}/seen": {
       "put": {
-        "description": "Mark a changed file as seen, for the content it has now (``sha256``), or unmark it.\nA later revision that changes the file voids the mark.",
+        "description": "Mark a changed file as seen, for the content it has now (``sha256``), or unmark it.\nA later revision that changes the file voids the mark. At a browser only (403\n``auth.session_required``): a mark counts toward an approval.",
         "operationId": "mark_skill_file_seen",
         "parameters": [
           {
@@ -91701,6 +91814,183 @@
           }
         ],
         "summary": "Diff Skill",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/v1/skills/{skill_id}/draft-revisions": {
+      "get": {
+        "description": "Every save of the draft, newest first: who saved it and when.",
+        "operationId": "list_skill_draft_revisions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SkillDraftRevisionSummary"
+                  },
+                  "title": "Response List Skill Draft Revisions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Skill Draft Revisions",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/v1/skills/{skill_id}/draft-revisions/{revision}": {
+      "get": {
+        "description": "The draft as a save left it, its files included, to read back what was overwritten.\n404 ``skill.draft_revision_not_found``.",
+        "operationId": "get_skill_draft_revision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "title": "Revision",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDraftRevisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Skill Draft Revision",
         "tags": [
           "skills"
         ]
