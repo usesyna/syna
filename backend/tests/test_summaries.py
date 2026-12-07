@@ -18,6 +18,7 @@ from .mcp_support import call, connect, ok
 from .search_support import run_jobs, search
 from .test_ask_agent import ScriptedAgent, agent, tool_results
 from .test_page_memory import create, note, run_job, settle, store
+from .test_sharing import allow, publish, read
 
 __all__ = ["agent"]
 
@@ -663,3 +664,27 @@ async def test_a_flagged_summary_never_crowds_its_source_out_of_ask(
     titles = [title for _, title, _ in chat.sources_of(chat.prompts()[-1])]
     assert "Heron census" in titles
     assert titles.index("Heron census") < titles.index("Heron digest")
+
+
+async def test_a_public_link_shows_the_flags_and_nothing_behind_them(
+    api: Api, world: World
+) -> None:
+    source = await note(world.owner, world.general, "Board minutes")
+    page = await summary_page(world)
+    assert (await set_sources(world.owner.client, page["id"], source["id"])).is_success
+    await allow(world)
+    token = (await publish(world.editor, page["id"]))["link"]["token"]
+    anonymous = api.client()
+    shown = (await read(anonymous, token)).json()
+    assert (shown["needs_redo"], shown["possibly_stale"]) == (False, False)
+
+    flagged = await world.editor.client.post(
+        f"/pages/{page['id']}/summary/redo", json={"note": "Ask Board about the totals."}
+    )
+    assert flagged.status_code == 200, flagged.text
+    await edit(world.owner.client, source["id"], "The board moved the date.")
+    response = await read(anonymous, token)
+    assert (response.json()["needs_redo"], response.json()["possibly_stale"]) == (True, True)
+    assert "Ask Board" not in response.text
+    assert source["id"] not in response.text
+    assert "Board minutes" not in response.text

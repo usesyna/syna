@@ -236,6 +236,16 @@ class PublicPage(BaseModel):
     id: uuid.UUID
     title: str
     kind: PageKind
+    needs_redo: bool = Field(
+        default=False,
+        description="Someone asked for the page to be written again: it may be outdated. Who "
+        "asked and why are not shown here.",
+    )
+    possibly_stale: bool = Field(
+        default=False,
+        description="Something the page was written from changed since: it may be outdated. "
+        "What it was written from is not shown here.",
+    )
     full_width: bool = Field(
         description="Whether the page is shown across the whole width of the window."
     )

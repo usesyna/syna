@@ -19,6 +19,7 @@ from syna.databases.models import Database
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.instance import settings as instance_settings
+from syna.memory import derivations
 from syna.pages import service as pages
 from syna.pages.models import PageKind
 from syna.pages.service import PageAccess
@@ -355,10 +356,17 @@ async def _read_snapshot(
     rendered = await service.render(session, opened, {page.id}, token, include_charts=True)
     parts = await _database_parts(session, opened, page)
     look = await instance_settings.get_settings(session)
+    # The flags of the page as a summary, which every reader sees: never its sources or a note.
+    mirror_id = (await derivations.mirror_ids(session, [page.id])).get(page.id)
+    summary = (
+        (await derivations.signals(session, [mirror_id])).get(mirror_id) if mirror_id else None
+    )
     shown = PublicPage(
         id=page.id,
         title=page.title,
         kind=page.kind,
+        needs_redo=bool(summary and summary.needs_redo),
+        possibly_stale=bool(summary and summary.possibly_stale),
         full_width=page.full_width,
         show_subpages=page.show_subpages,
         content=rendered.get(page.id),
