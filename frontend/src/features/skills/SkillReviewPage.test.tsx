@@ -123,4 +123,44 @@ describe('the review of a skill version', () => {
       ]),
     )
   })
+
+  it('shows a rename, and keeps comments of an earlier revision off the new lines', async () => {
+    show(
+      review({
+        version: proposal({ revision: 2 }),
+        name: 'Client release notes',
+        comments: [
+          {
+            id: 'c0',
+            version_id: 'v5',
+            revision: 1,
+            path: 'scripts/check_links.py',
+            line: 2,
+            body: 'Old remark',
+            author: davide,
+            created_at: '2026-11-26T11:00:00Z',
+          },
+        ],
+      }),
+    )
+    expect(
+      await screen.findByText('Renames it from “Release notes” to “Client release notes”'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('line 2 of revision 1')).toBeInTheDocument()
+    expect(screen.getByText('Old remark')).toBeInTheDocument()
+  })
+
+  it('lets a viewer read the review without commenting or withdrawing', async () => {
+    stubApi({
+      'GET /api/v1/skills/s1': skill({ role: 'viewer', open_proposal: proposal() }),
+      'GET /api/v1/skill-versions/v5/review': review({ blockers: ['not_admin'] }),
+    })
+    renderAt('/w/lume/p/ops/skills/s1/review', routes)
+    expect(await screen.findByRole('heading', { name: 'v5 to approve' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Comment on line 2' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Comment on the whole file/ }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Withdraw the proposal' })).not.toBeInTheDocument()
+  })
 })

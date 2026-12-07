@@ -12,6 +12,8 @@ import { FileGlyph, usePersonName } from './parts'
 
 interface Commenting {
   comments: SkillComment[]
+  /** The revision on show: comments left on an earlier one sit with the file, marked as such. */
+  revision?: number
   /** Null while the caller cannot comment (the proposal is closed). */
   onComment: ((line: number | null, body: string) => Promise<unknown>) | null
   onDelete?: (comment: SkillComment) => void
@@ -42,11 +44,13 @@ export function FileDiff({
   const rows = useMemo(() => parseDiff(change.diff), [change.diff])
   const byLine = useMemo(() => {
     const map = new Map<number | null, SkillComment[]>()
+    const revision = commenting?.revision
     for (const comment of commenting?.comments ?? []) {
-      map.set(comment.line ?? null, [...(map.get(comment.line ?? null) ?? []), comment])
+      const line = revision === undefined || comment.revision === revision ? comment.line : null
+      map.set(line ?? null, [...(map.get(line ?? null) ?? []), comment])
     }
     return map
-  }, [commenting?.comments])
+  }, [commenting?.comments, commenting?.revision])
   const hintLines = new Set(change.hints.map((hint) => hint.line))
 
   return (
@@ -299,6 +303,13 @@ function CommentThread({
                 timeStyle: 'short',
               })}
             </time>
+            {commenting.revision !== undefined && comment.revision !== commenting.revision ? (
+              <span>
+                {comment.line === null
+                  ? t('review.earlierFile', { revision: comment.revision })
+                  : t('review.earlierLine', { line: comment.line, revision: comment.revision })}
+              </span>
+            ) : null}
             {comment.author?.user_id === commenting.myId && commenting.onDelete ? (
               <button
                 type="button"

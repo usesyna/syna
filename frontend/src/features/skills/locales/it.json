@@ -261,7 +261,11 @@
     "commentPlaceholder": "Cosa andrebbe cambiato, e perché",
     "sendComment": "Commenta",
     "deleteComment": "Elimina",
-    "noFiles": "Nessun file cambia in questa versione."
+    "noFiles": "Nessun file cambia in questa versione.",
+    "renamed": "Cambia il nome da «{{from}}» a «{{to}}»",
+    "named": "Si chiama «{{name}}»",
+    "earlierLine": "riga {{line}} della revisione {{revision}}",
+    "earlierFile": "sulla revisione {{revision}}"
   },
   "versions": {
     "loading": "Caricamento delle versioni",

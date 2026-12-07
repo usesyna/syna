@@ -261,7 +261,11 @@
     "commentPlaceholder": "What should change, and why",
     "sendComment": "Comment",
     "deleteComment": "Delete",
-    "noFiles": "No file changes in this version."
+    "noFiles": "No file changes in this version.",
+    "renamed": "Renames it from “{{from}}” to “{{to}}”",
+    "named": "Named “{{name}}”",
+    "earlierLine": "line {{line}} of revision {{revision}}",
+    "earlierFile": "on revision {{revision}}"
   },
   "versions": {
     "loading": "Loading versions",

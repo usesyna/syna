@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Textarea } from '@/components/ui/Input'
 import { Kbd } from '@/components/ui/Kbd'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { canEdit } from '@/features/pages/roles'
 import { fullDate } from '@/features/pages/time'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
@@ -94,7 +95,9 @@ function ReviewBody({ review }: { review: SkillReview }) {
   const current = review.files.find((file) => file.path === selected) ?? review.files[0]
   const seenCount = review.files.filter((file) => file.seen).length
   const author = review.blockers.includes('author')
-  const canWithdraw = open && (author || isAdminRole(skill.role))
+  // Withdrawing and commenting are writes: a viewer reads the review only.
+  const writer = open && canEdit(skill.role)
+  const canWithdraw = writer && (author || isAdminRole(skill.role))
   const reviewer = isAdminRole(skill.role) && !author
 
   const toggleSeen = (file: SkillReviewFile) =>
@@ -208,6 +211,13 @@ function ReviewBody({ review }: { review: SkillReview }) {
           <span className="font-semibold text-fg">
             {t('review.changed', { count: review.files.length })}
           </span>
+          {review.base_name !== null && review.base_name !== review.name ? (
+            <span className="font-semibold text-fg">
+              {t('review.renamed', { from: review.base_name, to: review.name })}
+            </span>
+          ) : review.base_name === null ? (
+            <span>{t('review.named', { name: review.name })}</span>
+          ) : null}
           {scripts.length ? (
             <span>{t('review.scriptCount', { count: scripts.length })}</span>
           ) : null}
@@ -329,7 +339,8 @@ function ReviewBody({ review }: { review: SkillReview }) {
                 }
                 commenting={{
                   comments: review.comments.filter((comment) => comment.path === current.path),
-                  onComment: open
+                  revision: version.revision,
+                  onComment: writer
                     ? (line, body) =>
                         addComment.mutateAsync(
                           { revision: version.revision, path: current.path, line, body },
@@ -338,7 +349,7 @@ function ReviewBody({ review }: { review: SkillReview }) {
                           },
                         )
                     : null,
-                  onDelete: open
+                  onDelete: writer
                     ? (comment) =>
                         deleteComment.mutate(comment.id, {
                           onError: (error) => toast({ tone: 'error', title: skillError(error) }),
