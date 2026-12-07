@@ -10,7 +10,7 @@ from pycrdt import Doc
 
 from syna import change_history, errors
 from syna.audiences.models import Audience
-from syna.auth.principal import PrincipalDep, SessionPrincipalDep
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep, still_valid
 from syna.db import SessionDep
 from syna.errors import ApiError
 from syna.html_pages import document as html_document
@@ -225,8 +225,10 @@ async def verify_page(
 
 async def _summary(session: SessionDep, principal: Principal, page_id: uuid.UUID) -> SummaryOut:
     """The page as a summary, read in one snapshot under the caller's access as it is then:
-    after a write, access may have changed since it was checked."""
+    after a write, access may have changed since it was checked, or the credential revoked."""
     await derivations.snapshot(session)
+    if not await still_valid(session, principal):
+        raise ApiError(status.HTTP_401_UNAUTHORIZED, "auth.required", "Not authenticated")
     await service.get_page(session, principal, page_id)
     mirror_id = (await derivations.mirror_ids(session, [page_id])).get(page_id)
     if mirror_id is None:

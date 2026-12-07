@@ -16,10 +16,10 @@ from sqlalchemy import ColumnElement, Select, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import limits, openapi, permissions
-from syna.auth.principal import PrincipalDep, SessionPrincipalDep
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep, still_valid
 from syna.automations import service as automations
 from syna.db import SessionDep
-from syna.errors import responses
+from syna.errors import ApiError, responses
 from syna.memory import access, derivations, listing, moves, personal, service
 from syna.memory.access import ReferenceState
 from syna.memory.content import SourceItem
@@ -310,6 +310,8 @@ async def _fact_summary(
 ) -> SummaryOut:
     """The fact as a summary, read in one snapshot under the caller's access as it is then."""
     await derivations.snapshot(session)
+    if not await still_valid(session, principal):
+        raise ApiError(status.HTTP_401_UNAUTHORIZED, "auth.required", "Not authenticated")
     item = await access.get_readable(session, principal, item_id, review=True)
     if item.kind is not MemoryKind.FACT:
         raise RuleViolation("Only a fact is read here: read a page's from the page")

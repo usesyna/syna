@@ -504,6 +504,48 @@ async def test_a_summary_answer_rereads_access_after_its_write(
 
 
 @pytest.mark.parametrize("target", ["page", "fact"])
+async def test_a_summary_answer_is_withheld_from_a_token_revoked_after_its_write(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    source = await note(world.owner, world.general, "Event budget table")
+    page = await summary_page(world)
+    assert (await set_sources(world.owner.client, page["id"], source["id"])).is_success
+    if target == "page":
+        url = f"/pages/{page['id']}/summary/redo"
+    else:
+        fact = await world.owner.client.post(
+            "/memory/items",
+            json={"kind": "fact", "body": "Budget is 4000.", "evidence_ids": [source["id"]]},
+        )
+        assert fact.status_code == 201, fact.text
+        url = f"/memory/items/{fact.json()['id']}/redo"
+    client, credential = await api.token(world.editor, read_only=False)
+    armed = False
+    request_redo = derivations.request_redo
+    commit = AsyncSession.commit
+
+    def arm(*args, **kwargs) -> None:
+        nonlocal armed
+        request_redo(*args, **kwargs)
+        armed = True
+
+    async def commit_then_revoke(self: AsyncSession) -> None:
+        nonlocal armed
+        await commit(self)
+        if armed:
+            armed = False
+            revoked = await world.editor.client.delete(f"/auth/tokens/{credential['id']}")
+            assert revoked.status_code == 204, revoked.text
+
+    monkeypatch.setattr(derivations, "request_redo", arm)
+    monkeypatch.setattr(AsyncSession, "commit", commit_then_revoke)
+    response = await client.post(url, json={"note": "Check the table."})
+    assert response.status_code == 401, response.text
+    assert "Check the table" not in response.text
+    assert "Event budget table" not in response.text
+
+
+@pytest.mark.parametrize("target", ["page", "fact"])
 async def test_a_person_confirms_only_the_warning_they_saw(
     api: Api, world: World, target: str
 ) -> None:
