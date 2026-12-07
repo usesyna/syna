@@ -929,3 +929,28 @@ async def test_a_fact_corrected_while_reviewed_is_set_against_its_evidence_as_it
     assert response.status_code == 200, response.text
     assert response.json()["evidence_changed"] is False
     assert (await fact_summary(world.viewer.client, fact_id))["possibly_stale"] is False
+
+
+async def test_a_fact_stays_flagged_after_its_changed_evidence_is_removed(world: World) -> None:
+    budget = await note(world.owner, world.general, "Event budget table")
+    venue = await note(world.owner, world.general, "Venue table")
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={
+            "kind": "fact",
+            "body": "Budget is 4000.",
+            "evidence_ids": [budget["id"], venue["id"]],
+        },
+    )
+    assert fact.status_code == 201, fact.text
+    fact_id = fact.json()["id"]
+    await edit(world.owner.client, budget["id"], "The budget is now 5000 euros.")
+    response = await world.owner.client.put(
+        f"/memory/items/{fact_id}/summary/sources", json={"source_ids": [venue["id"]]}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["possibly_stale"] is True
+    # What it still names changes and changes back: the removed change still stands.
+    await edit(world.owner.client, venue["id"], "The venue holds 300 people.")
+    await edit(world.owner.client, venue["id"], "Body of Venue table")
+    assert (await fact_summary(world.viewer.client, fact_id))["possibly_stale"] is True

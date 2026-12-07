@@ -1429,8 +1429,10 @@ async def set_evidence(
             ).all()
         )
         if any(current[source].content_hash != hashes.get(source) for source in dropped):
-            # The fact predates evidence it no longer names: it stays possibly stale.
+            # The fact predates evidence it no longer names: it stays possibly stale, also
+            # once what it still names is compared again (``stale_since``).
             fact.evidence_changed = True
+            fact.stale_since = func.coalesce(MemoryItem.stale_since, func.now())
         await session.execute(
             delete(FactEvidence).where(
                 FactEvidence.fact_id == fact.id, FactEvidence.source_id.in_(dropped)
