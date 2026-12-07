@@ -7739,6 +7739,16 @@
         "title": "CommandResponseOut",
         "type": "object"
       },
+      "CommentAgent": {
+        "description": "Who wrote a comment for its author, when the person did not write it by hand.",
+        "enum": [
+          "mcp",
+          "token",
+          "assistant"
+        ],
+        "title": "CommentAgent",
+        "type": "string"
+      },
       "CommentAnchor": {
         "properties": {
           "quote": {
@@ -7935,13 +7945,13 @@
           "agent": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PageRevisionAgent"
+                "$ref": "#/components/schemas/CommentAgent"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Set when an agent wrote the text, or its last edit, for its author."
+            "description": "Set when an agent wrote the text, or its last edit, for its author: `mcp` through MCP, `token` through the API with an access token, `assistant` the assistant once its author confirmed it."
           },
           "agent_client": {
             "anyOf": [

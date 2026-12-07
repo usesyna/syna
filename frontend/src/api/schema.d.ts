@@ -14724,6 +14724,12 @@ export interface components {
        */
       visibility: 'ephemeral' | 'conversation'
     }
+    /**
+     * CommentAgent
+     * @description Who wrote a comment for its author, when the person did not write it by hand.
+     * @enum {string}
+     */
+    CommentAgent: 'mcp' | 'token' | 'assistant'
     /** CommentAnchor */
     CommentAnchor: {
       /**
@@ -14829,8 +14835,8 @@ export interface components {
     }
     /** CommentOut */
     CommentOut: {
-      /** @description Set when an agent wrote the text, or its last edit, for its author. */
-      agent: components['schemas']['PageRevisionAgent'] | null
+      /** @description Set when an agent wrote the text, or its last edit, for its author: `mcp` through MCP, `token` through the API with an access token, `assistant` the assistant once its author confirmed it. */
+      agent: components['schemas']['CommentAgent'] | null
       /**
        * Agent Client
        * @description The name the agent's client gave, when it gave one.
