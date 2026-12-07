@@ -605,7 +605,7 @@ async def test_settings_show_the_base_guide(world: World) -> None:
 
 
 async def test_who_changed_a_guide_last_is_kept_and_shown_to_who_may_change_it(
-    world: World,
+    api: Api, world: World
 ) -> None:
     never = (await world.owner.client.get("/instance/agent-guide")).json()
     assert never["edited_at"] is None
@@ -620,6 +620,11 @@ async def test_who_changed_a_guide_last_is_kept_and_shown_to_who_may_change_it(
     member = (await world.viewer.client.get("/instance/agent-guide")).json()
     assert member["edited_at"] == saved["edited_at"]
     assert member["edited_by"] is None
+    # Nor to the token of an admin: only a browser session may change the guide.
+    by_token, _ = await api.token(world.owner)
+    through_token = (await by_token.get("/instance/agent-guide")).json()
+    assert through_token["edited_at"] == saved["edited_at"]
+    assert through_token["edited_by"] is None
     # Saving the same guide again changes nothing.
     assert (await set_instance_guide(world, markdown=INSTANCE_GUIDE))["edited_at"] == saved[
         "edited_at"

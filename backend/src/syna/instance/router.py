@@ -179,9 +179,9 @@ async def _instance_guide_out(
 @router.get("/agent-guide")
 async def get_instance_agent_guide(principal: PrincipalDep, session: SessionDep) -> AgentGuideOut:
     """What the instance admins tell every agent: the MCP server sends it after the base
-    guide. Anyone signed in reads it; who changed it last is told only to an instance
-    admin."""
-    admin = await permissions.is_instance_admin(session, principal)
+    guide. Anyone signed in reads it; who changed it last is told only to an instance admin
+    in a browser session, the one credential that may change it."""
+    admin = principal.token_id is None and await permissions.is_instance_admin(session, principal)
     guide = await agent_guides.instance_guide_state(session)
     return await _instance_guide_out(session, guide, admin=admin)
 
