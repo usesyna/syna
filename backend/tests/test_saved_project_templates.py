@@ -764,6 +764,73 @@ async def test_the_caller_access_stays_as_read_until_the_project_is_made(
     assert tried == ["waited"]
 
 
+async def test_the_default_level_is_checked_again_once_the_caller_access_is_held(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, _ = await source_project(api, world)
+    template = await save(world.owner, project, "Studio kit")
+    address = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+    seen: list[str] = []
+
+    def meanwhile(_conn, _cursor, statement: str, *_args: object) -> None:
+        # Once the project is authorized and added, before the caller's membership is held,
+        # someone lowers the admin's clearance below its default level.
+        if statement.startswith("INSERT INTO projects"):
+            seen.append("created")
+        if seen != ["created"] or "FROM workspace_members" not in statement:
+            return
+        if "FOR SHARE" not in statement:
+            return
+        seen.append("lowered")
+        with psycopg.connect(address) as other:
+            other.execute(
+                "UPDATE workspace_members SET clearance_rank = 0"
+                " WHERE workspace_id = %s AND user_id = %s",
+                (world.acme, world.admin.id),
+            )
+
+    def restore() -> None:
+        with psycopg.connect(address) as other:
+            other.execute(
+                "UPDATE workspace_members SET clearance_rank = 20"
+                " WHERE workspace_id = %s AND user_id = %s",
+                (world.acme, world.admin.id),
+            )
+
+    event.listen(engine.sync_engine, "before_cursor_execute", meanwhile)
+    try:
+        response = await world.admin.client.post(
+            f"/workspaces/{world.acme}/projects",
+            json={"name": "Raised", "default_level_rank": 10, "template": {"id": template["id"]}},
+        )
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", meanwhile)
+    assert seen == ["created", "lowered"]
+    assert response.status_code == 403, response.text
+    assert response.json()["code"] == "permission.level_above_clearance"
+    assert await db.scalar(select(Project.id).where(Project.name == "Raised")) is None
+
+    # Through an agent too: the project takes the workspace's default level.
+    restore()
+    seen.clear()
+    _, created = await api.token(world.admin)
+    event.listen(engine.sync_engine, "before_cursor_execute", meanwhile)
+    try:
+        async with connect(created["token"]) as client:
+            refused = await call(
+                client,
+                "create_project",
+                workspace_id=world.acme,
+                name="Agent raised",
+                template=template["id"],
+            )
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", meanwhile)
+    assert seen == ["created", "lowered"]
+    assert refused.error is not None
+    assert await db.scalar(select(Project.id).where(Project.name == "Agent raised")) is None
+
+
 async def test_titles_built_from_other_content_go_only_where_its_sources_are_read(
     world: World, api: Api, db: AsyncSession
 ) -> None:

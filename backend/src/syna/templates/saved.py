@@ -1563,6 +1563,10 @@ async def apply_saved_template(
     workspace = await permissions.require_workspace_access(
         session, principal, access.workspace_id, Role.ADMIN
     )
+    project = await session.get_one(Project, access.project_id)
+    # The project was authorized before the lock: its default level is checked again against
+    # the clearance now held.
+    permissions.ensure_can_assign_level(workspace, project.default_level_rank)
     # Held until the project is made: saving the template again or changing it waits.
     template = await session.scalar(
         _usable(workspace.workspace_id)
@@ -1584,7 +1588,6 @@ async def apply_saved_template(
     reader = await _reader(session, template, access, hold=True)
     foreign = reader.foreign
     snapshot = _readable(template.snapshot, reader)
-    project = await session.get_one(Project, access.project_id)
     ranks = sorted(
         await session.scalars(
             select(ConfidentialityLevel.rank).where(
