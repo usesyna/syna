@@ -1857,8 +1857,14 @@ async def mark_seen(
     path: str,
     sha256: str | None,
     seen: bool,
+    *,
+    old_sha256: str | None,
 ) -> tuple[SkillAccess, SkillVersion]:
     """Mark a changed file as seen by the caller, as it is now (or take the mark back).
+
+    The mark names both sides of the change the caller was shown: once what it is compared
+    with changes (a suspension compares it with nothing), a mark given on the earlier diff,
+    arriving late, is refused. A full file was not seen from its diff.
 
     Only a person at a browser: a mark counts toward an approval, which an agent acting
     with their token never gives.
@@ -1869,11 +1875,12 @@ async def mark_seen(
     change = next((c for c in await _changes(session, version) if c.path == path), None)
     if change is None:
         raise ApiError(404, "skill.file_not_found", "This version does not change that file")
-    if seen and change.sha256 != sha256:
+    if seen and (change.sha256, change.old_sha256) != (sha256, old_sha256):
         raise _conflict(
             "skill.content_changed",
             "The file changed since you opened it",
             sha256=change.sha256,
+            old_sha256=change.old_sha256,
         )
     where = (
         SkillReviewMark.version_id == version.id,

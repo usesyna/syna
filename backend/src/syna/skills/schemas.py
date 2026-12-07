@@ -216,6 +216,11 @@ class SkillSeen(BaseModel):
     sha256: Hash | None = Field(
         description="The `sha256` of the file as reviewed; null for a removed file."
     )
+    old_sha256: Hash | None = Field(
+        description="The `old_sha256` it was compared with as reviewed; null when it was "
+        "compared with nothing. 409 `skill.content_changed` when either side changed since: "
+        "a suspension compares an open proposal with nothing."
+    )
     seen: bool = True
 
 

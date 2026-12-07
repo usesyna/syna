@@ -72,7 +72,11 @@ async def see_all(actor: Actor, version: dict) -> dict:
     for file in current["files"]:
         response = await actor.client.put(
             f"/skill-versions/{version['id']}/seen",
-            json={"path": file["path"], "sha256": file["sha256"]},
+            json={
+                "path": file["path"],
+                "sha256": file["sha256"],
+                "old_sha256": file["old_sha256"],
+            },
         )
         assert response.status_code == 200, response.text
         current = response.json()
@@ -400,7 +404,8 @@ async def test_four_eyes_approval_bound_to_the_seen_content(api: Api, world: Wor
     assert (unseen.status_code, unseen.json()["code"]) == (409, "skill.unseen_files")
     assert unseen.json()["params"]["paths"] == ["scripts/check.py", "SKILL.md"]
     stale_mark = await world.admin.client.put(
-        f"/skill-versions/{version['id']}/seen", json={"path": "SKILL.md", "sha256": "0" * 64}
+        f"/skill-versions/{version['id']}/seen",
+        json={"path": "SKILL.md", "sha256": "0" * 64, "old_sha256": None},
     )
     assert (stale_mark.status_code, stale_mark.json()["code"]) == (409, "skill.content_changed")
     seen = await see_all(world.admin, version)
@@ -412,7 +417,7 @@ async def test_four_eyes_approval_bound_to_the_seen_content(api: Api, world: Wor
     token, _ = await api.token(world.admin)
     marked = await token.put(
         f"/skill-versions/{version['id']}/seen",
-        json={"path": "SKILL.md", "sha256": seen["files"][1]["sha256"]},
+        json={"path": "SKILL.md", "sha256": seen["files"][1]["sha256"], "old_sha256": None},
     )
     assert (marked.status_code, marked.json()["code"]) == (403, "auth.session_required")
     by_token = await token.post(
@@ -589,6 +594,31 @@ async def test_a_proposal_open_when_its_base_is_suspended_is_reviewed_in_full(
     )
     assert merged.status_code == 200, merged.text
     check(await review(world.admin, version))
+
+
+async def test_a_mark_given_on_the_diff_does_not_count_once_the_base_is_suspended(
+    world: World,
+) -> None:
+    skill = await create(world.editor, world.general, files=[])
+    await publish(world.editor, world.admin, skill)
+    await save(world.editor, skill, body=BODY + "Only the instructions change.\n")
+    version = await propose(world.editor, skill)
+    # The admin is shown the diff of SKILL.md against version 1, and marks it later.
+    (shown,) = (await review(world.admin, version))["files"]
+    assert (shown["status"], shown["old_sha256"] is not None) == ("modified", True)
+    assert (await world.owner.client.post(f"/skills/{skill['id']}/suspend")).status_code == 200
+
+    late = await world.admin.client.put(
+        f"/skill-versions/{version['id']}/seen",
+        json={"path": "SKILL.md", "sha256": shown["sha256"], "old_sha256": shown["old_sha256"]},
+    )
+    assert (late.status_code, late.json()["code"]) == (409, "skill.content_changed")
+    assert late.json()["params"] == {"sha256": shown["sha256"], "old_sha256": None}
+    refused = await approve(world.admin, version)
+    assert (refused.status_code, refused.json()["code"]) == (409, "skill.unseen_files")
+    # Seen in full, it is approved.
+    assert (await see_all(world.admin, version))["can_approve"] is True
+    assert (await approve(world.admin, version)).status_code == 200
 
 
 async def test_an_approved_author_reviews_what_others_wrote_next(world: World) -> None:

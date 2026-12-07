@@ -297,11 +297,18 @@ async def get_skill_review(
 async def mark_skill_file_seen(
     payload: SkillSeen, version_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> SkillReview:
-    """Mark a changed file as seen, for the content it has now (``sha256``), or unmark it.
-    A later revision that changes the file voids the mark. At a browser only (403
-    ``auth.session_required``): a mark counts toward an approval."""
+    """Mark a changed file as seen, for the content it has now (``sha256``) and the content
+    it is compared with (``old_sha256``), or unmark it. A later revision that changes the file
+    voids the mark. At a browser only (403 ``auth.session_required``): a mark counts toward
+    an approval."""
     found, version = await service.mark_seen(
-        session, principal, version_id, payload.path, payload.sha256, payload.seen
+        session,
+        principal,
+        version_id,
+        payload.path,
+        payload.sha256,
+        payload.seen,
+        old_sha256=payload.old_sha256,
     )
     await session.commit()
     found, version = await service.get_version(session, principal, version_id)
