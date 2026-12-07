@@ -268,6 +268,12 @@ describe('the review of a skill version', () => {
     expect(sent('POST', '/api/v1/skill-versions/v5/request-changes')).toEqual([])
   })
 
+  it('leaves withdrawing to the authors while an admin reviews the version', async () => {
+    show()
+    await screen.findByRole('button', { name: 'Ask for changes' })
+    expect(screen.queryByRole('button', { name: 'Withdraw the proposal' })).not.toBeInTheDocument()
+  })
+
   it('leaves A and R to the text while typing a line comment', async () => {
     const { sent } = show(
       review({

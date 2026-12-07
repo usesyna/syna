@@ -112,8 +112,10 @@ function ReviewBody({ review }: { review: SkillReview }) {
   const author = review.blockers.includes('author')
   // Withdrawing and commenting are writes: a viewer reads the review only.
   const writer = open && canEdit(skill.role)
-  const canWithdraw = writer && (author || isAdminRole(skill.role))
   const reviewer = isAdminRole(skill.role) && !author
+  // Its authors withdraw it. The server lets admins withdraw it too, but one reviewing it
+  // decides on it instead: only once changes were asked does the bar offer them to withdraw.
+  const canWithdraw = writer && (author || (isAdminRole(skill.role) && !inReview))
   const removeComment = writer
     ? (comment: SkillComment) =>
         deleteComment.mutate(comment.id, {
