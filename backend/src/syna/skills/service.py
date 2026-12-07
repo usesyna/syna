@@ -1986,6 +1986,7 @@ async def approve(
             "revision": version.revision,
             "content_hash": version.content_hash,
         },
+        payload={"note": note},
     )
     return found, version
 

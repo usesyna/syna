@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, delete, event, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.pool import NullPool
 
+from syna import events
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.extensions import registry
@@ -538,6 +539,30 @@ async def test_whoever_wrote_a_version_never_approves_it(world: World) -> None:
     await world.editor.client.post(f"/skill-versions/{revised['id']}/withdraw")
     again = await propose(world.editor, skill)
     assert {str(world.admin.id), str(world.owner.id)} <= set(again["author_ids"])
+
+
+async def test_the_approval_note_reaches_the_authors(world: World) -> None:
+    received: list[events.Event] = []
+
+    async def handler(session, event: events.Event) -> None:
+        received.append(event)
+
+    skill = await create(world.editor, world.general)
+    version = await propose(world.editor, skill)
+    await see_all(world.admin, version)
+    events.subscribe(handler, actions=["skill.approve"])
+    try:
+        approved = await world.admin.client.post(
+            f"/skill-versions/{version['id']}/approve",
+            json={"content_hash": version["content_hash"], "note": "Thanks, ship it."},
+        )
+    finally:
+        events.unsubscribe(handler)
+    assert approved.status_code == 200, approved.text
+    # As a change request does, the approval tells the authors what the reviewer wrote.
+    assert [event.payload for event in received] == [{"note": "Thanks, ship it."}]
+    history = (await world.editor.client.get(f"/skills/{skill['id']}/versions")).json()
+    assert history[0]["decision_note"] == "Thanks, ship it."
 
 
 async def test_who_wrote_the_content_never_approves_it_back(world: World) -> None:
