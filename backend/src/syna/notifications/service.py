@@ -28,6 +28,7 @@ __all__ = [
     "NotificationList",
     "counts",
     "list_notifications",
+    "mark_matching_read",
     "mark_read",
     "publish_read",
     "set_read",
@@ -112,12 +113,15 @@ def visible(
 
 
 async def unread_ids(
-    session: AsyncSession, principal: Principal, *filters: ColumnElement[bool]
+    session: AsyncSession,
+    principal: Principal,
+    *filters: ColumnElement[bool],
+    targets: bool = False,
 ) -> list[uuid.UUID]:
     """The caller's unread notifications matching ``filters`` that they may read now: what a
     bulk change may touch, whatever the filters name."""
     found: list[uuid.UUID] = []
-    for condition in visible(principal):
+    for condition in visible(principal, targets=targets):
         found += await session.scalars(
             select(Notification.id).where(condition, Notification.read_at.is_(None), *filters)
         )
@@ -243,6 +247,7 @@ async def list_notifications(
     unread_only: bool,
     before: uuid.UUID | None,
     limit: int,
+    targets: bool = False,
 ) -> NotificationList:
     stmt = (
         select(Notification)
@@ -257,7 +262,7 @@ async def list_notifications(
                 Notification.id == before, Notification.user_id == principal.user_id
             )
         )
-        conditions = visible(principal, workspace_id, only=kind) if kind else []
+        conditions = visible(principal, workspace_id, only=kind, targets=targets) if kind else []
         if not conditions:
             raise _not_found()
         cursor = (
@@ -274,7 +279,7 @@ async def list_notifications(
         )
     rows: list[Notification] = []
     unread = 0
-    for condition in visible(principal, workspace_id):
+    for condition in visible(principal, workspace_id, targets=targets):
         rows += await session.scalars(stmt.where(condition))
         unread += (
             await session.scalar(
@@ -294,20 +299,22 @@ async def list_notifications(
     )
 
 
-async def counts(session: AsyncSession, principal: Principal) -> NotificationCounts:
+async def counts(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None = None
+) -> NotificationCounts:
     unread: dict[uuid.UUID, int] = {}
-    for condition in visible(principal, targets=True):
-        for workspace_id, count in await session.execute(
+    for condition in visible(principal, workspace_id, targets=True):
+        for space_id, count in await session.execute(
             select(Notification.workspace_id, func.count())
             .where(condition, Notification.read_at.is_(None))
             .group_by(Notification.workspace_id)
         ):
-            unread[workspace_id] = unread.get(workspace_id, 0) + count
+            unread[space_id] = unread.get(space_id, 0) + count
     return NotificationCounts(
         total=sum(unread.values()),
         workspaces=[
-            WorkspaceCount(workspace_id=workspace_id, unread=count)
-            for workspace_id, count in sorted(unread.items(), key=lambda item: str(item[0]))
+            WorkspaceCount(workspace_id=space_id, unread=count)
+            for space_id, count in sorted(unread.items(), key=lambda item: str(item[0]))
         ],
     )
 
@@ -386,9 +393,19 @@ async def mark_read(
         )
     if target_id is not None:
         filters.append(Notification.target_id == target_id)
-    ids = await unread_ids(session, principal, *filters)
+    return len(await mark_matching_read(session, principal, *filters))
+
+
+async def mark_matching_read(
+    session: AsyncSession,
+    principal: Principal,
+    *filters: ColumnElement[bool],
+    targets: bool = False,
+) -> list[Notification]:
+    """Mark matching unread notifications and return the rows changed for auditing."""
+    ids = await unread_ids(session, principal, *filters, targets=targets)
     if not ids:
-        return 0
+        return []
     stmt = (
         update(Notification)
         .where(Notification.id.in_(ids), Notification.read_at.is_(None))
@@ -398,4 +415,4 @@ async def mark_read(
     changed = list(await session.scalars(stmt.execution_options(synchronize_session=False)))
     if changed:
         await publish_read(session, principal.user_id, changed)
-    return len(changed)
+    return changed
