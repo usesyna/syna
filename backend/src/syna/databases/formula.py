@@ -768,7 +768,7 @@ class _Evaluator:
             return self.binary(node)
         function = FUNCTIONS[node.name]
         if function.lazy:
-            return _checked(function.implementation(self, node.args))
+            return function.implementation(self, node.args)
         args = [self.eval(arg) for arg in node.args]
         if function.visits:
             self.visit(*args)
@@ -1219,7 +1219,7 @@ def _size(value: Value) -> int:
 
 def _filter(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
     items = _list(evaluator.eval(args[0]), "filter")
-    return [item for item, keep in evaluator.each(items, args[1]) if _truthy(keep)]
+    return _checked([item for item, keep in evaluator.each(items, args[1]) if _truthy(keep)])
 
 
 def _find(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
@@ -1259,7 +1259,7 @@ def _sort(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
             return True, 0
         return False, as_datetime(key) if isinstance(key, date) else key
 
-    return [item for item, _ in sorted(keyed, key=order)]
+    return _checked([item for item, _ in sorted(keyed, key=order)])
 
 
 def _whole(value: Value, function: str) -> int:

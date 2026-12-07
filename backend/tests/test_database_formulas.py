@@ -516,6 +516,10 @@ def test_list_functions_are_budgeted() -> None:
     # A rollup may hold more: what a list function makes of it is bounded all the same.
     rolled = {"Items": [float(item) for item in range(1001)]}
     assert run('prop("Items").length()', **rolled) == 1001
+    # Functions that pick a value pass it through as it is.
+    assert run('if(true, prop("Items"), []).length()', **rolled) == 1001
+    lists = {"Lists": [rolled["Items"]]}
+    assert run('prop("Lists").find(true).length()', **lists) == 1001
     for made in ("filter(true)", "sort()", "sort(current)", "reverse()", "map(current)"):
         with pytest.raises(FormulaError, match="Lists are limited to 1000 items") as raised:
             run(f'prop("Items").{made}.length()', **rolled)
