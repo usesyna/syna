@@ -1233,10 +1233,10 @@ async def test_mcp_reads_the_contradictions_of_many_facts_at_once(
         queries += 1
         return await original(*args, **kwargs)
 
-    def counted(call, item_ids):
+    def counted(call, item_ids, *args):
         if item_ids:
             rechecked.append(item_ids)
-        recheck(call, item_ids)
+        recheck(call, item_ids, *args)
 
     monkeypatch.setattr(mcp_tools, "disagreements", counting)
     monkeypatch.setattr(mcp_tools, "_recheck_items", counted)
