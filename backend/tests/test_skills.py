@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, delete, event, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.pool import NullPool
 
+from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.extensions import registry
 from syna.permissions import Principal
@@ -1095,6 +1096,39 @@ async def test_trash_restore_and_purge(world: World) -> None:
     await world.editor.client.post(url + "/trash")
     assert (await world.admin.client.post(url + "/purge")).status_code == 204
     assert (await world.admin.client.get(url)).status_code == 404
+
+
+async def test_the_scheduled_purge_waits_for_a_change_of_the_project(
+    world: World, db: AsyncSession
+) -> None:
+    skill = await create(world.editor, world.general)
+    await world.editor.client.post(f"/skills/{skill['id']}/trash")
+    await db.execute(
+        update(Skill)
+        .where(Skill.id == uuid.UUID(skill["id"]))
+        .values(trashed_at=text("now() - interval '400 days'"))
+    )
+    await db.commit()
+
+    async def purge() -> int:
+        async with SessionLocal() as session:
+            count = await service.purge_expired_trash(session)
+            await session.commit()
+            return count
+
+    # As a raised default level does: the project first, then its skills.
+    await db.execute(
+        select(Project).where(Project.id == uuid.UUID(world.general)).with_for_update()
+    )
+    purging = asyncio.create_task(purge())
+    await wait_until_blocked(purging)
+    await db.execute(text("SET LOCAL lock_timeout = '2s'"))
+    await db.execute(
+        update(Skill).where(Skill.project_id == uuid.UUID(world.general)).values(level_rank=20)
+    )
+    await db.commit()
+    assert await purging == 1
+    assert await db.get(Skill, uuid.UUID(skill["id"]), populate_existing=True) is None
 
 
 async def test_a_purged_skill_keeps_its_audit_trail_for_who_could_read_it(

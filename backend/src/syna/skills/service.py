@@ -2136,12 +2136,23 @@ async def purge_skill(session: AsyncSession, found: SkillAccess) -> None:
 
 
 async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = None) -> int:
-    """Delete the skills trashed more than ``TRASH_RETENTION`` ago. For a scheduler."""
+    """Delete the skills trashed more than ``TRASH_RETENTION`` ago. For a scheduler.
+
+    Their projects are held first, in order, as every change of a project and its skills
+    does: deleting a skill keeps who could read it, which refers to its project, and a
+    change of the project waiting for the skill would otherwise wait for each other.
+    """
     cutoff = (now or _now()) - TRASH_RETENTION
+    expired = (Skill.trashed_at < cutoff, permissions.active_project(Skill.project_id))
+    projects = await _lock_projects(
+        session, set(await session.scalars(select(Skill.project_id).where(*expired).distinct()))
+    )
+    if not projects:
+        return 0
     rows = (
         await session.execute(
             delete(Skill)
-            .where(Skill.trashed_at < cutoff, permissions.active_project(Skill.project_id))
+            .where(*expired, Skill.project_id.in_(projects))
             .returning(Skill.id, Skill.workspace_id)
         )
     ).all()
