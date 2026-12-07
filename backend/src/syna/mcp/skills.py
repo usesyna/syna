@@ -360,10 +360,9 @@ def _unknown_file(uri: str) -> MCPError:
 async def list_prompts(
     principal: Principal, client_name: str | None, cursor: str | None
 ) -> ListPromptsResult:
-    """The prompts, :data:`MAX_LISTED` a page: unlike the skills, every one can be listed."""
-    start = int(cursor) if cursor and cursor.isdigit() else 0
-    served = await _listing(principal, client_name, "prompts/list", start + MAX_LISTED + 1)
-    page = served[start : start + MAX_LISTED]
+    """The prompts, :data:`MAX_LISTED` a page, in the order and with the cursors of the
+    skills."""
+    page, next_cursor = await _page(principal, client_name, "prompts/list", cursor)
     return ListPromptsResult(
         prompts=[
             Prompt(
@@ -374,7 +373,7 @@ async def list_prompts(
             )
             for item in page
         ],
-        next_cursor=str(start + MAX_LISTED) if start + MAX_LISTED < len(served) else None,
+        next_cursor=next_cursor,
     )
 
 

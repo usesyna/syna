@@ -296,13 +296,18 @@ async def test_skills_are_listed_a_page_at_a_time_and_any_is_reached_by_its_uri(
         page = await client.list_prompts()
         assert ([prompt.name for prompt in page.prompts], page.next_cursor) == (
             [f"{first['slug']}.{world.general}"],
-            "1",
+            f"{world.general}/{first['slug']}",
         )
         page = await client.list_prompts(cursor=page.next_cursor)
         assert ([prompt.name for prompt in page.prompts], page.next_cursor) == (
             [f"{second['slug']}.{world.general}"],
             None,
         )
+        # A cursor that is not one is refused, never taken for the first page.
+        for cursor in ("1", "99999999999999999999", "²", f"{world.general}/x/y"):
+            with pytest.raises(MCPError) as refused:
+                await client.list_prompts(cursor=cursor)
+            assert refused.value.error.code == -32602
         got = await request(client, "skills/get", uri=f"{root(world.general, second)}/SKILL.md")
         assert got["skill"]["frontmatter"]["name"] == second["slug"]
         assert (await client.get_prompt(f"{second['slug']}.{world.general}")).messages
