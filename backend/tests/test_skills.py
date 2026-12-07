@@ -1173,6 +1173,16 @@ async def test_a_copy_read_by_someone_a_policy_kept_from_the_skill_is_confirmed(
     assert refused.json()["code"] == "skill.widening_confirmation_required"
 
 
+async def test_reviewers_are_counted_as_they_read_with_two_step_verification(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await require_two_step(world)
+    skill = await create(world.owner, world.general, "Reviewed")
+    monkeypatch.setattr(registry, "scope_policies", [lambda target: None])
+    stored = await db.get_one(Skill, uuid.UUID(skill["id"]))
+    assert world.admin.id in await service.eligible_reviewers(db, stored, [world.owner.id])
+
+
 async def test_usage_and_who_is_behind(world: World) -> None:
     skill = await create(world.editor, world.general)
     first = await publish(world.editor, world.admin, skill)

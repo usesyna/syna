@@ -1193,8 +1193,14 @@ async def eligible_reviewers(
         .order_by(overview.c.user_id)
     )
     candidates = [user_id for user_id in rows if user_id not in set(author_ids)]
+    # As they read at a browser where they decide, verified if the workspace requires it.
     readers = await permissions.readers_of(
-        session, skill.workspace_id, skill.project_id, skill.level_rank, candidates
+        session,
+        skill.workspace_id,
+        skill.project_id,
+        skill.level_rank,
+        candidates,
+        two_step_verified=True,
     )
     return [user_id for user_id in candidates if user_id in readers]
 
