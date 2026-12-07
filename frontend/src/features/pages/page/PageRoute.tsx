@@ -29,6 +29,8 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  MenuReturnFocus,
+  useOpenAfterMenu,
 } from '@/components/ui/DropdownMenu'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm } from '@/components/ui/icon'
@@ -225,6 +227,8 @@ function PageView({
   const [editingSources, setEditingSources] = useState(false)
   const [askingRedo, setAskingRedo] = useState(false)
   const coverFromMenu = useRef(false)
+  // Dialogs chosen in the menu open once it gave the focus back to its button.
+  const { trigger: menuTrigger, ...afterMenu } = useOpenAfterMenu()
   // Uploads in flight, each with how far it got.
   const [uploads, setUploads] = useState<Map<number, number>>(() => new Map())
   const levelRef = useRef(page.level_rank)
@@ -363,424 +367,429 @@ function PageView({
   )
 
   return (
-    <CommentsProvider
-      workspace={workspace}
-      page={page}
-      canAnchor={canEdit && writable && !closed}
-      textReady={isHtml || status.kind !== 'loading'}
-      initialThreadId={new URLSearchParams(location.search).get('thread')}
-    >
-      {isRow ? (
-        <Suspense fallback={null}>
-          <RowPageToolbar workspace={workspace} project={project} rowId={page.id} />
-        </Suspense>
-      ) : null}
-      {isPersonal ? null : (
-        <TopBarSlot slot="level">
-          <LevelControl workspace={workspace} page={page} canChange={canEdit} />
-        </TopBarSlot>
-      )}
-      {people.length > 0 ? (
-        <TopBarSlot slot={isRow ? 'actions' : 'presence'}>
-          <Presence
-            people={people.map((person) => ({
-              name: person.name,
-              userId: person.id,
-              idle: !person.canEdit,
-            }))}
-            label={presenceLabel}
-            labelClassName="hidden min-[1240px]:inline"
-          />
-        </TopBarSlot>
-      ) : null}
-      {isRow ? (
-        <TopBarSlot slot="actions">
-          <span className="hidden shrink-0 text-xs text-fg-subtle xl:inline-flex">
-            <SyncIndicator
-              status={shownStatus}
-              readOnly={!canEdit || !writable}
-              uploadProgress={uploadProgress}
+    <MenuReturnFocus value={afterMenu.returnFocus}>
+      <CommentsProvider
+        workspace={workspace}
+        page={page}
+        canAnchor={canEdit && writable && !closed}
+        textReady={isHtml || status.kind !== 'loading'}
+        initialThreadId={new URLSearchParams(location.search).get('thread')}
+      >
+        {isRow ? (
+          <Suspense fallback={null}>
+            <RowPageToolbar workspace={workspace} project={project} rowId={page.id} />
+          </Suspense>
+        ) : null}
+        {isPersonal ? null : (
+          <TopBarSlot slot="level">
+            <LevelControl workspace={workspace} page={page} canChange={canEdit} />
+          </TopBarSlot>
+        )}
+        {people.length > 0 ? (
+          <TopBarSlot slot={isRow ? 'actions' : 'presence'}>
+            <Presence
+              people={people.map((person) => ({
+                name: person.name,
+                userId: person.id,
+                idle: !person.canEdit,
+              }))}
+              label={presenceLabel}
+              labelClassName="hidden min-[1240px]:inline"
             />
-          </span>
-        </TopBarSlot>
-      ) : null}
-      <TopBarSlot slot="actions">
-        {trashed ? null : page.private ? (
-          <Button size="sm" variant="secondary" onClick={() => setPrivacyOpen(true)}>
-            {t('privacy.share')}
-          </Button>
-        ) : (
-          <>
-            {isHtml ? null : <ShareControl workspace={workspace} page={page} />}
-            {canEdit && !closed && (page.kind === 'doc' || isHtml) && (
-              <PagePublishButton project={project} workspace={workspace.slug} pageId={page.id} />
-            )}
-          </>
-        )}
-        <CommentsButton />
-        {/* On a phone the history is in the menu: the title needs the room. */}
-        {phone ? null : (
-          <IconButton
-            label={t('versions.title')}
-            icon={<History aria-hidden />}
-            onClick={() => setVersionsOpen(true)}
-          />
-        )}
-        {
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <IconButton label={tCommon('page.actions')} icon={<Ellipsis aria-hidden />} />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              onCloseAutoFocus={(event) => {
-                if (coverFromMenu.current) {
-                  coverFromMenu.current = false
-                  event.preventDefault()
-                  setCoverOpen(true)
-                  return
-                }
-                if (!iconFromMenu.current) return
-                iconFromMenu.current = false
-                event.preventDefault()
-                setIconOpen(true)
-              }}
-            >
-              {phone ? (
-                <FavouriteMenuItem
-                  target={{ kind: 'page', target_id: page.id }}
-                  name={page.title || t('untitled')}
-                />
-              ) : null}
-              {(page.kind === 'doc' || isHtml) &&
-              canEdit &&
-              !page.private &&
-              (page.created_by_id === me.user.id ||
-                page.role === 'admin' ||
-                page.role === 'owner') ? (
-                <DropdownMenuItem
-                  icon={<LockKeyhole aria-hidden />}
-                  onSelect={() => setPrivacyOpen(true)}
-                >
-                  {t('privacy.make')}
-                </DropdownMenuItem>
-              ) : null}
-              <ShowInGraphItem type="page" id={page.id} />
-              {phone && !canEdit ? (
-                <DropdownMenuItem
-                  icon={<History aria-hidden />}
-                  onSelect={() => setVersionsOpen(true)}
-                >
-                  {t('versions.title')}
-                </DropdownMenuItem>
-              ) : null}
-              {canEdit ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <PageDisplayMenu
-                    page={page}
-                    projectName={project.name}
-                    showWidth={!phone && !isHtml}
+          </TopBarSlot>
+        ) : null}
+        {isRow ? (
+          <TopBarSlot slot="actions">
+            <span className="hidden shrink-0 text-xs text-fg-subtle xl:inline-flex">
+              <SyncIndicator
+                status={shownStatus}
+                readOnly={!canEdit || !writable}
+                uploadProgress={uploadProgress}
+              />
+            </span>
+          </TopBarSlot>
+        ) : null}
+        <TopBarSlot slot="actions">
+          {trashed ? null : page.private ? (
+            <Button size="sm" variant="secondary" onClick={() => setPrivacyOpen(true)}>
+              {t('privacy.share')}
+            </Button>
+          ) : (
+            <>
+              {isHtml ? null : <ShareControl workspace={workspace} page={page} />}
+              {canEdit && !closed && (page.kind === 'doc' || isHtml) && (
+                <PagePublishButton project={project} workspace={workspace.slug} pageId={page.id} />
+              )}
+            </>
+          )}
+          <CommentsButton />
+          {/* On a phone the history is in the menu: the title needs the room. */}
+          {phone ? null : (
+            <IconButton
+              label={t('versions.title')}
+              icon={<History aria-hidden />}
+              onClick={() => setVersionsOpen(true)}
+            />
+          )}
+          {
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild ref={menuTrigger}>
+                <IconButton label={tCommon('page.actions')} icon={<Ellipsis aria-hidden />} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                onCloseAutoFocus={(event) => {
+                  if (coverFromMenu.current) {
+                    coverFromMenu.current = false
+                    event.preventDefault()
+                    setCoverOpen(true)
+                    return
+                  }
+                  if (iconFromMenu.current) {
+                    iconFromMenu.current = false
+                    event.preventDefault()
+                    setIconOpen(true)
+                    return
+                  }
+                  afterMenu.onCloseAutoFocus()
+                }}
+              >
+                {phone ? (
+                  <FavouriteMenuItem
+                    target={{ kind: 'page', target_id: page.id }}
+                    name={page.title || t('untitled')}
                   />
-                  <DropdownMenuSeparator />
-                  {closed ? null : (
-                    <DropdownMenuItem
-                      icon={<SmilePlus aria-hidden />}
-                      onSelect={() => {
-                        iconFromMenu.current = true
-                      }}
-                    >
-                      {page.icon ? t('icon.change') : t('icon.add')}
-                    </DropdownMenuItem>
-                  )}
-                  {closed || !takesCover ? null : (
-                    <DropdownMenuItem
-                      icon={<ImagePlus aria-hidden />}
-                      onSelect={() => {
-                        coverFromMenu.current = true
-                      }}
-                    >
-                      {page.cover ? t('cover.change') : t('cover.add')}
-                    </DropdownMenuItem>
-                  )}
-                  {!closed && page.kind === 'doc' ? (
-                    <DropdownMenuItem
-                      icon={<Files aria-hidden />}
-                      onSelect={() => requestAnimationFrame(() => setSavingTemplate(true))}
-                    >
-                      {t('templates.save')}
-                    </DropdownMenuItem>
-                  ) : null}
-                  {!closed ? (
-                    <>
-                      <DropdownMenuItem
-                        icon={<Link2 aria-hidden />}
-                        onSelect={() => requestAnimationFrame(() => setEditingSources(true))}
-                      >
-                        {tMemories('summary.sources.add')}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        icon={<RotateCw aria-hidden />}
-                        onSelect={() => requestAnimationFrame(() => setAskingRedo(true))}
-                      >
-                        {tMemories('summary.askRedo')}
-                      </DropdownMenuItem>
-                    </>
-                  ) : null}
-                  <DuplicateItems
-                    page={page}
-                    onDuplicate={(all) => actions.duplicatePage(page, all)}
-                  />
+                ) : null}
+                {(page.kind === 'doc' || isHtml) &&
+                canEdit &&
+                !page.private &&
+                (page.created_by_id === me.user.id ||
+                  page.role === 'admin' ||
+                  page.role === 'owner') ? (
                   <DropdownMenuItem
-                    icon={<FolderInput aria-hidden />}
-                    onSelect={() => setMoving(true)}
+                    icon={<LockKeyhole aria-hidden />}
+                    onSelect={() => afterMenu.later(() => setPrivacyOpen(true))}
                   >
-                    {t('tree.moveTo')}
+                    {t('privacy.make')}
                   </DropdownMenuItem>
+                ) : null}
+                <ShowInGraphItem type="page" id={page.id} />
+                {phone && !canEdit ? (
                   <DropdownMenuItem
                     icon={<History aria-hidden />}
-                    onSelect={() => setVersionsOpen(true)}
+                    onSelect={() => afterMenu.later(() => setVersionsOpen(true))}
                   >
                     {t('versions.title')}
                   </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    icon={<Trash2 aria-hidden />}
-                    onSelect={() => actions.trashPage(page)}
-                  >
-                    {t('tree.trash')}
-                  </DropdownMenuItem>
-                </>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        }
-      </TopBarSlot>
+                ) : null}
+                {canEdit ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <PageDisplayMenu
+                      page={page}
+                      projectName={project.name}
+                      showWidth={!phone && !isHtml}
+                    />
+                    <DropdownMenuSeparator />
+                    {closed ? null : (
+                      <DropdownMenuItem
+                        icon={<SmilePlus aria-hidden />}
+                        onSelect={() => {
+                          iconFromMenu.current = true
+                        }}
+                      >
+                        {page.icon ? t('icon.change') : t('icon.add')}
+                      </DropdownMenuItem>
+                    )}
+                    {closed || !takesCover ? null : (
+                      <DropdownMenuItem
+                        icon={<ImagePlus aria-hidden />}
+                        onSelect={() => {
+                          coverFromMenu.current = true
+                        }}
+                      >
+                        {page.cover ? t('cover.change') : t('cover.add')}
+                      </DropdownMenuItem>
+                    )}
+                    {!closed && page.kind === 'doc' ? (
+                      <DropdownMenuItem
+                        icon={<Files aria-hidden />}
+                        onSelect={() => afterMenu.later(() => setSavingTemplate(true))}
+                      >
+                        {t('templates.save')}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {!closed ? (
+                      <>
+                        <DropdownMenuItem
+                          icon={<Link2 aria-hidden />}
+                          onSelect={() => afterMenu.later(() => setEditingSources(true))}
+                        >
+                          {tMemories('summary.sources.add')}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          icon={<RotateCw aria-hidden />}
+                          onSelect={() => afterMenu.later(() => setAskingRedo(true))}
+                        >
+                          {tMemories('summary.askRedo')}
+                        </DropdownMenuItem>
+                      </>
+                    ) : null}
+                    <DuplicateItems
+                      page={page}
+                      onDuplicate={(all) => actions.duplicatePage(page, all)}
+                    />
+                    <DropdownMenuItem
+                      icon={<FolderInput aria-hidden />}
+                      onSelect={() => afterMenu.later(() => setMoving(true))}
+                    >
+                      {t('tree.moveTo')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon={<History aria-hidden />}
+                      onSelect={() => afterMenu.later(() => setVersionsOpen(true))}
+                    >
+                      {t('versions.title')}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      icon={<Trash2 aria-hidden />}
+                      onSelect={() => actions.trashPage(page)}
+                    >
+                      {t('tree.trash')}
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          }
+        </TopBarSlot>
 
-      <CommentsColumn
-        wide={wide}
-        className={cn(
-          'mx-auto px-5 pt-6 pb-40 text-lg leading-relaxed sm:px-16 sm:pt-12',
-          wide
-            ? 'max-w-full xl:px-24'
-            : isRow
-              ? 'max-w-[760px]'
-              : 'max-w-[calc(var(--measure)+var(--space-16)*2)]',
-        )}
-      >
-        {privacyOpen ? (
-          <PagePrivacy page={page} userId={me.user.id} close={() => setPrivacyOpen(false)} />
-        ) : null}
-        {page.private ? (
-          <PrivateStrip pageId={page.id} userId={me.user.id} open={() => setPrivacyOpen(true)} />
-        ) : null}
-        <PageCover
-          page={page}
-          canEdit={canEdit && !closed}
-          open={coverOpen}
-          onOpenChange={setCoverOpen}
-        />
-        <div className="group/header relative">
-          {canEdit && !closed && (!page.icon || (takesCover && !page.cover)) ? (
-            <div
-              className={cn(
-                'flex flex-wrap items-center gap-0.5',
-                page.private ? '-ml-2 mb-2' : 'absolute -top-8 -left-2',
-              )}
-            >
-              {page.icon ? null : (
+        <CommentsColumn
+          wide={wide}
+          className={cn(
+            'mx-auto px-5 pt-6 pb-40 text-lg leading-relaxed sm:px-16 sm:pt-12',
+            wide
+              ? 'max-w-full xl:px-24'
+              : isRow
+                ? 'max-w-[760px]'
+                : 'max-w-[calc(var(--measure)+var(--space-16)*2)]',
+          )}
+        >
+          {privacyOpen ? (
+            <PagePrivacy page={page} userId={me.user.id} close={() => setPrivacyOpen(false)} />
+          ) : null}
+          {page.private ? (
+            <PrivateStrip pageId={page.id} userId={me.user.id} open={() => setPrivacyOpen(true)} />
+          ) : null}
+          <PageCover
+            page={page}
+            canEdit={canEdit && !closed}
+            open={coverOpen}
+            onOpenChange={setCoverOpen}
+          />
+          <div className="group/header relative">
+            {canEdit && !closed && (!page.icon || (takesCover && !page.cover)) ? (
+              <div
+                className={cn(
+                  'flex flex-wrap items-center gap-0.5',
+                  page.private ? '-ml-2 mb-2' : 'absolute -top-8 -left-2',
+                )}
+              >
+                {page.icon ? null : (
+                  <IconPicker
+                    value={null}
+                    onChange={setIcon}
+                    open={iconOpen}
+                    onOpenChange={setIconOpen}
+                  >
+                    <Button size="xs" variant="ghost" className={headerAction}>
+                      <SmilePlus aria-hidden className={iconSm} />
+                      {t('icon.add')}
+                    </Button>
+                  </IconPicker>
+                )}
+                {takesCover && !page.cover ? (
+                  <CoverPicker page={page} open={coverOpen} onOpenChange={setCoverOpen}>
+                    <Button size="xs" variant="ghost" className={headerAction}>
+                      <ImagePlus aria-hidden className={iconSm} />
+                      {t('cover.add')}
+                    </Button>
+                  </CoverPicker>
+                ) : null}
+              </div>
+            ) : null}
+            {page.icon ? (
+              canEdit && !closed ? (
                 <IconPicker
-                  value={null}
+                  value={page.icon}
                   onChange={setIcon}
                   open={iconOpen}
                   onOpenChange={setIconOpen}
                 >
-                  <Button size="xs" variant="ghost" className={headerAction}>
-                    <SmilePlus aria-hidden className={iconSm} />
-                    {t('icon.add')}
-                  </Button>
+                  <button
+                    type="button"
+                    aria-label={t('icon.change')}
+                    className="mb-2 -ml-1 grid min-h-14 min-w-14 cursor-pointer place-items-center rounded-md text-4xl leading-none transition-colors duration-(--duration-fast) ease-out hover:bg-muted focus-visible:shadow-focus focus-visible:outline-none"
+                  >
+                    {page.icon}
+                  </button>
                 </IconPicker>
-              )}
-              {takesCover && !page.cover ? (
-                <CoverPicker page={page} open={coverOpen} onOpenChange={setCoverOpen}>
-                  <Button size="xs" variant="ghost" className={headerAction}>
-                    <ImagePlus aria-hidden className={iconSm} />
-                    {t('cover.add')}
-                  </Button>
-                </CoverPicker>
-              ) : null}
-            </div>
-          ) : null}
-          {page.icon ? (
-            canEdit && !closed ? (
-              <IconPicker
-                value={page.icon}
-                onChange={setIcon}
-                open={iconOpen}
-                onOpenChange={setIconOpen}
-              >
-                <button
-                  type="button"
-                  aria-label={t('icon.change')}
-                  className="mb-2 -ml-1 grid min-h-14 min-w-14 cursor-pointer place-items-center rounded-md text-4xl leading-none transition-colors duration-(--duration-fast) ease-out hover:bg-muted focus-visible:shadow-focus focus-visible:outline-none"
-                >
+              ) : (
+                <span aria-hidden className="mb-2 block text-4xl leading-none">
                   {page.icon}
-                </button>
-              </IconPicker>
-            ) : (
-              <span aria-hidden className="mb-2 block text-4xl leading-none">
-                {page.icon}
-              </span>
-            )
-          ) : null}
-          <TitleField
-            page={page}
-            editable={canEdit && !closed}
-            autoFocus={created}
-            typing={arrival?.typing}
-            onEnter={requestFocus}
-            onPendingChange={setTitlePending}
-            className={
-              isRow
-                ? 'text-[1.625rem] leading-tight font-bold tracking-display sm:text-[2rem]'
-                : undefined
-            }
-          />
-        </div>
-        {!isRow &&
-          (hasContent ? (
-            <PageVerification page={page} userId={me.user.id} canEdit={canEdit} closed={closed}>
-              {metadata}
-            </PageVerification>
-          ) : (
-            <div className="mt-3">{metadata}</div>
-          ))}
-        {!trashed ? (
-          <PageSummary
-            page={page}
-            workspace={workspace}
-            canEdit={canEdit && !closed}
-            editingSources={editingSources}
-            onEditingSourcesChange={setEditingSources}
-            askingRedo={askingRedo}
-            onAskingRedoChange={setAskingRedo}
-          />
-        ) : null}
-
-        {isRow ? (
-          <Suspense fallback={null}>
-            <RowPageProperties
-              workspace={workspace}
-              project={project}
-              rowId={page.id}
-              showDatabaseLink={false}
+                </span>
+              )
+            ) : null}
+            <TitleField
+              page={page}
               editable={canEdit && !closed}
+              autoFocus={created}
+              typing={arrival?.typing}
+              onEnter={requestFocus}
+              onPendingChange={setTitlePending}
+              className={
+                isRow
+                  ? 'text-[1.625rem] leading-tight font-bold tracking-display sm:text-[2rem]'
+                  : undefined
+              }
             />
-          </Suspense>
-        ) : null}
+          </div>
+          {!isRow &&
+            (hasContent ? (
+              <PageVerification page={page} userId={me.user.id} canEdit={canEdit} closed={closed}>
+                {metadata}
+              </PageVerification>
+            ) : (
+              <div className="mt-3">{metadata}</div>
+            ))}
+          {!trashed ? (
+            <PageSummary
+              page={page}
+              workspace={workspace}
+              canEdit={canEdit && !closed}
+              editingSources={editingSources}
+              onEditingSourcesChange={setEditingSources}
+              askingRedo={askingRedo}
+              onAskingRedoChange={setAskingRedo}
+            />
+          ) : null}
 
-        {trashed ? (
-          <TrashedNotice
-            canRestore={mayEdit}
-            restoring={restore.isPending}
-            purgeDate={purgeDate}
-            onRestore={() =>
-              restore.mutate(page.id, {
-                onSuccess: () =>
-                  notify({ title: t('trash.restored', { title: page.title || t('untitled') }) }),
-                onError: (error) =>
-                  notify({
-                    tone: 'error',
-                    title: t('trash.restoreFailed'),
-                    description: errorMessage(error),
-                  }),
-              })
-            }
-          />
-        ) : status.kind === 'unauthenticated' ? (
-          <SignedOutNotice
-            unsent={status.unsent}
-            onReconnect={() => controlsRef.current?.reconnect()}
-          />
-        ) : status.kind === 'forbidden' ? (
-          <NoAccessNotice
-            unsent={status.unsent}
-            projectHref={paths.project(workspace.slug, project.slug)}
-          />
-        ) : status.kind === 'tooLarge' || status.kind === 'rateLimited' ? (
-          <RefusedNotice status={status} onReconnect={() => controlsRef.current?.reconnect()} />
-        ) : null}
+          {isRow ? (
+            <Suspense fallback={null}>
+              <RowPageProperties
+                workspace={workspace}
+                project={project}
+                rowId={page.id}
+                showDatabaseLink={false}
+                editable={canEdit && !closed}
+              />
+            </Suspense>
+          ) : null}
 
-        {isHtml ? (
-          <Suspense fallback={<EditorSkeleton />}>
-            <HtmlPageBody page={page} canEdit={canEdit} onReady={onEditorReady} />
-          </Suspense>
-        ) : (
-          <PageBody
+          {trashed ? (
+            <TrashedNotice
+              canRestore={mayEdit}
+              restoring={restore.isPending}
+              purgeDate={purgeDate}
+              onRestore={() =>
+                restore.mutate(page.id, {
+                  onSuccess: () =>
+                    notify({ title: t('trash.restored', { title: page.title || t('untitled') }) }),
+                  onError: (error) =>
+                    notify({
+                      tone: 'error',
+                      title: t('trash.restoreFailed'),
+                      description: errorMessage(error),
+                    }),
+                })
+              }
+            />
+          ) : status.kind === 'unauthenticated' ? (
+            <SignedOutNotice
+              unsent={status.unsent}
+              onReconnect={() => controlsRef.current?.reconnect()}
+            />
+          ) : status.kind === 'forbidden' ? (
+            <NoAccessNotice
+              unsent={status.unsent}
+              projectHref={paths.project(workspace.slug, project.slug)}
+            />
+          ) : status.kind === 'tooLarge' || status.kind === 'rateLimited' ? (
+            <RefusedNotice status={status} onReconnect={() => controlsRef.current?.reconnect()} />
+          ) : null}
+
+          {isHtml ? (
+            <Suspense fallback={<EditorSkeleton />}>
+              <HtmlPageBody page={page} canEdit={canEdit} onReady={onEditorReady} />
+            </Suspense>
+          ) : (
+            <PageBody
+              workspace={workspace}
+              className="mt-6"
+              fallback={<EditorSkeleton />}
+              replacement={
+                status.kind === 'snapshot' ? (
+                  <RedactedDocument
+                    pageId={page.id}
+                    onRestored={resumeEditing}
+                    onContentChange={setSnapshotHasContent}
+                  />
+                ) : undefined
+              }
+              offlineUpdates={offlineUpdates}
+              pageId={page.id}
+              openTemplates={() => openGallery('page', project, page)}
+              writing={{
+                workspaceId: workspace.id,
+                workspaceSlug: workspace.slug,
+                levelRank: page.level_rank,
+                active: !trashed && !closed,
+              }}
+              user={{ id: me.user.id, name: me.user.name }}
+              canEdit={canEdit}
+              editable={canEdit && !closed}
+              onStatus={onStatus}
+              onWriteCapability={setWritable}
+              onPeople={onPeople}
+              onContentChange={isRow ? undefined : setLiveHasContent}
+              controlsRef={controlsRef}
+              onReady={onEditorReady}
+              uploadFile={uploadFile}
+            />
+          )}
+          {!isHtml && <EmbeddedList workspace={workspace} pageId={page.id} />}
+          <PageSections workspace={workspace} page={page} />
+          <CommentRail />
+        </CommentsColumn>
+
+        <VersionsPanel
+          key={page.id}
+          pageId={page.id}
+          canEdit={canEdit}
+          canCompare={page.kind === 'doc' || page.kind === 'row'}
+          open={versionsOpen}
+          onOpenChange={setVersionsOpen}
+        />
+        {moving ? (
+          <MoveDialog
             workspace={workspace}
-            className="mt-6"
-            fallback={<EditorSkeleton />}
-            replacement={
-              status.kind === 'snapshot' ? (
-                <RedactedDocument
-                  pageId={page.id}
-                  onRestored={resumeEditing}
-                  onContentChange={setSnapshotHasContent}
-                />
-              ) : undefined
-            }
-            offlineUpdates={offlineUpdates}
-            pageId={page.id}
-            openTemplates={() => openGallery('page', project, page)}
-            writing={{
-              workspaceId: workspace.id,
-              workspaceSlug: workspace.slug,
-              levelRank: page.level_rank,
-              active: !trashed && !closed,
-            }}
-            user={{ id: me.user.id, name: me.user.name }}
-            canEdit={canEdit}
-            editable={canEdit && !closed}
-            onStatus={onStatus}
-            onWriteCapability={setWritable}
-            onPeople={onPeople}
-            onContentChange={isRow ? undefined : setLiveHasContent}
-            controlsRef={controlsRef}
-            onReady={onEditorReady}
-            uploadFile={uploadFile}
+            project={project}
+            page={page}
+            onClose={() => setMoving(false)}
           />
-        )}
-        {!isHtml && <EmbeddedList workspace={workspace} pageId={page.id} />}
-        <PageSections workspace={workspace} page={page} />
-        <CommentRail />
-      </CommentsColumn>
-
-      <VersionsPanel
-        key={page.id}
-        pageId={page.id}
-        canEdit={canEdit}
-        canCompare={page.kind === 'doc' || page.kind === 'row'}
-        open={versionsOpen}
-        onOpenChange={setVersionsOpen}
-      />
-      {moving ? (
-        <MoveDialog
-          workspace={workspace}
-          project={project}
-          page={page}
-          onClose={() => setMoving(false)}
-        />
-      ) : null}
-      {savingTemplate && canEdit ? (
-        <SaveTemplateDialog
-          page={page}
-          workspaceId={workspace.id}
-          personalWorkspace={isPersonal}
-          onClose={() => setSavingTemplate(false)}
-        />
-      ) : null}
-      <CommentsPanel />
-    </CommentsProvider>
+        ) : null}
+        {savingTemplate && canEdit ? (
+          <SaveTemplateDialog
+            page={page}
+            workspaceId={workspace.id}
+            personalWorkspace={isPersonal}
+            onClose={() => setSavingTemplate(false)}
+          />
+        ) : null}
+        <CommentsPanel />
+      </CommentsProvider>
+    </MenuReturnFocus>
   )
 }
 

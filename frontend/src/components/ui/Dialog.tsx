@@ -4,6 +4,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { IconButton } from './Button'
+import { useMenuReturnFocus } from './DropdownMenu'
 import { ModalLayer } from './layer'
 
 /** The flat veil behind modal glass: fades in, never blurred. */
@@ -19,7 +20,15 @@ interface DialogContentProps extends ComponentProps<typeof DialogPrimitive.Conte
   container?: HTMLElement | null
 }
 
-export function DialogContent({ className, container, children, ...props }: DialogContentProps) {
+export function DialogContent({
+  className,
+  container,
+  children,
+  onCloseAutoFocus,
+  ...props
+}: DialogContentProps) {
+  // Opened from a menu item, the dialog gives the focus back to the menu's button.
+  const returnFocus = useMenuReturnFocus()
   return (
     <DialogPrimitive.Portal container={container}>
       <DialogPrimitive.Overlay className={veilClasses} />
@@ -30,6 +39,10 @@ export function DialogContent({ className, container, children, ...props }: Dial
           'data-[state=open]:anim-rise data-[state=closed]:anim-exit',
           className,
         )}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event)
+          returnFocus?.()
+        }}
         {...props}
       >
         <ModalLayer>{children}</ModalLayer>

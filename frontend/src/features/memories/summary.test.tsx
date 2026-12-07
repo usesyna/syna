@@ -2,6 +2,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  MenuReturnFocus,
+  useOpenAfterMenu,
+} from '@/components/ui/DropdownMenu'
 import i18n from '@/i18n'
 import { DerivedFrom, OutdatedMark, RedoDialog, SourcesDialog } from './summary'
 import type { DerivedSource, RedoTarget, Summary } from './summary'
@@ -178,5 +187,46 @@ describe('asking for a redo', () => {
       </QueryClientProvider>,
     )
     await waitFor(() => expect(screen.getByLabelText(/What needs to change/)).toHaveFocus())
+  })
+
+  it('starts in the note when chosen in a menu, and gives the focus back to its button', async () => {
+    const user = userEvent.setup()
+    function PageMenu() {
+      const [asking, setAsking] = useState(false)
+      const { trigger, ...afterMenu } = useOpenAfterMenu()
+      return (
+        <QueryClientProvider client={new QueryClient()}>
+          <MenuReturnFocus value={afterMenu.returnFocus}>
+            <DropdownMenu>
+              <DropdownMenuTrigger ref={trigger}>Page actions</DropdownMenuTrigger>
+              <DropdownMenuContent onCloseAutoFocus={afterMenu.onCloseAutoFocus}>
+                <DropdownMenuItem onSelect={() => afterMenu.later(() => setAsking(true))}>
+                  Ask for a redo
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <RedoDialog
+              target={{ kind: 'page', id: 'page' }}
+              open={asking}
+              onOpenChange={setAsking}
+            />
+          </MenuReturnFocus>
+        </QueryClientProvider>
+      )
+    }
+    render(<PageMenu />)
+    const trigger = screen.getByRole('button', { name: 'Page actions' })
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('menuitem', { name: 'Ask for a redo' })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    const dialog = await screen.findByRole('dialog', { name: 'Ask for a redo' })
+    await waitFor(() => expect(screen.getByLabelText(/What needs to change/)).toHaveFocus())
+    // The closing menu does not take the focus back once the dialog is open.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.getByLabelText(/What needs to change/)).toHaveFocus()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    await waitFor(() => expect(trigger).toHaveFocus())
   })
 })

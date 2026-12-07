@@ -1,5 +1,6 @@
 import { Check, ChevronRight } from 'lucide-react'
 import { DropdownMenu as MenuPrimitive } from 'radix-ui'
+import { createContext, useCallback, useContext, useRef } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { Kbd } from './Kbd'
@@ -16,6 +17,55 @@ export const menuSurfaceClasses = cn(
   'glass z-(--z-float) min-w-56 rounded-lg p-1 text-sm text-fg outline-none',
   'origin-(--radix-dropdown-menu-content-transform-origin) data-[state=open]:anim-pop data-[state=closed]:anim-exit',
 )
+
+const MenuReturnContext = createContext<(() => void) | null>(null)
+
+/**
+ * Opens what a menu item asks for, such as a dialog, only once the menu has closed and
+ * given the focus back to its button. Opened sooner, the closing menu takes the focus back
+ * from the dialog's first field. Closed, the dialog gives the focus back to that button.
+ *
+ * Put `trigger` on the menu's trigger, `onCloseAutoFocus` on its content and `later(open)`
+ * in the item, and render the dialogs inside `<MenuReturnFocus value={returnFocus}>`.
+ */
+export function useOpenAfterMenu() {
+  const pending = useRef<(() => void) | null>(null)
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  const opener = useRef<HTMLElement | null>(null)
+  const setTrigger = useCallback((node: HTMLButtonElement | null) => {
+    trigger.current = node
+  }, [])
+  const later = useCallback((open: () => void) => {
+    pending.current = open
+  }, [])
+  const onCloseAutoFocus = useCallback(() => {
+    const open = pending.current
+    pending.current = null
+    if (!open) return
+    opener.current = trigger.current
+    open()
+  }, [])
+  const returnFocus = useCallback(() => {
+    const target = opener.current
+    // A dialog closing over another one leaves the focus to that one.
+    if (!target || document.querySelector('[role="dialog"][data-state="open"]')) return
+    opener.current = null
+    // After the dialog's own handling: only a focus left on nothing comes back here.
+    queueMicrotask(() => {
+      const active = document.activeElement
+      if ((!active || active === document.body) && target.isConnected) target.focus()
+    })
+  }, [])
+  return { trigger: setTrigger, later, onCloseAutoFocus, returnFocus }
+}
+
+/** Dialogs inside give the focus back to the menu button they were opened from. */
+export const MenuReturnFocus = MenuReturnContext.Provider
+
+/** What a closing dialog calls to give the focus back to the menu it was opened from. */
+export function useMenuReturnFocus() {
+  return useContext(MenuReturnContext)
+}
 
 interface DropdownMenuContentProps extends ComponentProps<typeof MenuPrimitive.Content> {
   container?: HTMLElement | null

@@ -20,6 +20,7 @@ import {
   DialogFooter,
   DialogHeader,
 } from '@/components/ui/Dialog'
+import { useMenuReturnFocus } from '@/components/ui/DropdownMenu'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm } from '@/components/ui/icon'
 import { Input } from '@/components/ui/Input'
@@ -56,6 +57,8 @@ export function VersionsPanel({
   const { t } = useTranslation('pages')
   const [previewing, setPreviewing] = useState<PageRevision | null>(null)
   const [comparison, setComparison] = useState<ComparisonSelection | null>(null)
+  // Opened from the page's menu, it gives the focus back to the menu's button.
+  const returnFocus = useMenuReturnFocus()
   const revisions = useRevisions(pageId, open)
   const first = revisions.data?.[0]
   const startComparison = (revision: PageRevision) => {
@@ -75,6 +78,7 @@ export function VersionsPanel({
           <DialogPrimitive.Overlay className={veilClasses} />
           <DialogPrimitive.Content
             aria-describedby={undefined}
+            onCloseAutoFocus={() => returnFocus?.()}
             className={cn(
               comparison
                 ? 'glass-modal fixed inset-0 z-(--z-modal) flex flex-col overflow-hidden outline-none sm:inset-(--shell-gap) sm:rounded-xl'
