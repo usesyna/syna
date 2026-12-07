@@ -140,6 +140,8 @@ describe('AgentGuideSection', () => {
         'Pantry holds the list.',
       ]),
     )
+    // The base guide is English, whatever the language of the interface.
+    expect(parts[0]!.querySelector('pre')).toHaveAttribute('lang', 'en')
     expect(within(preview).getByText('54 characters')).toBeInTheDocument()
   })
 

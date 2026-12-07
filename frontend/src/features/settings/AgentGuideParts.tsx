@@ -88,9 +88,12 @@ export function BaseGuide() {
       ) : base.isError ? (
         <LoadError error={base.error} onRetry={() => void base.refetch()} />
       ) : (
-        <Suspense fallback={<ListLoading rows={3} />}>
-          <GuideEditor content={base.data.content} editable={false} />
-        </Suspense>
+        // Written in English whatever the language of the interface.
+        <div lang="en">
+          <Suspense fallback={<ListLoading rows={3} />}>
+            <GuideEditor content={base.data.content} editable={false} />
+          </Suspense>
+        </div>
       )}
     </Disclosure>
   )
@@ -104,6 +107,8 @@ export interface PreviewPart {
   /** Why it could not be read, with a way to try again. */
   error?: unknown
   onRetry?: () => void
+  /** The language of its text, when it is not the interface's. */
+  lang?: string
 }
 
 /** What an agent receives, part after part, with the characters of each and of them all. */
@@ -145,7 +150,10 @@ export function AgentGuidePreview({ parts }: { parts: PreviewPart[] }) {
                 <ListLoading rows={1} />
               )
             ) : part.markdown ? (
-              <pre className="max-h-64 overflow-auto rounded-sm bg-subtle px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-fg-muted">
+              <pre
+                lang={part.lang}
+                className="max-h-64 overflow-auto rounded-sm bg-subtle px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-fg-muted"
+              >
                 {part.markdown}
               </pre>
             ) : (

@@ -330,6 +330,7 @@ function ReceivedPreview({
       markdown: base.data?.markdown ?? null,
       error: base.error,
       onRetry: () => void base.refetch(),
+      lang: 'en',
     },
     {
       key: 'instance',
