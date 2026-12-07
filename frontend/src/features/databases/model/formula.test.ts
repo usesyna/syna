@@ -42,6 +42,19 @@ describe('formula completion', () => {
     expect(join).toMatchObject({ label: 'join', insert: 'join()', caretBack: 1 })
   })
 
+  it('offers methods after a number once a name follows the dot', () => {
+    expect(tokenAt('2.ab', 4)).toEqual({ kind: 'name', text: 'ab', start: 2, method: true })
+    expect(tokenAt('1 + 2.5.ro', 10)).toMatchObject({ text: 'ro', method: true })
+    const labels = formulaCompletions(tokenAt('2.ab', 4), ['Absent'], LABELS).map(
+      (item) => item.label,
+    )
+    expect(labels).toEqual(['abs'])
+    // A decimal point, still being typed, or a name after a space: no method.
+    expect(tokenAt('1 + 2.', 6).kind).toBe('none')
+    expect(tokenAt('2. ab', 5)).toMatchObject({ text: 'ab' })
+    expect(tokenAt('2. ab', 5).method).toBeUndefined()
+  })
+
   it('completes current and index, and not this database inside current.prop()', () => {
     const labels = (source: string) =>
       formulaCompletions(tokenAt(source, source.length), [], LABELS).map((item) => item.label)

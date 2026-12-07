@@ -119,9 +119,15 @@ export function tokenAt(source: string, caret: number): FormulaToken {
   const name = /(\.\s*)?([A-Za-z_][A-Za-z0-9_]*)?$/.exec(before)
   const state = name && (name[1] || name[2]) ? scan(before.slice(0, name.index)) : null
   if (name && state && !state.inText) {
-    // A dot after a value, not the decimal point of a number.
+    // A dot after a value, not the decimal point of a number: after digits, only once a
+    // name follows the dot right away, as in 2.abs().
     const receiver = before.slice(0, name.index).trimEnd()
-    const method = Boolean(name[1]) && /[)\]"']$|[A-Za-z_]\w*$/.test(receiver)
+    const method =
+      Boolean(name[1]) &&
+      (/[)\]"']$|[A-Za-z_]\w*$/.test(receiver) ||
+        (name[1] === '.' &&
+          Boolean(name[2]) &&
+          /(?:^|[^\w.])(?:\d+(?:\.\d*)?|\.\d+)$/.test(receiver)))
     if (name[2] || method) {
       const text = name[2] ?? ''
       return {
