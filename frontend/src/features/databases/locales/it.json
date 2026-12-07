@@ -523,12 +523,15 @@
   },
   "formula": {
     "label": "Formula",
-    "help": "Usa prop(\"Nome\") per leggere una proprietà. Funzioni come if(), concat() e dateBetween() si completano mentre scrivi.",
+    "help": "Usa prop(\"Nome\") per leggere una proprietà. Funzioni come if(), concat() e dateBetween() si completano mentre scrivi, e sulle liste map(), filter() o join() usano current per ogni elemento.",
     "checking": "Controllo in corso",
     "valid": "La formula funziona.",
     "errorAt": "{{error}}, al carattere {{position}}.",
     "suggestions": "Suggerimenti",
-    "property": "Proprietà"
+    "property": "Proprietà",
+    "current": "L'elemento, dentro map(), filter() e le altre funzioni sulle liste",
+    "index": "La posizione dell'elemento, da 0",
+    "rowProperty": "Una proprietà della riga collegata"
   },
   "cell": {
     "empty": "Vuoto",

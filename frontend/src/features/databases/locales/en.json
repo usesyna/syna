@@ -523,12 +523,15 @@
   },
   "formula": {
     "label": "Formula",
-    "help": "Use prop(\"Name\") to read a property. Functions such as if(), concat() and dateBetween() complete as you type.",
+    "help": "Use prop(\"Name\") to read a property. Functions such as if(), concat() and dateBetween() complete as you type, and lists take map(), filter() or join() with current for each item.",
     "checking": "Checking",
     "valid": "The formula works.",
     "errorAt": "{{error}}, at character {{position}}.",
     "suggestions": "Suggestions",
-    "property": "Property"
+    "property": "Property",
+    "current": "The item, inside map(), filter() and the other list functions",
+    "index": "The position of the item, from 0",
+    "rowProperty": "A property of the related row"
   },
   "cell": {
     "empty": "Empty",

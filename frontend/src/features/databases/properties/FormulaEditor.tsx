@@ -69,7 +69,12 @@ export function FormulaEditor({
   const token = tokenAt(value, caret)
   const completions: Completion[] = dismissed
     ? []
-    : formulaCompletions(token, names, t('formula.property'))
+    : formulaCompletions(token, names, {
+        property: t('formula.property'),
+        current: t('formula.current'),
+        index: t('formula.index'),
+        rowProperty: t('formula.rowProperty'),
+      })
   const shownActive = Math.min(active, Math.max(0, completions.length - 1))
 
   useLayoutEffect(() => {
