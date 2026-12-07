@@ -13,6 +13,7 @@ from syna.errors import declares, responses
 from syna.permissions import ProjectAccess, require_project_role
 from syna.skills import service
 from syna.skills.schemas import (
+    SearchText,
     SkillActivity,
     SkillCommentIn,
     SkillCommentOut,
@@ -85,7 +86,7 @@ async def list_skills(
     access: AsProjectMember,
     principal: PrincipalDep,
     session: SessionDep,
-    q: Annotated[str | None, Query(max_length=200)] = None,
+    q: Annotated[SearchText | None, Query()] = None,
 ) -> list[SkillSummary]:
     """The skills of the project the caller can read, by name.
 

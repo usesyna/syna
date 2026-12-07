@@ -267,6 +267,10 @@ async def test_nul_characters_are_refused_as_invalid_input(world: World) -> None
         json={"client": "claude_code", "installation_id": "a\u0000b", "content_hash": "a" * 64},
     )
     assert usage.status_code == 422
+    searched = await world.editor.client.get(
+        f"/projects/{world.general}/skills", params={"q": "a\u0000b"}
+    )
+    assert searched.status_code == 422
 
 
 async def test_a_project_holds_at_most_a_hundred_skills(

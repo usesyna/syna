@@ -28,6 +28,7 @@ Body = Annotated[str, StringConstraints(max_length=MAX_FILE_BYTES), WithoutNul]
 Path = Annotated[str, StringConstraints(min_length=1, max_length=MAX_PATH_LENGTH), WithoutNul]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000), WithoutNul]
 Hash = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+SearchText = Annotated[str, StringConstraints(max_length=200), WithoutNul]
 
 
 class SkillFileIn(BaseModel):
