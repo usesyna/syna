@@ -100,6 +100,18 @@ describe('the versions of a skill', () => {
     expect(sent('POST', '/api/v1/skills/s1/rollback')).toEqual([{ version_id: 'v3', note: '' }])
   })
 
+  it('answers not found when the versions are refused after the skill loaded', async () => {
+    stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'GET /api/v1/skills/s1/versions': Response.json(
+        { detail: 'Not found', code: 'skill.not_found' },
+        { status: 404 },
+      ),
+    })
+    renderAt('/w/lume/p/ops/skills/s1/versions', routes)
+    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+  })
+
   it('compares two versions file by file', async () => {
     stubApi({
       'GET /api/v1/skills/s1': skill(),

@@ -5,7 +5,6 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { isAdminRole } from '@/api/hooks'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FormAlert } from '@/components/FormAlert'
-import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
 import {
   Dialog,
@@ -26,7 +25,7 @@ import { useToast } from '@/lib/toast'
 import type { SkillVersionSummary } from './api'
 import { useRollback, useSkillDiff, useSkillVersions, useSuspend } from './api'
 import { FileDiff } from './FileDiff'
-import { StateMark, usePersonName, useSkillError } from './parts'
+import { SkillLoadError, StateMark, usePersonName, useSkillError } from './parts'
 import { skillPaths } from './paths'
 import { useSkillScope } from './SkillLayout'
 
@@ -55,7 +54,8 @@ export function SkillVersionsPage() {
       </div>
     )
   }
-  if (versions.isError) return <LoadError error={versions.error} onRetry={versions.refetch} />
+  if (versions.isError)
+    return <SkillLoadError skillId={skill.id} error={versions.error} onRetry={versions.refetch} />
   const list = versions.data
   const compare = (fromId: string | null, toId: string | null) => {
     const next = new URLSearchParams()
@@ -326,7 +326,8 @@ function Comparison({
       </div>
     )
   }
-  if (diff.isError) return <LoadError error={diff.error} onRetry={diff.refetch} />
+  if (diff.isError)
+    return <SkillLoadError skillId={skill.id} error={diff.error} onRetry={diff.refetch} />
   const changed = diff.data.files.filter((file) => file.status !== 'unchanged')
   const unchanged = diff.data.files.length - changed.length
   const added = changed.reduce((sum, file) => sum + file.added, 0)

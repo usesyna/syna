@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { isAdminRole, useMe } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
-import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
 import { Checkbox } from '@/components/ui/Checkbox'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -25,7 +24,7 @@ import {
   useWithdraw,
 } from './api'
 import { FileDiff } from './FileDiff'
-import { FileGlyph, usePersonName, useSkillError } from './parts'
+import { FileGlyph, SkillLoadError, usePersonName, useSkillError } from './parts'
 import { skillPaths } from './paths'
 import { useSkillScope } from './SkillLayout'
 
@@ -63,7 +62,8 @@ export function SkillReviewPage() {
       </div>
     )
   }
-  if (review.isError) return <LoadError error={review.error} onRetry={review.refetch} />
+  if (review.isError)
+    return <SkillLoadError skillId={skill.id} error={review.error} onRetry={review.refetch} />
   return (
     <ReviewBody
       key={`${review.data.version.id}:${review.data.version.revision}`}

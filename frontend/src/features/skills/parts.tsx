@@ -1,11 +1,16 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { FileText, SquareTerminal } from 'lucide-react'
+import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ApiError } from '@/api/client'
+import { ApiError, isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
+import { LoadError } from '@/components/LoadError'
+import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { iconSm } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
 import type { SkillPerson, SkillSummary } from './api'
+import { skillKeys } from './api'
 
 /**
  * The icon of a skill file. Coral is kept for code that will run: a script is
@@ -133,4 +138,29 @@ export function saveBlob(blob: Blob, name: string) {
   link.click()
   link.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/**
+ * A read of a skill's tab that failed. Refused or not found means access went away
+ * since the skill was opened, or a link names a version that is not there: the tab
+ * says not found, and the skill is read again so a skill gone as a whole says so too.
+ */
+export function SkillLoadError({
+  skillId,
+  error,
+  onRetry,
+  className,
+}: {
+  skillId: string
+  error: unknown
+  onRetry: () => void
+  className?: string
+}) {
+  const queryClient = useQueryClient()
+  const gone = isApiError(error, 404) || isApiError(error, 403)
+  useEffect(() => {
+    if (gone) void queryClient.invalidateQueries({ queryKey: skillKeys.skill(skillId) })
+  }, [gone, queryClient, skillId])
+  if (gone) return <NotFoundPage />
+  return <LoadError error={error} onRetry={onRetry} className={className} />
 }

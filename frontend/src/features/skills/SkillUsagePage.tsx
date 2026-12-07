@@ -1,14 +1,13 @@
 import { EyeOff } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { isAdminRole } from '@/api/hooks'
-import { LoadError } from '@/components/LoadError'
 import { Badge } from '@/components/ui/Badge'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { fullDate } from '@/features/pages/time'
 import type { SkillUsage } from './api'
 import { useSkillUsage } from './api'
-import { usePersonName } from './parts'
+import { SkillLoadError, usePersonName } from './parts'
 import { useSkillScope } from './SkillLayout'
 
 type Entry = SkillUsage['entries'][number]
@@ -30,7 +29,12 @@ export function SkillUsagePage() {
             <Skeleton className="h-24 w-full" />
           </div>
         ) : usage.isError ? (
-          <LoadError error={usage.error} onRetry={usage.refetch} className="px-0" />
+          <SkillLoadError
+            skillId={skill.id}
+            error={usage.error}
+            onRetry={usage.refetch}
+            className="px-0"
+          />
         ) : (
           <UsageBody usage={usage.data} admin={admin} />
         )}
