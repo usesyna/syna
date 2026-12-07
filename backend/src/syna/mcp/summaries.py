@@ -57,6 +57,8 @@ class FlagNeedsRedo(SummaryTarget):
 async def _page_mirror(call: Call, page_id: uuid.UUID) -> MemoryItem:
     found = await pages.get_page(call.session, call.principal, page_id, Role.EDITOR, in_trash=False)
     mirror = await derivations.page_mirror(call.session, found.page.id)
+    # Checked again once the lock is held: a change of access made while it waited is seen.
+    await pages.get_page(call.session, call.principal, page_id, Role.EDITOR, in_trash=False)
     if mirror is None:
         raise ToolError(
             "page.not_indexed", "This page is not in the memory yet: try again in a minute."

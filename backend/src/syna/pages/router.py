@@ -233,7 +233,9 @@ async def _summary(session: SessionDep, principal: Principal, page_id: uuid.UUID
     )
 
 
-async def _mirror(session: SessionDep, found: PageAccess) -> MemoryItem:
+async def _mirror(session: SessionDep, principal: Principal, found: PageAccess) -> MemoryItem:
+    """The page's mirror, locked; the caller's right to edit the page is checked again once
+    the lock is held, so that a change of access made while it waited is seen."""
     mirror = await derivations.page_mirror(session, found.page.id)
     if mirror is None:
         raise ApiError(
@@ -241,6 +243,7 @@ async def _mirror(session: SessionDep, found: PageAccess) -> MemoryItem:
             "page.not_indexed",
             "This page is not in the memory yet: try again in a minute.",
         )
+    await service.get_page(session, principal, found.page.id, Role.EDITOR, in_trash=False)
     return mirror
 
 
@@ -260,7 +263,7 @@ async def set_page_summary_sources(
     """Set the items the page was derived from (memory item ids of its workspace that the
     caller reads). A new link takes the source as it is now: when it changes later, the page
     is possibly stale until it is rewritten or a person confirms it."""
-    mirror = await _mirror(session, found)
+    mirror = await _mirror(session, principal, found)
     await derivations.set_sources(
         session, principal, mirror, payload.source_ids, agent=principal.token_id is not None
     )
@@ -274,7 +277,7 @@ async def request_page_redo(
 ) -> SummaryOut:
     """Flag the page as needing a redo. Every reader sees the flag; it is cleared when the
     page is rewritten or a person confirms it."""
-    mirror = await _mirror(session, found)
+    mirror = await _mirror(session, principal, found)
     derivations.request_redo(mirror, principal, payload.note, agent=principal.token_id is not None)
     await session.commit()
     return await _summary(session, principal, found.page.id)
@@ -286,7 +289,7 @@ async def confirm_page_summary(
 ) -> SummaryOut:
     """Confirm the page still holds against its sources as they are now (a person, from a
     browser session): the redo request and the possibly stale flag are cleared."""
-    mirror = await _mirror(session, found)
+    mirror = await _mirror(session, principal, found)
     await derivations.confirm(session, mirror)
     await session.commit()
     return await _summary(session, principal, found.page.id)
