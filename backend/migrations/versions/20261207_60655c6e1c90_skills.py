@@ -365,6 +365,8 @@ def upgrade() -> None:
             ),
             nullable=True,
         ),
+        sa.Column("reviewer_id", sa.Uuid(), nullable=True),
+        sa.Column("rollback_of_id", sa.Uuid(), nullable=True),
         sa.Column("decided_by_id", sa.Uuid(), nullable=True),
         sa.Column("decided_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("decision_note", sa.Text(), server_default="", nullable=False),
@@ -378,6 +380,18 @@ def upgrade() -> None:
             ["decided_by_id"],
             ["users.id"],
             name=op.f("fk_skill_revisions_decided_by_id_users"),
+            ondelete="SET NULL",
+        ),
+        sa.ForeignKeyConstraint(
+            ["reviewer_id"],
+            ["users.id"],
+            name=op.f("fk_skill_revisions_reviewer_id_users"),
+            ondelete="SET NULL",
+        ),
+        sa.ForeignKeyConstraint(
+            ["rollback_of_id"],
+            ["skill_versions.id"],
+            name=op.f("fk_skill_revisions_rollback_of_id_skill_versions"),
             ondelete="SET NULL",
         ),
         sa.ForeignKeyConstraint(

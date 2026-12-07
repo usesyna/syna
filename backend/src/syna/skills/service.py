@@ -725,7 +725,7 @@ async def _revision_summary(
 ) -> SkillVersionSummary:
     """An earlier revision of a proposal as it stood when the next one replaced it: never
     approved, so never published."""
-    people = await _people(session, [kept.proposed_by_id, version.reviewer_id, kept.decided_by_id])
+    people = await _people(session, [kept.proposed_by_id, kept.reviewer_id, kept.decided_by_id])
     return SkillVersionSummary(
         id=version.id,
         number=version.number,
@@ -733,11 +733,11 @@ async def _revision_summary(
         state=kept.state or SkillVersionState.IN_REVIEW,
         content_hash=kept.content_hash,
         note=kept.note,
-        rollback_of_number=None,
+        rollback_of_number=numbers.get(kept.rollback_of_id) if kept.rollback_of_id else None,
         base_number=numbers.get(version.base_version_id) if version.base_version_id else None,
         proposed_by=_person(people, kept.proposed_by_id),
         proposed_at=kept.proposed_at,
-        reviewer=_person(people, version.reviewer_id),
+        reviewer=_person(people, kept.reviewer_id),
         decided_by=_person(people, kept.decided_by_id),
         decided_at=kept.decided_at,
         decision_note=kept.decision_note,
@@ -1256,6 +1256,8 @@ async def _take_snapshot(
             author_ids=list(version.author_ids),
             proposed_by_id=version.proposed_by_id,
             proposed_at=version.proposed_at,
+            reviewer_id=version.reviewer_id,
+            rollback_of_id=version.rollback_of_id,
         )
     )
     session.add_all(

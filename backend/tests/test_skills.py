@@ -930,6 +930,30 @@ async def test_rollback_needs_approval_and_suspend_does_not(world: World, db: As
     assert (out["published_number"], out["body"]) == (4, BODY + "Not proposed yet.\n")
 
 
+async def test_each_revision_keeps_its_reviewer_and_what_it_rolled_back_to(
+    world: World,
+) -> None:
+    skill = await create(world.editor, world.general)
+    first = await publish(world.editor, world.admin, skill)
+    await save(world.editor, skill, body=BODY + "Two.\n")
+    await publish(world.editor, world.admin, skill)
+    rolled = await world.editor.client.post(
+        f"/skills/{skill['id']}/rollback",
+        json={"version_id": first["id"], "reviewer_id": str(world.owner.id)},
+    )
+    assert rolled.status_code == 200, rolled.text
+    await save(world.editor, skill, body=BODY + "Three.\n")
+    revised = await propose(world.editor, skill, reviewer_id=str(world.admin.id))
+    assert (revised["revision"], revised["rollback_of_number"]) == (2, None)
+    assert revised["reviewer"]["user_id"] == str(world.admin.id)
+    url = f"/skill-versions/{revised['id']}"
+    earlier = (await world.editor.client.get(url, params={"revision": 1})).json()
+    assert (earlier["rollback_of_number"], earlier["reviewer"]["user_id"]) == (
+        1,
+        str(world.owner.id),
+    )
+
+
 async def test_content_changed_behind_the_approval_is_not_served(
     world: World, db: AsyncSession
 ) -> None:

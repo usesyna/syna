@@ -221,6 +221,13 @@ class SkillRevision(Base):
     proposed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # The reviewer asked for, and the version it brought back, as this revision had them.
+    reviewer_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    rollback_of_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("skill_versions.id", ondelete="SET NULL")
+    )
     # Where the review of this revision stood when the next one replaced it; None while
     # it is the current one (the version says).
     state: Mapped[SkillVersionState | None] = mapped_column(
