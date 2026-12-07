@@ -44,6 +44,7 @@ SUMMARY_COLUMNS = (
     "written_at",
     "content_changed_at",
     "synced_mark_at",
+    "audience_held",
 )
 
 
@@ -1592,3 +1593,47 @@ async def test_purging_a_source_page_with_a_stored_edit_keeps_the_summary_stale(
     assert purged.status_code == 204, purged.text
     shown = await summary(world.viewer.client, page["id"])
     assert (shown["derived_from"], shown["possibly_stale"]) == ([], True)
+
+
+async def test_a_fact_keeps_the_audience_of_private_evidence_removed_from_it(
+    db: AsyncSession, world: World
+) -> None:
+    salary = await note(world.owner, world.general, "Salary talk")
+    offer = await note(world.owner, world.general, "Offer letter")
+    members = (
+        await audiences.create_audience(
+            db, uuid.UUID(world.acme), [world.owner.id, world.editor.id]
+        )
+    ).id
+    await memory_service.set_audience(
+        db, [uuid.UUID(salary["id"]), uuid.UUID(offer["id"])], members
+    )
+    await db.commit()
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={
+            "kind": "fact",
+            "body": "Ada got an offer.",
+            "evidence_ids": [salary["id"], offer["id"]],
+        },
+    )
+    assert fact.status_code == 201, fact.text
+    fact_id = fact.json()["id"]
+    response = await world.owner.client.put(
+        f"/memory/items/{fact_id}/summary/sources", json={"source_ids": [offer["id"]]}
+    )
+    assert response.status_code == 200, response.text
+
+    # What it still names becomes readable by the project: the fact stays with the audience.
+    await memory_service.set_audience(db, [uuid.UUID(offer["id"])], None)
+    await db.commit()
+    assert (await world.viewer.client.get(f"/memory/items/{fact_id}")).status_code == 404
+    kept = await world.owner.client.get(f"/memory/items/{fact_id}")
+    assert kept.json()["audience_id"] == str(members)
+
+    # Written again, its text no longer holds what only the audience read.
+    await edit(world.owner.client, fact_id, "Ada got an offer, the letter says.")
+    await memory_service.set_audience(db, [uuid.UUID(offer["id"])], members)
+    await memory_service.set_audience(db, [uuid.UUID(offer["id"])], None)
+    await db.commit()
+    assert (await world.viewer.client.get(f"/memory/items/{fact_id}")).status_code == 200

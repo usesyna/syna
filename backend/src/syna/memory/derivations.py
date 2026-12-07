@@ -94,6 +94,7 @@ _COLUMNS = (
     "written_at",
     "content_changed_at",
     "synced_mark_at",
+    "audience_held",
 )
 
 # The pin of a link to a source that changed after the summary was written: it never equals

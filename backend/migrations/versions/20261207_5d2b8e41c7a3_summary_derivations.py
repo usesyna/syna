@@ -3,7 +3,8 @@
 A page can say which items it summarises (``memory_derivations``, from the mirror of the
 page): the hash of each source is pinned, so a source whose content changes
 (``content_changed_at``) after the summary was written (``written_at``) makes it possibly
-stale (also once its link is removed: ``stale_since``). A
+stale (also once its link is removed: ``stale_since``), and a fact keeps the audience of
+private evidence removed from it (``audience_held``). A
 summary (a fact or the mirror of a page) can be flagged as needing a redo, by a person or
 an agent, until it is rewritten or a person confirms it.
 
@@ -56,6 +57,10 @@ def upgrade() -> None:
     op.execute("UPDATE memory_items SET content_changed_at = updated_at")
     op.add_column(
         "memory_items", sa.Column("synced_mark_at", sa.DateTime(timezone=True), nullable=True)
+    )
+    op.add_column(
+        "memory_items",
+        sa.Column("audience_held", sa.Boolean(), server_default=sa.text("false"), nullable=False),
     )
     op.create_foreign_key(
         op.f("fk_memory_items_redo_requested_by_id_users"),
@@ -114,6 +119,7 @@ def downgrade() -> None:
     op.drop_constraint(
         op.f("fk_memory_items_redo_requested_by_id_users"), "memory_items", type_="foreignkey"
     )
+    op.drop_column("memory_items", "audience_held")
     op.drop_column("memory_items", "synced_mark_at")
     op.drop_column("memory_items", "content_changed_at")
     op.drop_column("memory_items", "written_at")

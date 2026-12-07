@@ -1092,6 +1092,7 @@ async def _rebase_rewritten_fact(
     """A fact whose body was written again is set against its evidence as it is now."""
     if item.kind is MemoryKind.FACT and "body" in changed:
         item.written_at = func.now()
+        item.audience_held = False
         await derivations.rebase_evidence(session, item)
 
 
@@ -1447,6 +1448,13 @@ async def set_evidence(
             # once what it still names is compared again (``stale_since``).
             fact.evidence_changed = True
             fact.stale_since = func.coalesce(MemoryItem.stale_since, func.now())
+        if fact.audience_id is not None and await session.scalar(
+            select(MemoryItem.id)
+            .where(MemoryItem.id.in_(dropped), MemoryItem.audience_id.is_not(None))
+            .limit(1)
+        ):
+            # Its text still holds what only that audience read (:func:`set_audience`).
+            fact.audience_held = True
         await session.execute(
             delete(FactEvidence).where(
                 FactEvidence.fact_id == fact.id, FactEvidence.source_id.in_(dropped)
@@ -1905,25 +1913,34 @@ async def set_audience(
             _record_changer(item, writer)
         item.audience_id = audience_id
     await session.flush()
-    before = {item.id: previous for item, previous in changes}
     source = aliased(MemoryItem)
-    for fact in await _derived_facts(session, [item.id for item, _ in changes]):
-        evidence = (
-            await session.execute(
-                select(source.id, source.audience_id)
+    facts = await _derived_facts(session, [item.id for item, _ in changes])
+    held = (
+        set(
+            await session.scalars(
+                select(MemoryItem.id).where(
+                    MemoryItem.id.in_([fact.id for fact in facts]), MemoryItem.audience_held
+                )
+            )
+        )
+        if facts
+        else set()
+    )
+    for fact in facts:
+        audiences = set(
+            await session.scalars(
+                select(source.audience_id)
                 .join(FactEvidence, FactEvidence.source_id == source.id)
                 .where(FactEvidence.fact_id == fact.id)
             )
-        ).all()
-        audiences = {audience for _, audience in evidence} - {None}
+        ) - {None}
         if fact.evidence_lost and fact.audience_id is not None:
             # Older purges may already have removed the private source.
             await _delete(session, [fact.id], "evidence_purged")
             continue
-        held = {before.get(item_id, audience) for item_id, audience in evidence}
-        if fact.audience_id is not None and fact.audience_id not in held:
-            # Its audience came from evidence it no longer names: the text still holds what
-            # only that audience read, as if that evidence were still there.
+        if fact.audience_id is not None and fact.id in held:
+            # Its audience came also from evidence it no longer names: the text still holds
+            # what only that audience read, as if that evidence were still there.
             audiences.add(fact.audience_id)
         if len(audiences) > 1:
             if not retire_conflicts:

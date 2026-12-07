@@ -292,6 +292,12 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
     synced_mark_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), deferred=True, deferred_group="summary"
     )
+    # On a fact: private evidence was removed from it while its text stayed. It keeps the
+    # audience it took from that evidence, whatever happens to what it still names, until
+    # its text is written again.
+    audience_held: Mapped[bool] = mapped_column(
+        Boolean, server_default=text("false"), deferred=True, deferred_group="summary"
+    )
 
     @property
     def review_revision(self) -> str | None:
