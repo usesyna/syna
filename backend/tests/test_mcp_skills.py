@@ -13,6 +13,7 @@ from mcp.types import Request
 from pydantic import TypeAdapter
 from sqlalchemy import delete, select, update
 
+from syna.audit.models import AuditEvent
 from syna.auth.models import User
 from syna.db import SessionLocal
 from syna.extensions import registry
@@ -675,15 +676,35 @@ async def test_a_version_whose_approver_is_not_recorded_is_served_once_approved_
     api: Api, world: World
 ) -> None:
     kept = await published(world, "Kept")
+    recovered = await published(world, "Recovered")
     lost = await published(world, "Lost")
     # As before the approver was recorded apart: the migration takes it from the decision,
-    # which a deleted account left empty for Lost.
+    # which a deleted account left empty for Recovered and Lost, or else from the audit
+    # event of the approval. Lost has two, by different people: neither is taken.
     async with SessionLocal() as session:
         await session.execute(update(SkillVersion).values(approved_by_id=None))
         await session.execute(
             update(SkillVersion)
-            .where(SkillVersion.skill_id == uuid.UUID(lost["id"]))
+            .where(SkillVersion.skill_id.in_([uuid.UUID(recovered["id"]), uuid.UUID(lost["id"])]))
             .values(decided_by_id=None)
+        )
+        [event] = (
+            await session.scalars(
+                select(AuditEvent).where(
+                    AuditEvent.action == "skill.approve", AuditEvent.target_id == lost["id"]
+                )
+            )
+        ).all()
+        session.add(
+            AuditEvent(
+                workspace_id=event.workspace_id,
+                actor_user_id=world.owner.id,
+                action=event.action,
+                target_type=event.target_type,
+                target_id=event.target_id,
+                outcome=event.outcome,
+                details=event.details,
+            )
         )
         await session.commit()
     try:
@@ -696,11 +717,15 @@ async def test_a_version_whose_approver_is_not_recorded_is_served_once_approved_
                 await session.execute(select(SkillVersion.skill_id, SkillVersion.approved_by_id))
             ).all()
         )
-    assert approvers == {uuid.UUID(kept["id"]): world.admin.id, uuid.UUID(lost["id"]): None}
+    assert approvers == {
+        uuid.UUID(kept["id"]): world.admin.id,
+        uuid.UUID(recovered["id"]): world.admin.id,
+        uuid.UUID(lost["id"]): None,
+    }
 
     uri = f"{root(world.general, lost)}/SKILL.md"
     async with connect(await token(api, world.editor)) as client:
-        assert await listed_names(client) == {kept["slug"]}
+        assert await listed_names(client) == {kept["slug"], recovered["slug"]}
         with pytest.raises(MCPError):
             await client.read_resource(uri)
         assert (await call(client, "get_skill", name=lost["slug"])).error["code"] == (
@@ -713,7 +738,7 @@ async def test_a_version_whose_approver_is_not_recorded_is_served_once_approved_
         saved = await save(world.editor, lost, body=BODY + "\nChecked again.\n")
         assert saved.status_code == 200, saved.text
         await publish(world.editor, world.admin, lost)
-        assert await listed_names(client) == {kept["slug"], lost["slug"]}
+        assert await listed_names(client) == {kept["slug"], recovered["slug"], lost["slug"]}
 
 
 async def test_a_listing_made_while_a_skill_moves_out_of_reach_is_made_again(
