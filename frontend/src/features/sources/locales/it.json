@@ -915,7 +915,7 @@
     "title": "Da smistare",
     "empty": "Niente da smistare.",
     "leadConnection": "Elementi che nessuna regola ha ancora potuto mettere. Non sono in memoria, nella ricerca né per gli agenti finché qualcuno non li smista in un progetto; dopo 30 giorni senza notizie dalla fonte si dimenticano.",
-    "leadWorkspace": "Elementi che le fonti hanno mandato qui e nessuna regola ha potuto mettere. Non sono in memoria, nella ricerca né per gli agenti finché qualcuno non li smista in un progetto.",
+    "leadWorkspace": "Elementi che le fonti hanno mandato qui e nessuna regola ha potuto smistare. Non sono in memoria, nella ricerca né per gli agenti finché qualcuno non li smista in un progetto.",
     "reason": {
       "parent": "aspetta l'elemento a cui appartiene",
       "restricted": "riservato nella fonte",
