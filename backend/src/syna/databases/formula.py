@@ -15,7 +15,7 @@ Syntax
   when either side is text.
 * Calls: ``name(arg, ...)``, or as a method of their first argument:
   ``prop("Tags").join(", ")`` is ``join(prop("Tags"), ", ")``.
-* Lists: ``[1, 2, 3]``; a number followed by a dot and a name is a method call
+* Lists: ``[1, 2, 3]``; a number followed by a dot and a call is a method call
   (``2.abs()``). ``map``, ``filter``, ``find``, ``some``, ``every`` and
   ``sort`` evaluate their second argument once per item, with ``current`` (the
   item) and ``index`` (its position, from 0). The rows of a relation read as
@@ -120,9 +120,9 @@ class Token:
     end: int
 
 
-# A dot after digits is a decimal point, unless a name follows it (``2.abs()``), apart
-# from an exponent (``2.e3``).
-_NUMBER = re.compile(r"(\d+(\.(?:(?=[eE][+-]?\d)|(?![A-Za-z_]))\d*)?|\.\d+)([eE][+-]?\d+)?")
+# A dot after digits is a decimal point, unless a call follows it (``2.abs()``), apart from
+# an exponent (``2.e3``): ``1.and true`` is ``1. and true``.
+_NUMBER = re.compile(r"(\d+(\.(?:(?=[eE][+-]?\d)|(?![A-Za-z_]\w*\s*\())\d*)?|\.\d+)([eE][+-]?\d+)?")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _OPERATORS = ("==", "!=", "<=", ">=", "&&", "||", "+", "-", "*", "/", "%", "^", "<", ">", "!")
 _PUNCTUATION = ("(", ")", ",", ".", "[", "]")
