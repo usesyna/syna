@@ -1,5 +1,6 @@
 """Summaries: what a page or a fact was derived from, a redo asked of it, a source changed since."""
 
+import asyncio
 import re
 import uuid
 
@@ -10,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
+from syna.db import SessionLocal
 from syna.memory import derivations
 
 from .ask_support import ask, ask_stream, install_models
@@ -605,6 +607,49 @@ async def test_two_editors_never_overwrite_each_others_sources(world: World) -> 
     assert second.status_code == 409, second.text
     kept = await summary(world.owner.client, page["id"])
     assert [entry["item_id"] for entry in kept["derived_from"]] == [budget["id"]]
+
+
+async def test_sources_chosen_for_an_older_text_are_never_saved(world: World) -> None:
+    budget = await note(world.owner, world.general, "Event budget table")
+    page = await summary_page(world)
+    revision = (await summary(world.editor.client, page["id"]))["revision"]
+    # Someone rewrites the page meanwhile, without touching what it was derived from.
+    await settle(page["id"], ["The venue is booked for May."])
+    response = await world.editor.client.put(
+        f"/pages/{page['id']}/summary/sources",
+        json={"source_ids": [budget["id"]], "revision": revision},
+    )
+    assert response.status_code == 409, response.text
+    assert (await summary(world.owner.client, page["id"]))["derived_from"] == []
+
+
+async def test_confirming_never_waits_for_a_source_being_changed(world: World) -> None:
+    source = await note(world.owner, world.general, "Event budget table")
+    page = await summary_page(world)
+    assert (await set_sources(world.owner.client, page["id"], source["id"])).is_success
+    await edit(world.owner.client, source["id"], "The budget is now 5000 euros.")
+    shown = await summary(world.owner.client, page["id"])
+    assert shown["possibly_stale"] is True
+    async with SessionLocal() as other:
+        # Another request is changing the source, its row locked until it commits.
+        await other.execute(
+            text("SELECT id FROM memory_items WHERE id = :id FOR UPDATE"), {"id": source["id"]}
+        )
+        confirmed = await asyncio.wait_for(
+            world.owner.client.post(
+                f"/pages/{page['id']}/summary/confirm", json={"revision": shown["revision"]}
+            ),
+            timeout=10,
+        )
+        assert confirmed.status_code == 200, confirmed.text
+        assert confirmed.json()["possibly_stale"] is False
+        await other.execute(
+            text("UPDATE memory_items SET content_hash = 'changed meanwhile' WHERE id = :id"),
+            {"id": source["id"]},
+        )
+        await other.commit()
+    # The change committed after the confirmation flags the page again.
+    assert (await summary(world.owner.client, page["id"]))["possibly_stale"] is True
 
 
 async def test_the_evidence_of_a_fact_is_corrected_under_the_rules_of_facts(

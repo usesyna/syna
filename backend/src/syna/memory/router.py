@@ -315,9 +315,7 @@ async def _fact_summary(
     item = await access.get_readable(session, principal, item_id, review=True)
     if item.kind is not MemoryKind.FACT:
         raise RuleViolation("Only a fact is read here: read a page's from the page")
-    return SummaryOut.of(
-        item.id, (await derivations.shown(session, principal, [item.id])).get(item.id)
-    )
+    return SummaryOut.of(item.id, await derivations.summary(session, principal, item.id))
 
 
 async def _manageable_fact(

@@ -17,12 +17,23 @@ Both flags are shown to every reader of the summary. Functions flush; the caller
 
 import uuid
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from hashlib import sha256
 
 from pydantic_core import to_json
-from sqlalchemy import ColumnElement, and_, delete, false, func, inspect, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    and_,
+    bindparam,
+    delete,
+    false,
+    func,
+    inspect,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -56,6 +67,7 @@ __all__ = [
     "shown",
     "signals",
     "snapshot",
+    "summary",
 ]
 
 MAX_SOURCES = 20
@@ -103,6 +115,8 @@ class Shown:
     redo_requested_at: datetime | None = None
     redo_note: str | None = None
     redo_requested_by_agent: bool | None = None
+    # The summary itself, opaque (:func:`summary`): its text and what it was set against.
+    version: str = ""
 
     @property
     def flagged(self) -> bool:
@@ -110,13 +124,15 @@ class Shown:
 
     @property
     def revision(self) -> str:
-        """What the reader is shown of the summary, as a short token: a redo asked again or
-        a source of theirs that changed since gives another one."""
+        """What the reader is shown of the summary, as a short token: a redo asked again,
+        a source of theirs that changed since, or the summary written or confirmed again
+        gives another one."""
         shown = [
             self.redo_requested_at.isoformat() if self.redo_requested_at else None,
             self.needs_redo,
             self.possibly_stale,
             sorted((str(item.id), item.content_hash) for item in self.derived_from),
+            self.version,
         ]
         return sha256(to_json(shown)).hexdigest()[:32]
 
@@ -226,6 +242,37 @@ async def shown(
         )
         for item_id, entry in found.items()
     }
+
+
+async def _version(session: AsyncSession, item_id: uuid.UUID) -> str:
+    """The summary as it is beyond what a reader is shown, as an opaque hash: its text, and
+    the pins of every source, readable or not. Neither changes when a source does: only
+    when the summary is written, confirmed or linked again."""
+    item = (
+        await session.execute(
+            select(MemoryItem.content_hash, MemoryItem.stale_since).where(MemoryItem.id == item_id)
+        )
+    ).one_or_none()
+    pins = await session.execute(
+        select(FactEvidence.source_id, FactEvidence.content_hash)
+        .where(FactEvidence.fact_id == item_id)
+        .union_all(
+            select(MemoryDerivation.source_id, MemoryDerivation.content_hash).where(
+                MemoryDerivation.item_id == item_id
+            )
+        )
+    )
+    state = [
+        list(item) if item else None,
+        sorted((str(source_id), pin) for source_id, pin in pins),
+    ]
+    return sha256(to_json(state)).hexdigest()
+
+
+async def summary(session: AsyncSession, principal: Principal, item_id: uuid.UUID) -> Shown:
+    """One summary as the caller is shown it, with its revision (``Shown.revision``)."""
+    found = (await shown(session, principal, [item_id])).get(item_id) or Shown()
+    return replace(found, version=await _version(session, item_id))
 
 
 def flagged(item: type[MemoryItem] = MemoryItem) -> ColumnElement[bool]:
@@ -454,41 +501,70 @@ async def rewritten(
     await session.flush()
 
 
-async def rebase_evidence(session: AsyncSession, fact: MemoryItem) -> None:
-    """The text of a fact was written again: it is now set against its evidence as it is,
-    and a later change of the evidence flags it again."""
-    source = aliased(MemoryItem)
+async def _pin(
+    session: AsyncSession,
+    link: type[FactEvidence] | type[MemoryDerivation],
+    item_id: uuid.UUID,
+    pins: dict[uuid.UUID, str],
+) -> None:
+    """Pin the sources of a summary to the hashes given: the content they were read with."""
+    if not pins:
+        return
+    table = link.__table__
+    owner = table.c.fact_id if link is FactEvidence else table.c.item_id
     await session.execute(
-        update(FactEvidence)
-        .where(FactEvidence.fact_id == fact.id, FactEvidence.source_id == source.id)
-        .values(content_hash=source.content_hash)
-        .execution_options(synchronize_session=False)
+        update(table)
+        .where(owner == item_id, table.c.source_id == bindparam("pinned_source"))
+        .values(content_hash=bindparam("pinned_hash")),
+        [{"pinned_source": source, "pinned_hash": pin} for source, pin in pins.items()],
     )
+
+
+async def _current(session: AsyncSession, item: MemoryItem) -> dict[uuid.UUID, str]:
+    """The content hash of every source of a summary as it is now, read once."""
+    link = FactEvidence if item.kind is MemoryKind.FACT else MemoryDerivation
+    owner = FactEvidence.fact_id if item.kind is MemoryKind.FACT else MemoryDerivation.item_id
+    return dict(
+        (
+            await session.execute(
+                select(MemoryItem.id, MemoryItem.content_hash).where(
+                    MemoryItem.id.in_(select(link.source_id).where(owner == item.id))
+                )
+            )
+        ).all()
+    )
+
+
+async def rebase_evidence(
+    session: AsyncSession, fact: MemoryItem, pins: dict[uuid.UUID, str] | None = None
+) -> None:
+    """The text of a fact was written again, or a person confirmed it: it is now set against
+    its evidence as it is (``pins``, when it was read before), and a later change of the
+    evidence flags it again."""
+    if pins is None:
+        source = aliased(MemoryItem)
+        await session.execute(
+            update(FactEvidence)
+            .where(FactEvidence.fact_id == fact.id, FactEvidence.source_id == source.id)
+            .values(content_hash=source.content_hash)
+            .execution_options(synchronize_session=False)
+        )
+    else:
+        await _pin(session, FactEvidence, fact.id, pins)
     fact.evidence_changed = fact.evidence_needs_confirmation
     fact.stale_since = None
 
 
-async def _lock_sources(session: AsyncSession, item: MemoryItem) -> None:
-    """Hold the sources of a summary as they are until the caller commits."""
-    link = FactEvidence if item.kind is MemoryKind.FACT else MemoryDerivation
-    owner = FactEvidence.fact_id if item.kind is MemoryKind.FACT else MemoryDerivation.item_id
-    await session.execute(
-        select(MemoryItem.id)
-        .where(MemoryItem.id.in_(select(link.source_id).where(owner == item.id)))
-        .order_by(MemoryItem.id)
-        .with_for_update(read=True)
-    )
-
-
 async def ensure_revision(
     session: AsyncSession, principal: Principal, item: MemoryItem, revision: str
-) -> None:
+) -> Shown:
     """Refuse when the summary is no longer what the caller was shown (``Shown.revision``):
-    a redo asked or a source changed since. The summary row must be locked."""
-    await _lock_sources(session, item)
-    current = (await shown(session, principal, [item.id])).get(item.id) or Shown()
+    a redo asked, a source changed or the summary written again since. The summary row must
+    be locked. Returns the summary as it is."""
+    current = await summary(session, principal, item.id)
     if current.revision != revision:
         raise Conflict("The summary changed since it was shown: read it again")
+    return current
 
 
 async def confirm(
@@ -502,16 +578,21 @@ async def confirm(
     ``revision``, only if it is still what ``principal`` was shown (see :func:`ensure_revision`).
 
     The caller checks that a person asks (a browser session) who may edit the summary, and
-    holds the summary row locked."""
+    holds the summary row locked. The sources are not locked: they are pinned to the content
+    read here, so a change made meanwhile still flags the summary once it is committed."""
     _ensure_summary(item)
+    seen = None
     if revision is not None:
         assert principal is not None
-        await ensure_revision(session, principal, item, revision)
+        seen = await ensure_revision(session, principal, item, revision)
+    pins = await _current(session, item)
+    if seen is not None and any(pins.get(s.id) != s.content_hash for s in seen.derived_from):
+        raise Conflict("The summary changed since it was shown: read it again")
     clear_redo(item)
     item.stale_since = None
     if item.kind is MemoryKind.FACT:
         item.evidence_needs_confirmation = False
-        await rebase_evidence(session, item)
+        await rebase_evidence(session, item, pins)
     else:
-        await _pin_sources(session, item.id)
+        await _pin(session, MemoryDerivation, item.id, pins)
     await session.flush()

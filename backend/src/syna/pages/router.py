@@ -233,8 +233,7 @@ async def _summary(session: SessionDep, principal: Principal, page_id: uuid.UUID
     mirror_id = (await derivations.mirror_ids(session, [page_id])).get(page_id)
     if mirror_id is None:
         return SummaryOut.of(None, None)
-    shown = (await derivations.shown(session, principal, [mirror_id])).get(mirror_id)
-    return SummaryOut.of(mirror_id, shown)
+    return SummaryOut.of(mirror_id, await derivations.summary(session, principal, mirror_id))
 
 
 async def _mirror(session: SessionDep, principal: Principal, found: PageAccess) -> MemoryItem:
