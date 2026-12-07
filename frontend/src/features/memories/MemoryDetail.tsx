@@ -334,7 +334,7 @@ function DetailBody({
           <TitleTag
             id="memory-title"
             className={cn(
-              'font-display font-semibold tracking-heading text-balance',
+              'font-display font-semibold tracking-heading text-balance break-words',
               variant === 'page' ? 'mt-1 text-3xl leading-tight' : 'text-xl leading-tight',
               !item.title && 'text-fg-muted',
             )}
@@ -462,7 +462,13 @@ function DetailBody({
           </div>
         </header>
 
-        <div className={cn('grid gap-5 pb-8', variant === 'panel' ? 'px-4 pt-4' : 'pt-6')}>
+        {/* One column as wide as the panel: a long line scrolls or wraps inside it. */}
+        <div
+          className={cn(
+            'grid grid-cols-[minmax(0,1fr)] gap-5 pb-8',
+            variant === 'panel' ? 'px-4 pt-4' : 'pt-6',
+          )}
+        >
           {trashed && item.purge_at ? (
             <Notice icon={<Trash2 aria-hidden />}>
               {t('detail.inTrash', { date: formatDate(item.purge_at, i18n.language) })}
@@ -533,7 +539,9 @@ function DetailBody({
                 ) : item.body_format === 'markdown' ? (
                   <Markdown>{item.body}</Markdown>
                 ) : (
-                  <p className="text-md leading-relaxed whitespace-pre-wrap">{item.body}</p>
+                  <p className="text-md leading-relaxed break-words whitespace-pre-wrap">
+                    {item.body}
+                  </p>
                 )}
               </div>
             </>
