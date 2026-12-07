@@ -530,7 +530,11 @@ async def ask_question_stream(
                             case AskStart():
                                 if not await readable():
                                     raise _StreamRevoked
-                                sources = [AskSourceOut.of(source) for source in event.sources]
+                                sources = await conversations.with_summaries(
+                                    stream_session,
+                                    principal,
+                                    [AskSourceOut.of(source) for source in event.sources],
+                                )
                                 mode = "agent" if turn is not None else payload.answer_mode()
                                 yield _sse(
                                     "start",
@@ -561,7 +565,11 @@ async def ask_question_stream(
                                 )
                             case agent.NewSources():
                                 if await readable():
-                                    sources = [AskSourceOut.of(source) for source in event.sources]
+                                    sources = await conversations.with_summaries(
+                                        stream_session,
+                                        principal,
+                                        [AskSourceOut.of(source) for source in event.sources],
+                                    )
                                     yield _sse("source", AskSourceEvent(sources=sources))
                             case agent.Proposed():
                                 if await readable():

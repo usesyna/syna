@@ -541,6 +541,22 @@ def _with_summary(
     return source.model_copy(update=SummarySignals.fields(found))
 
 
+async def with_summaries(
+    session: AsyncSession, principal: Principal, sources: list[AskSourceOut]
+) -> list[AskSourceOut]:
+    """Sources the asker reads, each with what is known of it as a summary: as a stream
+    names them, before the turn is saved."""
+    mirrors = await derivations.mirror_ids(
+        session, {source.page_id for source in sources if source.page_id and not source.item_id}
+    )
+    summaries = await derivations.shown(
+        session,
+        principal,
+        {source.item_id for source in sources if source.item_id} | set(mirrors.values()),
+    )
+    return [_with_summary(source, summaries, mirrors) for source in sources]
+
+
 def _readable(turn: AskTurn, references: _References) -> bool:
     return not turn.unknown_input_ids and all(
         references.readable(turn, item_id) for item_id in _item_ids(turn)
