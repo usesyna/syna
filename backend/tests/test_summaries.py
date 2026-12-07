@@ -213,3 +213,17 @@ async def test_a_redo_asked_after_an_edit_waits_for_the_next_one(world: World) -
     verified = await summary(world.viewer.client, page["id"])
     assert verified["needs_redo"] is False
     assert verified["possibly_stale"] is False
+
+
+async def test_a_source_changed_before_the_mirror_caught_up_keeps_the_page_stale(
+    world: World,
+) -> None:
+    page = await summary_page(world)
+    source = await note(world.owner, world.general, "Event budget table")
+    assert (await set_sources(world.owner.client, page["id"], source["id"])).is_success
+
+    # The page is written, then its source changes, then the mirror is refreshed.
+    await store(page["id"], ["Budget for the event is 4500 euros."])
+    await edit(world.owner.client, source["id"], "Budget for the event is 4600 euros.")
+    await run_job(page["id"])
+    assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is True

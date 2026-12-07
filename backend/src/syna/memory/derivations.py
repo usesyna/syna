@@ -151,19 +151,27 @@ async def signals(
 async def shown(
     session: AsyncSession, principal: Principal, item_ids: Collection[uuid.UUID]
 ) -> dict[uuid.UUID, Shown]:
-    """The signals of items the caller reads, with only the sources the caller reads too."""
+    """The signals of items the caller reads, with only the sources the caller reads too.
+
+    Only readable sources are loaded: an agent's call must not hold a row it cannot read."""
     found = await signals(session, item_ids)
-    references = await access.resolve_references(
-        session, principal, {source for entry in found.values() for source in entry.source_ids}
+    wanted = {source for entry in found.values() for source in entry.source_ids}
+    readable = (
+        {
+            item.id: item
+            for item in await session.scalars(
+                access.readable_items(principal).where(MemoryItem.id.in_(wanted))
+            )
+        }
+        if wanted
+        else {}
     )
     return {
         item_id: Shown(
             needs_redo=entry.needs_redo,
             possibly_stale=entry.possibly_stale,
             derived_from=tuple(
-                references[source].item
-                for source in entry.source_ids
-                if references[source].state is ReferenceState.AVAILABLE
+                readable[source] for source in entry.source_ids if source in readable
             ),
         )
         for item_id, entry in found.items()
@@ -240,14 +248,20 @@ async def set_sources(
             select(MemoryDerivation).where(MemoryDerivation.item_id == item.id).with_for_update()
         )
     }
-    seen = await access.resolve_references(session, principal, current.keys())
-    dropped = [
-        source
-        for source in current
-        if source not in wanted and seen[source].state is ReferenceState.AVAILABLE
-    ]
-    if len((current.keys() - set(dropped)) | set(ids)) > MAX_SOURCES:
-        raise RuleViolation(f"A page can be derived from at most {MAX_SOURCES} items")
+    seen = (
+        set(
+            await session.scalars(
+                access.readable_items(principal)
+                .with_only_columns(MemoryItem.id)
+                .where(MemoryItem.id.in_(current))
+            )
+        )
+        if current
+        else set()
+    )
+    dropped = [source for source in current if source not in wanted and source in seen]
+    # The limit counts only what the caller reads: links they never saw stay, uncounted, so
+    # that a refusal says nothing of them.
     if dropped:
         await session.execute(
             delete(MemoryDerivation).where(
@@ -284,14 +298,19 @@ def clear_redo(item: MemoryItem) -> None:
     item.redo_note = None
 
 
-async def _pin_sources(session: AsyncSession, item_id: uuid.UUID) -> None:
-    """Take every source of a page as it is now: the summary no longer predates it."""
+async def _pin_sources(
+    session: AsyncSession, item_id: uuid.UUID, written_at: datetime | None = None
+) -> None:
+    """Take every source of a page as it is now: the summary no longer predates it. With
+    ``written_at``, a source changed after the page was written keeps its older pin."""
     source = aliased(MemoryItem)
+    stmt = update(MemoryDerivation).where(
+        MemoryDerivation.item_id == item_id, MemoryDerivation.source_id == source.id
+    )
+    if written_at is not None:
+        stmt = stmt.where(source.updated_at <= written_at)
     await session.execute(
-        update(MemoryDerivation)
-        .where(MemoryDerivation.item_id == item_id, MemoryDerivation.source_id == source.id)
-        .values(content_hash=source.content_hash)
-        .execution_options(synchronize_session=False)
+        stmt.values(content_hash=source.content_hash).execution_options(synchronize_session=False)
     )
 
 
@@ -301,12 +320,12 @@ async def rewritten(
     """The text of a page mirror changed: it is a new version of the summary.
 
     A redo asked after ``written_at`` (when the page was written, for a mirror refreshed
-    later) is not done by it and stays."""
+    later) is not done by it and stays, and a source changed after it stays possibly stale."""
     if item.redo_requested_at is not None and (
         written_at is None or written_at >= item.redo_requested_at
     ):
         clear_redo(item)
-    await _pin_sources(session, item.id)
+    await _pin_sources(session, item.id, written_at)
     await session.flush()
 
 
