@@ -628,3 +628,38 @@ async def test_a_flagged_verified_summary_is_cited_as_unverified(
         answered = await ok(mcp, "ask", question="How many herons in the west marsh?")
     entry = next(s for s in answered.data["sources"] if s["title"] == "Heron digest")
     assert entry["verification_state"] == "unverified"
+
+
+async def test_a_flagged_summary_never_crowds_its_source_out_of_ask(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat = install_models(monkeypatch)
+    source = await world.owner.client.post(
+        "/memory/items",
+        json={
+            "project_id": world.general,
+            "title": "Heron census",
+            "body": "Heron census: the west marsh counts thirty-five herons.",
+            "level_rank": 0,
+        },
+    )
+    assert source.status_code == 201, source.text
+    page = await create(world.owner, world.general, "Heron digest", level_rank=0)
+    filler = " ".join(["Reeds and water along the west marsh paths."] * 22)
+    await settle(
+        page["id"],
+        *[
+            [f"Heron count in the west marsh, part {part}: forty herons. {filler}"]
+            for part in range(12)
+        ],
+    )
+    assert (await world.owner.client.post(f"/pages/{page['id']}/verification")).is_success
+    flagged = await world.editor.client.post(f"/pages/{page['id']}/summary/redo", json={})
+    assert flagged.status_code == 200, flagged.text
+    await run_jobs()
+
+    chat.reply = "The west marsh counts thirty-five herons [1]."
+    await ask(world.viewer.client, "How many herons in the west marsh?")
+    titles = [title for _, title, _ in chat.sources_of(chat.prompts()[-1])]
+    assert "Heron census" in titles
+    assert titles.index("Heron census") < titles.index("Heron digest")

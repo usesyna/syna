@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 
 from pydantic_core import to_json
-from sqlalchemy import delete, false, func, inspect, select, update
+from sqlalchemy import ColumnElement, and_, delete, false, func, inspect, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -46,6 +46,7 @@ __all__ = [
     "clear_redo",
     "confirm",
     "ensure_revision",
+    "flagged",
     "mirror_ids",
     "page_mirror",
     "rebase_evidence",
@@ -225,6 +226,27 @@ async def shown(
         )
         for item_id, entry in found.items()
     }
+
+
+def flagged(item: type[MemoryItem] = MemoryItem) -> ColumnElement[bool]:
+    """In SQL, whether ``item`` is a flagged summary (see :func:`signals`)."""
+    source = aliased(MemoryItem)
+    changed = (
+        select(MemoryDerivation.id)
+        .join(source, source.id == MemoryDerivation.source_id)
+        .where(
+            MemoryDerivation.item_id == item.id,
+            MemoryDerivation.content_hash != source.content_hash,
+        )
+        .correlate(item)
+        .exists()
+    )
+    return or_(
+        item.redo_requested_at.is_not(None),
+        item.stale_since.is_not(None),
+        and_(item.kind == MemoryKind.FACT, item.evidence_changed.is_(True)),
+        changed,
+    )
 
 
 async def snapshot(session: AsyncSession) -> None:

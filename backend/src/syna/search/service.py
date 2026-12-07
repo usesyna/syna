@@ -1513,11 +1513,17 @@ async def _passages(
         within_ceiling,
     ).join(positions, positions.c.chunk_id == MemoryChunk.id)
     if rank_verified:
-        verified = or_(
-            verification == VerificationState.VERIFIED,
-            and_(MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(True)),
+        # A summary flagged as needing a redo or older than a source of it is not trusted
+        # as verified, and comes after the rest: the original it was written from first.
+        flagged = derivations.flagged()
+        verified = and_(
+            or_(
+                verification == VerificationState.VERIFIED,
+                and_(MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(True)),
+            ),
+            ~flagged,
         )
-        stmt = stmt.order_by(verified.is_(True).desc())
+        stmt = stmt.order_by(verified.is_(True).desc(), flagged.asc())
     rows = await session.execute(stmt.order_by(positions.c.position).limit(k))
     passages = []
     for item, body, position, state, input_ids in rows:
