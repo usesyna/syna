@@ -865,7 +865,7 @@
       "help": "Agents working in these projects also receive the project's guide, after this one. Only projects you can open are listed.",
       "none": "No project you can open has its own guide yet.",
       "changed": "changed {{when}}",
-      "open": "Open the guide of {{name}}"
+      "open": "Open the guide of {{name}} in {{workspace}}"
     }
   }
 }

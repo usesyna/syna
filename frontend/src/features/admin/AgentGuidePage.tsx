@@ -56,7 +56,10 @@ function ProjectGuides() {
             <li key={project.project_id}>
               <Link
                 to={`${settingsPaths.project(project.workspace_slug, project.project_slug)}#agent-guide`}
-                aria-label={t('agentGuide.projects.open', { name: project.project_name })}
+                aria-label={t('agentGuide.projects.open', {
+                  name: project.project_name,
+                  workspace: project.workspace_name,
+                })}
                 className="group flex items-center gap-3 px-4 py-3 hover:bg-subtle focus-visible:bg-subtle"
               >
                 <span className="grid min-w-0 flex-1 gap-0.5">

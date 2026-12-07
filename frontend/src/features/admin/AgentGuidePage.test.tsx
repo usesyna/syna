@@ -52,12 +52,29 @@ describe('AgentGuidePage', () => {
         length: 1234,
         edited_at: null,
       },
+      ...['Home', 'Studio'].map((workspace) => ({
+        project_id: `general-${workspace}`,
+        project_name: 'General',
+        project_slug: 'general',
+        workspace_id: workspace,
+        workspace_name: workspace,
+        workspace_slug: workspace.toLowerCase(),
+        length: 10,
+        edited_at: '2026-12-07T10:00:00Z',
+      })),
     ])
     show()
     expect(screen.getByText('guide of the server')).toBeInTheDocument()
-    const link = await screen.findByRole('link', { name: 'Open the guide of Kitchen' })
+    const link = await screen.findByRole('link', { name: 'Open the guide of Kitchen in Home' })
     expect(link).toHaveAttribute('href', '/settings/w/home/p/kitchen#agent-guide')
     expect(link).toHaveTextContent('Home · 1,234 characters')
+    // Two projects of the same name are told apart by their workspace.
+    expect(
+      screen.getByRole('link', { name: 'Open the guide of General in Studio' }),
+    ).toHaveAttribute('href', '/settings/w/studio/p/general#agent-guide')
+    expect(
+      screen.getByRole('link', { name: 'Open the guide of General in Home' }),
+    ).toBeInTheDocument()
     expect((send.mock.calls[0]![0] as Request).url).toContain(
       '/api/v1/instance/agent-guide/projects',
     )
