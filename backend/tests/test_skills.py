@@ -18,6 +18,7 @@ from syna.skills.models import Skill, SkillReviewComment, SkillUsage, SkillVersi
 from syna.workspaces.models import Project, Role, WorkspaceMember
 
 from .conftest import Actor, Api, World, wait_until_blocked
+from .test_two_step_domains import require_two_step
 
 SCRIPT = """#!/usr/bin/env python3
 import subprocess
@@ -1145,9 +1146,13 @@ async def test_duplicate_to_another_project(world: World) -> None:
     assert secret_copy.json()["skill"]["level_rank"] == 20
 
 
+@pytest.mark.parametrize("two_step", [False, True])
 async def test_a_copy_read_by_someone_a_policy_kept_from_the_skill_is_confirmed(
-    world: World, monkeypatch: pytest.MonkeyPatch
+    world: World, monkeypatch: pytest.MonkeyPatch, two_step: bool
 ) -> None:
+    if two_step:
+        # Who would read it is counted as they read with two-step verification.
+        await require_two_step(world)
     skill = await create(world.owner, world.general, "Policy notes")
     general = uuid.UUID(world.general)
 

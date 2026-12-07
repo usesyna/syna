@@ -765,15 +765,18 @@ async def readers_of(
     project_id: uuid.UUID,
     level_rank: int,
     user_ids: Collection[uuid.UUID],
+    *,
+    two_step_verified: bool = False,
 ) -> set[uuid.UUID]:
-    """The users among ``user_ids`` who see content of the project at this level."""
+    """The users among ``user_ids`` who see content of the project at this level;
+    ``two_step_verified`` as they see it signed in with two-step verification."""
     if not user_ids:
         return set()
     if registry.scope_policies:
         # A policy is written against the scope of one principal: ask for each user.
         readers = set()
         for user_id in user_ids:
-            principal = Principal(user_id=user_id)
+            principal = Principal(user_id=user_id, two_step_verified=two_step_verified)
             scope = access_scope_cte(principal, project_id=project_id)
             visible = content_visible(principal, scope, literal(project_id), literal(level_rank))
             if await session.scalar(select(scope.c.project_id).where(visible)) is not None:

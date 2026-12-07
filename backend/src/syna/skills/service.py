@@ -2154,9 +2154,13 @@ async def _effective_change(
         )
     ).all()
     ids = [member.user_id for member in members]
-    after = await permissions.readers_of(session, skill.workspace_id, target_id, level_rank, ids)
+    # Each member as they read with two-step verification: a workspace that requires it
+    # still lets them read once verified.
+    after = await permissions.readers_of(
+        session, skill.workspace_id, target_id, level_rank, ids, two_step_verified=True
+    )
     before = await permissions.readers_of(
-        session, skill.workspace_id, skill.project_id, skill.level_rank, ids
+        session, skill.workspace_id, skill.project_id, skill.level_rank, ids, two_step_verified=True
     )
     gained = Counter(
         (member.role, member.clearance_rank)
