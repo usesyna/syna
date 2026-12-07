@@ -1,5 +1,6 @@
 """Summaries: what a page or a fact was derived from, a redo asked of it, a source changed since."""
 
+import re
 import uuid
 
 import pytest
@@ -201,10 +202,13 @@ async def test_search_and_ask_name_flagged_summaries_and_their_sources(
     prompt = chat.prompts()[-1]
     numbers = {title: number for number, title, _ in chat.sources_of(prompt)}
     assert "Verification: unverified, may be outdated" in prompt
+    derived = re.search(r"<derived-(\w+)>(.*?)</derived-\1>", prompt, re.DOTALL)
+    assert derived is not None
     assert (
         f"Source [{numbers['Falcon digest']}] was derived from source "
-        f"[{numbers['Falcon census']}]" in prompt
+        f"[{numbers['Falcon census']}]" in derived.group(2)
     )
+    assert "<review-" not in prompt
     cited = {entry["title"]: entry for entry in turn["sources"]}
     assert cited["Falcon digest"]["possibly_stale"] is True
     assert [entry["item_id"] for entry in cited["Falcon digest"]["derived_from"]] == [source["id"]]
