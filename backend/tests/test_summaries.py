@@ -1156,3 +1156,32 @@ async def test_a_rename_taken_in_with_a_stored_edit_dates_the_change_now(world: 
     linked = await set_sources(world.owner.client, page["id"], source_item)
     assert linked.status_code == 200, linked.text
     assert linked.json()["possibly_stale"] is True
+
+
+async def test_a_stored_edit_already_mirrored_by_a_rename_is_no_pending_change(
+    world: World,
+) -> None:
+    source = await create(world.owner, world.general, "Budget page", level_rank=0)
+    await settle(source["id"], ["Budget for the event is 4000 euros."])
+    source_item = (await summary(world.owner.client, source["id"]))["item_id"]
+    page = await summary_page(world)
+    assert (await set_sources(world.owner.client, page["id"], source_item)).is_success
+    # The new text is stored, then a rename mirrors it at once; its job has not run yet.
+    await store(source["id"], ["Budget for the event is 5000 euros."])
+    renamed = await world.owner.client.patch(
+        f"/pages/{source['id']}", json={"title": "Budget of the spring fair"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    shown = await summary(world.owner.client, page["id"])
+    assert shown["possibly_stale"] is True
+    confirmed = await world.owner.client.post(
+        f"/pages/{page['id']}/summary/confirm", json={"revision": shown["revision"]}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["possibly_stale"] is False
+    removed = await world.owner.client.put(
+        f"/pages/{page['id']}/summary/sources",
+        json={"source_ids": [], "revision": confirmed.json()["revision"]},
+    )
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["possibly_stale"] is False

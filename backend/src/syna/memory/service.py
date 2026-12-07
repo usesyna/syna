@@ -1432,16 +1432,9 @@ async def set_evidence(
     if not dropped and not added:
         return
     if dropped:
-        hashes = dict(
-            (
-                await session.execute(
-                    select(MemoryItem.id, MemoryItem.content_hash).where(MemoryItem.id.in_(dropped))
-                )
-            ).all()
-        )
-        pending = await derivations.pending_edits(session, dropped)
+        now = await derivations.contents(session, dropped)
         if any(
-            current[source].content_hash != hashes.get(source) or source in pending
+            derivations.changed_since_pinned(current[source].content_hash, now.get(source))
             for source in dropped
         ):
             # The fact predates evidence it no longer names: it stays possibly stale, also

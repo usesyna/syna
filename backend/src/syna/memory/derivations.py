@@ -21,12 +21,16 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from hashlib import sha256
+from typing import Any
 
 from pydantic_core import to_json
 from sqlalchemy import (
     ColumnElement,
+    Uuid,
     and_,
     bindparam,
+    case,
+    cast,
     delete,
     false,
     func,
@@ -57,13 +61,14 @@ __all__ = [
     "Shown",
     "Signals",
     "changed_at",
+    "changed_since_pinned",
     "clear_redo",
     "confirm",
+    "contents",
     "ensure_revision",
     "flagged",
     "mirror_ids",
     "page_mirror",
-    "pending_edits",
     "rebase_evidence",
     "request_redo",
     "rewritten",
@@ -252,72 +257,66 @@ async def shown(
     }
 
 
-def _page_id(kind: MemoryKind, source_type: str, external_id: str | None) -> uuid.UUID | None:
-    """The page an item mirrors, if it mirrors one."""
-    if kind is not MemoryKind.PAGE or source_type == WHITEBOARD_SOURCE_TYPE or not external_id:
-        return None
-    try:
-        return uuid.UUID(external_id)
-    except ValueError:
-        return None
+_UUID = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 
 
-async def _page_marks(
-    session: AsyncSession, mirrors: dict[uuid.UUID, uuid.UUID]
-) -> dict[uuid.UUID, datetime]:
-    """For the mirrors given (item id: page id), when the page text stored and not yet
-    mirrored was stored, for those that have one."""
-    if not mirrors:
-        return {}
+def _mirrored_page(item: type[MemoryItem]) -> tuple[Any, ColumnElement[bool], ColumnElement[Any]]:
+    """For ``item`` in a query: the page it mirrors (to outer join on the condition given),
+    and when that page's new text was stored if its mirror has not taken it in yet. A
+    content hash and that time read in one statement are one state of the item."""
     from syna.pages.models import Page  # the pages domain imports the memory
 
-    marks = dict(
+    page = aliased(Page)
+    on = and_(
+        item.kind == MemoryKind.PAGE,
+        item.source_type != WHITEBOARD_SOURCE_TYPE,
+        page.id == case((item.external_id.regexp_match(_UUID), cast(item.external_id, Uuid))),
+    )
+    mark = page.memory_sync_requested_at
+    unmirrored = case(
         (
-            await session.execute(
-                select(Page.id, Page.memory_sync_requested_at).where(
-                    Page.id.in_(set(mirrors.values())),
-                    Page.memory_sync_requested_at.is_not(None),
-                )
-            )
-        ).all()
+            and_(mark.is_not(None), or_(item.written_at.is_(None), item.written_at < mark)),
+            mark,
+        )
     )
-    return {item: marks[page] for item, page in mirrors.items() if page in marks}
+    return page, on, unmirrored
 
 
-async def pending_edits(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
-    """The items among these that mirror a page whose new text is stored and not mirrored
-    yet: their content already changed, though their hash does not say so."""
+async def contents(
+    session: AsyncSession, item_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, tuple[str, datetime | None]]:
+    """The content hash of each item now, and for one that mirrors a page whose new text is
+    stored and not taken in yet, when it was stored: its content already changed then."""
+    page, on, unmirrored = _mirrored_page(MemoryItem)
     rows = await session.execute(
-        select(
-            MemoryItem.id, MemoryItem.kind, MemoryItem.source_type, MemoryItem.external_id
-        ).where(MemoryItem.id.in_(item_ids), MemoryItem.kind == MemoryKind.PAGE)
+        select(MemoryItem.id, MemoryItem.content_hash, unmirrored)
+        .outerjoin(page, on)
+        .where(MemoryItem.id.in_(item_ids))
     )
-    mirrors = {
-        item_id: page
-        for item_id, kind, source_type, external_id in rows
-        if (page := _page_id(kind, source_type, external_id)) is not None
-    }
-    return set(await _page_marks(session, mirrors))
+    return {item_id: (content_hash, mark) for item_id, content_hash, mark in rows}
+
+
+def changed_since_pinned(pin: str, now: tuple[str, datetime | None] | None) -> bool:
+    """Whether a source changed since it was pinned, its stored unmirrored text included."""
+    return now is None or now[0] != pin or now[1] is not None
 
 
 async def _state(session: AsyncSession, item_id: uuid.UUID) -> tuple[str, dict[uuid.UUID, str]]:
     """The summary as it is beyond what a reader is shown, as a digest, and the content hash
-    of each of its sources now, read once: its text, when it was latched stale, the pin of
-    every source and its content now, readable or not, and for the summary and every source
-    that mirrors a page, a page text stored and not mirrored yet. The digest only ever
-    reaches a reader inside a keyed revision."""
+    of each of its sources now, read in one statement each: its text, when it was latched
+    stale, the pin of every source and its content now, readable or not, and for the
+    summary and every source that mirrors a page, a page text stored and not taken in yet.
+    The digest only ever reaches a reader inside a keyed revision."""
+    page, on, unmirrored = _mirrored_page(MemoryItem)
     item = (
         await session.execute(
-            select(
-                MemoryItem.kind,
-                MemoryItem.source_type,
-                MemoryItem.external_id,
-                MemoryItem.content_hash,
-                MemoryItem.stale_since,
-            ).where(MemoryItem.id == item_id)
+            select(MemoryItem.content_hash, MemoryItem.stale_since, unmirrored)
+            .outerjoin(page, on)
+            .where(MemoryItem.id == item_id)
         )
     ).one_or_none()
     source = aliased(MemoryItem)
+    source_page, source_on, source_unmirrored = _mirrored_page(source)
     links = (
         select(FactEvidence.source_id, FactEvidence.content_hash.label("pin"))
         .where(FactEvidence.fact_id == item_id)
@@ -330,31 +329,16 @@ async def _state(session: AsyncSession, item_id: uuid.UUID) -> tuple[str, dict[u
     )
     rows = (
         await session.execute(
-            select(
-                links.c.source_id,
-                links.c.pin,
-                source.content_hash,
-                source.kind,
-                source.source_type,
-                source.external_id,
-            ).join(source, source.id == links.c.source_id)
+            select(links.c.source_id, links.c.pin, source.content_hash, source_unmirrored)
+            .join(source, source.id == links.c.source_id)
+            .outerjoin(source_page, source_on)
         )
     ).all()
-    mirrors = {
-        source_id: page
-        for source_id, _, _, kind, source_type, external_id in rows
-        if (page := _page_id(kind, source_type, external_id)) is not None
-    }
-    if item is not None and (page := _page_id(item.kind, item.source_type, item.external_id)):
-        mirrors[item_id] = page
-    marks = await _page_marks(session, mirrors)
     state = [
-        [item.content_hash, item.stale_since, marks.get(item_id)] if item else None,
-        sorted(
-            (str(source_id), pin, now, marks.get(source_id)) for source_id, pin, now, *_ in rows
-        ),
+        list(item) if item else None,
+        sorted((str(source_id), pin, now, mark) for source_id, pin, now, mark in rows),
     ]
-    current = {source_id: now for source_id, _, now, *_ in rows}
+    current = {source_id: now for source_id, _, now, _ in rows}
     return sha256(to_json(state)).hexdigest(), current
 
 
@@ -498,16 +482,9 @@ async def set_sources(
     # The limit counts only what the caller reads: links they never saw stay, uncounted, so
     # that a refusal says nothing of them.
     if dropped:
-        hashes = dict(
-            (
-                await session.execute(
-                    select(MemoryItem.id, MemoryItem.content_hash).where(MemoryItem.id.in_(dropped))
-                )
-            ).all()
-        )
-        pending = await pending_edits(session, dropped)
+        now = await contents(session, dropped)
         if any(
-            current[source].content_hash != hashes.get(source) or source in pending
+            changed_since_pinned(current[source].content_hash, now.get(source))
             for source in dropped
         ):
             # The summary predates a source it no longer names: it stays possibly stale.
