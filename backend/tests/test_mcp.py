@@ -1387,3 +1387,22 @@ async def test_a_read_answers_nothing_to_a_token_revoked_while_it_ran(
         monkeypatch.setitem(tools.TOOLS, name, spec)
         assert late.error["code"] == "auth.token_revoked", name
         assert "Pumps" not in late.dump(), name
+
+
+async def test_text_results_carry_the_web_link_a_person_opens(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    """Results travel as text only: the link a person opens is in the text, not only in the
+    structured copy."""
+    item = await note(db, world.owner, world.general, "Pump maintenance", "Replace the seals")
+    base = get_settings().public_base_url.rstrip("/")
+    async with connect(await token(api, world.editor), structured=False) as client:
+        created = await ok(client, "create_page", project_id=world.general, title="Pump plan")
+        page_id = re.search(r"syna://page/([0-9a-f-]{36})", created.text)
+        assert page_id is not None
+        page = await ok(client, "get_page", id=page_id[1])
+        found = await ok(client, "search", query="pump seals")
+        read = await ok(client, "get_memory_item", id=str(item.id))
+    assert f"Link: {base}/pages/{page_id[1]}" in page.text
+    assert f"link: {base}/memory/{item.id}" in found.text
+    assert f"Link: {base}/memory/{item.id}" in read.text

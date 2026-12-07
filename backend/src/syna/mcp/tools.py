@@ -1269,6 +1269,7 @@ async def search(call: Call, args: Search) -> Outcome:
     for number, hit in enumerate(results.hits, start=1):
         level = names.level(hit.workspace_id, hit.level_rank)
         snippet = _snippet(hit.snippet)
+        link = content.page_link(hit.page_id) if hit.page_id else content.memory_link(hit.item_id)
         hits.append(
             {
                 "id": hit.item_id,
@@ -1279,11 +1280,7 @@ async def search(call: Call, args: Search) -> Outcome:
                 "workspace": {"id": hit.workspace_id, "name": hit.workspace_name},
                 "project": {"id": hit.project_id, "name": hit.project_name},
                 "level": level,
-                "link": (
-                    content.page_link(hit.page_id)
-                    if hit.page_id
-                    else content.memory_link(hit.item_id)
-                ),
+                "link": link,
                 "source_url": hit.url,
                 "page_id": hit.page_id,
                 "whiteboard_id": hit.whiteboard_id,
@@ -1308,6 +1305,7 @@ async def search(call: Call, args: Search) -> Outcome:
             f"{content.memory_uri(hit.item_id)}"
             + (f" page_id={hit.page_id}" if hit.page_id else "")
             + (f" whiteboard_id={hit.whiteboard_id}" if hit.whiteboard_id else "")
+            + f"\n   link: {link}"
             + f"\n   {' '.join(snippet.split())}"
             + "".join(f"\n   {line}" for line in _disagreements_lines(hit.disagreements))
             + "".join(f"\n   {line}" for line in _summary_lines(hit.summary, names))
@@ -1604,8 +1602,11 @@ async def read_memory_item(
     if shown_cards is not None:
         data["cards"] = shown_cards
     written = item.client_name or ("an agent" if item.created_by_token_id else None)
+    mirror_page = mirrored(item).page_id
     lines = [
         _item_line(item, names),
+        "Link: "
+        + (content.page_link(mirror_page) if mirror_page else content.memory_link(item.id)),
         f"Source: {item.source_type}"
         + (f", link {item.url}" if item.url else "")
         + (f", written through {written}" if written else ""),
@@ -2073,6 +2074,7 @@ async def read_page(call: Call, page_id: uuid.UUID, *, block_ids: bool = False) 
         f"{content.page_uri(page.id)}"
         + (f" database_id={page.parent_id}" if page.kind is PageKind.ROW else ""),
         f"Path: {path}",
+        f"Link: {content.page_link(page.id)}",
     ]
     if cover := data["page"]["cover"]:
         label = cover["token"] or f"image {cover['attachment_id']} at {cover['offset']}%"
