@@ -2251,6 +2251,7 @@ async def mirror_page(
         mirror.level_rank = level_rank
         changed.append("level")
     rewritten = _written(mirror.body, mirror.title, title_line) != _written(body, title, title_line)
+    renamed = (mirror.title, mirror.url) != (title, url)
     if (mirror.title, mirror.body, mirror.url) != (title, body, url):
         mirror.title, mirror.body, mirror.url = title, body, url
         mirror.content_hash = _item_hash(mirror)
@@ -2264,8 +2265,10 @@ async def mirror_page(
         await _raise_derived_facts(session, mirror, writer)
     if rewritten:
         mirror.written_at = written_at or updated_at or func.now()
-        # The text changed when it was written, not when its mirror caught up.
-        mirror.content_changed_at = mirror.written_at
+        if not renamed:
+            # The text changed when it was written, not when its mirror caught up. A rename
+            # taken in with it is later: the content then changed now (the hash, above).
+            mirror.content_changed_at = mirror.written_at
         await derivations.rewritten(session, mirror, written_at or updated_at)
     if changed:
         await _refresh_evidence_changed(session, [mirror.id], writer)

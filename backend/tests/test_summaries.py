@@ -1141,3 +1141,18 @@ async def test_removing_a_source_page_with_a_stored_edit_keeps_the_summary_stale
     await run_job(source["id"])
     assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is True
 
+
+async def test_a_rename_taken_in_with_a_stored_edit_dates_the_change_now(world: World) -> None:
+    source = await create(world.owner, world.general, "Budget page", level_rank=0)
+    await settle(source["id"], ["Budget for the event is 4000 euros."])
+    source_item = (await summary(world.owner.client, source["id"]))["item_id"]
+    await store(source["id"], ["Budget for the event is 5000 euros."])
+    page = await summary_page(world)
+    renamed = await world.owner.client.patch(
+        f"/pages/{source['id']}", json={"title": "Budget of the spring fair"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    await run_job(source["id"])
+    linked = await set_sources(world.owner.client, page["id"], source_item)
+    assert linked.status_code == 200, linked.text
+    assert linked.json()["possibly_stale"] is True
