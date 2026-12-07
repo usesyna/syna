@@ -286,13 +286,15 @@ async def set_sources(
     source_ids: Sequence[uuid.UUID],
     *,
     agent: bool,
+    revision: str | None = None,
 ) -> None:
     """Set what the mirror of a page was derived from (the caller may edit the page).
 
     Every source must be an item of the same workspace that the caller reads. Links to
     sources the caller cannot read are kept as they are: they never saw them. A new link
     pins the source as it is now, unless it changed after the page was written: the page
-    is then possibly stale at once. A link kept keeps its pin.
+    is then possibly stale at once. A link kept keeps its pin. With ``revision``, only if
+    the summary is still what the caller was shown (:func:`ensure_revision`).
     """
     if item.kind is not MemoryKind.PAGE or item.source_type == WHITEBOARD_SOURCE_TYPE:
         raise RuleViolation("A fact is derived from its evidence: only pages link to sources")
@@ -306,6 +308,8 @@ async def set_sources(
     )
     if any(wanted[source].state is not ReferenceState.AVAILABLE for source in ids):
         raise ItemNotFound("A source was not found")
+    if revision is not None:
+        await ensure_revision(session, principal, item, revision)
     current = {
         link.source_id: link
         for link in await session.scalars(

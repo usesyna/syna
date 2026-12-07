@@ -302,6 +302,12 @@ class SummarySourcesUpdate(BaseModel):
         description="Every item the page was derived from (memory item ids). Links to items "
         "the caller cannot read are kept.",
     )
+    revision: str | None = Field(
+        default=None,
+        max_length=64,
+        description="The `revision` of the summary the list was edited from: refused (409) "
+        "when it changed since, so that an edit never replaces sources added meanwhile.",
+    )
 
 
 class SummaryConfirm(BaseModel):

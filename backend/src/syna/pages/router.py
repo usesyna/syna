@@ -264,10 +264,16 @@ async def set_page_summary_sources(
 ) -> SummaryOut:
     """Set the items the page was derived from (memory item ids of its workspace that the
     caller reads). A new link takes the source as it is now: when it changes later, the page
-    is possibly stale until it is rewritten or a person confirms it."""
+    is possibly stale until it is rewritten or a person confirms it. With `revision`, refused
+    (409) when the summary changed since it was read."""
     mirror = await _mirror(session, principal, found)
     await derivations.set_sources(
-        session, principal, mirror, payload.source_ids, agent=principal.token_id is not None
+        session,
+        principal,
+        mirror,
+        payload.source_ids,
+        agent=principal.token_id is not None,
+        revision=payload.revision,
     )
     await session.commit()
     return await _summary(session, principal, found.page.id)

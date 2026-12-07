@@ -542,3 +542,21 @@ async def test_a_person_confirms_only_the_warning_they_saw(
     )
     assert confirmed.status_code == 200, confirmed.text
     assert (confirmed.json()["needs_redo"], confirmed.json()["possibly_stale"]) == (False, False)
+
+
+async def test_two_editors_never_overwrite_each_others_sources(world: World) -> None:
+    budget = await note(world.owner, world.general, "Event budget table")
+    venue = await note(world.owner, world.general, "Venue table")
+    page = await summary_page(world)
+    revision = (await summary(world.editor.client, page["id"]))["revision"]
+    url = f"/pages/{page['id']}/summary/sources"
+    first = await world.editor.client.put(
+        url, json={"source_ids": [budget["id"]], "revision": revision}
+    )
+    assert first.status_code == 200, first.text
+    second = await world.owner.client.put(
+        url, json={"source_ids": [venue["id"]], "revision": revision}
+    )
+    assert second.status_code == 409, second.text
+    kept = await summary(world.owner.client, page["id"])
+    assert [entry["item_id"] for entry in kept["derived_from"]] == [budget["id"]]
