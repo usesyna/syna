@@ -215,7 +215,8 @@ function SavedTemplateList({
                 key={template.id}
                 className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5"
               >
-                <div className="min-w-0 flex-1">
+                {/* Wide enough to read: the actions go to the next line before it narrows. */}
+                <div className="min-w-0 grow basis-96">
                   <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-fg">
                     <span className={deleted ? 'text-fg-subtle line-through' : undefined}>
                       {template.name}
