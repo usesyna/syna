@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, GripVertical, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -620,8 +620,12 @@ function RollupSettings({ config, set }: SettingsProps) {
         </FormField>
       </div>
       {target && config.target_property_id ? (
-        <details open={filter ? true : undefined} className="space-y-2">
-          <summary className="cursor-pointer text-sm font-medium">
+        <details open={filter ? true : undefined} className="group space-y-2">
+          <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xs text-sm font-medium focus-visible:shadow-focus focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+            <ChevronDown
+              aria-hidden
+              className="size-4 shrink-0 -rotate-90 text-fg-subtle group-open:rotate-0"
+            />
             {t('property.rollupFilter')}
           </summary>
           <DatabaseContext.Provider value={{ ...context, database: target }}>

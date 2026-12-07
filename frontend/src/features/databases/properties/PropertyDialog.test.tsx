@@ -51,6 +51,10 @@ it('edits and saves a three-level aggregate filter without dropping its siblings
       </DatabaseContext.Provider>
     </TooltipProvider>,
   )
+  // The filter opens under a chevron of the app, not the marker of the browser.
+  const summary = screen.getByText('Only count related rows that match')
+  expect(summary).toHaveClass('list-none')
+  expect(summary.querySelector('svg')).toHaveClass('lucide-chevron-down')
   await user.type(screen.getByDisplayValue('keep'), ' edited')
   await user.click(screen.getAllByRole('button', { name: i18n.t('databases:filter.remove') })[2]!)
   await user.click(screen.getByRole('button', { name: i18n.t('databases:property.save') }))
