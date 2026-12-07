@@ -22,7 +22,15 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # An image cannot be kept as text: its rows go with the column.
+    # An image cannot be kept as text, and its rows are part of approved hashes: nothing is
+    # dropped while any is stored.
+    connection = op.get_bind()
     for table in TABLES:
-        op.execute(f"DELETE FROM {table} WHERE encoding = 'base64'")
+        if connection.scalar(
+            sa.text(f"SELECT EXISTS (SELECT 1 FROM {table} WHERE encoding <> 'text')")
+        ):
+            raise RuntimeError(
+                f"{table} holds images: remove them from every skill before downgrading"
+            )
+    for table in TABLES:
         op.drop_column(table, "encoding")

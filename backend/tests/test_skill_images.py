@@ -242,14 +242,25 @@ async def test_an_image_travels_every_way_a_skill_does(api: Api, world: World) -
     assert written["assets/logo-512.png"] == LOGO
 
 
-async def test_the_encoding_migration_keeps_text_and_drops_images_on_downgrade(
-    world: World,
-) -> None:
+async def test_the_encoding_downgrade_refuses_while_images_are_stored(world: World) -> None:
     skill = await create(
         world.editor,
         world.general,
         files=[{"path": "notes.md", "content": "Text"}, {"path": "logo.png", "content": uri(LOGO)}],
     )
+    with pytest.raises(RuntimeError, match="holds images"):
+        await run_migration("4d8e2a6c1f93", downgrade=True)
+    async with SessionLocal() as session:
+        rows = await session.scalars(
+            select(SkillDraftFile).where(SkillDraftFile.skill_id == skill["id"])
+        )
+        assert sorted((row.path, row.encoding) for row in rows) == [
+            ("logo.png", "base64"),
+            ("notes.md", "text"),
+        ]
+    # Without images, text keeps its rows both ways.
+    saved = await save(world.editor, skill, delete_paths=["logo.png"])
+    assert saved.status_code == 200, saved.text
     await run_migration("4d8e2a6c1f93", downgrade=True)
     try:
         async with SessionLocal() as session:
