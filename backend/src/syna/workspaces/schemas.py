@@ -311,7 +311,9 @@ class StayingFile(BaseModel):
     """A file of the project left that the moved pages show, but that other content uses."""
 
     id: uuid.UUID = Field(description="The attachment, as in the file blocks of the pages.")
-    name: str | None = Field(description="Null for a file kept to the audience of its source.")
+    name: str | None = Field(
+        description="Null for a file the mover cannot open or kept to the audience of its source."
+    )
 
 
 class ContentMoveChange(BaseModel):

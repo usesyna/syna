@@ -28770,7 +28770,7 @@ export interface components {
       id: string
       /**
        * Name
-       * @description Null for a file kept to the audience of its source.
+       * @description Null for a file the mover cannot open or kept to the audience of its source.
        */
       name: string | null
     }

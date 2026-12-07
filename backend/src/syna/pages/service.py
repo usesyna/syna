@@ -947,6 +947,31 @@ class _Carried:
     staying: list[StayingFile]
 
 
+async def _named_for(
+    session: AsyncSession, principal: Principal, files: list[StayingFile]
+) -> list[StayingFile]:
+    """The files that stay, each named only when the mover can open it now: their ids are
+    in the pages the mover reads, their names are not."""
+    if not files:
+        return files
+    scope = permissions.access_scope_cte(principal)
+    readable = set(
+        await session.scalars(
+            select(Attachment.id)
+            .join(
+                scope,
+                permissions.content_visible(
+                    principal, scope, Attachment.project_id, Attachment.level_rank
+                ),
+            )
+            .where(Attachment.id.in_([file.id for file in files]))
+        )
+    )
+    return [
+        StayingFile(id=file.id, name=file.name if file.id in readable else None) for file in files
+    ]
+
+
 def _files_in(
     values: Mapping[str, Any] | None, properties: Sequence[Mapping[str, Any]] | None
 ) -> set[uuid.UUID]:
@@ -1613,7 +1638,7 @@ async def move_page(
             | set(carried.items.values()),
             len(levels),
         )
-        change.files_staying = carried.staying
+        change.files_staying = await _named_for(session, principal, carried.staying)
     # The published site of the project loses its start page when that page leaves the project,
     # alone or with a page above it, or takes another place in it (its publication then needs
     # confirming again).

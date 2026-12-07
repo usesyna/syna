@@ -18,6 +18,7 @@ from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind,
 from syna.pages import dependencies, document, service
 from syna.pages.models import Page, PageReference
 from syna.storage.models import Attachment, AttachmentPurpose
+from syna.workspaces.schemas import StayingFile
 
 from .conftest import Actor, Api, World, wait_until_blocked
 from .database_support import add_property, create_database, create_row
@@ -211,6 +212,26 @@ async def test_a_file_another_page_uses_stays_and_is_named(
     assert (await where(db, shared["attachment_id"]))[0] == world.general
     assert str((await item(db, shared["item"]["id"])).project_id) == world.general
     assert (await where(db, own["attachment_id"]))[0] == lab
+
+
+async def test_a_file_that_stays_is_named_only_to_who_can_open_it(
+    world: World, db: AsyncSession
+) -> None:
+    """The ids of the files that stay are in the pages; their names only for who opens them."""
+    [plain, secret] = [
+        await paste(world.owner, world.general, name, b"x", level_rank=str(level))
+        for name, level in (("plan.txt", 0), ("salaries.txt", 30))
+    ]
+    staying = [
+        StayingFile(id=uuid.UUID(file["id"]), name=file["file_name"]) for file in (plain, secret)
+    ]
+    for actor, names in (
+        (world.owner, ["plan.txt", "salaries.txt"]),
+        (world.admin, ["plan.txt", None]),
+    ):
+        named = await service._named_for(db, actor.principal, staying)
+        assert [file.name for file in named] == names
+        assert [file.id for file in named] == [file.id for file in staying]
 
 
 async def test_a_file_shown_by_a_page_not_yet_indexed_stays(
