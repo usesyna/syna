@@ -804,12 +804,59 @@
   },
   "agentGuide": {
     "title": "Guida per gli agenti",
-    "instanceHelp": "Quello che ogni agente collegato a questo server legge prima di iniziare: dove stanno le cose, quali convenzioni seguite. Una guida breve viaggia con le istruzioni del server; una più lunga l'agente la legge con get_agent_guide. È un'impostazione, non una pagina: la ricerca e la memoria non la vedono mai.",
+    "instanceHelp": "Quello che ogni agente collegato a questo server legge dopo la guida di base di Syna: dove stanno le cose, quali convenzioni seguite. Una guida breve viaggia con le istruzioni del server; una più lunga l'agente la legge con get_agent_guide. È un'impostazione, non una pagina: la ricerca e la memoria non la vedono mai.",
     "projectHelp": "Quello che gli agenti leggono quando lavorano in questo progetto: quali database contengono cosa, le convenzioni del gruppo. Chi può aprire il progetto può leggerla; la ricerca e la memoria non la vedono mai.",
     "empty": "Ancora nessuna guida.",
     "save": "Salva la guida",
     "saved": "Guida salvata",
-    "limit": "Fino a {{count}} caratteri.",
-    "edit": "Modifica"
+    "edit": "Modifica",
+    "discard": "Annulla le modifiche",
+    "ownInstance": "La guida di questo server",
+    "ownProject": "La guida di questo progetto",
+    "characters_one": "{{formatted}} carattere",
+    "characters_other": "{{formatted}} caratteri",
+    "count": "{{length}} di {{max}} caratteri",
+    "counting": "Conteggio dei caratteri…",
+    "tooLong": "Accorciala per salvarla.",
+    "editedBy": "Ultima modifica di {{name}}, {{when}}",
+    "edited": "Ultima modifica {{when}}",
+    "state": {
+      "saved": "Salvata",
+      "unsaved": "Modifiche non salvate",
+      "saving": "Salvataggio…"
+    },
+    "base": {
+      "title": "Guida di base di Syna",
+      "readOnly": "Sola lettura",
+      "help": "Arriva con Syna e si aggiorna con lei: come funzionano pagine, database, memoria, skill e automazioni, e le regole che ogni agente segue. Gli agenti la ricevono prima della vostra guida, e non conta nel vostro limite."
+    },
+    "preview": {
+      "title": "Cosa riceve un agente",
+      "help": "In quest'ordine, come la leggono gli agenti. Il conteggio segue le modifiche mentre scrivi.",
+      "none": "Ancora niente.",
+      "instance": "La guida di questo server",
+      "project": "La guida di questo progetto"
+    },
+    "outline": {
+      "title": "Cosa scrivere",
+      "use": "Parti da questa traccia",
+      "useHelp": "Aggiunge questi titoli alla guida. Non viene salvato nulla finché non salvi.",
+      "places": {
+        "title": "Dove stanno le cose",
+        "hint": "Quali progetti, database e pagine contengono cosa, e dove vanno le cose nuove."
+      },
+      "naming": {
+        "title": "Convenzioni sui nomi",
+        "hint": "Come si chiamano pagine, righe e file, e quali tag e stati si usano."
+      },
+      "untouchable": {
+        "title": "Cosa non toccare",
+        "hint": "Pagine, database o proprietà che gli agenti devono lasciare come sono."
+      },
+      "people": {
+        "title": "A chi chiedere",
+        "hint": "Chi decide cosa, e chi menzionare quando qualcosa non è chiaro."
+      }
+    }
   }
 }

@@ -1,20 +1,31 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Suspense, useCallback, useId, useState } from 'react'
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
-import { lazyWithRecovery } from '@/components/LazyLoad'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
+import { cn } from '@/lib/cn'
+import { formatNumber } from '@/lib/format'
 import { useToast } from '@/lib/toast'
-
-const GuideEditor = lazyWithRecovery(() => import('@/features/pages/editor/GuideEditor'))
+import {
+  AgentGuidePreview,
+  BaseGuide,
+  characters,
+  GuideEditor,
+  GuideOutline,
+  GuideStatus,
+  useBaseGuide,
+  useOutline,
+} from './AgentGuideParts'
+import type { PreviewPart } from './AgentGuideParts'
 
 type AgentGuide = Schemas['AgentGuideOut']
+type GuideText = Schemas['AgentGuideText']
 type Content = Record<string, unknown>
 
 /** The guide of the whole server, or of one project. */
@@ -35,6 +46,36 @@ function readGuide(scope: GuideScope): Promise<AgentGuide> {
       )
 }
 
+/** A guide as agents would read it, without keeping it: a draft's Markdown, or some Markdown's
+ * document for the editor. */
+function previewGuide(body: { content: Content } | { markdown: string }): Promise<GuideText> {
+  return unwrap(api.POST('/api/v1/instance/agent-guide/preview', { body }))
+}
+
+// How long the text rests before its Markdown is counted again.
+const COUNT_DELAY_MS = 400
+
+/** The Markdown of a draft, once typing pauses; null while there is no draft or it is counted. */
+function useDraftMarkdown(draft: Content | null): string | null {
+  const [counted, setCounted] = useState<{ draft: Content; markdown: string } | null>(null)
+  useEffect(() => {
+    if (draft === null) return
+    let current = true
+    const timer = setTimeout(() => {
+      previewGuide({ content: draft })
+        .then((text) => {
+          if (current) setCounted({ draft, markdown: text.markdown })
+        })
+        .catch(() => undefined)
+    }, COUNT_DELAY_MS)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [draft])
+  return draft !== null && counted?.draft === draft ? counted.markdown : null
+}
+
 function writeGuide(scope: GuideScope, content: Content): Promise<AgentGuide> {
   return scope.kind === 'instance'
     ? unwrap(api.PUT('/api/v1/instance/agent-guide', { body: { content } }))
@@ -49,7 +90,9 @@ function writeGuide(scope: GuideScope, content: Content): Promise<AgentGuide> {
 /**
  * What the people who manage the server or a project tell the agents that work there, written
  * with the page editor. It is a setting, not a page: search and the memory never see it. Agents
- * connected to Syna read it first.
+ * connected to Syna read the base guide of Syna first, then the server's, then the project's.
+ * Those who may change it see what an agent receives, a count of its characters as they type,
+ * an outline to start from and who changed it last.
  */
 export function AgentGuideSection({
   scope,
@@ -64,39 +107,91 @@ export function AgentGuideSection({
   /** Where a reader who may change the guide does so. */
   editTo?: string
 }) {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
   const titleId = useId()
   const queryClient = useQueryClient()
   const notify = useToast()
   const guide = useQuery({ queryKey: agentGuideKeys.guide(scope), queryFn: () => readGuide(scope) })
   const [draft, setDraft] = useState<Content | null>(null)
+  // A text the editor opens with instead of the saved one (the outline), and a new editor for
+  // it, or for the saved text again once a draft is discarded.
+  const [seed, setSeed] = useState<Content | null>(null)
+  const [editorKey, setEditorKey] = useState(0)
   const save = useMutation({
     mutationFn: (content: Content) => writeGuide(scope, content),
     onSuccess: (saved) => {
       queryClient.setQueryData(agentGuideKeys.guide(scope), saved)
       setDraft(null)
+      setSeed(null)
       notify({ title: t('agentGuide.saved') })
     },
   })
+  const outline = useOutline()
+  const start = useMutation({
+    mutationFn: () => previewGuide({ markdown: outline }),
+    onSuccess: (text) => {
+      setSeed(text.content)
+      setDraft(text.content)
+      setEditorKey((key) => key + 1)
+    },
+  })
   const change = useCallback((content: Content) => setDraft(content), [])
+  const discard = () => {
+    setDraft(null)
+    setSeed(null)
+    setEditorKey((key) => key + 1)
+    save.reset()
+  }
+  const counted = useDraftMarkdown(draft)
+  // The list of project guides of the server's settings leads here.
+  const section = useRef<HTMLElement>(null)
+  const loaded = guide.isSuccess
+  useEffect(() => {
+    if (loaded && window.location.hash === '#agent-guide') section.current?.scrollIntoView?.()
+  }, [loaded])
   const help = t(scope.kind === 'instance' ? 'agentGuide.instanceHelp' : 'agentGuide.projectHelp')
 
+  const saved = guide.data?.markdown ?? ''
+  // The text as agents would read it now: the draft once counted, the saved guide otherwise.
+  const current = draft === null ? saved : counted
+  const length = current === null ? null : characters(current)
+  const maxLength = guide.data?.max_length ?? 0
+  const tooLong = length !== null && length > maxLength
+  const state = save.isPending ? 'saving' : draft !== null ? 'unsaved' : 'saved'
+
   return (
-    <section aria-labelledby={titleId} className={standalone ? 'grid gap-3' : 'mt-12 grid gap-3'}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2
-          id={titleId}
-          className={standalone ? 'sr-only' : 'font-display text-xl font-semibold tracking-heading'}
-        >
-          {t('agentGuide.title')}
-        </h2>
-        {!editable && editTo && (
-          <Button asChild variant="ghost" size="sm">
-            <Link to={editTo}>{t('agentGuide.edit')}</Link>
-          </Button>
+    <section
+      ref={section}
+      id="agent-guide"
+      aria-labelledby={titleId}
+      className={cn('grid scroll-mt-4 gap-4', !standalone && 'mt-12')}
+    >
+      <div className="grid gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2
+            id={titleId}
+            className={
+              standalone ? 'sr-only' : 'font-display text-xl font-semibold tracking-heading'
+            }
+          >
+            {t('agentGuide.title')}
+          </h2>
+          {!editable && editTo && (
+            <Button asChild variant="ghost" size="sm">
+              <Link to={editTo}>{t('agentGuide.edit')}</Link>
+            </Button>
+          )}
+        </div>
+        <p className="max-w-(--measure) text-sm text-fg-muted">{help}</p>
+        {editable && guide.data && (
+          <GuideStatus
+            state={state}
+            editedAt={guide.data.edited_at}
+            editedBy={guide.data.edited_by?.name}
+          />
         )}
       </div>
-      <p className="max-w-(--measure) text-sm text-fg-muted">{help}</p>
+      {scope.kind === 'instance' && <BaseGuide />}
       {guide.isPending ? (
         <ListLoading rows={3} />
       ) : guide.isError ? (
@@ -104,34 +199,93 @@ export function AgentGuideSection({
       ) : !editable && !guide.data.markdown ? (
         <p className="text-sm text-fg-subtle">{t('agentGuide.empty')}</p>
       ) : (
-        <div className="min-h-32 rounded-md bg-surface px-4 py-3 shadow-[inset_0_0_0_1px_var(--color-border)]">
-          <Suspense fallback={<ListLoading rows={3} />}>
-            <GuideEditor
-              content={guide.data.content}
-              editable={editable && !save.isPending}
-              dirty={draft !== null}
-              onChange={editable ? change : undefined}
-              labelledBy={titleId}
+        <>
+          {editable && (
+            <GuideOutline
+              defaultOpen={!saved}
+              onUse={!saved && draft === null ? () => start.mutate() : undefined}
+              busy={start.isPending}
             />
-          </Suspense>
-        </div>
+          )}
+          <div className="grid gap-2">
+            {editable && (
+              <h3 className="text-sm font-semibold">
+                {t(scope.kind === 'instance' ? 'agentGuide.ownInstance' : 'agentGuide.ownProject')}
+              </h3>
+            )}
+            <div className="min-h-32 rounded-md bg-surface px-4 py-3 shadow-[inset_0_0_0_1px_var(--color-border)]">
+              <Suspense fallback={<ListLoading rows={3} />}>
+                <GuideEditor
+                  key={editorKey}
+                  content={seed ?? guide.data.content}
+                  editable={editable && !save.isPending}
+                  dirty={draft !== null}
+                  onChange={editable ? change : undefined}
+                  labelledBy={titleId}
+                />
+              </Suspense>
+            </div>
+          </div>
+        </>
       )}
       {editable && guide.data && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-fg-muted">
-            {t('agentGuide.limit', { count: guide.data.max_length })}
-          </p>
-          <Button
-            variant="primary"
-            disabled={draft === null}
-            loading={save.isPending}
-            onClick={() => draft && save.mutate(draft)}
+          <p
+            className={cn('text-xs tabular-nums', tooLong ? 'text-danger-text' : 'text-fg-muted')}
+            aria-live="polite"
           >
-            {t('agentGuide.save')}
-          </Button>
+            {length === null
+              ? t('agentGuide.counting')
+              : t('agentGuide.count', {
+                  length: formatNumber(length, i18n.language),
+                  max: formatNumber(maxLength, i18n.language),
+                })}
+            {tooLong && ` ${t('agentGuide.tooLong')}`}
+          </p>
+          <div className="flex items-center gap-2">
+            {draft !== null && (
+              <Button variant="ghost" disabled={save.isPending} onClick={discard}>
+                {t('agentGuide.discard')}
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              disabled={draft === null || tooLong}
+              loading={save.isPending}
+              onClick={() => draft && save.mutate(draft)}
+            >
+              {t('agentGuide.save')}
+            </Button>
+          </div>
         </div>
       )}
       {save.isError && <FormAlert>{errorMessage(save.error)}</FormAlert>}
+      {start.isError && <FormAlert>{errorMessage(start.error)}</FormAlert>}
+      {editable && guide.data && <ReceivedPreview scope={scope} own={current} />}
     </section>
   )
+}
+
+/** What an agent receives where this guide applies: the base guide, the server's guide and, in
+ * a project, the project's; ``own`` is this guide as it stands, null while it is counted. */
+function ReceivedPreview({ scope, own }: { scope: GuideScope; own: string | null }) {
+  const { t } = useTranslation('settings')
+  const base = useBaseGuide()
+  const instance = useQuery({
+    queryKey: agentGuideKeys.guide({ kind: 'instance' }),
+    queryFn: () => readGuide({ kind: 'instance' }),
+    enabled: scope.kind === 'project',
+  })
+  const parts: PreviewPart[] = [
+    { key: 'base', label: t('agentGuide.base.title'), markdown: base.data?.markdown ?? null },
+    {
+      key: 'instance',
+      label: t('agentGuide.preview.instance'),
+      markdown: scope.kind === 'instance' ? own : (instance.data?.markdown ?? null),
+    },
+  ]
+  if (scope.kind === 'project') {
+    parts.push({ key: 'project', label: t('agentGuide.preview.project'), markdown: own })
+  }
+  return <AgentGuidePreview parts={parts} />
 }

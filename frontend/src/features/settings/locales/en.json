@@ -804,12 +804,59 @@
   },
   "agentGuide": {
     "title": "Agent guide",
-    "instanceHelp": "What every agent connected to this server reads before it starts: where things live, which conventions you follow. A short guide is sent with the server instructions; a longer one is fetched by the agent with get_agent_guide. It is a setting, not a page: search and the memory never see it.",
+    "instanceHelp": "What every agent connected to this server reads after the Syna base guide: where things live, which conventions you follow. A short guide is sent with the server instructions; a longer one is fetched by the agent with get_agent_guide. It is a setting, not a page: search and the memory never see it.",
     "projectHelp": "What agents read when they work in this project: which databases hold what, the conventions of the team. Everyone who can open the project can read it; search and the memory never see it.",
     "empty": "No guide yet.",
     "save": "Save guide",
     "saved": "Guide saved",
-    "limit": "Up to {{count}} characters.",
-    "edit": "Edit"
+    "edit": "Edit",
+    "discard": "Discard changes",
+    "ownInstance": "This server's guide",
+    "ownProject": "This project's guide",
+    "characters_one": "{{formatted}} character",
+    "characters_other": "{{formatted}} characters",
+    "count": "{{length}} of {{max}} characters",
+    "counting": "Counting characters…",
+    "tooLong": "Shorten it to save.",
+    "editedBy": "Last changed by {{name}}, {{when}}",
+    "edited": "Last changed {{when}}",
+    "state": {
+      "saved": "Saved",
+      "unsaved": "Unsaved changes",
+      "saving": "Saving…"
+    },
+    "base": {
+      "title": "Syna base guide",
+      "readOnly": "Read-only",
+      "help": "Shipped with Syna and updated with it: how pages, databases, memory, skills and automations work, and the rules every agent follows. Agents receive it before your guide, and it does not count towards your limit."
+    },
+    "preview": {
+      "title": "What an agent receives",
+      "help": "In this order, as agents read it. The count follows your changes as you type.",
+      "none": "Nothing here yet.",
+      "instance": "This server's guide",
+      "project": "This project's guide"
+    },
+    "outline": {
+      "title": "What to cover",
+      "use": "Start from this outline",
+      "useHelp": "Adds these headings to the guide. Nothing is saved until you save.",
+      "places": {
+        "title": "Where things live",
+        "hint": "Which projects, databases and pages hold what, and where new things go."
+      },
+      "naming": {
+        "title": "Naming conventions",
+        "hint": "How pages, rows and files are named, and which tags and statuses are in use."
+      },
+      "untouchable": {
+        "title": "What not to touch",
+        "hint": "Pages, databases or properties agents must leave as they are."
+      },
+      "people": {
+        "title": "Whom to ask",
+        "hint": "Who decides what, and whom to mention when something is unclear."
+      }
+    }
   }
 }

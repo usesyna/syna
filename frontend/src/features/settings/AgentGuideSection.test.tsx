@@ -1,17 +1,20 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { AgentGuideSection } from './AgentGuideSection'
 import type { GuideScope } from './AgentGuideSection'
 
-// The page editor itself is covered by GuideEditor.test: here it hands over one change.
+// The page editor itself is covered by GuideEditor.test: here it shows which text it holds
+// (the `label` of its content) and hands over one change.
 vi.mock('@/features/pages/editor/GuideEditor', () => ({
   default: ({
+    content,
     editable,
     onChange,
   }: {
+    content: Record<string, unknown> | null
     editable: boolean
     onChange?: (content: Record<string, unknown>) => void
   }) => (
@@ -20,7 +23,7 @@ vi.mock('@/features/pages/editor/GuideEditor', () => ({
       disabled={!editable}
       onClick={() => onChange?.({ type: 'doc', content: [] })}
     >
-      editor
+      {typeof content?.label === 'string' ? content.label : 'editor'}
     </button>
   ),
 }))
@@ -32,8 +35,48 @@ function json(body: unknown, status = 200) {
   })
 }
 
-const EMPTY = { markdown: '', content: { type: 'doc', content: [] }, max_length: 8000 }
+const EMPTY = {
+  markdown: '',
+  content: { type: 'doc', content: [] },
+  max_length: 8000,
+  edited_at: null,
+  edited_by: null,
+}
+const BASE = {
+  markdown: '# Working with Syna',
+  content: { type: 'doc', label: 'base' },
+  length: 19,
+}
 const PROJECT: GuideScope = { kind: 'project', projectId: 'p1' }
+
+/** A server answering each guide request: `guides` by path, the base guide, and previews
+ * that read a draft as `draft` and the outline as itself. */
+function serve(guides: Record<string, unknown>, draft = 'Recipes live in Kitchen.') {
+  const send = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+    const request = input as Request
+    const { pathname } = new URL(request.url)
+    if (pathname.endsWith('/agent-guide/base')) return json(BASE)
+    if (pathname.endsWith('/agent-guide/preview')) {
+      const body = (await request.clone().json()) as { markdown?: string }
+      const markdown = body.markdown ?? draft
+      return json({
+        markdown,
+        content: { type: 'doc', label: 'outline' },
+        length: [...markdown].length,
+      })
+    }
+    if (request.method === 'PUT') return json({ ...EMPTY, markdown: draft })
+    return json(guides[pathname] ?? EMPTY)
+  })
+  vi.stubGlobal('fetch', send)
+  return send
+}
+
+function sent(send: ReturnType<typeof serve>, method: string, path: string) {
+  return send.mock.calls
+    .map(([input]) => input as Request)
+    .filter((request) => request.method === method && request.url.endsWith(path))
+}
 
 function show(scope: GuideScope, editable: boolean) {
   return render(
@@ -50,39 +93,37 @@ describe('AgentGuideSection', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('saves the guide of a project once it changed', async () => {
-    const send = vi.fn<typeof fetch>()
-    send.mockResolvedValueOnce(json(EMPTY))
-    send.mockResolvedValueOnce(json({ ...EMPTY, markdown: 'Recipes live in Kitchen.' }))
-    vi.stubGlobal('fetch', send)
+    const send = serve({})
     show(PROJECT, true)
 
     expect(await screen.findByRole('heading', { name: 'Agent guide' })).toBeInTheDocument()
     const save = await screen.findByRole('button', { name: 'Save guide' })
     expect(save).toBeDisabled()
+    expect(screen.getByText('Saved')).toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: 'editor' }))
     expect(save).toBeEnabled()
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
     fireEvent.click(save)
 
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
-    const request = send.mock.calls[1]![0] as Request
-    expect(request.method).toBe('PUT')
-    expect(request.url).toContain('/api/v1/projects/p1/agent-guide')
+    await waitFor(() =>
+      expect(sent(send, 'PUT', '/api/v1/projects/p1/agent-guide')).toHaveLength(1),
+    )
+    const request = sent(send, 'PUT', '/api/v1/projects/p1/agent-guide')[0]!
     expect(JSON.parse(await request.text())).toEqual({ content: { type: 'doc', content: [] } })
     await waitFor(() => expect(save).toBeDisabled())
+    expect(screen.getByText('Saved')).toBeInTheDocument()
   })
 
   it('tells a reader when there is no guide, without an editor', async () => {
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(EMPTY)))
+    serve({})
     show(PROJECT, false)
     expect(await screen.findByText('No guide yet.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save guide' })).toBeNull()
+    expect(screen.queryByText('What an agent receives')).toBeNull()
   })
 
   it('lets a member read the guide of the server, and an admin go and change it', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>().mockResolvedValue(json({ ...EMPTY, markdown: 'Hello' })),
-    )
+    serve({ '/api/v1/instance/agent-guide': { ...EMPTY, markdown: 'Hello' } })
     render(
       <MemoryRouter>
         <QueryClientProvider client={new QueryClient()}>
@@ -103,10 +144,102 @@ describe('AgentGuideSection', () => {
   })
 
   it('reads the guide of the server from the instance', async () => {
-    const send = vi.fn<typeof fetch>().mockResolvedValue(json({ ...EMPTY, markdown: 'Hello' }))
-    vi.stubGlobal('fetch', send)
+    const send = serve({ '/api/v1/instance/agent-guide': { ...EMPTY, markdown: 'Hello' } })
     show({ kind: 'instance' }, false)
     expect(await screen.findByRole('button', { name: 'editor' })).toBeDisabled()
-    expect((send.mock.calls[0]![0] as Request).url).toContain('/api/v1/instance/agent-guide')
+    expect(sent(send, 'GET', '/api/v1/instance/agent-guide')).toHaveLength(1)
+  })
+
+  it('shows the base guide of Syna read-only before the guide of the server', async () => {
+    serve({ '/api/v1/instance/agent-guide': { ...EMPTY, markdown: 'Hello' } })
+    show({ kind: 'instance' }, true)
+    const base = (await screen.findByText('Syna base guide')).closest('details')!
+    expect(base).not.toHaveAttribute('open')
+    expect(within(base).getByText('Read-only')).toBeInTheDocument()
+    expect(await within(base).findByText('19 characters')).toBeInTheDocument()
+    expect(await within(base).findByRole('button', { name: 'base' })).toBeDisabled()
+    // Before the server's own guide, which stays editable.
+    const own = screen.getByRole('button', { name: 'editor' })
+    expect(base.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(own).toBeEnabled()
+  })
+
+  it('counts the characters of a draft as agents would read it', async () => {
+    const send = serve(
+      { '/api/v1/projects/p1/agent-guide': { ...EMPTY, markdown: 'Hi' } },
+      'é'.repeat(8001),
+    )
+    show(PROJECT, true)
+    expect(await screen.findByText('2 of 8,000 characters')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'editor' }))
+    expect(await screen.findByText(/8,001 of 8,000 characters/)).toBeInTheDocument()
+    expect(screen.getByText(/Shorten it to save/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save guide' })).toBeDisabled()
+    const [preview] = sent(send, 'POST', '/api/v1/instance/agent-guide/preview')
+    expect(JSON.parse(await preview!.text())).toEqual({ content: { type: 'doc', content: [] } })
+
+    // Discarding the draft brings back the saved guide and its count.
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(await screen.findByText('2 of 8,000 characters')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save guide' })).toBeDisabled()
+  })
+
+  it('starts an empty guide from an outline that is saved only when the person saves', async () => {
+    const send = serve({})
+    show({ kind: 'instance' }, true)
+    const outline = (await screen.findByText('What to cover')).closest('details')!
+    expect(outline).toHaveAttribute('open')
+    for (const section of [
+      'Where things live',
+      'Naming conventions',
+      'What not to touch',
+      'Whom to ask',
+    ]) {
+      expect(within(outline).getByText(section)).toBeInTheDocument()
+    }
+    fireEvent.click(within(outline).getByRole('button', { name: 'Start from this outline' }))
+
+    expect(await screen.findByRole('button', { name: 'outline' })).toBeEnabled()
+    const [preview] = sent(send, 'POST', '/api/v1/instance/agent-guide/preview')
+    expect(JSON.parse(await preview!.text())).toEqual({
+      markdown:
+        '## Where things live\n\n## Naming conventions\n\n## What not to touch\n\n## Whom to ask',
+    })
+    expect(sent(send, 'PUT', '/api/v1/instance/agent-guide')).toHaveLength(0)
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+    expect(within(outline).queryByRole('button', { name: 'Start from this outline' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save guide' })).toBeEnabled()
+  })
+
+  it('tells who changed the guide last', async () => {
+    serve({
+      '/api/v1/projects/p1/agent-guide': {
+        ...EMPTY,
+        markdown: 'Hi',
+        edited_at: '2026-12-07T10:00:00Z',
+        edited_by: { user_id: 'u1', name: 'Olivia Owner' },
+      },
+    })
+    show(PROJECT, true)
+    expect(await screen.findByText(/Last changed by Olivia Owner/)).toBeInTheDocument()
+  })
+
+  it('previews what an agent receives in a project, in order', async () => {
+    serve({
+      '/api/v1/instance/agent-guide': { ...EMPTY, markdown: 'Server rules.' },
+      '/api/v1/projects/p1/agent-guide': { ...EMPTY, markdown: 'Pantry holds the list.' },
+    })
+    show(PROJECT, true)
+    const preview = (await screen.findByText('What an agent receives')).closest('details')!
+    const parts = await within(preview).findAllByRole('listitem')
+    expect(parts.map((part) => part.querySelector('pre')?.textContent)).toEqual([
+      '# Working with Syna',
+      'Server rules.',
+      'Pantry holds the list.',
+    ])
+    expect(within(parts[0]!).getByText('Syna base guide')).toBeInTheDocument()
+    expect(within(parts[2]!).getByText('22 characters')).toBeInTheDocument()
+    // 19 + 13 + 22.
+    expect(within(preview).getByText('54 characters')).toBeInTheDocument()
   })
 })
