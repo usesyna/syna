@@ -42,7 +42,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
@@ -329,7 +329,8 @@ def _relink(
     """Point the references a template page keeps at their copies in the new project; drop
     those whose target the reader does not receive. A file is shown by the plain path of its
     copy, whatever host or query its address had, and a link to a page opens its copy at
-    ``page_path``; any other link keeps only its text."""
+    ``page_path``, in the copy of the view and of the row it opened (``v``, ``row``); any other
+    link, or one whose view or row the reader does not receive, keeps only its text."""
 
     def relinked(value: Any) -> Any:
         if not isinstance(value, str) or not document.ATTACHMENT_URL.search(value):
@@ -342,7 +343,20 @@ def _relink(
         if shown:
             return relinked(href) if len(shown) == 1 and shown <= files.keys() else None
         target = ids.get(_linked_page(href) or "")
-        return page_path(target) if target is not None else None
+        if target is None:
+            return None
+        try:
+            asked = parse_qs(urlsplit(href.strip()).query)
+        except ValueError:
+            return None
+        query = {}
+        for key, copies in (("v", views), ("row", ids)):
+            if key in asked:
+                copied = copies.get(asked[key][0].strip().lower())
+                if copied is None:
+                    return None
+                query[key] = copied
+        return page_path(target) + (f"?{urlencode(query)}" if query else "")
 
     def visit(node: Json) -> Json | None:
         kept = relink(node)

@@ -977,6 +977,58 @@ async def test_links_open_the_copies_and_never_other_addresses(
     assert texts[" the handbook"] == texts[" the tracker"] == []
 
 
+async def test_links_open_the_copies_of_the_view_and_the_row_they_opened(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    clients = parts["clients"]["id"]
+    board = await db.scalar(
+        select(DatabaseView.id).where(
+            DatabaseView.database_id == uuid.UUID(clients), DatabaseView.name == "By stage"
+        )
+    )
+    rows = {
+        page.title: page.id
+        for page in await db.scalars(select(Page).where(Page.parent_id == uuid.UUID(clients)))
+    }
+    base = f"https://syna.example/w/acme/p/studio/pages/{clients}"
+
+    def linked(text: str, href: str) -> dict:
+        return t(text, {"type": "link", "attrs": {"href": href}})
+
+    await store(
+        parts["notes"]["id"],
+        paragraph(
+            linked("the board", f"{base}?v={board}"),
+            linked(" Rossi", f"{base}?row={rows['Rossi']}&q=rossi"),
+            linked(" the secret", f"{base}?row={rows['Secret deal']}"),
+            linked(" a lost view", f"{base}?v={uuid.uuid4()}"),
+        ),
+    )
+    template = await save(world.owner, project, "Studio full", include_content=True)
+
+    # The admin does not read the secret deal: the link to it keeps only its text.
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    body = json.loads(await content(world.admin, pages["Notes"]))
+    texts = {
+        node["text"]: node.get("marks", [])
+        for node in document.nodes(body["content"])
+        if node.get("type") == "text"
+    }
+    copied_board = await db.scalar(
+        select(DatabaseView.id).where(
+            DatabaseView.database_id == pages["Clients"].id, DatabaseView.name == "By stage"
+        )
+    )
+    [opened] = texts["the board"]
+    assert opened["attrs"]["href"].endswith(f"/pages/{pages['Clients'].id}?v={copied_board}")
+    [opened] = texts[" Rossi"]
+    rossi = f"/pages/{pages['Clients'].id}?row={pages['Rossi'].id}"
+    assert opened["attrs"]["href"].endswith(rossi)
+    # Without their links, the two labels read as one text.
+    assert texts[" the secret a lost view"] == []
+
+
 async def test_rows_sent_through_a_public_form_stay_anonymous_and_untrusted(
     world: World, api: Api, db: AsyncSession
 ) -> None:
