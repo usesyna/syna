@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
+import { skillKeys } from './api'
 import { project, renderAt, skill, stubApi } from './fixtures'
 import { SkillEditor } from './SkillEditor'
 import { SkillLayout } from './SkillLayout'
@@ -110,6 +111,61 @@ describe('the skill editor', () => {
     expect(await screen.findByLabelText('When to use it')).toHaveValue('Use it for briefs.')
     expect(screen.getByRole('status')).toHaveTextContent('Someone else saved this draft')
     expect(screen.getByRole('button', { name: 'Load the latest draft' })).toBeInTheDocument()
+  })
+
+  it('takes a newer draft read in the background while the form is clean', async () => {
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'PATCH /api/v1/skills/s1': skill({ draft_revision: 6, description: 'Mine.' }),
+    })
+    const { client } = renderAt('/w/lume/p/ops/skills/s1', routes)
+    await screen.findByLabelText('When to use it')
+    act(() => {
+      client.setQueryData(
+        skillKeys.skill('s1'),
+        skill({ draft_revision: 5, description: 'Saved by Davide.' }),
+      )
+    })
+    await waitFor(() =>
+      expect(screen.getByLabelText('When to use it')).toHaveValue('Saved by Davide.'),
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('Saved in the draft')
+    fireEvent.change(screen.getByLabelText('When to use it'), { target: { value: 'Mine.' } })
+    await waitFor(() => expect(sent('PATCH', '/api/v1/skills/s1')).toHaveLength(1), {
+      timeout: 3000,
+    })
+    expect(sent('PATCH', '/api/v1/skills/s1')).toEqual([
+      { description: 'Mine.', expected_revision: 5 },
+    ])
+  })
+
+  it('keeps edits in progress over a newer draft, as a conflict, until they are discarded', async () => {
+    let newer = false
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': () =>
+        newer ? skill({ draft_revision: 5, description: 'Saved by Davide.' }) : skill(),
+    })
+    const { client } = renderAt('/w/lume/p/ops/skills/s1', routes)
+    fireEvent.change(await screen.findByLabelText('When to use it'), {
+      target: { value: 'Use it for briefs.' },
+    })
+    newer = true
+    act(() => {
+      client.setQueryData(
+        skillKeys.skill('s1'),
+        skill({ draft_revision: 5, description: 'Saved by Davide.' }),
+      )
+    })
+    expect(await screen.findByRole('button', { name: 'Load the latest draft' })).toBeInTheDocument()
+    expect(screen.getByLabelText('When to use it')).toHaveValue('Use it for briefs.')
+    expect(screen.getByRole('status')).toHaveTextContent('Someone else saved this draft')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load the latest draft' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('When to use it')).toHaveValue('Saved by Davide.'),
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('Saved in the draft')
+    expect(sent('PATCH', '/api/v1/skills/s1')).toEqual([])
   })
 
   it('brings back edits a network failure kept from saving, and saves them on retry', async () => {

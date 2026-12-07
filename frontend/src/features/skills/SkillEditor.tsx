@@ -191,6 +191,26 @@ function DraftEditor({
     return () => clearTimeout(timer)
   }, [draft, editable, flush, saveState])
 
+  // A newer draft from someone else, such as a cached skill read again in the background:
+  // a clean form takes it, edits in progress are kept and meet a conflict instead.
+  useEffect(() => {
+    if (skill.draft_revision <= revision.current || inFlight.current) return
+    if (changesBetween(saved.current, latest.current)) {
+      setState('conflict')
+      return
+    }
+    const next = draftOf(skill)
+    saved.current = next
+    revision.current = skill.draft_revision
+    savedIssues.current = skill.issues
+    latest.current = next
+    failed.current = null
+    setDraft(next)
+    setSavedDraft(next)
+    setSaveError(null)
+    setState('saved')
+  }, [skill])
+
   // Unsaved changes stay in the tab: warn before it closes.
   useEffect(() => {
     const onLeave = (event: BeforeUnloadEvent) => {
