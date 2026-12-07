@@ -202,6 +202,9 @@ async def _relock(
     if skill is None:
         raise missing()
     if skill.project_id != project_id:
+        # Moved where the caller may no longer read it: that is not told.
+        if await find_skill(session, principal, skill_id) is None:
+            raise missing()
         raise _conflict("skill.moved", "The skill was moved in the meantime: try again")
     await permissions.lock_membership(session, principal, skill.workspace_id)
     found = await find_skill(session, principal, skill_id)

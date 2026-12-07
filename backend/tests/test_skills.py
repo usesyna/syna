@@ -756,6 +756,26 @@ async def test_a_read_waits_for_a_move_and_checks_access_again(
     assert (hidden.status_code, hidden.json()["code"]) == (404, "skill.not_found")
 
 
+async def test_a_change_waiting_for_a_move_out_of_reach_gets_the_neutral_answer(
+    world: World, db: AsyncSession
+) -> None:
+    skill = await create(world.editor, world.general)
+    # A move holds the project and takes the skill to one the editor does not read.
+    await db.execute(
+        select(Project.id).where(Project.id == uuid.UUID(world.general)).with_for_update()
+    )
+    await db.execute(
+        update(Skill)
+        .where(Skill.id == uuid.UUID(skill["id"]))
+        .values(project_id=uuid.UUID(world.secret))
+    )
+    trashing = asyncio.create_task(world.editor.client.post(f"/skills/{skill['id']}/trash"))
+    await wait_until_blocked(trashing)
+    await db.commit()
+    hidden = await trashing
+    assert (hidden.status_code, hidden.json()["code"]) == (404, "skill.not_found")
+
+
 # --- Versions, rollback and suspension -------------------------------------------
 
 
