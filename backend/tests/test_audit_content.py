@@ -396,7 +396,8 @@ NAMES_NO_CONTENT = {
     "thread_deleted", "to",
     "token",
     "token_id", "token_name", "tool", "trigger", "two_step", "type", "unsent_scheduled_messages",
-    "updated", "user_id", "verification_days", "verification_reset_on_edit", "version", "via", "visibility",
+    "updated", "user_id",
+    "verification_days", "verification_reset_on_edit", "version", "via", "visibility",
     "webhook_id", "widening", "written",
 }  # fmt: skip
 # Keys that name a part of what the event targets or references, and go with it: a message

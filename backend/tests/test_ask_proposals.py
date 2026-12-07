@@ -19,11 +19,11 @@ from syna.auth import service as auth_service
 from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
 from syna.db import SessionLocal
 from syna.instance import users as instance_users
+from syna.mcp import content
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
 from syna.messaging.models import ConversationMember, Message, NotifyLevel
 from syna.pages.models import Page, PageRevision, PageRevisionAgent
-from syna.mcp import content
 from syna.permissions import UNLIMITED_CLEARANCE, ProjectAccess, Role, WorkspaceAccess
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces import service as workspaces
