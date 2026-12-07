@@ -200,6 +200,8 @@
     "instanceWide": "Tutti gli spazi",
     "offerEverywhere": "Offri a tutti gli spazi",
     "keepInWorkspace": "Tieni in questo spazio",
+    "offerTitle": "Offrire «{{name}}» a tutti gli spazi?",
+    "offerBody": "Ogni spazio di questo server potrà creare un progetto da questo modello. Gli altri spazi ricevono solo la struttura: le pagine senza testo, i database senza righe, nessun file. Testo delle pagine, righe e file restano in questo spazio.",
     "offerStructure": "Offerto a tutti gli spazi, agli altri porta solo la struttura: testo delle pagine, righe e file restano in questo spazio.",
     "elsewhereStructure": "Gli altri spazi ricevono solo la struttura: testo delle pagine, righe e file restano in questo spazio.",
     "workspaceTitle": "Modelli salvati",

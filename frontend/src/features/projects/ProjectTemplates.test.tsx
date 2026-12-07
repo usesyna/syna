@@ -145,6 +145,13 @@ describe('the templates of a project', () => {
     const user = userEvent.setup()
     show(true)
     await user.click(screen.getByRole('button', { name: 'Offer to every workspace' }))
+    // Nothing changes before the admin confirms, told what the other workspaces receive.
+    const dialog = within(
+      screen.getByRole('dialog', { name: 'Offer “Studio kit” to every workspace?' }),
+    )
+    expect(dialog.getByText(/The other workspaces receive its structure only/)).toBeVisible()
+    expect(call).not.toHaveBeenCalledWith('PATCH', expect.anything(), expect.anything())
+    await user.click(dialog.getByRole('button', { name: 'Offer to every workspace' }))
     await waitFor(() =>
       expect(call).toHaveBeenCalledWith('PATCH', '/api/v1/project-templates/{template_id}', {
         params: { path: { template_id: 't1' } },

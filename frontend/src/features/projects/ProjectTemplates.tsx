@@ -9,6 +9,7 @@ import { errorMessage } from '@/api/errors'
 import { useMe, useProjects } from '@/api/hooks'
 import type { Project } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { LoadError } from '@/components/LoadError'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -139,6 +140,8 @@ function SavedTemplateList({
   const notify = useToast()
   const instanceAdmin = useMe().data?.user.is_instance_admin ?? false
   const [renaming, setRenaming] = useState<SavedTemplate | null>(null)
+  // Offering a template reaches every workspace of the server: it is confirmed first.
+  const [offering, setOffering] = useState<SavedTemplate | null>(null)
 
   async function refreshLists() {
     await queryClient.invalidateQueries({ queryKey: projectTemplateKeys.saved })
@@ -174,6 +177,7 @@ function SavedTemplateList({
       )
     },
     onSuccess: async (template, { action }) => {
+      if (action === 'instance') setOffering(null)
       await refreshLists()
       notify({
         title: t(`templates.done.${action}`, { name: template.name }),
@@ -271,10 +275,9 @@ function SavedTemplateList({
                             template.include_content ? `template-reach-${template.id}` : undefined
                           }
                           onClick={() =>
-                            change.mutate({
-                              template,
-                              action: template.instance_wide ? 'workspace' : 'instance',
-                            })
+                            template.instance_wide
+                              ? change.mutate({ template, action: 'workspace' })
+                              : setOffering(template)
                           }
                         >
                           {t(
@@ -313,6 +316,19 @@ function SavedTemplateList({
           })}
         </ul>
       ) : null}
+      <ConfirmDialog
+        open={offering !== null}
+        onOpenChange={(open) => {
+          if (!open) setOffering(null)
+        }}
+        title={t('templates.offerTitle', { name: offering?.name ?? '' })}
+        confirmLabel={t('templates.offerEverywhere')}
+        pending={change.isPending && change.variables?.action === 'instance'}
+        error={change.variables?.action === 'instance' ? change.error : null}
+        onConfirm={() => offering && change.mutate({ template: offering, action: 'instance' })}
+      >
+        <p>{t('templates.offerBody')}</p>
+      </ConfirmDialog>
       <Dialog open={editing !== null} onOpenChange={(open) => !open && close()}>
         <DialogContent className="w-130 max-w-[calc(100vw-2rem)]">
           {editing !== null ? (

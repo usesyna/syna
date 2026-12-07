@@ -200,6 +200,8 @@
     "instanceWide": "Every workspace",
     "offerEverywhere": "Offer to every workspace",
     "keepInWorkspace": "Keep in this workspace",
+    "offerTitle": "Offer “{{name}}” to every workspace?",
+    "offerBody": "Every workspace on this server can start a project from it. The other workspaces receive its structure only: the pages without their text, the databases without rows, no files. Page text, rows and files stay in this workspace.",
     "offerStructure": "Offered to every workspace, it brings the others its structure only: page text, rows and files stay in this workspace.",
     "elsewhereStructure": "Other workspaces receive its structure only: page text, rows and files stay in this workspace.",
     "workspaceTitle": "Saved templates",
