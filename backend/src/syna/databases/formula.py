@@ -67,6 +67,14 @@ class Failed:
     code: str | None = None
 
 
+class Unread:
+    """A property of the row itself that is read once the formula reaches it: reading it
+    raises :class:`Missing` without a group, for the caller to read it and evaluate again."""
+
+
+UNREAD = Unread()
+
+
 class Row(str):
     """A related row: reads as its title, and ``.prop("Name")`` reads its ``values``.
 
@@ -90,7 +98,8 @@ class Row(str):
 
 
 class Missing(Exception):
-    """The property ``name`` of the related rows of ``group`` is to be read first."""
+    """The property ``name`` of the related rows of ``group`` is to be read first, or of the
+    row itself without a group."""
 
     def __init__(self, group: Any, name: str) -> None:
         super().__init__(name)
@@ -729,7 +738,9 @@ class Spent:
 
 
 class _Evaluator:
-    def __init__(self, props: Mapping[str, Value | Failed], now: datetime, spent: Spent) -> None:
+    def __init__(
+        self, props: Mapping[str, Value | Failed | Unread], now: datetime, spent: Spent
+    ) -> None:
         self.props = props
         self.now = now
         self.spent = spent
@@ -747,6 +758,8 @@ class _Evaluator:
             if node.name not in self.props:
                 raise FormulaError(f"Unknown property {node.name!r}", node.position)
             value = self.props[node.name]
+            if isinstance(value, Unread):
+                raise Missing(None, node.name)
             if isinstance(value, Failed):
                 raise FormulaError(value.message, node.position, code=value.code)
             return value
@@ -931,7 +944,7 @@ def _compare(op: str, left: Value, right: Value) -> bool:
 
 def evaluate(
     node: Node,
-    props: Mapping[str, Value | Failed],
+    props: Mapping[str, Value | Failed | Unread],
     *,
     now: datetime | None = None,
     spent: Spent | None = None,

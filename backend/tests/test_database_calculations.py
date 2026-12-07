@@ -211,6 +211,38 @@ async def test_a_cell_past_the_formula_limits_is_never_left_out_of_a_calculation
         assert (found["value"], found["code"]) == (None, "too_large")
 
 
+async def test_a_branch_a_formula_does_not_take_is_never_computed(world: World, shop: dict) -> None:
+    items = "[" + ",".join(["1"] * 25) + "]"
+    heavy = f"{items}.map({items}.map({items}.map(1))).length()"
+    await add_property(
+        world.editor,
+        shop["database"],
+        "Heavy",
+        "formula",
+        expression=f'if(prop("Name") == "Dune", {heavy}, 1)',
+    )
+    skipped = await add_property(
+        world.editor,
+        shop["database"],
+        "Skipped",
+        "formula",
+        expression='if(true, 7, prop("Heavy"))',
+    )
+    taken = await add_property(
+        world.editor,
+        shop["database"],
+        "Taken",
+        "formula",
+        expression='if(prop("Name") == "Dune", prop("Heavy"), 7)',
+    )
+    result = await calculate(
+        world.editor, shop["database"], calculations={skipped["id"]: "sum", taken["id"]: "sum"}
+    )
+    found = by_property(result)
+    assert (found[skipped["id"]]["value"], found[skipped["id"]]["code"]) == (28, None)
+    assert (found[taken["id"]]["value"], found[taken["id"]]["code"]) == (None, "too_large")
+
+
 async def test_a_cell_past_the_list_limit_is_never_left_out_of_a_calculation(
     world: World, shop: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:

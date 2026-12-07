@@ -888,32 +888,24 @@ class Computer:
         chain: tuple[tuple[uuid.UUID, str], ...],
     ) -> formula.Value:
         node = self._parse(prop.config.get("expression", ""))
-        env: dict[str, formula.Value | Failed] = {}
+        env: dict[str, formula.Value | Failed | formula.Unread] = {}
+        unread: dict[str, Property] = {}
         for name in formula.references(node):
             ref = schema.by_name(name)
             if ref is None:
                 env[name] = Failed(f"Unknown property {name!r}")
-                continue
-            try:
-                if ref.type is T.RELATION:
-                    env[name] = await self._formula_rows(row, ref)
-                else:
-                    env[name] = await self.value(row, schema, ref, chain)
-            except FormulaError as error:
-                if error.code == TOO_LARGE:
-                    raise
-                message = error.message
-                env[name] = Failed(
-                    message if message.startswith(name) else f"{name}: {message}", error.code
-                )
-        size = 1 + sum(len(value) for value in env.values() if isinstance(value, list))
-        # Evaluated again once the values of related rows it asks for are read, within the
-        # limits of one evaluation. Its steps, the list items it reads and what map() makes
-        # are taken from the budget and the output of this computer as it goes, failed
-        # attempts included.
+            elif ref.type in COMPUTED:
+                # Computed once the formula reaches it: a branch it does not take costs nothing.
+                env[name], unread[name] = formula.UNREAD, ref
+            else:
+                env[name] = await self._formula_value(row, schema, ref, chain)
+        # Evaluated again once the values it asks for, of this row or of related rows, are
+        # read, within the limits of one evaluation. Its steps, the list items it reads and
+        # what map() makes are taken from the budget and the output of this computer as it
+        # goes, failed attempts included.
         spent = formula.Spent()
         while True:
-            self._spend(size)
+            self._spend(1 + sum(len(value) for value in env.values() if isinstance(value, list)))
             work, mapped = spent.steps + spent.visits, spent.mapped
             spent.ceiling = work + self.budget
             missing = None
@@ -927,7 +919,30 @@ class Computer:
             if missing is None:
                 self._produce(result)
                 return result
-            await self._read_member(missing.group, missing.name, chain)
+            if missing.group is None:
+                ref = unread[missing.name]
+                env[missing.name] = await self._formula_value(row, schema, ref, chain)
+            else:
+                await self._read_member(missing.group, missing.name, chain)
+
+    async def _formula_value(
+        self,
+        row: RowData,
+        schema: Schema,
+        ref: Property,
+        chain: tuple[tuple[uuid.UUID, str], ...],
+    ) -> formula.Value | Failed:
+        """The value of the property ``ref`` of ``row`` as its formulas read it: a relation as
+        its readable rows, an error as a value that fails the formula once it reads it."""
+        try:
+            if ref.type is T.RELATION:
+                return await self._formula_rows(row, ref)
+            return await self.value(row, schema, ref, chain)
+        except FormulaError as error:
+            if error.code == TOO_LARGE:
+                raise
+            message, name = error.message, ref.name
+            return Failed(message if message.startswith(name) else f"{name}: {message}", error.code)
 
     async def _formula_rows(self, row: RowData, relation: Property) -> list[formula.Value]:
         """The readable related rows as a formula reads them: their titles, with the values
