@@ -18,7 +18,12 @@ from syna.html_pages import service as html_pages
 from syna.memory import derivations
 from syna.memory.access import get_readable
 from syna.memory.models import MemoryItem
-from syna.memory.schemas import RedoRequest, SummaryOut, SummarySourcesUpdate
+from syna.memory.schemas import (
+    RedoRequest,
+    SummaryConfirm,
+    SummaryOut,
+    SummarySourcesUpdate,
+)
 from syna.pages import (
     document,
     duplicate,
@@ -225,7 +230,7 @@ async def _summary(session: SessionDep, principal: Principal, page_id: uuid.UUID
     await service.get_page(session, principal, page_id)
     mirror_id = (await derivations.mirror_ids(session, [page_id])).get(page_id)
     if mirror_id is None:
-        return SummaryOut()
+        return SummaryOut.of(None, None)
     shown = (await derivations.shown(session, principal, [mirror_id])).get(mirror_id)
     return SummaryOut.of(mirror_id, shown)
 
@@ -282,12 +287,13 @@ async def request_page_redo(
 
 @router.post("/pages/{page_id}/summary/confirm", responses=errors.responses(403, 409))
 async def confirm_page_summary(
-    principal: SessionPrincipalDep, found: Editable, session: SessionDep
+    payload: SummaryConfirm, principal: SessionPrincipalDep, found: Editable, session: SessionDep
 ) -> SummaryOut:
     """Confirm the page still holds against its sources as they are now (a person, from a
-    browser session): the redo request and the possibly stale flag are cleared."""
+    browser session): the redo request and the possibly stale flag are cleared. Refused
+    (409) when it changed since the person was shown `revision`."""
     mirror = await _mirror(session, principal, found)
-    await derivations.confirm(session, mirror)
+    await derivations.confirm(session, mirror, principal=principal, revision=payload.revision)
     await session.commit()
     return await _summary(session, principal, found.page.id)
 

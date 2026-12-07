@@ -60,6 +60,7 @@ from syna.memory.schemas import (
     ReviewPage,
     ReviewRequest,
     ScopeFilters,
+    SummaryConfirm,
     SummaryOut,
     VerifiedUpdate,
     rule_ids_of,
@@ -348,14 +349,22 @@ async def request_memory_item_redo(
     return await _fact_summary(session, principal, item_id)
 
 
-@router.post("/memory/items/{item_id}/confirm", openapi_extra=openapi.SESSION_ONLY)
+@router.post(
+    "/memory/items/{item_id}/confirm",
+    openapi_extra=openapi.SESSION_ONLY,
+    responses=responses(409),
+)
 async def confirm_memory_item(
-    item_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+    item_id: uuid.UUID,
+    payload: SummaryConfirm,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
 ) -> SummaryOut:
     """Confirm a fact still holds against its evidence as it is now (editors, browser
-    session): the redo request and the changed evidence flag are cleared."""
+    session): the redo request and the changed evidence flag are cleared. Refused (409)
+    when it changed since the person was shown `revision`."""
     item = await _manageable_fact(session, principal, item_id, "confirmed")
-    await derivations.confirm(session, item)
+    await derivations.confirm(session, item, principal=principal, revision=payload.revision)
     await session.commit()
     return await _fact_summary(session, principal, item_id)
 

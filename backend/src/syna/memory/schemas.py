@@ -277,13 +277,18 @@ class SummaryOut(SummarySignals):
     )
     redo_requested_by_agent: bool | None = None
     redo_requested_at: datetime | None = None
+    revision: str = Field(
+        description="What the caller is shown, as a token: give it back to confirm the "
+        "summary, so that a redo asked or a source changed since is never confirmed unseen."
+    )
 
     @classmethod
-    def of(cls, item_id: uuid.UUID, shown: derivations.Shown | None) -> Self:
+    def of(cls, item_id: uuid.UUID | None, shown: derivations.Shown | None) -> Self:
         if shown is None:
-            return cls(item_id=item_id)
+            return cls(item_id=item_id, revision=derivations.Shown().revision)
         return cls(
             item_id=item_id,
+            revision=shown.revision,
             redo_note=shown.redo_note,
             redo_requested_by_agent=shown.redo_requested_by_agent,
             redo_requested_at=shown.redo_requested_at,
@@ -296,6 +301,12 @@ class SummarySourcesUpdate(BaseModel):
         max_length=derivations.MAX_SOURCES,
         description="Every item the page was derived from (memory item ids). Links to items "
         "the caller cannot read are kept.",
+    )
+
+
+class SummaryConfirm(BaseModel):
+    revision: str = Field(
+        max_length=64, description="The `revision` of the summary the person was shown."
     )
 
 

@@ -19,14 +19,16 @@ import uuid
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from hashlib import sha256
 
+from pydantic_core import to_json
 from sqlalchemy import delete, false, func, inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna.memory import access
 from syna.memory.access import ReferenceState
-from syna.memory.errors import ItemNotFound, RuleViolation
+from syna.memory.errors import Conflict, ItemNotFound, RuleViolation
 from syna.memory.models import (
     WHITEBOARD_SOURCE_TYPE,
     FactEvidence,
@@ -43,6 +45,7 @@ __all__ = [
     "Signals",
     "clear_redo",
     "confirm",
+    "ensure_revision",
     "mirror_ids",
     "page_mirror",
     "rebase_evidence",
@@ -103,6 +106,18 @@ class Shown:
     @property
     def flagged(self) -> bool:
         return self.needs_redo or self.possibly_stale
+
+    @property
+    def revision(self) -> str:
+        """What the reader is shown of the summary, as a short token: a redo asked again or
+        a source of theirs that changed since gives another one."""
+        shown = [
+            self.redo_requested_at.isoformat() if self.redo_requested_at else None,
+            self.needs_redo,
+            self.possibly_stale,
+            sorted((str(item.id), item.content_hash) for item in self.derived_from),
+        ]
+        return sha256(to_json(shown)).hexdigest()[:32]
 
 
 NOTHING = Signals()
@@ -419,11 +434,45 @@ async def rebase_evidence(session: AsyncSession, fact: MemoryItem) -> None:
     fact.stale_since = None
 
 
-async def confirm(session: AsyncSession, item: MemoryItem) -> None:
-    """A person confirms the summary as it is, against its sources as they are now.
+async def _lock_sources(session: AsyncSession, item: MemoryItem) -> None:
+    """Hold the sources of a summary as they are until the caller commits."""
+    link = FactEvidence if item.kind is MemoryKind.FACT else MemoryDerivation
+    owner = FactEvidence.fact_id if item.kind is MemoryKind.FACT else MemoryDerivation.item_id
+    await session.execute(
+        select(MemoryItem.id)
+        .where(MemoryItem.id.in_(select(link.source_id).where(owner == item.id)))
+        .order_by(MemoryItem.id)
+        .with_for_update(read=True)
+    )
 
-    The caller checks that a person asks (a browser session) who may edit the summary."""
+
+async def ensure_revision(
+    session: AsyncSession, principal: Principal, item: MemoryItem, revision: str
+) -> None:
+    """Refuse when the summary is no longer what the caller was shown (``Shown.revision``):
+    a redo asked or a source changed since. The summary row must be locked."""
+    await _lock_sources(session, item)
+    current = (await shown(session, principal, [item.id])).get(item.id) or Shown()
+    if current.revision != revision:
+        raise Conflict("The summary changed since it was shown: read it again")
+
+
+async def confirm(
+    session: AsyncSession,
+    item: MemoryItem,
+    *,
+    principal: Principal | None = None,
+    revision: str | None = None,
+) -> None:
+    """A person confirms the summary as it is, against its sources as they are now. With
+    ``revision``, only if it is still what ``principal`` was shown (see :func:`ensure_revision`).
+
+    The caller checks that a person asks (a browser session) who may edit the summary, and
+    holds the summary row locked."""
     _ensure_summary(item)
+    if revision is not None:
+        assert principal is not None
+        await ensure_revision(session, principal, item, revision)
     clear_redo(item)
     item.stale_since = None
     if item.kind is MemoryKind.FACT:

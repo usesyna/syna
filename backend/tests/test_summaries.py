@@ -112,12 +112,13 @@ async def test_a_source_changed_after_the_page_makes_it_possibly_stale(
 
     # Only a person confirms: a token, even an editor's, is refused.
     editor_token, _ = await api.token(world.editor, read_only=False)
-    refused = await editor_token.post(f"/pages/{page['id']}/summary/confirm")
+    shown = {"revision": (await summary(world.editor.client, page["id"]))["revision"]}
+    refused = await editor_token.post(f"/pages/{page['id']}/summary/confirm", json=shown)
     assert refused.status_code == 403
     assert (
-        await world.viewer.client.post(f"/pages/{page['id']}/summary/confirm")
+        await world.viewer.client.post(f"/pages/{page['id']}/summary/confirm", json=shown)
     ).status_code == 403
-    confirmed = await world.editor.client.post(f"/pages/{page['id']}/summary/confirm")
+    confirmed = await world.editor.client.post(f"/pages/{page['id']}/summary/confirm", json=shown)
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["possibly_stale"] is False
 
@@ -163,8 +164,11 @@ async def test_an_agent_flags_a_redo_that_a_rewrite_or_a_person_clears(
     assert flagged.status_code == 200, flagged.text
     assert flagged.json()["needs_redo"] is True
     editor_token, _ = await api.token(world.editor, read_only=False)
-    assert (await editor_token.post(f"/memory/items/{fact_id}/confirm")).status_code == 403
-    confirmed = await world.editor.client.post(f"/memory/items/{fact_id}/confirm")
+    shown = {"revision": flagged.json()["revision"]}
+    assert (
+        await editor_token.post(f"/memory/items/{fact_id}/confirm", json=shown)
+    ).status_code == 403
+    confirmed = await world.editor.client.post(f"/memory/items/{fact_id}/confirm", json=shown)
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["needs_redo"] is False
     item = (await world.viewer.client.get(f"/memory/items/{fact_id}")).json()
@@ -380,9 +384,11 @@ async def test_removing_a_changed_source_keeps_the_page_stale(api: Api, world: W
     await settle(page["id"], ["Budget for the event is 5000 euros."])
     assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is False
     await edit(world.owner.client, source["id"], "Budget for the event is 6000 euros.")
-    assert (await set_sources(world.editor.client, page["id"])).is_success
-    assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is True
-    confirmed = await world.editor.client.post(f"/pages/{page['id']}/summary/confirm")
+    cleared = await set_sources(world.editor.client, page["id"])
+    assert cleared.json()["possibly_stale"] is True
+    confirmed = await world.editor.client.post(
+        f"/pages/{page['id']}/summary/confirm", json={"revision": cleared.json()["revision"]}
+    )
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["possibly_stale"] is False
 
@@ -492,3 +498,47 @@ async def test_a_summary_answer_rereads_access_after_its_write(
     response = await world.editor.client.post(url, json={"note": "Check the table."})
     assert response.status_code == 404, response.text
     assert "Check the table" not in response.text
+
+
+@pytest.mark.parametrize("target", ["page", "fact"])
+async def test_a_person_confirms_only_the_warning_they_saw(
+    api: Api, world: World, target: str
+) -> None:
+    source = await note(world.owner, world.general, "Event budget table")
+    page = await summary_page(world)
+    if target == "page":
+        assert (await set_sources(world.owner.client, page["id"], source["id"])).is_success
+        base = f"/pages/{page['id']}/summary"
+        tool = {"page_id": page["id"]}
+    else:
+        fact = await world.owner.client.post(
+            "/memory/items",
+            json={"kind": "fact", "body": "Budget is 4000.", "evidence_ids": [source["id"]]},
+        )
+        assert fact.status_code == 201, fact.text
+        base = f"/memory/items/{fact.json()['id']}"
+        tool = {"fact_id": fact.json()["id"]}
+    _, token = await api.token(world.editor, read_only=False)
+    async with connect(token["token"]) as mcp:
+        await ok(mcp, "flag_needs_redo", note="The table changed.", **tool)
+        seen = await world.editor.client.get(f"{base}/summary" if target == "fact" else base)
+        revision = seen.json()["revision"]
+
+        # Asked again meanwhile: the warning the person saw is not the one there is.
+        await ok(mcp, "flag_needs_redo", note="And the venue too.", **tool)
+    refused = await world.editor.client.post(f"{base}/confirm", json={"revision": revision})
+    assert refused.status_code == 409, refused.text
+    current = await world.editor.client.get(f"{base}/summary" if target == "fact" else base)
+    revision = current.json()["revision"]
+
+    # A source changed since it was shown: also refused.
+    await edit(world.owner.client, source["id"], "Budget for the event is 5000 euros.")
+    refused = await world.editor.client.post(f"{base}/confirm", json={"revision": revision})
+    assert refused.status_code == 409, refused.text
+    current = await world.editor.client.get(f"{base}/summary" if target == "fact" else base)
+    assert current.json()["possibly_stale"] is True
+    confirmed = await world.editor.client.post(
+        f"{base}/confirm", json={"revision": current.json()["revision"]}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert (confirmed.json()["needs_redo"], confirmed.json()["possibly_stale"]) == (False, False)
