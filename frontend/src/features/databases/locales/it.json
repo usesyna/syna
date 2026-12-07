@@ -432,6 +432,7 @@
   },
   "property": {
     "rollupFilter": "Conta solo le righe collegate che soddisfano i criteri",
+    "rollupFilterIncomplete": "Dai un valore a ogni condizione, o toglila, per salvare la proprietà.",
     "aggregate": "Aggrega…",
     "add": "Aggiungi una proprietà",
     "name": "Nome della proprietà",

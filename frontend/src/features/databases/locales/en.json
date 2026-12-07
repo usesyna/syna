@@ -432,6 +432,7 @@
   },
   "property": {
     "rollupFilter": "Only count related rows that match",
+    "rollupFilterIncomplete": "Give each condition a value, or remove it, to save the property.",
     "aggregate": "Aggregate…",
     "add": "Add a property",
     "name": "Property name",

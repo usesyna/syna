@@ -631,6 +631,10 @@ function RollupSettings({ config, set }: SettingsProps) {
           <DatabaseContext.Provider value={{ ...context, database: target }}>
             <FilterBuilder filter={filter} onChange={(next) => set({ filter: next })} />
           </DatabaseContext.Provider>
+          {/* The property is saved once every condition has its value: say why it waits. */}
+          {hasFilterValues(filter) ? null : (
+            <p className="text-xs text-warning-text">{t('property.rollupFilterIncomplete')}</p>
+          )}
         </details>
       ) : null}
     </>

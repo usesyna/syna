@@ -65,3 +65,40 @@ it('edits and saves a three-level aggregate filter without dropping its siblings
     },
   })
 })
+
+it('says why the property waits while a condition of its filter has no value', async () => {
+  await i18n.changeLanguage('en')
+  const prop: Property = {
+    id: 'total',
+    name: 'Total',
+    type: 'rollup',
+    deleted_at: null,
+    config: {
+      relation_property_id: 'links',
+      target_property_id: 'title',
+      function: 'count',
+      filter: { and: [{ property: 'title', operator: 'contains', value: null }] },
+    },
+  }
+  const context = {
+    database: {
+      properties: [
+        { id: 'links', name: 'Links', type: 'relation', config: { database_id: 'target' } },
+      ],
+    },
+    actions: { updateProperty: vi.fn() },
+    members: [],
+    me: { id: 'me' },
+  } as unknown as DatabaseContextValue
+  render(
+    <TooltipProvider>
+      <DatabaseContext.Provider value={context}>
+        <PropertyDialog target={prop} onClose={vi.fn()} />
+      </DatabaseContext.Provider>
+    </TooltipProvider>,
+  )
+  expect(screen.getByRole('button', { name: i18n.t('databases:property.save') })).toBeDisabled()
+  expect(
+    screen.getByText('Give each condition a value, or remove it, to save the property.'),
+  ).toBeVisible()
+})
