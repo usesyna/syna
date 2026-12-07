@@ -431,13 +431,22 @@ function RollbackDialog({
                 onChange={(event) => setNote(event.target.value)}
               />
             </FormField>
-            {rollback.error ? <FormAlert>{skillError(rollback.error)}</FormAlert> : null}
+            {skill.open_proposal ? (
+              <FormAlert>{t('versions.rollbackBlocked')}</FormAlert>
+            ) : rollback.error ? (
+              <FormAlert>{skillError(rollback.error)}</FormAlert>
+            ) : null}
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button">{t('actions.cancel')}</Button>
             </DialogClose>
-            <Button type="submit" variant="primary" loading={rollback.isPending}>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={Boolean(skill.open_proposal)}
+              loading={rollback.isPending}
+            >
               {t('rollback.submit')}
             </Button>
           </DialogFooter>
