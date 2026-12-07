@@ -1,5 +1,5 @@
 """Skills on the MCP server: the Skills Extension (``skills/list``, ``skills/get`` and the
-files as ``skill://`` resources) and a prompt per skill."""
+files as ``skill://`` resources), a prompt per skill and the ``get_skill`` tool."""
 
 import hashlib
 import uuid
@@ -21,7 +21,7 @@ from syna.skills.models import Skill, SkillVersion, SkillVersionFile
 from syna.workspaces.models import WorkspaceMember
 
 from .conftest import Api, World
-from .mcp_support import connect
+from .mcp_support import call, connect, ok
 from .test_mcp import token
 from .test_skills import BODY, SCRIPT, create, propose, publish
 
@@ -169,6 +169,10 @@ async def test_what_cannot_be_read_is_not_served_and_answers_like_nothing(
                     -32602,
                     f"No prompt named {name!r}",
                 )
+            hidden = await call(client, "get_skill", name=skill["slug"])
+            absent = await call(client, "get_skill", name="no-such-skill")
+            assert hidden.error == absent.error
+            assert hidden.error["code"] == "skill.not_found"
 
     async with connect(await token(api, world.editor)) as client:
         # skills/get names a SKILL.md; a read names a file the skill has.
@@ -234,6 +238,7 @@ async def test_a_suspended_or_altered_version_is_taken_away_at_once(api: Api, wo
                 await client.read_resource(f"{base}/SKILL.md")
             with pytest.raises(MCPError):
                 await client.get_prompt(skill["slug"])
+            assert (await call(client, "get_skill", name=skill["slug"])).is_error
 
 
 async def test_a_reader_who_loses_access_during_a_read_is_not_sent_the_skill(
@@ -335,6 +340,50 @@ async def test_skills_with_the_same_name_in_two_projects_have_prompts_of_their_o
             await client.get_prompt("brief")
         got = await client.get_prompt(f"brief.{project}")
         assert f"project with id={project}" in got.messages[0].content.text
+        ambiguous = await call(client, "get_skill", name="brief")
+        assert ambiguous.error["code"] == "skill.not_found"
+        read = await ok(client, "get_skill", name="brief", project_id=project)
+        assert read.data["skill"]["uri"] == f"skill://{project}/brief/SKILL.md"
+        assert (await ok(client, "get_skill", name=f"brief.{project}")).data == read.data
+        mismatch = await call(
+            client, "get_skill", name=f"brief.{project}", project_id=world.general
+        )
+        assert mismatch.error["code"] == "skill.not_found"
+
+
+@pytest.mark.parametrize("structured", [True, False])
+async def test_get_skill_is_marked_as_approved_content_and_other_results_stay_data(
+    api: Api, world: World, structured: bool
+) -> None:
+    skill = await published(world)
+    approver = await name_of(world.admin)
+    async with connect(await token(api, world.editor), structured=structured) as client:
+        read = await ok(client, "get_skill", name=skill["slug"])
+        assert read.text.startswith(f'Approved skill "Release notes" ({skill["slug"]})')
+        assert f"approved by {approver} on" in read.text
+        assert content.UNTRUSTED_PREFACE not in read.text
+        assert BODY in read.text
+        script_size = len(SCRIPT.encode())
+        assert f"- scripts/check.py ({script_size} bytes, script)" in read.text
+        assert SCRIPT not in read.text
+        if structured:
+            assert read.data["approved_skill_content"] is True
+            assert "untrusted_content" not in read.data
+            assert read.data["path"] == "SKILL.md"
+            assert read.data["skill"]["frontmatter"]["name"] == skill["slug"]
+
+        script = await ok(client, "get_skill", name=skill["slug"], path="scripts/check.py")
+        assert SCRIPT in script.text
+        assert script.text.startswith("Approved skill")
+        missing = await call(client, "get_skill", name=skill["slug"], path="scripts/nope.py")
+        assert missing.error["code"] == "skill.file_not_found"
+        assert missing.text.startswith(content.UNTRUSTED_PREFACE)
+
+        # Every other result is still plain data.
+        listed = await ok(client, "list_projects")
+        assert listed.text.startswith(content.UNTRUSTED_PREFACE)
+        if structured:
+            assert listed.data["untrusted_content"] is True
 
 
 async def test_a_stored_file_in_the_place_of_skill_md_is_never_served(

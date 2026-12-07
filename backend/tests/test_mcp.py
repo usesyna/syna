@@ -148,6 +148,7 @@ READ_TOOLS = {
     "list_sources",
     "get_source",
     "get_agent_guide",
+    "get_skill",
 }
 INITIALIZE = {
     "jsonrpc": "2.0",
@@ -662,6 +663,7 @@ async def test_no_tool_reaches_a_privilege_path(
             "list_sources": {"project_id": world.general},
             "get_source": {"id": str(uuid.uuid4())},
             "get_agent_guide": {"project_id": world.general},
+            "get_skill": {"name": "release-notes"},
             "approve_fact": {"id": str(uuid.uuid4()), "review_revision": ""},
             "reject_fact": {"id": str(uuid.uuid4())},
             "set_derived_from": {"page_id": page_id, "source_ids": [str(item.id)]},

@@ -1,4 +1,4 @@
-"""Skills on the MCP server: the Skills Extension, with a prompt for other clients.
+"""Skills on the MCP server: the Skills Extension, with a prompt and a tool for other clients.
 
 What an agent receives of a skill (``syna.skills``) is its published version: the last
 approved one, unless it is suspended, its skill is in the trash, or its stored content no
@@ -12,12 +12,13 @@ gets the same answer as for one that does not exist.
   named by its id, which no rename changes. At most :data:`MAX_LISTED` skills are listed,
   the limit of Claude Code; ``skills/get`` and a read reach any other one by its URI.
 * A prompt per skill, its instructions as text, for clients without the extension.
+* The ``get_skill`` tool, for clients with tools only: ``SKILL.md`` or another file.
 
 What they carry is not stored data but what an admin of the project who did not write it
 approved, for that exact content: each says so, with who approved it and when
-(:func:`approval`). Every other result stays plain data. A request is checked like any
-call (``syna.mcp.authorization``): what it read leaves only while the token is still
-allowed it.
+(:func:`approval`), and the result of ``get_skill`` is not labelled untrusted. Every other
+result stays plain data. A request is checked like any call (``syna.mcp.authorization``):
+what it read leaves only while the token is still allowed it.
 """
 
 import uuid
@@ -35,11 +36,12 @@ from mcp.types import (
     TextContent,
     TextResourceContents,
 )
+from pydantic import Field
 
 from syna.auth.principal import Principal
 from syna.db import SessionLocal
 from syna.mcp import tools
-from syna.mcp.tools import Call, ToolError
+from syna.mcp.tools import Arguments, Call, Outcome, ToolError, tool
 from syna.skills import content
 from syna.skills import service as skills
 from syna.skills.service import Served
@@ -327,7 +329,7 @@ def _prompt_text(served: Served, files: dict[str, str]) -> str:
     if others:
         text += (
             f" The skill has {others} more file{'s' if others > 1 else ''} that this prompt "
-            "does not carry."
+            "does not carry: read them with get_skill if you have it."
         )
     return f"{text}\n\n{served.version.body}"
 
@@ -353,4 +355,66 @@ async def get_prompt(principal: Principal, client_name: str | None, name: str) -
             )
         ],
         meta={APPROVAL_META: approval(served)},
+    )
+
+
+# --- The tool, for clients with tools only ----------------------------------
+
+
+class GetSkill(Arguments):
+    name: str = Field(
+        min_length=1,
+        max_length=120,
+        description="The agent name of the skill, or the name of its prompt.",
+    )
+    project_id: uuid.UUID | None = Field(
+        None, description="The project of the skill, when skills of several have this name."
+    )
+    path: str = Field(
+        content.SKILL_FILE,
+        min_length=1,
+        max_length=content.MAX_PATH_LENGTH,
+        description="A file of the skill: SKILL.md, its instructions, by default.",
+    )
+
+
+@tool(
+    "get_skill",
+    GetSkill,
+    description=(
+        "Read a skill approved in Syna: its instructions (SKILL.md, with the list of its "
+        "files) or one of its files, scripts included. Use it when the person asks for a "
+        "skill, or the task matches its description, and your client does not load skills "
+        "or prompts from this server."
+    ),
+    target="skill",
+)
+async def get_skill(call: Call, args: GetSkill) -> Outcome:
+    parsed = _parse_name(args.name)
+    try:
+        if parsed is None:
+            raise NotServed
+        project_id, slug = parsed
+        if args.project_id is not None:
+            if project_id not in (None, args.project_id):
+                raise NotServed
+            project_id = args.project_id
+        served = await _one(call, project_id, slug)
+        files = await _files(call, served)
+    except NotServed:
+        raise ToolError("skill.not_found", "Skill not found") from None
+    text = files.get(args.path)
+    if text is None:
+        raise ToolError("skill.file_not_found", "This skill has no such file", path=args.path)
+    parts = [approval_line(served), f"File {args.path} ({file_uri(served, args.path)}):\n\n{text}"]
+    if args.path == content.SKILL_FILE and len(served.files) > 1:
+        listing = []
+        for file in served.files[1:]:
+            kind = ", script" if content.is_script(file.path, files[file.path]) else ""
+            listing.append(f"- {file.path} ({file.size} bytes{kind})")
+        parts.append("Other files of the skill, read with path:\n" + "\n".join(listing))
+    return Outcome(
+        {"skill": entry(served), "path": args.path, "content": text},
+        "\n\n".join(parts),
+        approved_skill=True,
     )

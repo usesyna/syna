@@ -24,8 +24,8 @@ Every request
    read the principal of the request and call ``syna.mcp.tools``.
 
 The instructions include the instance guide when it fits, or direct the reader to it.
-The skills approved in a project come through the Skills Extension and a prompt per skill
-(``syna.mcp.skills``).
+The skills approved in a project come through the Skills Extension, a prompt per skill
+and the ``get_skill`` tool (``syna.mcp.skills``).
 A result or resource read in a project brings its guide (``syna.mcp.guides``).
 
 Access is decided by the services the tools call, with the token's principal:
@@ -137,7 +137,9 @@ async def list_tools(
 
 
 def _result(outcome: tools.Outcome, extra: tuple[content.Guide, ...] = ()) -> CallToolResult:
-    return content.tool_result(outcome.data, outcome.text, outcome.guides + extra)
+    return content.tool_result(
+        outcome.data, outcome.text, outcome.guides + extra, approved_skill=outcome.approved_skill
+    )
 
 
 def _error(code: str, message: str, params: dict[str, Any] | None = None) -> CallToolResult:
@@ -207,7 +209,7 @@ _TEMPLATES = [
         uri_template="skill://{project_id}/{name}/{+path}",
         description=(
             "A file of a skill approved in a project, SKILL.md its instructions: skills/list "
-            "names them."
+            "or get_skill names them."
         ),
     ),
 ]

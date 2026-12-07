@@ -120,17 +120,22 @@ def _guide_names(guides: Sequence[Guide]) -> str:
     return f"\n\nProjects of the agent guides below: {'; '.join(named)}." if named else ""
 
 
-def tool_result(data: Json, text: str, guides: Sequence[Guide] = ()) -> CallToolResult:
+def tool_result(
+    data: Json, text: str, guides: Sequence[Guide] = (), *, approved_skill: bool = False
+) -> CallToolResult:
     """The result of a tool: its text labelled untrusted, then the agent guides it brings,
-    each in a part of its own."""
+    each in a part of its own. The content of an approved skill (``syna.mcp.skills``) is not
+    labelled untrusted: its text opens with who approved it, and names nothing else."""
+    first = text if approved_skill else f"{UNTRUSTED_PREFACE}\n\n{text}{_guide_names(guides)}"
     result = CallToolResult(
         content=[
-            TextContent(type="text", text=f"{UNTRUSTED_PREFACE}\n\n{text}{_guide_names(guides)}"),
+            TextContent(type="text", text=first),
             *(TextContent(type="text", text=guide.text()) for guide in guides),
         ]
     )
     if STRUCTURED_RESULTS:
-        result.structured_content = {**data, "untrusted_content": True}
+        label = "approved_skill_content" if approved_skill else "untrusted_content"
+        result.structured_content = {**data, label: True}
         if guides:
             result.structured_content["agent_guides"] = [guide.data() for guide in guides]
     return result

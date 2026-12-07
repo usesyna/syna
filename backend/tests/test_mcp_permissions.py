@@ -293,6 +293,8 @@ INTERNAL_TOOLS = {
     "list_members",
     # The guides of the instance and of a project, settings of Syna.
     "get_agent_guide",
+    # The skills approved in a project.
+    "get_skill",
     "search",
     "get_memory_item",
     "list_pages",

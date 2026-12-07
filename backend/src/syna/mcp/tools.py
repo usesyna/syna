@@ -165,12 +165,16 @@ class Call:
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
-    """What a tool returns. All of it is labelled untrusted (``content.UNTRUSTED_PREFACE``)."""
+    """What a tool returns. All of it is labelled untrusted (``content.UNTRUSTED_PREFACE``),
+    but the content of an approved skill."""
 
     data: Json
     text: str
     # Agent guides the result brings (``get_agent_guide``), apart from its untrusted text.
     guides: tuple[content.Guide, ...] = ()
+    # The text is the content of an approved skill, marked with who approved it
+    # (``syna.mcp.skills``), not stored data: it is not labelled untrusted.
+    approved_skill: bool = False
 
 
 class ToolError(Exception):
