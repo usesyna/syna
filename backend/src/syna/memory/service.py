@@ -1439,7 +1439,11 @@ async def set_evidence(
                 )
             ).all()
         )
-        if any(current[source].content_hash != hashes.get(source) for source in dropped):
+        pending = await derivations.pending_edits(session, dropped)
+        if any(
+            current[source].content_hash != hashes.get(source) or source in pending
+            for source in dropped
+        ):
             # The fact predates evidence it no longer names: it stays possibly stale, also
             # once what it still names is compared again (``stale_since``).
             fact.evidence_changed = True

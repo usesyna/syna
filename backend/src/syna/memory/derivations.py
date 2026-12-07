@@ -25,10 +25,8 @@ from hashlib import sha256
 from pydantic_core import to_json
 from sqlalchemy import (
     ColumnElement,
-    String,
     and_,
     bindparam,
-    cast,
     delete,
     false,
     func,
@@ -65,6 +63,7 @@ __all__ = [
     "flagged",
     "mirror_ids",
     "page_mirror",
+    "pending_edits",
     "rebase_evidence",
     "request_redo",
     "rewritten",
@@ -253,11 +252,60 @@ async def shown(
     }
 
 
+def _page_id(kind: MemoryKind, source_type: str, external_id: str | None) -> uuid.UUID | None:
+    """The page an item mirrors, if it mirrors one."""
+    if kind is not MemoryKind.PAGE or source_type == WHITEBOARD_SOURCE_TYPE or not external_id:
+        return None
+    try:
+        return uuid.UUID(external_id)
+    except ValueError:
+        return None
+
+
+async def _page_marks(
+    session: AsyncSession, mirrors: dict[uuid.UUID, uuid.UUID]
+) -> dict[uuid.UUID, datetime]:
+    """For the mirrors given (item id: page id), when the page text stored and not yet
+    mirrored was stored, for those that have one."""
+    if not mirrors:
+        return {}
+    from syna.pages.models import Page  # the pages domain imports the memory
+
+    marks = dict(
+        (
+            await session.execute(
+                select(Page.id, Page.memory_sync_requested_at).where(
+                    Page.id.in_(set(mirrors.values())),
+                    Page.memory_sync_requested_at.is_not(None),
+                )
+            )
+        ).all()
+    )
+    return {item: marks[page] for item, page in mirrors.items() if page in marks}
+
+
+async def pending_edits(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+    """The items among these that mirror a page whose new text is stored and not mirrored
+    yet: their content already changed, though their hash does not say so."""
+    rows = await session.execute(
+        select(
+            MemoryItem.id, MemoryItem.kind, MemoryItem.source_type, MemoryItem.external_id
+        ).where(MemoryItem.id.in_(item_ids), MemoryItem.kind == MemoryKind.PAGE)
+    )
+    mirrors = {
+        item_id: page
+        for item_id, kind, source_type, external_id in rows
+        if (page := _page_id(kind, source_type, external_id)) is not None
+    }
+    return set(await _page_marks(session, mirrors))
+
+
 async def _state(session: AsyncSession, item_id: uuid.UUID) -> tuple[str, dict[uuid.UUID, str]]:
     """The summary as it is beyond what a reader is shown, as a digest, and the content hash
-    of each of its sources now, read once: its text (also a page text stored and not yet
-    mirrored), when it was latched stale, the pin of every source and its content now,
-    readable or not. The digest only ever reaches a reader inside a keyed revision."""
+    of each of its sources now, read once: its text, when it was latched stale, the pin of
+    every source and its content now, readable or not, and for the summary and every source
+    that mirrors a page, a page text stored and not mirrored yet. The digest only ever
+    reaches a reader inside a keyed revision."""
     item = (
         await session.execute(
             select(
@@ -282,28 +330,31 @@ async def _state(session: AsyncSession, item_id: uuid.UUID) -> tuple[str, dict[u
     )
     rows = (
         await session.execute(
-            select(links.c.source_id, links.c.pin, source.content_hash).join(
-                source, source.id == links.c.source_id
-            )
+            select(
+                links.c.source_id,
+                links.c.pin,
+                source.content_hash,
+                source.kind,
+                source.source_type,
+                source.external_id,
+            ).join(source, source.id == links.c.source_id)
         )
     ).all()
-    pending = None
-    if (
-        item is not None
-        and item.kind is MemoryKind.PAGE
-        and item.source_type != WHITEBOARD_SOURCE_TYPE
-    ):
-        # The page text is stored before its mirror follows: a stored rewrite counts at once.
-        from syna.pages.models import Page  # the pages domain imports the memory
-
-        pending = await session.scalar(
-            select(Page.memory_sync_requested_at).where(cast(Page.id, String) == item.external_id)
-        )
+    mirrors = {
+        source_id: page
+        for source_id, _, _, kind, source_type, external_id in rows
+        if (page := _page_id(kind, source_type, external_id)) is not None
+    }
+    if item is not None and (page := _page_id(item.kind, item.source_type, item.external_id)):
+        mirrors[item_id] = page
+    marks = await _page_marks(session, mirrors)
     state = [
-        [item.content_hash, item.stale_since, pending] if item else None,
-        sorted((str(source_id), pin, now) for source_id, pin, now in rows),
+        [item.content_hash, item.stale_since, marks.get(item_id)] if item else None,
+        sorted(
+            (str(source_id), pin, now, marks.get(source_id)) for source_id, pin, now, *_ in rows
+        ),
     ]
-    current = {source_id: now for source_id, _, now in rows}
+    current = {source_id: now for source_id, _, now, *_ in rows}
     return sha256(to_json(state)).hexdigest(), current
 
 
@@ -454,7 +505,11 @@ async def set_sources(
                 )
             ).all()
         )
-        if any(current[source].content_hash != hashes.get(source) for source in dropped):
+        pending = await pending_edits(session, dropped)
+        if any(
+            current[source].content_hash != hashes.get(source) or source in pending
+            for source in dropped
+        ):
             # The summary predates a source it no longer names: it stays possibly stale.
             item.stale_since = func.coalesce(MemoryItem.stale_since, func.now())
         await session.execute(

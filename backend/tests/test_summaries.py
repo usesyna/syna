@@ -1114,3 +1114,30 @@ async def test_a_source_renamed_after_the_summary_is_a_change(world: World) -> N
     linked = await set_sources(world.owner.client, page["id"], fact.json()["id"])
     assert linked.status_code == 200, linked.text
     assert linked.json()["possibly_stale"] is True
+
+
+async def test_removing_a_source_page_with_a_stored_edit_keeps_the_summary_stale(
+    world: World,
+) -> None:
+    source = await create(world.owner, world.general, "Budget page", level_rank=0)
+    await settle(source["id"], ["Budget for the event is 4000 euros."])
+    source_item = (await summary(world.owner.client, source["id"]))["item_id"]
+    page = await summary_page(world)
+    assert (await set_sources(world.owner.client, page["id"], source_item)).is_success
+    shown = await summary(world.editor.client, page["id"])
+    # The source page gets new text; its mirror follows later.
+    await store(source["id"], ["Budget for the event is 5000 euros."])
+    url = f"/pages/{page['id']}/summary/sources"
+    refused = await world.editor.client.put(
+        url, json={"source_ids": [], "revision": shown["revision"]}
+    )
+    assert refused.status_code == 409, refused.text
+    shown = await summary(world.editor.client, page["id"])
+    removed = await world.editor.client.put(
+        url, json={"source_ids": [], "revision": shown["revision"]}
+    )
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["possibly_stale"] is True
+    await run_job(source["id"])
+    assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is True
+
