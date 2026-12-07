@@ -11,6 +11,7 @@ import { HtmlFrame, htmlDocumentUrl } from '@/features/htmlPages/HtmlFrame'
 import { PageIcon } from '@/features/pages/PageIcon'
 import { PublicDocument, listsSubpages, publicPageIsWide } from '@/features/sharing/public/Document'
 import type { DocNode } from '@/features/sharing/public/Document'
+import { PublicOutdated } from '@/features/sharing/public/Outdated'
 import { isApiError } from '@/api/client'
 import { cn } from '@/lib/cn'
 import {
@@ -205,6 +206,11 @@ function SiteContent({
                 ) : null}
                 {entry ? entry.title || t('untitled') : data.title}
               </h1>
+              <PublicOutdated
+                needsRedo={data.item?.needs_redo}
+                possiblyStale={data.item?.possibly_stale}
+                className="mb-6"
+              />
               {data.item && (
                 <Item
                   item={data.item}

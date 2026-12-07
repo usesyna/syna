@@ -732,3 +732,34 @@ it('says a row is not available when the site no longer serves it', async () => 
   expect(within(dialog).queryByText('Login bug')).toBeNull()
   expect(within(dialog).queryByText('Steps to reproduce')).toBeNull()
 })
+
+it('tells a reader when a published page may be outdated', async () => {
+  vi.stubGlobal('fetch', async (request: Request) => {
+    if (new URL(request.url).pathname.endsWith('/visits'))
+      return new Response(null, { status: 204 })
+    return Response.json({
+      title: 'Field guide',
+      theme: 'light',
+      root_id: 'guide',
+      nodes: [{ id: 'guide', parent_id: null, title: 'Guide', kind: 'doc' }],
+      item: { id: 'guide', needs_redo: false, possibly_stale: true, content: null },
+    })
+  })
+  const { SiteShell } = await import('./SiteShell')
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/s/field-guide']}>
+        <Routes>
+          <Route path="/s/:slug/:item?" element={<SiteShell />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  await screen.findByRole('heading', { name: 'Guide' })
+  expect(
+    screen.getByText('This page may be outdated.').closest('[role="status"]'),
+  ).toHaveTextContent(
+    'This page may be outdated. Something it was written from changed after it was written.',
+  )
+})

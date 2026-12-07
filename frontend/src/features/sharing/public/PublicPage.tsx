@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, FileText, History, Link2Off } from 'lucide-react'
+import { ChevronRight, FileText, Link2Off } from 'lucide-react'
 import createClient from 'openapi-fetch'
 import { useEffect, useId } from 'react'
 import type { ReactNode } from 'react'
@@ -19,6 +19,7 @@ import { applyPalette } from '@/lib/palette'
 import { listsSubpages, PublicDocument, publicPageIsWide } from './Document'
 import type { DocNode } from './Document'
 import { PublicChartBlock } from './PublicChartBlock'
+import { PublicOutdated } from './Outdated'
 import { PublicFooter, PublicFrame } from './PublicFrame'
 import './public.css'
 
@@ -187,23 +188,11 @@ function SharedView({ token, data }: { token: string; data: PublicPageData }) {
         {data.description ? (
           <p className="mt-3 whitespace-pre-wrap text-fg-muted">{data.description}</p>
         ) : null}
-        {data.needs_redo || data.possibly_stale ? (
-          <div
-            role="status"
-            className="mt-4 flex items-start gap-3 rounded-lg bg-warning-soft p-3 text-sm"
-          >
-            <History aria-hidden className={cn(iconSm, 'mt-0.5 shrink-0 text-warning-text')} />
-            <p className="min-w-0 text-fg-muted">
-              <span className="font-medium text-fg">{t('public.outdated')}</span>{' '}
-              {[
-                data.needs_redo ? t('public.outdatedRedo') : null,
-                data.possibly_stale ? t('public.outdatedStale') : null,
-              ]
-                .filter(Boolean)
-                .join(' ')}
-            </p>
-          </div>
-        ) : null}
+        <PublicOutdated
+          needsRedo={data.needs_redo}
+          possiblyStale={data.possibly_stale}
+          className="mt-4"
+        />
         <div className="mt-8">
           {data.row ? <SiteRowProperties detail={data.row} itemHref={itemHref} /> : null}
           {data.chart ? (
