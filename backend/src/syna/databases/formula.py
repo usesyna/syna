@@ -1267,13 +1267,8 @@ def _sum(_: _Evaluator, *args: Value) -> Value:
 
 def _average(_: _Evaluator, *args: Value) -> Value:
     numbers = _numbers(args, "average")
-    if not numbers:
-        return None
-    try:
-        return math.fsum(numbers) / len(numbers)
-    except OverflowError:
-        # A sum past the largest number can still have an average: computed exactly.
-        return float(statistics.mean(numbers))
+    # Computed exactly, then rounded: no overflow and no rounding of the sum on the way.
+    return float(statistics.mean(numbers)) if numbers else None
 
 
 FUNCTIONS: dict[str, Function] = {
