@@ -904,16 +904,17 @@ async def test_databases_built_from_other_content_come_whole_or_as_a_plain_table
     await db.commit()
     template = await save(world.owner, project, "Studio kit")
 
-    def withheld(plan: dict) -> None:
+    def withheld(plan: dict, conditional: bool) -> None:
         found = [item for item in plan["databases"] if item["title"] not in ("Clients", "Deals")]
         assert found
         for item in found:
             assert item["title"] == ""
             assert [field["name"] for field in item["fields"]] == ["Name"]
             assert [view["name"] for view in item["views"]] == ["Table"]
+            assert item["conditional"] is conditional
 
-    # Whether they come is known only when the project is made.
-    withheld((await gallery(world.owner, world.acme))[template["id"]])
+    # Whether they come is known only when the project is made: the plan says they may.
+    withheld((await gallery(world.owner, world.acme))[template["id"]], True)
     pages = await tree(db, await start(world.owner, world.acme, template["id"]))
     # The handbook is read by every reader of the new project: that database comes whole.
     whole = await db.get_one(Database, pages["Handbook digest"].id)
@@ -931,7 +932,7 @@ async def test_databases_built_from_other_content_come_whole_or_as_a_plain_table
             f"/project-templates/{template['id']}", json={"instance_wide": True}
         )
     ).status_code == 200
-    withheld((await gallery(world.owner, world.other))[template["id"]])
+    withheld((await gallery(world.owner, world.other))[template["id"]], False)
     response = await world.owner.client.post(
         f"/workspaces/{world.other}/projects",
         json={"name": "Copied", "default_level_rank": 10, "template": {"id": template["id"]}},

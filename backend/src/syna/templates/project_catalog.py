@@ -114,6 +114,12 @@ class ProjectTemplateDatabaseOut(BaseModel):
         description="Some rows, and the views that name them, come only where their sources "
         "are read: `rows` is the most the database starts with.",
     )
+    conditional: bool = Field(
+        default=False,
+        description="Built from other content: shown as the plain table it starts as where "
+        "the people of the new project do not read its sources; where they do, it comes with "
+        "its own fields, views and rows.",
+    )
     depth: int = Field(default=0, description="How deep the database sits in the tree.")
     position: int = Field(
         default=0, description="Its place in the tree, among the pages and the databases."
@@ -317,6 +323,7 @@ def _saved_database(
         automations=[],
         rows=len(spec["rows"]),
         estimate=any(row.get("restricted") for row in spec["rows"]),
+        conditional=bool(node.get("conditional")),
         depth=depth,
         position=position,
     )

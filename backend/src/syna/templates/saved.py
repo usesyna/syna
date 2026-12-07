@@ -1200,6 +1200,9 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
             if node.get("restricted") and (reader.foreign or preview):
                 spec = _withheld_database(spec)
                 withheld.add(node["id"])
+                # Here it may still come whole, where the new project's readers read its
+                # sources: that is known only when the project is made.
+                node["conditional"] = not reader.foreign
             node["database"] = {
                 **spec,
                 "rows": [text(row) for row in spec["rows"] if admitted(row) and not held(row)],
