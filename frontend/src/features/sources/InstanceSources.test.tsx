@@ -250,3 +250,18 @@ it('names no cached instance source in what waits to be sorted after a demotion'
   await waitFor(() => expect(screen.queryByRole('link', { name: /Source a/ })).toBeNull())
   expect(screen.queryByRole('heading', { name: 'Waiting to be sorted' })).toBeNull()
 })
+
+it('links a source managed in one workspace whose items wait in another', async () => {
+  mount(<SortNotice workspaceId="s" />, {
+    admin: false,
+    api: {
+      // A North source the person administers routes its items to South.
+      '/me/inbox/routing/counts': counts([['s', 'b', 5]]),
+      '/workspaces/n/connections': [connection('b', 'shared')],
+      '/workspaces/s/connections': [],
+    },
+  })
+  const link = await screen.findByRole('link', { name: /Source b/ })
+  expect(link).toHaveAttribute('href', '/w/north/sources/b?tab=unrouted')
+  expect(link).toHaveTextContent('5 to sort')
+})

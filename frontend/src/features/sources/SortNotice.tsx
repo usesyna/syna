@@ -25,7 +25,13 @@ export function SortNotice({ workspaceId }: { workspaceId?: string }) {
   const rows = (counts?.items ?? []).filter(
     (row) => row.count > 0 && (!workspaceId || row.workspace_id === workspaceId),
   )
-  const spaces = [...new Set(rows.map((row) => row.workspace_id))]
+  // Items wait in the workspace they were routed to, while their source may live in another:
+  // the sources are looked up in every workspace the person reads them in.
+  const spaces = rows.length
+    ? (me?.workspaces ?? [])
+        .filter((workspace) => workspace.role !== 'guest')
+        .map((workspace) => workspace.id)
+    : []
   const lists = useQueries({
     queries: spaces.map((id) => ({
       queryKey: sourceKeys.list(id),
