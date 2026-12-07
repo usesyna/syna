@@ -47,6 +47,8 @@ from syna.databases.formula import Failed, FormulaError
 from syna.databases.models import Database, DatabaseRow
 from syna.databases.properties import (
     COMPUTED,
+    MAX_LIST,
+    MAX_RELATIONS,
     Property,
     PropertyType,
     Schema,
@@ -174,6 +176,11 @@ def _uuids(values: Any) -> list[uuid.UUID]:
         except ValueError:
             continue
     return found
+
+
+def _reference_filter_cost(prop: Property) -> int:
+    """Charge each scan at the input limit, independently of any hidden links."""
+    return MAX_RELATIONS if prop.type is T.RELATION else MAX_LIST
 
 
 def fitting_value(row: RowData, prop: Property) -> Any:
@@ -345,6 +352,8 @@ class Used:
 
     rows: dict[uuid.UUID, tuple[uuid.UUID, int]] = field(default_factory=dict)
     pages: dict[uuid.UUID, tuple[uuid.UUID, int]] = field(default_factory=dict)
+    # Readable rollup targets whose schema was used, even when no rows matched.
+    databases: dict[uuid.UUID, tuple[uuid.UUID, int]] = field(default_factory=dict)
     files: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = field(
         default_factory=dict
     )
@@ -358,6 +367,9 @@ class Used:
         self.rows.update(computer.consumed_subpages)
         self.rows.update(computer.consumed_pages)
         self.pages.update(computer.consumed_pages)
+        self.databases.update(
+            (key, place) for key, place in computer.database_places.items() if place
+        )
         self.files.update(computer.consumed_files)
 
     async def count(self, session: AsyncSession, matching: Select) -> None:
@@ -379,6 +391,7 @@ class Computer:
         self.reader = reader
         self.now = now or datetime.now(UTC)
         self.rows: dict[uuid.UUID, Any] = {}
+        self.database_places: dict[uuid.UUID, tuple[uuid.UUID, int] | None] = {}
         self.schemas: dict[uuid.UUID, Schema] = {}
         self.users: dict[uuid.UUID, str] = {}
         self.files: dict[uuid.UUID, dict[str, Any] | None] = {}
@@ -412,13 +425,28 @@ class Computer:
         self.schemas[database_id] = schema
 
     async def schema(self, database_id: uuid.UUID) -> Schema:
-        if database_id not in self.schemas:
-            properties = await self.session.scalar(
-                select(Database.properties).where(Database.id == database_id)
-            )
-            self.schemas[database_id] = Schema(
-                properties if properties is not None else default_schema()
-            )
+        """Read a target schema and its access columns under the same visibility predicate."""
+        if database_id not in self.database_places:
+            target = (
+                await self.session.execute(
+                    select(Page.project_id, Page.level_rank, Database.properties)
+                    .outerjoin(Database, Database.id == Page.id)
+                    .where(
+                        Page.id == database_id,
+                        Page.kind == PageKind.DATABASE,
+                        readable_subpage(self.reader),
+                    )
+                )
+            ).one_or_none()
+            if target is None:
+                self.database_places[database_id] = None
+                self.schemas[database_id] = Schema([])
+            else:
+                self.database_places[database_id] = (target.project_id, target.level_rank)
+                if database_id not in self.schemas:
+                    self.schemas[database_id] = Schema(
+                        target.properties if target.properties is not None else default_schema()
+                    )
         return self.schemas[database_id]
 
     async def load_rows(self, ids: Iterable[uuid.UUID]) -> None:
@@ -879,8 +907,8 @@ class Computer:
                 return bool(await self.readable_subpages(row, budgeted=True)) == (
                     operator == "is_not_empty"
                 )
+            self._spend(_reference_filter_cost(prop))
             stored = fitting_value(row, prop) or []
-            self._spend(len(stored))
             if operator in ("contains", "does_not_contain"):
                 # Only this operand's visibility can affect membership.
                 stored = [target] if target in stored else []
@@ -932,6 +960,7 @@ class Computer:
 
         emptiness_props: dict[str, Property] = {}
         filter_subpages = False
+        operand_count = 0
         row_operands: set[uuid.UUID] = set()
         page_operands: set[uuid.UUID] = set()
         for leaf in query._leaves(tree):
@@ -948,23 +977,20 @@ class Computer:
                 if leaf["operator"] in ("is_empty", "is_not_empty"):
                     emptiness_props[column.id] = column
                 else:
+                    operand_count += 1
                     operands = row_operands if column.type is T.RELATION else page_operands
                     operands.update(_uuids([leaf["value"]]))
         if not related:
             return
-        self._spend(len(row_operands) + len(page_operands))
+        self._spend(operand_count)
         await self.load_rows(row_operands)
         await self.load_pages(page_operands)
         if filter_subpages:
             await self.load_subpages(related, budgeted=True)
         if emptiness_props:
             self._spend(
-                sum(
-                    len(value)
-                    for item in related
-                    for column in emptiness_props.values()
-                    if isinstance(value := item.values.get(column.id), list)
-                )
+                len(related)
+                * sum(_reference_filter_cost(column) for column in emptiness_props.values())
             )
             await self.prepare(related, schema, properties=list(emptiness_props.values()))
 
@@ -982,12 +1008,14 @@ class Computer:
             target_id = uuid.UUID(str(relation.config.get("database_id")))
         except ValueError as error:
             raise FormulaError("The relation of this rollup no longer exists") from error
+        function = prop.config.get("function", "count")
         target_schema = await self.schema(target_id)
+        if self.database_places[target_id] is None:
+            return aggregate(function, [])
         target = target_schema.get(prop.config.get("target_property_id") or "")
         if target is None:
             raise FormulaError("The property this rollup reads no longer exists")
         tree = prop.config.get("filter")
-        function = prop.config.get("function", "count")
         values = []
         size = 0
         related = await self.related(row, relation)

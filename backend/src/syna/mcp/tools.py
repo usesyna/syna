@@ -19,6 +19,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import chain
 from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
@@ -543,9 +544,9 @@ def depend_on(call: Call, used: Used, workspace_id: uuid.UUID) -> None:
     """Note the rows of databases an answer was made from (counted, shown, related, rolled
     up) and the files it names, where they were when read: what the assistant holds the
     answer at. A relation stays inside its workspace."""
-    for row_id, (project_id, level_rank) in used.rows.items():
+    for page_id, (project_id, level_rank) in chain(used.rows.items(), used.databases.items()):
         call.authorization.depend(
-            Page, row_id, workspace_id=workspace_id, project_id=project_id, level_rank=level_rank
+            Page, page_id, workspace_id=workspace_id, project_id=project_id, level_rank=level_rank
         )
     for file_id, (in_workspace, project_id, level_rank) in used.files.items():
         call.authorization.depend(
@@ -555,23 +556,27 @@ def depend_on(call: Call, used: Used, workspace_id: uuid.UUID) -> None:
             project_id=project_id,
             level_rank=level_rank,
         )
-    if used.pages:
+    for kind, places in ((PageKind.DOC, used.pages), (PageKind.DATABASE, used.databases)):
+        if not places:
+            continue
         # A page a cell or a filter named leaves only while still readable where it was read
         # (raised, made private, trashed or moved meanwhile: ``server.busy``). The ids go as
         # one array: a statement takes at most 65,535 parameters.
         visible = Reader(call.principal).page_visible(
             Page.id, Page.project_id, Page.level_rank, Page.audience_id
         )
-        call.authorization.recheck(
-            select(Page.id, Page.project_id).where(
-                Page.id == any_(literal(sorted(used.pages), ARRAY(Uuid))),
-                Page.kind == PageKind.DOC,
-                Page.trashed_at.is_(None),
-                visible,
-            ),
-            [(page_id, project_id) for page_id, (project_id, _) in used.pages.items()],
-            "busy",
+        query = select(Page.id, Page.project_id).where(
+            Page.id == any_(literal(sorted(places), ARRAY(Uuid))),
+            Page.kind == kind,
+            Page.trashed_at.is_(None),
+            visible,
         )
+        if kind == PageKind.DATABASE:
+            query = query.add_columns(Page.level_rank)
+            expected = [(page_id, *place) for page_id, place in places.items()]
+        else:
+            expected = [(page_id, project_id) for page_id, (project_id, _) in places.items()]
+        call.authorization.recheck(query, expected, "busy")
 
 
 def _revoked(call: Call) -> ToolError:
