@@ -2,8 +2,9 @@
 
 A page can say which items it summarises (``memory_derivations``, from the mirror of the
 page): the hash of each source is pinned, so a source that changes after the summary was
-written makes it possibly stale. A summary (a fact or the mirror of a page) can be flagged
-as needing a redo, by a person or an agent, until it is rewritten or a person confirms it.
+written makes it possibly stale (also once its link is removed: ``stale_since``). A
+summary (a fact or the mirror of a page) can be flagged as needing a redo, by a person or
+an agent, until it is rewritten or a person confirms it.
 
 Revision ID: 5d2b8e41c7a3
 Revises: a14b27f50979
@@ -27,6 +28,9 @@ def upgrade() -> None:
     op.add_column("memory_items", sa.Column("redo_requested_by_id", sa.Uuid(), nullable=True))
     op.add_column("memory_items", sa.Column("redo_requested_by_agent", sa.Boolean(), nullable=True))
     op.add_column("memory_items", sa.Column("redo_note", sa.Text(), nullable=True))
+    op.add_column(
+        "memory_items", sa.Column("stale_since", sa.DateTime(timezone=True), nullable=True)
+    )
     op.create_foreign_key(
         op.f("fk_memory_items_redo_requested_by_id_users"),
         "memory_items",
@@ -84,6 +88,7 @@ def downgrade() -> None:
     op.drop_constraint(
         op.f("fk_memory_items_redo_requested_by_id_users"), "memory_items", type_="foreignkey"
     )
+    op.drop_column("memory_items", "stale_since")
     op.drop_column("memory_items", "redo_note")
     op.drop_column("memory_items", "redo_requested_by_agent")
     op.drop_column("memory_items", "redo_requested_by_id")

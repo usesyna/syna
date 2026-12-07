@@ -344,3 +344,34 @@ async def test_a_rename_after_a_redo_does_not_do_it(world: World) -> None:
 
     await settle(page["id"], ["Budget for the event is 4600 euros."])
     assert (await summary(world.viewer.client, page["id"]))["needs_redo"] is False
+
+
+async def test_removing_a_changed_source_keeps_the_page_stale(api: Api, world: World) -> None:
+    page = await summary_page(world)
+    source = await note(world.owner, world.general, "Event budget table")
+    other = await note(world.owner, world.general, "Venue table")
+    _, token = await api.token(world.editor, read_only=False)
+    async with connect(token["token"]) as mcp:
+        await ok(mcp, "set_derived_from", page_id=page["id"], source_ids=[source["id"]])
+        await edit(world.owner.client, source["id"], "Budget for the event is 5000 euros.")
+        assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is True
+
+        # The agent removes the changed source, then links it again as it is now: the page
+        # was still written before it changed.
+        removed = await ok(mcp, "set_derived_from", page_id=page["id"], source_ids=[other["id"]])
+        assert removed.data["possibly_stale"] is True
+        again = await ok(
+            mcp, "set_derived_from", page_id=page["id"], source_ids=[source["id"], other["id"]]
+        )
+        assert again.data["possibly_stale"] is True
+    assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is True
+
+    # Only a rewrite or a person clears it.
+    await settle(page["id"], ["Budget for the event is 5000 euros."])
+    assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is False
+    await edit(world.owner.client, source["id"], "Budget for the event is 6000 euros.")
+    assert (await set_sources(world.editor.client, page["id"])).is_success
+    assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is True
+    confirmed = await world.editor.client.post(f"/pages/{page['id']}/summary/confirm")
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["possibly_stale"] is False

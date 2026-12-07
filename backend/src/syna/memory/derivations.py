@@ -9,7 +9,8 @@ A summary is a fact or the mirror of a page. Ask and the search show three thing
   verification: it is cleared only when the summary is rewritten or a person confirms it.
 * **possibly stale**: a source changed after the summary was written. For a fact, its
   ``evidence_changed`` flag; for a page, a source whose content no longer has the hash
-  pinned when the link was made or the page last rewritten.
+  pinned when the link was made or the page last rewritten. Removing the link of such a
+  source keeps it so (``stale_since``): only a rewrite or a person's confirmation clears it.
 
 Both flags are shown to every reader of the summary. Functions flush; the caller commits.
 """
@@ -19,7 +20,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, false, inspect, select, update
+from sqlalchemy import delete, false, func, inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -56,7 +57,13 @@ MAX_SOURCES = 20
 MAX_NOTE_LENGTH = 500
 
 # The summary columns of an item, deferred (see ``MemoryItem``).
-_COLUMNS = ("redo_requested_at", "redo_requested_by_id", "redo_requested_by_agent", "redo_note")
+_COLUMNS = (
+    "redo_requested_at",
+    "redo_requested_by_id",
+    "redo_requested_by_agent",
+    "redo_note",
+    "stale_since",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +118,7 @@ async def signals(
                 MemoryItem.redo_requested_at,
                 MemoryItem.redo_note,
                 MemoryItem.redo_requested_by_agent,
+                MemoryItem.stale_since,
             ).where(MemoryItem.id.in_(ids))
         )
     ).all()
@@ -148,8 +156,10 @@ async def signals(
         if source_changed:
             changed.add(item_id)
     result = {}
-    for item_id, kind, evidence_changed, redo_requested_at, note, by_agent in rows:
-        stale = evidence_changed if kind is MemoryKind.FACT else item_id in changed
+    for item_id, kind, evidence_changed, redo_requested_at, note, by_agent, stale_since in rows:
+        stale = stale_since is not None or (
+            evidence_changed if kind is MemoryKind.FACT else item_id in changed
+        )
         found = Signals(
             needs_redo=redo_requested_at is not None,
             possibly_stale=bool(stale),
@@ -288,6 +298,16 @@ async def set_sources(
     # The limit counts only what the caller reads: links they never saw stay, uncounted, so
     # that a refusal says nothing of them.
     if dropped:
+        hashes = dict(
+            (
+                await session.execute(
+                    select(MemoryItem.id, MemoryItem.content_hash).where(MemoryItem.id.in_(dropped))
+                )
+            ).all()
+        )
+        if any(current[source].content_hash != hashes.get(source) for source in dropped):
+            # The summary predates a source it no longer names: it stays possibly stale.
+            item.stale_since = func.coalesce(MemoryItem.stale_since, func.now())
         await session.execute(
             delete(MemoryDerivation).where(
                 MemoryDerivation.item_id == item.id, MemoryDerivation.source_id.in_(dropped)
@@ -351,6 +371,8 @@ async def rewritten(
         written_at is None or written_at >= item.redo_requested_at
     ):
         clear_redo(item)
+    if item.stale_since is not None and (written_at is None or written_at >= item.stale_since):
+        item.stale_since = None
     await _pin_sources(session, item.id, written_at)
     await session.flush()
 
@@ -366,6 +388,7 @@ async def rebase_evidence(session: AsyncSession, fact: MemoryItem) -> None:
         .execution_options(synchronize_session=False)
     )
     fact.evidence_changed = fact.evidence_needs_confirmation
+    fact.stale_since = None
 
 
 async def confirm(session: AsyncSession, item: MemoryItem) -> None:
@@ -374,6 +397,7 @@ async def confirm(session: AsyncSession, item: MemoryItem) -> None:
     The caller checks that a person asks (a browser session) who may edit the summary."""
     _ensure_summary(item)
     clear_redo(item)
+    item.stale_since = None
     if item.kind is MemoryKind.FACT:
         item.evidence_needs_confirmation = False
         await rebase_evidence(session, item)

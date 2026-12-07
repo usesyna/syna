@@ -264,6 +264,11 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
         Boolean, deferred=True, deferred_group="summary"
     )
     redo_note: Mapped[str | None] = mapped_column(Text, deferred=True, deferred_group="summary")
+    # A source changed after the summary was written, and its link was removed since: the
+    # summary stays possibly stale until it is rewritten or a person confirms it.
+    stale_since: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), deferred=True, deferred_group="summary"
+    )
 
     @property
     def review_revision(self) -> str | None:
