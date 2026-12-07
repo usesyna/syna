@@ -331,7 +331,7 @@ def _schema(properties: list[Json], databases: set[str]) -> list[Json]:
 def _stored_values(properties: list[Json], values: Json) -> Json:
     """The values of a row a template keeps: what is stored, without people, as a row would
     take it now. One that no longer fits its property (an option since removed) reads as
-    empty, as it does everywhere else."""
+    empty, as it does everywhere else; of several options, those still there are kept."""
     schema = Schema(properties)
     kept: Json = {}
     for key, value in values.items():
@@ -343,6 +343,8 @@ def _stored_values(properties: list[Json], values: Json) -> Json:
             or not fits(prop, value)
         ):
             continue
+        if prop.type is PropertyType.MULTI_SELECT:
+            value = [item for item in value if prop.option(item) is not None]
         if prop.type not in _REFERENCES:
             try:
                 value = clean_value(prop, value, stored=True)

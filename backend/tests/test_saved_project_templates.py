@@ -840,6 +840,30 @@ async def test_values_that_no_longer_fit_their_property_read_as_empty(
     assert parts["stage"]["id"] not in copied.values
 
 
+async def test_of_several_options_those_still_there_are_kept(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    tags = await add_property(
+        world.owner, parts["clients"], "Tags", "multi_select", options=[{"name": "Retail"}]
+    )
+    retail = tags["config"]["options"][0]["id"]
+    rossi = await db.scalar(
+        select(Page.id).where(
+            Page.parent_id == uuid.UUID(parts["clients"]["id"]), Page.title == "Rossi"
+        )
+    )
+    row = await db.get_one(DatabaseRow, rossi)
+    # One option still there, one removed before writes were checked against them.
+    row.values = {**row.values, tags["id"]: [retail, "removed-option"]}
+    await db.commit()
+    template = await save(world.owner, project, "Studio full", include_content=True)
+
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    copied = await db.get_one(DatabaseRow, pages["Rossi"].id)
+    assert copied.values[tags["id"]] == [retail]
+
+
 async def test_image_covers_come_as_the_copies_own(
     world: World, api: Api, db: AsyncSession
 ) -> None:
