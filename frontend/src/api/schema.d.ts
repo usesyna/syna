@@ -29643,7 +29643,7 @@ export interface components {
     VerifiedUpdate: {
       /**
        * Summary Revision
-       * @description The `revision` of the fact as a summary, as the person was shown it: verifying then confirms it too, and clears a redo asked of it. Refused (409) when it changed since. Without it, a redo request stays.
+       * @description The `revision` of the fact as a summary, as the person was shown it: verifying then confirms it against its evidence too, and clears a redo asked of it. Refused (409) when it changed since. Without it, the fact keeps every flag.
        */
       summary_revision?: string | null
       /** Verified */
