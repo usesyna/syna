@@ -1,5 +1,6 @@
 """Local Claude Code hook runner. Only explicit, bounded reports leave this process."""
 
+import base64
 import ctypes
 import fcntl
 import hashlib
@@ -227,7 +228,12 @@ def fetch_skill_files(skill, approved):
     for entry in entries:
         if not isinstance(entry["content"], str):
             raise ValueError("Invalid skill file content")
-        files[entry["path"]] = entry["content"].encode("utf-8")
+        if entry.get("encoding", "text") == "base64":
+            files[entry["path"]] = base64.b64decode(entry["content"], validate=True)
+        elif entry.get("encoding", "text") == "text":
+            files[entry["path"]] = entry["content"].encode("utf-8")
+        else:
+            raise ValueError("Invalid skill file encoding")
     if (
         len(files) != len(entries)
         or skill_hashes(files) != approved

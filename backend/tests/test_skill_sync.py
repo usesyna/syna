@@ -74,7 +74,8 @@ async def test_hook_manifest_pins_access_and_usage(api, world):
     url = f"{HOOK}/{skill['id']}/files"
     contents = await client.get(url, params={"content_hash": pin})
     assert contents.json()["files"] == [
-        {"path": path, "sha256": digest(text), "content": text} for path, text in files.items()
+        {"path": path, "sha256": digest(text), "content": text, "encoding": "text"}
+        for path, text in files.items()
     ]
     for skill_id, wrong_pin in (
         (other["id"], pin),

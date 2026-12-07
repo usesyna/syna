@@ -1,0 +1,240 @@
+"""Small images in skills: checked by their bytes, stored as base64, digested, zipped, served
+and synced as the bytes they are."""
+
+import base64
+import hashlib
+import io
+import os
+import zipfile
+
+import pytest
+from sqlalchemy import select
+
+from syna.claude_code import hook_client
+from syna.db import SessionLocal
+from syna.skills import content, importing
+from syna.skills.models import SkillDraftFile
+
+from .conftest import Api, World
+from .mcp_support import connect, ok
+from .migration_support import run_migration
+from .test_claude_code import api as api
+from .test_claude_code import credential
+from .test_mcp import token
+from .test_mcp_skills import request, root
+from .test_skill_import import import_draft, import_new, make_zip, skill_zip
+from .test_skill_sync import HOOK, skills_token
+from .test_skills import create, publish, save
+
+PNG = b"\x89PNG\r\n\x1a\n"
+# A logo as a real skill has it: 256 KB that do not compress.
+LOGO = PNG + os.urandom(256 * 1024 - len(PNG))
+
+
+def uri(data: bytes, mime: str = "image/png") -> str:
+    return content.data_uri(mime, data)
+
+
+def test_images_are_checked_by_their_bytes() -> None:
+    content.check_file("assets/logo.png", uri(LOGO))
+    for path, data, mime in (
+        ("a.jpg", b"\xff\xd8\xff\xe0" + b"j" * 10, "image/jpeg"),
+        ("a.jpeg", b"\xff\xd8\xff\xe0" + b"j" * 10, "image/jpeg"),
+        ("a.gif", b"GIF89a" + b"g" * 10, "image/gif"),
+        ("a.webp", b"RIFF\x00\x00\x00\x00WEBPVP8 ", "image/webp"),
+    ):
+        content.check_file(path, uri(data, mime))
+        assert content.check_image(path, data) == uri(data, mime)
+    assert content.sha256(uri(LOGO)) == hashlib.sha256(LOGO).hexdigest()
+    assert content.size_of(uri(LOGO)) == len(LOGO)
+
+    refused = (
+        # Text in an image's name, or bytes that are not that image.
+        ("logo.png", "not an image"),
+        ("logo.png", uri(b"GIF89a" + b"x" * 10)),
+        # A type other than the extension's.
+        ("logo.png", uri(LOGO[:100], "image/jpeg")),
+        ("logo.jpg", uri(LOGO[:100])),
+        # Base64 with another form than the canonical one is not an image.
+        ("logo.png", "data:image/png;base64," + base64.b64encode(LOGO[:99]).decode() + "\n"),
+    )
+    for path, text in refused:
+        with pytest.raises(content.ContentError) as error:
+            content.check_file(path, text)
+        assert error.value.code == "skill.image_invalid", path
+    # An image in the name of a text file, or of another binary, stays refused.
+    for path in ("notes.txt", "tool.bin"):
+        with pytest.raises(content.ContentError) as error:
+            content.check_file(path, uri(LOGO[:100]))
+        assert error.value.code in ("skill.image_invalid", "skill.file_type_not_allowed")
+    with pytest.raises(content.ContentError) as error:
+        content.check_image("a.svgz", PNG)
+    assert error.value.code == "skill.file_type_not_allowed"
+
+    largest = PNG + b"\x00" * (content.MAX_IMAGE_BYTES - len(PNG))
+    content.check_file("big.png", uri(largest))
+    with pytest.raises(content.ContentError) as error:
+        content.check_file("big.png", uri(largest + b"\x00"))
+    assert (error.value.code, error.value.status) == ("skill.file_too_large", 413)
+    assert error.value.params["limit"] == content.MAX_IMAGE_BYTES
+    # Text keeps its own limit.
+    with pytest.raises(content.ContentError) as error:
+        content.check_file("notes.md", "x" * (content.MAX_FILE_BYTES + 1))
+    assert error.value.code == "skill.file_too_large"
+
+    change = content.file_change("logo.png", uri(LOGO[:100]), uri(LOGO[:200]))
+    assert (change.binary, change.diff, change.added, change.removed) == (True, "", 0, 0)
+    assert (change.mime_type, change.size, change.old_size) == ("image/png", 200, 100)
+    assert change.sha256 == hashlib.sha256(LOGO[:200]).hexdigest()
+    assert not content.is_script("scripts/logo.png", uri(LOGO[:100]))
+
+
+def test_a_zip_reads_images_as_bytes_and_skips_what_tools_leave() -> None:
+    data = make_zip(
+        skill_zip(
+            **{
+                "assets/logo-512.png": LOGO,
+                "scripts/__pycache__/check.cpython-312.pyc": b"\x00pyc",
+                "scripts/old.pyc": b"\x00",
+                "scripts/old.pyo": b"\x00",
+                ".DS_Store": b"\x00\x01",
+            }
+        ),
+        folder="release-notes/",
+    )
+    imported = importing.read_archive(data, new_skill=True)
+    assert imported.files["assets/logo-512.png"] == uri(LOGO)
+    assert sorted(imported.skipped) == [
+        "release-notes/.DS_Store",
+        "release-notes/scripts/__pycache__/check.cpython-312.pyc",
+        "release-notes/scripts/old.pyc",
+        "release-notes/scripts/old.pyo",
+    ]
+
+    fake = make_zip(skill_zip(**{"assets/logo.png": b"just text"}))
+    with pytest.raises(importing.ArchiveError) as raised:
+        importing.read_archive(fake, new_skill=True)
+    assert [(p.code, p.path) for p in raised.value.problems] == [
+        ("skill.image_invalid", "assets/logo.png")
+    ]
+    big = make_zip(skill_zip(**{"big.png": PNG + b"\x00" * content.MAX_IMAGE_BYTES}))
+    with pytest.raises(importing.ArchiveError) as raised:
+        importing.read_archive(big, new_skill=True)
+    assert [(p.code, p.params.get("limit")) for p in raised.value.problems] == [
+        ("skill.file_too_large", content.MAX_IMAGE_BYTES)
+    ]
+    # Another binary is still refused.
+    other = make_zip(skill_zip(**{"tool.dat": b"\x00\x01\x02"}))
+    with pytest.raises(importing.ArchiveError) as raised:
+        importing.read_archive(other, new_skill=True)
+    assert [p.code for p in raised.value.problems] == ["skill.file_type_not_allowed"]
+
+
+async def test_an_image_travels_every_way_a_skill_does(api: Api, world: World) -> None:
+    data = make_zip(
+        skill_zip(**{"assets/logo-512.png": LOGO, "scripts/__pycache__/x.pyc": b"\x00"}),
+        folder="release-notes/",
+    )
+    created = await import_new(world.editor, world.general, data)
+    assert created.status_code == 201, created.text
+    skill = created.json()
+    assert skill["skipped"] == ["release-notes/scripts/__pycache__/x.pyc"]
+    [logo] = [f for f in skill["files"] if f["path"] == "assets/logo-512.png"]
+    assert logo["content"] == uri(LOGO)
+    assert (logo["binary"], logo["mime_type"], logo["size"]) == (True, "image/png", len(LOGO))
+    assert logo["sha256"] == hashlib.sha256(LOGO).hexdigest()
+    [change] = [c for c in skill["file_changes"] if c["path"] == "assets/logo-512.png"]
+    assert (change["binary"], change["diff"], change["size"]) == (True, "", len(LOGO))
+
+    # Stored as its base64, with its encoding; the digest is of the bytes.
+    async with SessionLocal() as session:
+        row = await session.scalar(
+            select(SkillDraftFile).where(
+                SkillDraftFile.skill_id == skill["id"],
+                SkillDraftFile.path == "assets/logo-512.png",
+            )
+        )
+        assert row is not None
+        assert (row.encoding, row.stored_content) == ("base64", base64.b64encode(LOGO).decode())
+        assert (row.sha256, row.size) == (hashlib.sha256(LOGO).hexdigest(), len(LOGO))
+
+    # A save that sends the image back as it came changes nothing.
+    unchanged = await save(
+        world.editor, skill, put_files=[{"path": logo["path"], "content": logo["content"]}]
+    )
+    assert unchanged.status_code == 200, unchanged.text
+    assert unchanged.json()["draft_revision"] == skill["draft_revision"]
+    fake = await save(world.editor, skill, put_files=[{"path": "a.png", "content": "text"}])
+    assert (fake.status_code, fake.json()["code"]) == (422, "skill.image_invalid")
+
+    version = await publish(world.editor, world.admin, skill)
+
+    # The zip a person downloads holds the bytes, and imports back unchanged.
+    download = await world.editor.client.get(f"/skill-versions/{version['id']}/download")
+    assert download.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
+        assert archive.read(f"{skill['slug']}/assets/logo-512.png") == LOGO
+    again = await import_draft(world.editor, skill["id"], download.content)
+    assert again.status_code == 200, again.text
+    assert again.json()["has_unproposed_changes"] is False
+
+    # MCP: the image is a blob of its bytes, with the digest and size of the listing.
+    base = root(world.general, skill)
+    async with connect(await token(api, world.editor)) as client:
+        [entry] = (await request(client, "skills/list"))["skills"]
+        [listed] = [r for r in entry["resources"] if r["uri"].endswith("logo-512.png")]
+        assert listed["digest"] == "sha256:" + hashlib.sha256(LOGO).hexdigest()
+        assert (listed["size"], listed["mimeType"]) == (len(LOGO), "image/png")
+        [part] = (await client.read_resource(f"{base}/assets/logo-512.png")).contents
+        assert part.mime_type == "image/png"
+        assert base64.b64decode(part.blob) == LOGO
+        [md] = (await client.read_resource(f"{base}/SKILL.md")).contents
+        assert md.mime_type == "text/markdown"
+        assert md.text.startswith("---")
+        read = await ok(client, "get_skill", name=skill["slug"])
+        assert f"- assets/logo-512.png ({len(LOGO)} bytes, image/png)" in read.text
+        assert base64.b64encode(LOGO).decode()[:40] not in read.text
+        image = await ok(client, "get_skill", name=skill["slug"], path="assets/logo-512.png")
+        assert "is an image (image/png" in image.text
+        assert base64.b64encode(LOGO).decode()[:40] not in image.text
+
+    # Claude Code: the sync helper writes the bytes its manifest pins.
+    hook = credential(api, await skills_token(api, world))
+    [synced] = (await hook.get(HOOK)).json()
+    files = await hook.get(
+        f"{HOOK}/{skill['id']}/files", params={"content_hash": synced["content_hash"]}
+    )
+    [sent] = [f for f in files.json()["files"] if f["path"] == "assets/logo-512.png"]
+    assert sent["encoding"] == "base64"
+    approved = hook_client.approved_state(synced)["files"]
+    original = hook_client.request
+    hook_client.request = lambda *args: files.json()
+    try:
+        written = hook_client.fetch_skill_files(synced, approved)
+    finally:
+        hook_client.request = original
+    assert written["assets/logo-512.png"] == LOGO
+
+
+async def test_the_encoding_migration_keeps_text_and_drops_images_on_downgrade(
+    world: World,
+) -> None:
+    skill = await create(
+        world.editor,
+        world.general,
+        files=[{"path": "notes.md", "content": "Text"}, {"path": "logo.png", "content": uri(LOGO)}],
+    )
+    await run_migration("4d8e2a6c1f93", downgrade=True)
+    try:
+        async with SessionLocal() as session:
+            rows = await session.execute(
+                select(SkillDraftFile.path).where(SkillDraftFile.skill_id == skill["id"])
+            )
+            assert sorted(rows.scalars()) == ["notes.md"]
+    finally:
+        await run_migration("4d8e2a6c1f93")
+    async with SessionLocal() as session:
+        [row] = await session.scalars(
+            select(SkillDraftFile).where(SkillDraftFile.skill_id == skill["id"])
+        )
+        assert (row.path, row.encoding, row.content) == ("notes.md", "text", "Text")

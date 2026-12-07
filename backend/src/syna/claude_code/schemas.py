@@ -110,7 +110,8 @@ class SyncedSkill(BaseModel):
 
 class SyncedFileContent(BaseModel):
     path: str
-    content: str
+    content: str = Field(description="The text, or the standard base64 of an image's bytes.")
+    encoding: Literal["text", "base64"] = "text"
     sha256: Hash
 
 

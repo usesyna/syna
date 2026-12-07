@@ -34,6 +34,7 @@ from typing import Any, Self
 from fastapi import HTTPException
 from mcp.shared.exceptions import MCPError
 from mcp.types import (
+    BlobResourceContents,
     GetPromptResult,
     ListPromptsResult,
     Prompt,
@@ -179,15 +180,12 @@ def entry(served: Served) -> Json:
                 "uri": file_uri(served, file.path),
                 "digest": f"sha256:{file.sha256}",
                 "size": file.size,
+                "mimeType": content.mime_type(file.path),
             }
             for file in served.files
         ],
         "_meta": {APPROVAL_META: approval(served)},
     }
-
-
-def _mime_type(path: str) -> str:
-    return "text/markdown" if content.extension(path) == "md" else "text/plain"
 
 
 # --- Reading ----------------------------------------------------------------
@@ -378,13 +376,16 @@ async def read_file(principal: Principal, client_name: str | None, uri: str) -> 
         served, text = await _answer(principal, client_name, "resources/read:skill", work)
     except NotServed:
         raise _unknown_file(uri) from None
+    meta = {APPROVAL_META: approval(served)}
+    image = content.image_of(text)
     return ReadResourceResult(
         contents=[
-            TextResourceContents(
-                uri=uri,
-                mime_type=_mime_type(path),
-                text=text,
-                meta={APPROVAL_META: approval(served)},
+            BlobResourceContents(
+                uri=uri, mime_type=image[0], blob=content.stored(text)[0], meta=meta
+            )
+            if image is not None
+            else TextResourceContents(
+                uri=uri, mime_type=content.mime_type(path), text=text, meta=meta
             )
         ],
         ttl_ms=TTL_MS,
@@ -503,15 +504,29 @@ async def get_skill(call: Call, args: GetSkill) -> Outcome:
     text = files.get(args.path)
     if text is None:
         raise ToolError("skill.file_not_found", "This skill has no such file", path=args.path)
-    parts = [approval_line(served), f"File {args.path} ({file_uri(served, args.path)}):\n\n{text}"]
+    uri = file_uri(served, args.path)
+    image = content.image_of(text)
+    if image is not None:
+        # An image is named, not carried: a client reads its bytes as the resource.
+        shown = f"File {args.path} is an image ({image[0]}, {len(image[1])} bytes): read {uri}."
+    else:
+        shown = f"File {args.path} ({uri}):\n\n{text}"
+    parts = [approval_line(served), shown]
     if args.path == content.SKILL_FILE and len(served.files) > 1:
         listing = []
         for file in served.files[1:]:
             kind = ", script" if content.is_script(file.path, files[file.path]) else ""
+            if content.is_binary(files[file.path]):
+                kind = f", {content.mime_type(file.path)}"
             listing.append(f"- {file.path} ({file.size} bytes{kind})")
         parts.append("Other files of the skill, read with path:\n" + "\n".join(listing))
+    data: dict[str, object] = {"skill": entry(served), "path": args.path}
+    if image is not None:
+        data |= {"mime_type": image[0], "size": len(image[1])}
+    else:
+        data["content"] = text
     return Outcome(
-        {"skill": entry(served), "path": args.path, "content": text},
+        data,
         "\n\n".join(parts),
         approved_skill=True,
     )

@@ -69,7 +69,12 @@ async def published_skill_files(
         raise service._not_found()
     return SyncedSkillFiles(
         files=[
-            SyncedFileContent(path=path, content=text, sha256=content.sha256(text))
+            SyncedFileContent(
+                path=path,
+                content=content.stored(text)[0],
+                encoding=content.stored(text)[1],
+                sha256=content.sha256(text),
+            )
             for path, text in content.all_files(published[1]).items()
         ]
     )
@@ -77,7 +82,8 @@ async def published_skill_files(
 
 def agent_skill_zip(slug: str, files: dict[str, str]) -> bytes:
     return archive(
-        {path: text for path, text in files.items() if path != ".syna.json"}, directory=f"{slug}/"
+        {path: content.to_bytes(text) for path, text in files.items() if path != ".syna.json"},
+        directory=f"{slug}/",
     )
 
 

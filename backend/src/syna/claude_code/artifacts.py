@@ -3,6 +3,7 @@
 import io
 import json
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -159,14 +160,15 @@ def install_url(grant: str) -> str:
     return f"{public_base()}{INSTALL_PATH}/{grant}"
 
 
-def archive(files: dict[str, str], *, directory: str = "") -> bytes:
+def archive(files: Mapping[str, str | bytes], *, directory: str = "") -> bytes:
     output = io.BytesIO()
     with ZipFile(output, "w", compression=ZIP_DEFLATED) as package:
         for name, content in files.items():
+            data = content.encode() if isinstance(content, str) else content
             info = ZipInfo(directory + name)
             info.create_system = 3
-            info.external_attr = (0o100700 if content.startswith("#!") else 0o100600) << 16
-            package.writestr(info, content, compress_type=ZIP_DEFLATED)
+            info.external_attr = (0o100700 if data.startswith(b"#!") else 0o100600) << 16
+            package.writestr(info, data, compress_type=ZIP_DEFLATED)
     return output.getvalue()
 
 
