@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.extensions import registry
 from syna.permissions import Principal
 from syna.skills import content, service
-from syna.skills.models import Skill, SkillReviewComment, SkillVersion, SkillVersionFile
+from syna.skills.models import Skill, SkillReviewComment, SkillUsage, SkillVersion, SkillVersionFile
 from syna.workspaces.models import Project, Role, WorkspaceMember
 
 from .conftest import Actor, Api, World, wait_until_blocked
@@ -1120,6 +1120,36 @@ async def test_usage_and_who_is_behind(world: World) -> None:
         entries[str(world.editor.id)]["behind"],
     ) == (1, False)
     assert entries[str(world.admin.id)]["behind"] is True
+
+
+async def test_a_usage_report_waiting_for_a_move_out_of_reach_records_nothing(
+    world: World, db: AsyncSession
+) -> None:
+    skill = await create(world.editor, world.general)
+    published = await publish(world.editor, world.admin, skill)
+    await db.execute(
+        select(Project.id).where(Project.id == uuid.UUID(world.general)).with_for_update()
+    )
+    await db.execute(
+        update(Skill)
+        .where(Skill.id == uuid.UUID(skill["id"]))
+        .values(project_id=uuid.UUID(world.secret))
+    )
+    reporting = asyncio.create_task(
+        world.editor.client.post(
+            f"/skills/{skill['id']}/usage",
+            json={
+                "client": "claude_code",
+                "installation_id": "laptop",
+                "content_hash": published["content_hash"],
+            },
+        )
+    )
+    await wait_until_blocked(reporting)
+    await db.commit()
+    hidden = await reporting
+    assert (hidden.status_code, hidden.json()["code"]) == (404, "skill.not_found")
+    assert await db.scalar(select(SkillUsage.id)) is None
 
 
 async def test_activity_records_every_step(api: Api, world: World) -> None:

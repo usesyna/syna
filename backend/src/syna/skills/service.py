@@ -2229,7 +2229,13 @@ async def report_usage(
     installation_id: str,
     content_hash: str,
 ) -> None:
-    """Record which content of the skill a client of the caller has now."""
+    """Record which content of the skill a client of the caller has now.
+
+    The skill is held and access checked again first: a report that waited for a move to
+    another workspace, which leaves usage behind, does not follow it there unless the
+    caller reads it there too.
+    """
+    found = await _relock(session, found.principal, found.skill.id, Role.VIEWER, in_trash=None)
     version_id = await session.scalar(
         select(SkillVersion.id)
         .where(
