@@ -294,6 +294,26 @@ async def test_favourite_proposal_relies_only_on_inputs_of_the_pins_own_project(
     await _propose(world.editor, conversation, "add_favourite", arguments, [(MemoryItem, here.id)])
 
 
+async def test_two_people_confirming_favourites_at_once_both_succeed(
+    db: AsyncSession, world: World
+) -> None:
+    first = await _conversation(db, world.editor, world.acme)
+    second = await _conversation(db, world.admin, world.acme)
+    arguments = {"workspace_id": world.acme, "kind": "project", "target_id": world.general}
+    for _ in range(5):
+        one = await _propose(world.editor, first, "add_favourite", arguments)
+        two = await _propose(world.admin, second, "add_favourite", arguments)
+        results = await asyncio.gather(
+            _apply(world.editor, first, one.proposal.id),
+            _apply(world.admin, second, two.proposal.id),
+        )
+        assert [r.status_code for r in results] == [200, 200], [r.text for r in results]
+        for actor in (world.editor, world.admin):
+            await actor.client.delete(
+                f"/workspaces/{world.acme}/favourites/project/{world.general}"
+            )
+
+
 async def test_rows_are_added_to_a_database(
     db: AsyncSession, world: World, conversation: AskConversation
 ) -> None:

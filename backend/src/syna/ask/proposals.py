@@ -1060,6 +1060,7 @@ async def _lock_grants(
     *,
     save_artifact: bool,
     room_write: bool,
+    caller_id: uuid.UUID,
 ) -> None:
     """Until the write's call ends, what deciding where it may go and who reads it rests on,
     in the order changes of access take it, so that one waits for the other and none crosses:
@@ -1067,7 +1068,9 @@ async def _lock_grants(
     * the target's workspace, against someone joining it (accepting an invitation locks it
       first, ``syna.workspaces.invites.accept_invite``);
     * the projects of the inputs and of the target, against a change of their visibility;
-    * the accounts that are off, then the memberships, of the workspace's people, against an
+    * (not for the sidebar, read by the caller alone: only the caller's membership is taken,
+      for writing)
+      the accounts that are off, then the memberships, of the workspace's people, against an
       account reactivated, a clearance or a role raised, a membership resumed, a guest made
       a member or a project membership added (the others lock the membership they change
       first, ``syna.workspaces.service``; a reactivation locks the account, which only the
@@ -1107,7 +1110,19 @@ async def _lock_grants(
             # The room takes its own share lock in the transaction storing the content.
             .with_for_update(read=room_write or not save_artifact, key_share=not room_write)
         )
-    if workspace_id is not None:
+    if isinstance(target, _Sidebar):
+        # The sidebar is read by the caller alone: only their membership is taken, for
+        # writing as the change itself takes it. A share lock on everyone's, held while
+        # another caller waits to write theirs, would deadlock the two.
+        await session.execute(
+            select(WorkspaceMember.id)
+            .where(
+                WorkspaceMember.workspace_id == target.workspace_id,
+                WorkspaceMember.user_id == caller_id,
+            )
+            .with_for_update(key_share=True)
+        )
+    elif workspace_id is not None:
         people = select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id)
         await session.execute(
             select(User.id)
@@ -1189,6 +1204,7 @@ def _hold(
             confirmed,
             save_artifact=save_artifact,
             room_write=room_target is not None,
+            caller_id=call.principal.user_id,
         )
         if save_artifact:
             # The room locks its own target in its content transaction. The project
