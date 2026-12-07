@@ -2022,15 +2022,21 @@ async def restore_page(
     return restored
 
 
+def _trash_root():
+    parent = aliased(Page)
+    return and_(
+        Page.trashed_at.is_not(None),
+        ~exists().where(parent.id == Page.parent_id, parent.trashed_at == Page.trashed_at),
+    )
+
+
 async def list_trash(
     session: AsyncSession, principal: Principal, project_id: uuid.UUID
 ) -> list[TrashedPage]:
     """Trashed pages the caller can open: one entry per subtree trashed together."""
-    parent = aliased(Page)
     rows = await session.execute(
         visible_pages(principal, project_id=project_id)
-        .outerjoin(parent, parent.id == Page.parent_id)
-        .where(Page.trashed_at.is_not(None), parent.trashed_at.is_distinct_from(Page.trashed_at))
+        .where(_trash_root())
         .order_by(Page.trashed_at.desc(), Page.id)
     )
     return [
@@ -2076,6 +2082,8 @@ async def purge_page(
     found = await _relock(session, found, Role.ADMIN, in_trash=True)
     page = found.page
     await _lock_boards(session, page.id)
+    if not await session.scalar(select(Page.id).where(Page.id == page.id, _trash_root())):
+        raise _conflict("Only a trash entry can be purged independently")
     purged, boards = await _trash_branch(session, found, purging=True)
     if trashed_only and await session.scalar(
         select(

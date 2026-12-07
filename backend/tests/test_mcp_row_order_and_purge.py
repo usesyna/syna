@@ -46,6 +46,7 @@ async def test_only_admin_can_purge_a_visible_trashed_page(api: Api, world: Worl
     async with connect(await token(api, world.admin)) as admin:
         assert (await call(admin, "purge_page", **ref)).is_error
         await ok(admin, "trash_page", **ref)
+        assert (await call(admin, "purge_page", id=child["id"])).error["code"] == "request.conflict"
     async with connect(await token(api, world.editor)) as editor:
         assert (await call(editor, "purge_page", **ref)).error["code"] == "permission.role_required"
     async with connect(await token(api, world.admin, max_level_rank=0)) as limited:
@@ -71,3 +72,16 @@ async def test_purge_keeps_a_live_descendant_of_a_trashed_root(
         assert (await call(client, "purge_page", id=root["id"])).error["code"] == "request.conflict"
     assert (await world.admin.client.get(f"/pages/{child['id']}")).status_code == 200
     assert not await mcp_writes(api, world, "purge_page")
+
+
+async def test_only_rows_trashed_independently_can_be_purged(api: Api, world: World) -> None:
+    database = await create_database(world.admin, world.general, "Tasks", level_rank=0)
+    first, second = [await create_row(world.admin, database, name) for name in ("First", "Second")]
+    async with connect(await token(api, world.admin)) as admin:
+        args = {"database_id": database["id"]}
+        await ok(admin, "trash_rows", **args, row_ids=[first["id"]])
+        await ok(admin, "trash_page", id=database["id"])
+        refused = await call(admin, "purge_rows", **args, row_ids=[first["id"], second["id"]])
+        assert refused.error["code"] == "request.conflict"
+        await ok(admin, "purge_rows", **args, row_ids=[first["id"]])
+        assert (await ok(admin, "purge_page", id=database["id"])).data["purged_pages"] == 2
