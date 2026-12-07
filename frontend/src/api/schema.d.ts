@@ -7983,7 +7983,8 @@ export interface paths {
     get: operations['get_project_agent_guide']
     /**
      * Update Project Agent Guide
-     * @description Replace the guide of the project; an empty one removes it.
+     * @description Replace the guide of the project; an empty one removes it. Agents receive it as
+     *     instructions, so only a browser session changes it, never a token.
      */
     put: operations['update_project_agent_guide']
     post?: never

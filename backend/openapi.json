@@ -86245,7 +86245,7 @@
         ]
       },
       "put": {
-        "description": "Replace the guide of the project; an empty one removes it.",
+        "description": "Replace the guide of the project; an empty one removes it. Agents receive it as\ninstructions, so only a browser session changes it, never a token.",
         "operationId": "update_project_agent_guide",
         "parameters": [
           {

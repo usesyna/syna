@@ -318,11 +318,13 @@ async def _guide_out(session: AsyncSession, project: Project, *, admin: bool) ->
     return agent_guides.guide_out(project.agent_guide, project.agent_guide_edited_at, edited_by)
 
 
-@router.put("/projects/{project_id}/agent-guide", responses=responses(422))
+@router.put("/projects/{project_id}/agent-guide", responses=responses(403, 422))
 async def update_project_agent_guide(
-    payload: AgentGuideUpdate, access: AsProjectAdmin, session: SessionDep
+    payload: AgentGuideUpdate, access: AsProjectAdmin, principal: PrincipalDep, session: SessionDep
 ) -> AgentGuideOut:
-    """Replace the guide of the project; an empty one removes it."""
+    """Replace the guide of the project; an empty one removes it. Agents receive it as
+    instructions, so only a browser session changes it, never a token."""
+    permissions.ensure_browser_session(principal)
     markdown = agent_guides.markdown_of(payload)
     project = await session.get_one(Project, access.project_id, with_for_update=True)
     if markdown != project.agent_guide:

@@ -206,6 +206,13 @@ async def test_the_project_guide_is_written_by_its_admins_and_read_by_its_member
         f"/projects/{world.general}/agent-guide", json={"markdown": PROJECT_GUIDE}
     )
     assert refused.status_code == 403
+    # Agents receive it as instructions: a token of an admin of the project cannot write it.
+    pat, _ = await api.token(world.owner)
+    by_token = await pat.put(
+        f"/projects/{world.general}/agent-guide", json={"markdown": PROJECT_GUIDE}
+    )
+    assert by_token.status_code == 403, by_token.text
+    assert by_token.json()["code"] == "auth.session_required"
     saved = await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
     assert saved["markdown"] == PROJECT_GUIDE
 
