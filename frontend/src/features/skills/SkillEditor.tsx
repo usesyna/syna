@@ -471,6 +471,7 @@ function DraftEditor({
               <FileForm
                 path={selected}
                 content={draft.files[selected] ?? ''}
+                image={draft.images.includes(selected)}
                 script={isScript(selected)}
                 hints={skill.file_changes.find((item) => item.path === selected)?.hints ?? []}
                 mentioned={draft.body.includes(selected)}
@@ -479,7 +480,7 @@ function DraftEditor({
                 onRemove={() => {
                   const files = { ...draft.files }
                   delete files[selected]
-                  change({ files })
+                  change({ files, images: draft.images.filter((path) => path !== selected) })
                   setSelected(SKILL_FILE)
                 }}
               />
@@ -491,8 +492,13 @@ function DraftEditor({
         <AddFileDialog
           taken={paths}
           onClose={() => setAdding(false)}
-          onAdd={(path, content) => {
-            change({ files: { ...draft.files, [path]: content } })
+          onAdd={(path, content, image) => {
+            change({
+              files: { ...draft.files, [path]: content },
+              images: image
+                ? [...draft.images, path]
+                : draft.images.filter((item) => item !== path),
+            })
             setSelected(path)
             setAdding(false)
           }}
@@ -719,6 +725,7 @@ function InstructionsForm({
 function FileForm({
   path,
   content,
+  image,
   script,
   hints,
   mentioned,
@@ -728,6 +735,7 @@ function FileForm({
 }: {
   path: string
   content: string
+  image: boolean
   script: boolean
   hints: Skill['file_changes'][number]['hints']
   mentioned: boolean
@@ -737,7 +745,6 @@ function FileForm({
 }) {
   const { t } = useTranslation('skills')
   const [confirming, setConfirming] = useState(false)
-  const isImage = content.startsWith('data:image/')
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -787,7 +794,7 @@ function FileForm({
           ) : null}
         </div>
       ) : null}
-      {isImage ? (
+      {image ? (
         <div className="flex items-center gap-3">
           <img
             src={content}
@@ -840,11 +847,12 @@ function AddFileDialog({
 }: {
   taken: string[]
   onClose: () => void
-  onAdd: (path: string, content: string) => void
+  onAdd: (path: string, content: string, image: boolean) => void
 }) {
   const { t } = useTranslation('skills')
   const [path, setPath] = useState('')
   const [content, setContent] = useState('')
+  const [image, setImage] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -858,7 +866,7 @@ function AddFileDialog({
             if (!validPath(clean)) setProblem(t('addFile.invalid'))
             else if (taken.some((item) => item.toLowerCase() === clean.toLowerCase())) {
               setProblem(t('addFile.taken'))
-            } else onAdd(clean, content)
+            } else onAdd(clean, content, image && imageMime(clean) !== null)
           }}
         >
           <DialogHeader title={t('addFile.title')} />
@@ -902,6 +910,7 @@ function AddFileDialog({
                       : file.text()
                     void read.then((text) => {
                       setContent(text)
+                      setImage(mime !== null)
                       setPicked(file.name)
                       if (!path.trim()) setPath(file.name)
                     })

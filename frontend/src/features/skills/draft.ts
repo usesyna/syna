@@ -6,6 +6,8 @@ export interface DraftState {
   description: string
   body: string
   files: Record<string, string>
+  /** Paths of the files that are images: their content is a data URI, not text. */
+  images: string[]
 }
 
 export const SKILL_FILE = 'SKILL.md'
@@ -17,6 +19,7 @@ export function draftOf(skill: Skill): DraftState {
     description: skill.description,
     body: skill.body,
     files: Object.fromEntries(skill.files.map((file) => [file.path, file.content])),
+    images: skill.files.filter((file) => file.binary).map((file) => file.path),
   }
 }
 

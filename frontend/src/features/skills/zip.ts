@@ -36,20 +36,21 @@ export function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0
 }
 
-const IMAGE_URI = /^data:image\/[a-z]+;base64,/
-
-/** The bytes of a file: the decoded image of a data URI, the UTF-8 text of anything else. */
-function fileBytes(content: string): Uint8Array {
-  if (!IMAGE_URI.test(content)) return new TextEncoder().encode(content)
-  const binary = atob(content.slice(content.indexOf(',') + 1))
-  return Uint8Array.from(binary, (char) => char.charCodeAt(0))
+/** The bytes of a file: the decoded image of a data URI when `binary`, the UTF-8 text otherwise. */
+function fileBytes(content: string, binary: boolean | undefined): Uint8Array {
+  if (!binary) return new TextEncoder().encode(content)
+  const raw = atob(content.slice(content.indexOf(',') + 1))
+  return Uint8Array.from(raw, (char) => char.charCodeAt(0))
 }
 
 /**
  * A zip of skill files (text, or images as data URIs), stored without compression: skill files are small, and
  * this keeps the archive readable by every unzip without a library here.
  */
-export function zipFiles(files: { path: string; content: string }[], date = new Date()): Blob {
+export function zipFiles(
+  files: { path: string; content: string; binary?: boolean }[],
+  date = new Date(),
+): Blob {
   const encoder = new TextEncoder()
   const time = (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1)
   const day = ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate()
@@ -58,7 +59,7 @@ export function zipFiles(files: { path: string; content: string }[], date = new 
   let offset = 0
   for (const file of files) {
     const name = encoder.encode(file.path)
-    const data = fileBytes(file.content)
+    const data = fileBytes(file.content, file.binary)
     const crc = crc32(data)
     const local = new Uint8Array(30 + name.length)
     const view = new DataView(local.buffer)

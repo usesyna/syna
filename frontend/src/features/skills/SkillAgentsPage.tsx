@@ -53,7 +53,11 @@ export async function skillZip(skill: Pick<SkillSummary, 'id' | 'slug'>) {
   const root = version.slug
   const entries = [
     { path: `${root}/SKILL.md`, content: version.skill_md },
-    ...version.files.map((file) => ({ path: `${root}/${file.path}`, content: file.content })),
+    ...version.files.map((file) => ({
+      path: `${root}/${file.path}`,
+      content: file.content,
+      binary: file.binary,
+    })),
   ]
   // Every path unpacks the same on every system, or there is no zip.
   if (!entries.every((entry) => portablePath(entry.path))) throw new UnportableSkill('file')

@@ -48,11 +48,17 @@ describe('portable archive paths', () => {
 
   it('writes an image data URI as its decoded bytes', async () => {
     const zip = await bytes(
-      zipFiles([{ path: 'logo.png', content: 'data:image/png;base64,iVBORw0KGgo=' }]),
+      zipFiles([{ path: 'logo.png', content: 'data:image/png;base64,iVBORw0KGgo=', binary: true }]),
     )
     const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
     const view = new DataView(zip.buffer)
     expect(view.getUint32(18, true)).toBe(png.length)
     expect([...zip.slice(30 + 'logo.png'.length, 30 + 'logo.png'.length + png.length)]).toEqual(png)
+  })
+  it('writes text that looks like an image data URI as text', async () => {
+    const text = 'data:image/png;base64,!!not base64!!'
+    const zip = await bytes(zipFiles([{ path: 'notes.txt', content: text }]))
+    const at = 30 + 'notes.txt'.length
+    expect(new TextDecoder().decode(zip.slice(at, at + text.length))).toBe(text)
   })
 })

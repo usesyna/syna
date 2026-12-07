@@ -6,6 +6,7 @@ const base = {
   description: 'Use it when…',
   body: 'Run scripts/check.py',
   files: { 'scripts/check.py': 'print(1)\n', 'references/tone.md': 'Plain.' },
+  images: [],
 }
 
 describe('changesBetween', () => {

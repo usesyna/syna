@@ -423,6 +423,8 @@ describe('the skill editor', () => {
       mime_type: 'text/plain',
       size: null,
       old_size: null,
+      image: null,
+      old_image: null,
       script: true,
       added: 0,
       removed: 1,
@@ -499,5 +501,27 @@ describe('the skill editor', () => {
     expect(await screen.findByRole('img', { name: 'assets/logo.png' })).toHaveAttribute('src', uri)
     expect(screen.getByText('Image, 1 KB')).toBeInTheDocument()
     expect(screen.queryByLabelText('Content of assets/logo.png')).toBeNull()
+  })
+  it('keeps a text file that starts like an image data URI editable', async () => {
+    const text = 'data:image/png;base64,iVBORw0KGgo='
+    stubApi({
+      'GET /api/v1/skills/s1': skill({
+        files: [
+          {
+            path: 'notes.txt',
+            content: text,
+            sha256: 'f'.repeat(64),
+            size: text.length,
+            script: false,
+            binary: false,
+            mime_type: 'text/plain',
+          },
+        ],
+      }),
+    })
+    renderAt('/w/lume/p/ops/skills/s1', routes)
+    fireEvent.click(await screen.findByRole('button', { name: /notes\.txt/ }))
+    expect(await screen.findByLabelText('Content of notes.txt')).toHaveValue(text)
+    expect(screen.queryByRole('img')).toBeNull()
   })
 })
