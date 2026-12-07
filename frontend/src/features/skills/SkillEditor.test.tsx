@@ -18,6 +18,7 @@ const routes = [
     children: [{ index: true, Component: SkillEditor }],
   },
   { path: '/w/:workspace/p/:project/skills/:skillId/review', Component: () => <p>review</p> },
+  { path: '/w/:workspace/p/:project/skills/:skillId/versions', Component: () => <p>versions</p> },
 ]
 
 afterEach(async () => {
@@ -45,6 +46,37 @@ describe('the skill editor', () => {
     expect(sent('PATCH', '/api/v1/skills/s1')).toEqual([
       { description: 'Use it for briefs.', expected_revision: 3 },
     ])
+  })
+
+  it('saves what is still waiting when someone leaves for another tab', async () => {
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'PATCH /api/v1/skills/s1': skill({ draft_revision: 4, description: 'Use it for briefs.' }),
+    })
+    const { router } = renderAt('/w/lume/p/ops/skills/s1', routes)
+    fireEvent.change(await screen.findByLabelText('When to use it'), {
+      target: { value: 'Use it for briefs.' },
+    })
+    await act(() => router.navigate('/w/lume/p/ops/skills/s1/versions'))
+    await waitFor(() =>
+      expect(sent('PATCH', '/api/v1/skills/s1')).toEqual([
+        { description: 'Use it for briefs.', expected_revision: 3 },
+      ]),
+    )
+  })
+
+  it('keeps a blank name out of the save and blocks the proposal on it', async () => {
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill({ has_unproposed_changes: true }),
+      'PATCH /api/v1/skills/s1': skill({ draft_revision: 4, body: 'New steps.' }),
+    })
+    renderAt('/w/lume/p/ops/skills/s1', routes)
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: ' ' } })
+    expect(screen.getAllByText('The skill has no name.').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Propose for review' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The skill has no name.')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(sent('POST', '/api/v1/skills/s1/propose')).toEqual([])
   })
 
   it('lists what blocks a proposal instead of sending it', async () => {

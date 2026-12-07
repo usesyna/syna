@@ -1,4 +1,5 @@
 import { CircleAlert, FilePlus, Send, Trash2, TriangleAlert } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -21,7 +22,7 @@ import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { canEditIn } from '@/features/pages/roles'
 import { cn } from '@/lib/cn'
 import type { Skill, SkillIssue } from './api'
-import { usePropose, useSaveDraft } from './api'
+import { skillKeys, usePropose, useSaveDraft } from './api'
 import type { DraftState } from './draft'
 import {
   changesBetween,
@@ -42,15 +43,20 @@ type SaveState = 'saved' | 'pending' | 'saving' | 'failed' | 'conflict'
 /** The draft of a skill: its instructions and files, saved as they are typed. */
 export function SkillEditor() {
   const { skill, project } = useSkillScope()
+  const queryClient = useQueryClient()
   const editable = canEditIn(project) && !skill.trashed_at
-  // A fresh editor for another skill, or once the latest draft is loaded after a conflict.
+  // A fresh editor for another skill, or once the latest draft is read again after a conflict.
   const [generation, setGeneration] = useState(0)
+  const reload = () =>
+    void queryClient
+      .refetchQueries({ queryKey: skillKeys.skill(skill.id), exact: true })
+      .then(() => setGeneration((value) => value + 1))
   return (
     <DraftEditor
       key={`${skill.id}:${generation}`}
       skill={skill}
       editable={editable}
-      onReload={() => setGeneration((value) => value + 1)}
+      onReload={reload}
     />
   )
 }
@@ -73,8 +79,7 @@ function DraftEditor({
   const saved = useRef<DraftState>(draftOf(skill))
   const revision = useRef(skill.draft_revision)
   const [savedDraft, setSavedDraft] = useState<DraftState>(() => draftOf(skill))
-  const [savedRevision, setSavedRevision] = useState(skill.draft_revision)
-  const [state, setState] = useState<SaveState>('saved')
+  const [saveState, setState] = useState<SaveState>('saved')
   const [saveError, setSaveError] = useState<unknown>(null)
   const [selected, setSelected] = useState(SKILL_FILE)
   const [adding, setAdding] = useState(false)
@@ -88,18 +93,22 @@ function DraftEditor({
   }, [draft])
   // The draft a save failed with: it is tried again on the next change or on request.
   const failed = useRef<DraftState | null>(null)
+  // The save on its way: the next one waits for it, so each starts from the revision it made.
+  const inFlight = useRef<Promise<unknown> | null>(null)
 
   const flush = useCallback(async (): Promise<Skill | null> => {
+    while (inFlight.current) await inFlight.current.catch(() => undefined)
     const sending = latest.current
     const update = changesBetween(saved.current, sending)
     if (!update) return null
     setState('saving')
+    const request = save.mutateAsync({ ...update, expected_revision: revision.current })
+    inFlight.current = request
     try {
-      const result = await save.mutateAsync({ ...update, expected_revision: revision.current })
+      const result = await request
       saved.current = sending
       revision.current = result.draft_revision
       setSavedDraft(sending)
-      setSavedRevision(result.draft_revision)
       setSaveError(null)
       failed.current = null
       setState(changesBetween(sending, latest.current) ? 'pending' : 'saved')
@@ -111,6 +120,8 @@ function DraftEditor({
         isApiError(error, 409) && error.code === 'skill.draft_conflict' ? 'conflict' : 'failed',
       )
       throw error
+    } finally {
+      inFlight.current = null
     }
     // `save.mutateAsync` is stable for this skill.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -118,12 +129,12 @@ function DraftEditor({
 
   // Autosave: a short pause after the last change, never while a save is on its way.
   useEffect(() => {
-    if (!editable || state === 'conflict' || state === 'saving') return
+    if (!editable || saveState === 'conflict' || saveState === 'saving') return
     if (!changesBetween(saved.current, draft) || failed.current === draft) return
     setState((current) => (current === 'failed' ? current : 'pending'))
     const timer = setTimeout(() => void flush().catch(() => undefined), SAVE_DELAY)
     return () => clearTimeout(timer)
-  }, [draft, editable, flush, state])
+  }, [draft, editable, flush, saveState])
 
   // Unsaved changes stay in the tab: warn before it closes.
   useEffect(() => {
@@ -134,7 +145,24 @@ function DraftEditor({
     return () => window.removeEventListener('beforeunload', onLeave)
   }, [])
 
+  // Leaving for another tab of the skill saves what is still waiting for the pause.
+  useEffect(
+    () => () => {
+      if (!editable || failed.current) return
+      if (changesBetween(saved.current, latest.current)) void flush().catch(() => undefined)
+    },
+    [editable, flush],
+  )
+
+  const nameIssue: SkillIssue | null = draft.name.trim()
+    ? null
+    : { code: 'name.missing', severity: 'error', path: null }
+
   const startProposal = async () => {
+    if (nameIssue) {
+      setIssues([nameIssue])
+      return
+    }
     let fresh: Skill | null
     setChecking(true)
     try {
@@ -183,6 +211,8 @@ function DraftEditor({
     skill.files.find((file) => file.path === path && file.content === draft.files[path])?.script ??
     looksLikeScript(path, draft.files[path] ?? '')
   const hasErrors = issues?.some((issue) => issue.severity === 'error')
+  // Typed back to what is saved before the pause ended: nothing is waiting.
+  const state = saveState === 'pending' && !changesBetween(savedDraft, draft) ? 'saved' : saveState
   // Nothing new to propose: the draft is what is in review or published already.
   const blocked =
     state === 'saved' &&
@@ -316,7 +346,14 @@ function DraftEditor({
               <InstructionsForm
                 draft={draft}
                 editable={editable}
-                issues={issues}
+                issues={
+                  nameIssue
+                    ? [
+                        nameIssue,
+                        ...(issues ?? []).filter((issue) => issue.code !== 'name.missing'),
+                      ]
+                    : issues
+                }
                 onChange={change}
               />
             ) : (
@@ -353,7 +390,11 @@ function DraftEditor({
       {proposing ? (
         <ProposeDialog
           skill={skill}
-          revision={savedRevision}
+          prepare={async () => {
+            // What was typed since the check goes into the proposal too.
+            await flush()
+            return revision.current
+          }}
           warnings={(issues ?? []).filter((issue) => issue.severity === 'warning')}
           onClose={() => setProposing(false)}
           onDone={() => {
@@ -696,14 +737,14 @@ function AddFileDialog({
 
 function ProposeDialog({
   skill,
-  revision,
+  prepare,
   warnings,
   onClose,
   onDone,
   errorText,
 }: {
   skill: Skill
-  revision: number
+  prepare: () => Promise<number>
   warnings: SkillIssue[]
   onClose: () => void
   onDone: () => void
@@ -712,6 +753,8 @@ function ProposeDialog({
   const { t } = useTranslation('skills')
   const [note, setNote] = useState('')
   const propose = usePropose(skill.id)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<unknown>(null)
   const scripts = skill.file_changes.filter(
     (item) => item.script && item.status !== 'unchanged',
   ).length
@@ -721,7 +764,12 @@ function ProposeDialog({
         <form
           onSubmit={(event) => {
             event.preventDefault()
-            propose.mutate({ expected_revision: revision, note }, { onSuccess: onDone })
+            setBusy(true)
+            setFailure(null)
+            prepare()
+              .then((expected) => propose.mutateAsync({ expected_revision: expected, note }))
+              .then(onDone, setFailure)
+              .finally(() => setBusy(false))
           }}
         >
           <DialogHeader
@@ -757,13 +805,13 @@ function ProposeDialog({
                 onChange={(event) => setNote(event.target.value)}
               />
             </FormField>
-            {propose.error ? <FormAlert>{errorText(propose.error)}</FormAlert> : null}
+            {failure ? <FormAlert>{errorText(failure)}</FormAlert> : null}
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button">{t('actions.cancel')}</Button>
             </DialogClose>
-            <Button type="submit" variant="primary" loading={propose.isPending}>
+            <Button type="submit" variant="primary" loading={busy}>
               {t('propose.submit')}
             </Button>
           </DialogFooter>
