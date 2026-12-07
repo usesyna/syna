@@ -355,20 +355,25 @@ async def test_entries_naming_a_page_purged_since_say_nothing_to_who_could_not_r
 # --- Every key an audited event stores is classified -----------------------------
 
 # Keys that name no content: people, projects, levels, audiences, settings, counts... (the
-# conversation and proposal of an ``assistant.write`` are the asker's own Ask Syna ones).
+# conversation and proposal of an ``assistant.write`` are the asker's own Ask Syna ones; a
+# saved project template is listed to who may use it, like a project, and what it carries
+# is checked when it is used).
 NAMES_NO_CONTENT = {
     "action", "added", "agent_token_id", "allowed_domains", "api_key", "approver_id", "archive",
     "attachments", "attempts",
     "audience_after", "audience_before", "audience_id", "auth", "bot_id", "bot_user_id",
     "cause", "changed", "changes", "decision", "channels", "clearance_rank", "client_name", "code",
     "columns", "connection_id", "connector", "content_hash", "conversation_id", "count", "counts",
-    "created_at",
+    "created", "created_at",
     "default_level_rank",
-    "degraded", "detail", "edited", "elements", "email", "embeddings", "enabled", "ended_sessions",
+    "degraded", "detail", "draft_revision", "edited", "elements", "email", "embeddings", "enabled",
+    "ended_sessions",
     "error_code", "exclude_from_memory", "expires_at", "failures", "fields", "file_as",
-    "files", "format", "from", "from_project_id", "full", "gained", "gained_access",
+    "files", "foreign", "format", "from", "from_project_id", "full", "gained", "gained_access",
     "gained_by_role_and_clearance", "host", "identity_provider_id", "images",
-    "include_conversations", "include_subpages", "interval_days", "is_manager", "is_private",
+    "include_automations", "include_content",
+    "include_conversations", "include_subpages", "instance_wide", "interval_days", "is_manager",
+    "is_private",
     "issuer", "item_type", "items", "kind", "language", "layout", "level_rank", "lost",
     "lost_access", "max_level_rank", "method", "mode", "model_calls", "moved", "name", "names",
     "oauth",
@@ -385,11 +390,13 @@ NAMES_NO_CONTENT = {
     "scopes",
     "secrets",
     "session_id", "size_bytes",
-    "skipped", "slot", "source_type", "state", "status", "stored_sign_count", "subpages", "synced",
-    "target", "target_project_id", "target_type", "target_workspace_id", "thread_deleted", "to",
+    "skipped", "slot", "source_project_id", "source_type", "state", "status", "stored_sign_count",
+    "subpages", "synced",
+    "target", "target_project_id", "target_type", "target_workspace_id", "template_id",
+    "thread_deleted", "to",
     "token",
     "token_id", "token_name", "tool", "trigger", "two_step", "type", "unsent_scheduled_messages",
-    "user_id", "verification_days", "verification_reset_on_edit", "version", "via", "visibility",
+    "updated", "user_id", "verification_days", "verification_reset_on_edit", "version", "via", "visibility",
     "webhook_id", "widening", "written",
 }  # fmt: skip
 # Keys that name a part of what the event targets or references, and go with it: a message

@@ -2822,6 +2822,7 @@ _AUDITED_CONTENT = (
 # any depth. Every key an audited event stores is either one of these or one that names
 # no content: ``tests/test_audit_content.py`` walks every audit call to keep it so.
 _AUDITED_REFERENCES = (
+    "attachment_id",
     "attachment_ids",
     "database_id",
     "from_parent_page_id",
