@@ -24,6 +24,8 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  MenuReturnFocus,
+  useOpenAfterMenu,
 } from '@/components/ui/DropdownMenu'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
@@ -178,9 +180,10 @@ function DatabaseView({
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
   const [moving, setMoving] = useState(false)
   const [importing, setImporting] = useState(false)
-  // The icon entry of the menu opens the picker once the menu has closed.
   const [iconOpen, setIconOpen] = useState(false)
-  const iconFromMenu = useRef(false)
+  // Dialogs and pickers chosen in the menu open once it gave the focus back to its button,
+  // and give it back there when they close.
+  const { trigger: menuTrigger, ...afterMenu } = useOpenAfterMenu()
 
   // --- People ------------------------------------------------------------------
 
@@ -506,249 +509,244 @@ function DatabaseView({
   const closeChartSettings = () => setChartSettingsView(null)
 
   return (
-    <DatabaseContext.Provider value={context}>
-      <ViewControlsContext.Provider value={controls}>
-        <Announcer>
-          {workspace.kind === 'personal' ? null : (
-            <TopBarSlot slot="level">
-              <LevelControl workspace={workspace} page={page} canChange={canEdit} />
-            </TopBarSlot>
-          )}
-          <TopBarSlot slot="actions">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <IconButton label={t('database.actions')} icon={<Ellipsis aria-hidden />} />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                onCloseAutoFocus={(event) => {
-                  if (!iconFromMenu.current) return
-                  iconFromMenu.current = false
-                  event.preventDefault()
-                  setIconOpen(true)
-                }}
-              >
-                {canEdit ? (
-                  <>
-                    <PageDisplayMenu
-                      page={page}
-                      projectName={project.name}
-                      showWidth={!phoneScreen}
-                    />
-                    <DropdownMenuSeparator />
-                  </>
-                ) : null}
-                {canEdit ? (
-                  <>
-                    <DropdownMenuItem
-                      icon={<SmilePlus aria-hidden />}
-                      onSelect={() => {
-                        iconFromMenu.current = true
-                      }}
-                    >
-                      {database.icon ? t('database.changeIcon') : t('database.addIcon')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      icon={<Upload aria-hidden />}
-                      onSelect={() => setImporting(true)}
-                    >
-                      {t('csv.import')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      icon={<Link2 aria-hidden />}
-                      onSelect={() => requestAnimationFrame(() => setEditingSources(true))}
-                    >
-                      {tMemories('summary.sources.add')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      icon={<RotateCw aria-hidden />}
-                      onSelect={() => requestAnimationFrame(() => setAskingRedo(true))}
-                    >
-                      {tMemories('summary.askRedo')}
-                    </DropdownMenuItem>
-                  </>
-                ) : null}
-                {!trashed && database.role !== 'guest' && (
-                  <DropdownMenuItem
-                    icon={<Zap aria-hidden />}
-                    onSelect={() => setAutomationMode('panel')}
-                  >
-                    {t('automation.title')}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem
-                  icon={<Download aria-hidden />}
-                  onSelect={() => {
-                    window.location.href = `/api/v1/databases/${database.id}/export?view_id=${view.id}`
-                  }}
-                >
-                  {t('csv.export')}
-                </DropdownMenuItem>
-                {canEdit ? (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DuplicateItems
-                      page={page}
-                      onDuplicate={(all) => pageActions.duplicatePage(page, all)}
-                    />
-                    <DropdownMenuItem
-                      icon={<FolderInput aria-hidden />}
-                      onSelect={() => setMoving(true)}
-                    >
-                      {t('database.move')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      danger
-                      icon={<Trash2 aria-hidden />}
-                      onSelect={() => pageActions.trashPage(page)}
-                    >
-                      {t('database.trash')}
-                    </DropdownMenuItem>
-                  </>
-                ) : null}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </TopBarSlot>
-
-          <div
-            ref={setScroller}
-            className="relative h-full min-w-0 overflow-x-hidden overflow-y-auto"
-            data-database-scroller=""
-            data-undo-scope={databaseUndoScope(database.id)}
-          >
-            {automationMode === 'history' || automationMode === 'rules' ? (
-              <Suspense fallback={<Skeleton className="mx-auto mt-6 w-1/2" />}>
-                <DatabaseAutomations
-                  workspace={workspace}
-                  database={database}
-                  rules={automationRules}
-                  mode={automationMode}
-                  initialRuleId={params.get('automationRule')}
-                  onMode={setAutomationMode}
-                  onPreview={setPreviewRows}
-                />
-              </Suspense>
-            ) : (
-              <>
-                <div className={cn('mx-auto w-full', column)}>
-                  <Header
-                    database={database}
-                    canEdit={canEdit}
-                    iconOpen={iconOpen}
-                    onIconOpenChange={setIconOpen}
-                  />
-                  {trashed ? null : (
-                    <div className="px-4 sm:px-12">
-                      <PageSummary
+    <MenuReturnFocus value={afterMenu.returnFocus}>
+      <DatabaseContext.Provider value={context}>
+        <ViewControlsContext.Provider value={controls}>
+          <Announcer>
+            {workspace.kind === 'personal' ? null : (
+              <TopBarSlot slot="level">
+                <LevelControl workspace={workspace} page={page} canChange={canEdit} />
+              </TopBarSlot>
+            )}
+            <TopBarSlot slot="actions">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild ref={menuTrigger}>
+                  <IconButton label={t('database.actions')} icon={<Ellipsis aria-hidden />} />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" onCloseAutoFocus={afterMenu.onCloseAutoFocus}>
+                  {canEdit ? (
+                    <>
+                      <PageDisplayMenu
                         page={page}
-                        workspace={workspace}
-                        canEdit={canEdit}
-                        editingSources={editingSources}
-                        onEditingSourcesChange={setEditingSources}
-                        askingRedo={askingRedo}
-                        onAskingRedoChange={setAskingRedo}
+                        projectName={project.name}
+                        showWidth={!phoneScreen}
                       />
-                    </div>
+                      <DropdownMenuSeparator />
+                    </>
+                  ) : null}
+                  {canEdit ? (
+                    <>
+                      <DropdownMenuItem
+                        icon={<SmilePlus aria-hidden />}
+                        onSelect={() => afterMenu.later(() => setIconOpen(true))}
+                      >
+                        {database.icon ? t('database.changeIcon') : t('database.addIcon')}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        icon={<Upload aria-hidden />}
+                        onSelect={() => afterMenu.later(() => setImporting(true))}
+                      >
+                        {t('csv.import')}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        icon={<Link2 aria-hidden />}
+                        onSelect={() => afterMenu.later(() => setEditingSources(true))}
+                      >
+                        {tMemories('summary.sources.add')}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        icon={<RotateCw aria-hidden />}
+                        onSelect={() => afterMenu.later(() => setAskingRedo(true))}
+                      >
+                        {tMemories('summary.askRedo')}
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                  {!trashed && database.role !== 'guest' && (
+                    <DropdownMenuItem
+                      icon={<Zap aria-hidden />}
+                      onSelect={() => setAutomationMode('panel')}
+                    >
+                      {t('automation.title')}
+                    </DropdownMenuItem>
                   )}
-                  <div className="px-4 sm:px-12">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <div className="min-w-0 flex-1">
-                        <ViewTabs view={view} onSelect={selectView} />
+                  <DropdownMenuItem
+                    icon={<Download aria-hidden />}
+                    onSelect={() => {
+                      window.location.href = `/api/v1/databases/${database.id}/export?view_id=${view.id}`
+                    }}
+                  >
+                    {t('csv.export')}
+                  </DropdownMenuItem>
+                  {canEdit ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DuplicateItems
+                        page={page}
+                        onDuplicate={(all) => pageActions.duplicatePage(page, all)}
+                      />
+                      <DropdownMenuItem
+                        icon={<FolderInput aria-hidden />}
+                        onSelect={() => afterMenu.later(() => setMoving(true))}
+                      >
+                        {t('database.move')}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        danger
+                        icon={<Trash2 aria-hidden />}
+                        onSelect={() => pageActions.trashPage(page)}
+                      >
+                        {t('database.trash')}
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </TopBarSlot>
+
+            <div
+              ref={setScroller}
+              className="relative h-full min-w-0 overflow-x-hidden overflow-y-auto"
+              data-database-scroller=""
+              data-undo-scope={databaseUndoScope(database.id)}
+            >
+              {automationMode === 'history' || automationMode === 'rules' ? (
+                <Suspense fallback={<Skeleton className="mx-auto mt-6 w-1/2" />}>
+                  <DatabaseAutomations
+                    workspace={workspace}
+                    database={database}
+                    rules={automationRules}
+                    mode={automationMode}
+                    initialRuleId={params.get('automationRule')}
+                    onMode={setAutomationMode}
+                    onPreview={setPreviewRows}
+                  />
+                </Suspense>
+              ) : (
+                <>
+                  <div className={cn('mx-auto w-full', column)}>
+                    <Header
+                      database={database}
+                      canEdit={canEdit}
+                      iconOpen={iconOpen}
+                      onIconOpenChange={setIconOpen}
+                    />
+                    {trashed ? null : (
+                      <div className="px-4 sm:px-12">
+                        <PageSummary
+                          page={page}
+                          workspace={workspace}
+                          canEdit={canEdit}
+                          editingSources={editingSources}
+                          onEditingSourcesChange={setEditingSources}
+                          askingRedo={askingRedo}
+                          onAskingRedoChange={setAskingRedo}
+                        />
                       </div>
-                      {activeAutomations !== undefined && (activeAutomations > 0 || canEdit) && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-pressed={automationMode === 'panel'}
-                          onClick={() => {
-                            if (automationMode) setPreviewRows([])
-                            setAutomationMode(automationMode ? null : 'panel')
-                          }}
-                        >
-                          <Zap aria-hidden className="size-4" />
-                          {t('automation.count', { count: activeAutomations })}
-                        </Button>
+                    )}
+                    <div className="px-4 sm:px-12">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                          <ViewTabs view={view} onSelect={selectView} />
+                        </div>
+                        {activeAutomations !== undefined && (activeAutomations > 0 || canEdit) && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-pressed={automationMode === 'panel'}
+                            onClick={() => {
+                              if (automationMode) setPreviewRows([])
+                              setAutomationMode(automationMode ? null : 'panel')
+                            }}
+                          >
+                            <Zap aria-hidden className="size-4" />
+                            {t('automation.count', { count: activeAutomations })}
+                          </Button>
+                        )}
+                      </div>
+                      {automationMode === 'panel' && (
+                        <Suspense fallback={<Skeleton className="my-3 w-1/2" />}>
+                          <DatabaseAutomations
+                            workspace={workspace}
+                            database={database}
+                            rules={automationRules}
+                            mode={automationMode}
+                            initialRuleId={params.get('automationRule')}
+                            onMode={setAutomationMode}
+                            onPreview={setPreviewRows}
+                          />
+                        </Suspense>
+                      )}
+                      {view.layout !== 'form' && (
+                        <>
+                          <Toolbar
+                            chartSettings={{
+                              open: chartSettingsOpen,
+                              onToggle: () =>
+                                setChartSettingsView(chartSettingsOpen ? null : view.id),
+                            }}
+                          />
+                          <ViewRepairNotice key={view.id} />
+                          <AdhocBar />
+                          <IndexingNote databaseId={database.id} />
+                        </>
                       )}
                     </div>
-                    {automationMode === 'panel' && (
-                      <Suspense fallback={<Skeleton className="my-3 w-1/2" />}>
-                        <DatabaseAutomations
-                          workspace={workspace}
-                          database={database}
-                          rules={automationRules}
-                          mode={automationMode}
-                          initialRuleId={params.get('automationRule')}
-                          onMode={setAutomationMode}
-                          onPreview={setPreviewRows}
-                        />
-                      </Suspense>
-                    )}
-                    {view.layout !== 'form' && (
-                      <>
-                        <Toolbar
-                          chartSettings={{
-                            open: chartSettingsOpen,
-                            onToggle: () =>
-                              setChartSettingsView(chartSettingsOpen ? null : view.id),
-                          }}
-                        />
-                        <ViewRepairNotice key={view.id} />
-                        <AdhocBar />
-                        <IndexingNote databaseId={database.id} />
-                      </>
-                    )}
                   </div>
-                </div>
-                <div className={cn('mx-auto w-full min-w-0 pb-24 sm:px-12', column)}>
-                  <RowNavigationContext.Provider value={reportRows}>
-                    <RevealRowContext.Provider value={revealRequest}>
-                      <OpenRowContext.Provider value={rowMode === 'side' ? openRowId : null}>
-                        <AutomationPreviewContext.Provider
-                          value={automationMode ? previewByRow : EMPTY_AUTOMATION_PREVIEW}
-                        >
-                          <LayoutBody
-                            scroller={scroller}
-                            layout={view.layout}
-                            chartSettings={{ open: chartSettingsOpen, onClose: closeChartSettings }}
-                          />
-                        </AutomationPreviewContext.Provider>
-                      </OpenRowContext.Provider>
-                    </RevealRowContext.Provider>
-                  </RowNavigationContext.Provider>
-                  <div className="px-4 sm:px-0">
-                    <PageSections workspace={workspace} page={page} />
+                  <div className={cn('mx-auto w-full min-w-0 pb-24 sm:px-12', column)}>
+                    <RowNavigationContext.Provider value={reportRows}>
+                      <RevealRowContext.Provider value={revealRequest}>
+                        <OpenRowContext.Provider value={rowMode === 'side' ? openRowId : null}>
+                          <AutomationPreviewContext.Provider
+                            value={automationMode ? previewByRow : EMPTY_AUTOMATION_PREVIEW}
+                          >
+                            <LayoutBody
+                              scroller={scroller}
+                              layout={view.layout}
+                              chartSettings={{
+                                open: chartSettingsOpen,
+                                onClose: closeChartSettings,
+                              }}
+                            />
+                          </AutomationPreviewContext.Provider>
+                        </OpenRowContext.Provider>
+                      </RevealRowContext.Provider>
+                    </RowNavigationContext.Provider>
+                    <div className="px-4 sm:px-0">
+                      <PageSections workspace={workspace} page={page} />
+                    </div>
                   </div>
-                </div>
-              </>
-            )}
-          </div>
+                </>
+              )}
+            </div>
 
-          {openRowId && rowMode !== 'full' && leavingPreview !== location.key ? (
-            <RowSurface
-              userId={me.id}
-              mode={rowMode}
-              rowId={openRowId}
-              position={position}
-              onStep={stepRow}
-              onClose={closeRow}
-            />
-          ) : null}
-          {moving ? (
-            <MoveDialog
-              workspace={workspace}
-              project={project}
-              page={page}
-              onClose={() => setMoving(false)}
-            />
-          ) : null}
-          {importing ? (
-            <Suspense fallback={null}>
-              <ImportDialog onClose={() => setImporting(false)} />
-            </Suspense>
-          ) : null}
-        </Announcer>
-      </ViewControlsContext.Provider>
-    </DatabaseContext.Provider>
+            {openRowId && rowMode !== 'full' && leavingPreview !== location.key ? (
+              <RowSurface
+                userId={me.id}
+                mode={rowMode}
+                rowId={openRowId}
+                position={position}
+                onStep={stepRow}
+                onClose={closeRow}
+              />
+            ) : null}
+            {moving ? (
+              <MoveDialog
+                workspace={workspace}
+                project={project}
+                page={page}
+                onClose={() => setMoving(false)}
+              />
+            ) : null}
+            {importing ? (
+              <Suspense fallback={null}>
+                <ImportDialog onClose={() => setImporting(false)} />
+              </Suspense>
+            ) : null}
+          </Announcer>
+        </ViewControlsContext.Provider>
+      </DatabaseContext.Provider>
+    </MenuReturnFocus>
   )
 }
 
