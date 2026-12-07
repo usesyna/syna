@@ -6,6 +6,8 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from syna.skills.schemas import Hash
+
 Hook = Literal["context", "save", "diary", "tasks"]
 Scope = Literal["repository", "global"]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
@@ -86,3 +88,39 @@ class StartupContext(BaseModel):
     decisions: int
     pages: int
     tasks: int
+
+
+class SyncedSkillFile(BaseModel):
+    path: str
+    sha256: Hash
+    size: int
+
+
+class SyncedSkill(BaseModel):
+    id: uuid.UUID
+    slug: str
+    name: str
+    version: int
+    content_hash: Hash
+    approved_by: str | None
+    approved_at: datetime | None
+    files: list[SyncedSkillFile]
+
+
+class SyncedFileContent(BaseModel):
+    path: str
+    content: str
+    sha256: Hash
+
+
+class SyncedSkillFiles(BaseModel):
+    files: list[SyncedFileContent]
+
+
+class InstalledSkill(BaseModel):
+    skill_id: uuid.UUID
+    content_hash: Hash
+
+
+class SyncedSkillUsage(BaseModel):
+    skills: list[InstalledSkill] = Field(max_length=100)

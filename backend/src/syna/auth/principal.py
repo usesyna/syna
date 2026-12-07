@@ -451,8 +451,8 @@ async def optional_principal(
     """The caller, or None when the request carries no valid session.
 
     A bearer token takes precedence over the cookie and must be valid.
-    Read-only tokens are rejected on every mutating HTTP method, and bot tokens
-    on every route that does not accept bots (:func:`allow_bots`).
+    Read-only tokens may report installed skills through their context hook. Bot tokens
+    are rejected on every route that does not accept bots (:func:`allow_bots`).
     """
     principal = None
     if bearer is not None:
@@ -475,9 +475,12 @@ async def optional_principal(
             "A bot token only reaches the messaging API of the conversations the bot was added to",
         )
     if principal.read_only and request.method not in _SAFE_METHODS:
-        raise ApiError(
-            status.HTTP_403_FORBIDDEN, "auth.token_read_only", "This access token is read-only"
-        )
+        from syna.claude_code.router import report_synced_skills
+
+        if not principal.strict_read_only or _endpoint(request) is not report_synced_skills:
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN, "auth.token_read_only", "This access token is read-only"
+            )
     if principal.token_id is not None and request.method not in _SAFE_METHODS:
         from syna.pages.service import AgentRevision
 

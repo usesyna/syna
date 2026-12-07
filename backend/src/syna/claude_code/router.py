@@ -26,6 +26,10 @@ from syna.instance import settings as instance_settings
 from syna.mcp.authorization import Authorization
 from syna.messaging.models import Conversation
 from syna.security import hash_token, new_token
+from syna.skills import distribution
+from syna.skills import service as skill_service
+from syna.skills.models import SkillClient
+from syna.skills.schemas import Hash
 from syna.workspaces.models import Project, WorkspaceMember
 
 from . import artifacts, service
@@ -40,6 +44,9 @@ from .schemas import (
     InstallPreview,
     Scope,
     StartupContext,
+    SyncedSkill,
+    SyncedSkillFiles,
+    SyncedSkillUsage,
     TerminalApproval,
     TerminalExchange,
 )
@@ -614,5 +621,45 @@ async def claude_code_tasks(
         session, principal, {"tasks"}, writes=True
     )
     await service.record_tasks(session, principal, access, level, report, binding.channel_id)
+    await service.check_authorization(session, principal, authorization)
+    await session.commit()
+
+
+@router.get("/hooks/skills", responses=responses(403, 404))
+async def claude_code_skills(principal: PrincipalDep, session: SessionDep) -> list[SyncedSkill]:
+    _, access, _, authorization = await _hook_access(session, principal, {"context"}, writes=False)
+    result = await distribution.published_skills(session, principal, access.project_id)
+    await service.check_authorization(session, principal, authorization)
+    return result
+
+
+@router.get("/hooks/skills/{skill_id}/files", responses=responses(403, 404))
+async def claude_code_skill_files(
+    skill_id: uuid.UUID, content_hash: Hash, principal: PrincipalDep, session: SessionDep
+) -> SyncedSkillFiles:
+    _, _, _, authorization = await _hook_access(session, principal, {"context"}, writes=False)
+    result = await distribution.published_skill_files(session, principal, skill_id, content_hash)
+    await service.check_authorization(session, principal, authorization)
+    return result
+
+
+@router.post("/hooks/skills/usage", status_code=204, responses=responses(403, 404))
+async def report_synced_skills(
+    report: SyncedSkillUsage, principal: PrincipalDep, session: SessionDep
+) -> None:
+    binding, _, _, authorization = await _hook_access(session, principal, {"context"}, writes=False)
+    for entry in sorted(report.skills, key=lambda skill: skill.skill_id):
+        try:
+            found = await skill_service.get_skill(session, principal, entry.skill_id)
+            await skill_service.report_usage(
+                session,
+                found,
+                client=SkillClient.CLAUDE_CODE,
+                installation_id=str(binding.installation_id or ""),
+                content_hash=entry.content_hash,
+            )
+        except ApiError as error:
+            if error.code != "skill.not_found":
+                raise
     await service.check_authorization(session, principal, authorization)
     await session.commit()
