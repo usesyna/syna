@@ -2,6 +2,7 @@
   "defaultName": "General",
   "create": {
     "title": "New project",
+    "untitled": "Untitled",
     "lead": "A project groups the pages and sources of one topic, team or client.",
     "name": "Project name",
     "namePlaceholder": "Website relaunch",
@@ -60,6 +61,8 @@
       "savedText": "The page starts with the text saved in the template.",
       "rows_one": "The database starts with {{count}} row.",
       "rows_other": "The database starts with {{count}} rows.",
+      "rowsUpTo_one": "The database starts with up to {{count}} row, which comes only where its sources are read.",
+      "rowsUpTo_other": "The database starts with up to {{count}} rows: some come only where their sources are read.",
       "rule": "Created paused. You can turn it on from the automations of the project."
     },
     "savedTemplates": "Saved from projects",

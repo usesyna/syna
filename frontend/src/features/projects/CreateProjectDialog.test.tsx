@@ -80,6 +80,7 @@ const client: components['schemas']['ProjectTemplateOut'] = {
     ],
     automations: ['On the review date, notify the decision maker.'],
     rows: 0,
+    estimate: false,
     depth: 0,
     position: 0,
   },
@@ -110,6 +111,7 @@ const studio: components['schemas']['ProjectTemplateOut'] = {
       views: [{ name: 'All', layout: 'table', group: null, date: null, filter: null }],
       automations: [],
       rows: 2,
+      estimate: true,
       depth: 1,
       position: 1,
     },
@@ -214,7 +216,12 @@ describe('the new project dialog', () => {
     await user.click(gallery.getByRole('button', { name: /Studio kit/ }))
     expect(gallery.getByRole('button', { name: /This workspace · With content/ })).toBeVisible()
     await user.click(gallery.getByText('Clients'))
-    expect(gallery.getByText('The database starts with 2 rows.')).toBeVisible()
+    // Some rows come only where their sources are read: the count is the most it starts with.
+    expect(
+      gallery.getByText(
+        'The database starts with up to 2 rows: some come only where their sources are read.',
+      ),
+    ).toBeVisible()
     await user.click(gallery.getByRole('button', { name: /Customize/ }))
 
     const dialog = within(screen.getByRole('dialog', { name: 'Customize project' }))

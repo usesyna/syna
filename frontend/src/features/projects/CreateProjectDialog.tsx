@@ -632,7 +632,10 @@ function CreationPlan({
         const row = (
           <>
             <Icon aria-hidden className="size-4 shrink-0 text-fg-subtle" />
-            <span className="min-w-0 flex-1 break-words">{item.title}</span>
+            <span className="min-w-0 flex-1 break-words">
+              {/* A page whose title waits for its sources to be checked has none yet. */}
+              {item.title || t('create.untitled')}
+            </span>
             <span className="shrink-0 text-xs font-normal text-fg-subtle">
               {item.kind === 'automation' ? (
                 <span className="sr-only">{t('create.automation')}, </span>
@@ -742,7 +745,9 @@ function PlanDetail({ item, withContent }: { item: PlanItem; withContent: boolea
           ))}
         <p>
           {database.rows
-            ? t('create.detail.rows', { count: database.rows })
+            ? t(database.estimate ? 'create.detail.rowsUpTo' : 'create.detail.rows', {
+                count: database.rows,
+              })
             : t('create.detail.noRows')}
         </p>
       </>

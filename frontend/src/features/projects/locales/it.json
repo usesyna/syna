@@ -2,6 +2,7 @@
   "defaultName": "Generale",
   "create": {
     "title": "Nuovo progetto",
+    "untitled": "Senza titolo",
     "lead": "Un progetto raccoglie le pagine e le fonti di un argomento, un team o un cliente.",
     "name": "Nome del progetto",
     "namePlaceholder": "Nuovo sito web",
@@ -60,6 +61,8 @@
       "savedText": "La pagina parte con il testo salvato nel modello.",
       "rows_one": "Il database parte con {{count}} riga.",
       "rows_other": "Il database parte con {{count}} righe.",
+      "rowsUpTo_one": "Il database parte con al massimo {{count}} riga, che arriva solo dove si leggono le sue fonti.",
+      "rowsUpTo_other": "Il database parte con al massimo {{count}} righe: alcune arrivano solo dove si leggono le loro fonti.",
       "rule": "Viene creata in pausa. Puoi attivarla dalle automazioni del progetto."
     },
     "savedTemplates": "Salvati dai progetti",
