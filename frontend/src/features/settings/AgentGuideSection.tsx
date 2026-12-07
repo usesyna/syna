@@ -16,6 +16,7 @@ import {
   AgentGuidePreview,
   BaseGuide,
   characters,
+  GuideEdited,
   GuideEditor,
   GuideOutline,
   GuideStatus,
@@ -222,11 +223,7 @@ export function AgentGuideSection({
         </div>
         <p className="max-w-(--measure) text-sm text-fg-muted">{help}</p>
         {editable && guide.data && (
-          <GuideStatus
-            state={state}
-            editedAt={guide.data.edited_at}
-            editedBy={guide.data.edited_by?.name}
-          />
+          <GuideEdited editedAt={guide.data.edited_at} editedBy={guide.data.edited_by?.name} />
         )}
       </div>
       {scope.kind === 'instance' && <BaseGuide />}
@@ -284,7 +281,8 @@ export function AgentGuideSection({
                   })}
             {tooLong && ` ${t('agentGuide.tooLong')}`}
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <GuideStatus state={state} />
             {counted.error !== null && draft !== null && (
               <Button variant="ghost" onClick={counted.retry}>
                 {t('agentGuide.countRetry')}

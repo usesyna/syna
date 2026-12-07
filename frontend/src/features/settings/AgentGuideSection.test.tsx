@@ -360,6 +360,13 @@ describe('AgentGuideSection', () => {
     // 19 + 13 + 22.
     expect(within(preview).getByText('54 characters')).toBeInTheDocument()
   })
+
+  it('shows whether the guide is saved next to its save button', async () => {
+    serve({})
+    show(PROJECT, true)
+    const save = await screen.findByRole('button', { name: 'Save guide' })
+    expect(within(save.parentElement!).getByRole('status')).toHaveTextContent('Saved')
+  })
 })
 
 describe('withParagraphs', () => {

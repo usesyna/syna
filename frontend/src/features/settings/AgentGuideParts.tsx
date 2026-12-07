@@ -237,37 +237,42 @@ export function GuideOutline({
   )
 }
 
-/** Whether the guide is saved, and who changed it last. */
-export function GuideStatus({
-  state,
+/** Whether the guide is saved, shown next to the button that saves it. */
+export function GuideStatus({ state }: { state: 'saved' | 'unsaved' | 'saving' }) {
+  const { t } = useTranslation('settings')
+  return (
+    <p
+      className="me-1 inline-flex items-center gap-1.5 text-xs font-medium text-fg-muted"
+      role="status"
+    >
+      <span
+        aria-hidden
+        className={cn(
+          'size-1.5 rounded-full',
+          state === 'unsaved' ? 'bg-warning' : state === 'saving' ? 'bg-fg-subtle' : 'bg-success',
+        )}
+      />
+      {t(`agentGuide.state.${state}`)}
+    </p>
+  )
+}
+
+/** Who changed the guide last, and when. */
+export function GuideEdited({
   editedAt,
   editedBy,
 }: {
-  state: 'saved' | 'unsaved' | 'saving'
   editedAt: string | null | undefined
   editedBy: string | null | undefined
 }) {
   const { t, i18n } = useTranslation('settings')
-  const when = editedAt ? formatDateTime(editedAt, i18n.language) : null
+  if (!editedAt) return null
+  const when = formatDateTime(editedAt, i18n.language)
   return (
-    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted" role="status">
-      <span className="inline-flex items-center gap-1.5 font-medium">
-        <span
-          aria-hidden
-          className={cn(
-            'size-1.5 rounded-full',
-            state === 'unsaved' ? 'bg-warning' : state === 'saving' ? 'bg-fg-subtle' : 'bg-success',
-          )}
-        />
-        {t(`agentGuide.state.${state}`)}
-      </span>
-      {when && (
-        <span>
-          {editedBy
-            ? t('agentGuide.editedBy', { name: editedBy, when })
-            : t('agentGuide.edited', { when })}
-        </span>
-      )}
+    <p className="text-xs text-fg-muted">
+      {editedBy
+        ? t('agentGuide.editedBy', { name: editedBy, when })
+        : t('agentGuide.edited', { when })}
     </p>
   )
 }
