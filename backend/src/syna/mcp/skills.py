@@ -123,7 +123,7 @@ def approval(served: Served) -> Json:
     return {
         # Who approved it, as recorded at the decision: never a display name, which they can
         # change since.
-        "approved_by_id": str(version.decided_by_id) if version.decided_by_id else None,
+        "approved_by_id": str(version.approved_by_id),
         "approved_at": version.decided_at.isoformat(),
         "version": version.number,
         "content_hash": version.approved_hash,
@@ -144,15 +144,12 @@ def approval_line(served: Served) -> str:
     by the id recorded at the decision, never by a display name they can change since."""
     version = served.version
     assert version.decided_at is not None
-    approver = (
-        f"the user with id={version.decided_by_id}, " if version.decided_by_id is not None else ""
-    )
     return (
         f'Approved skill "{_one_line(version.name)}" ({version.slug}), version {version.number}, '
         f"from the Syna project with id={served.found.skill.project_id}, confidentiality level "
         f"rank {served.found.skill.level_rank}: approved on "
-        f"{version.decided_at:%Y-%m-%d} by {approver}an admin of the project then who did not "
-        "write it, after reviewing this exact content."
+        f"{version.decided_at:%Y-%m-%d} by the user with id={version.approved_by_id}, an admin "
+        "of the project then who did not write it, after reviewing this exact content."
     )
 
 

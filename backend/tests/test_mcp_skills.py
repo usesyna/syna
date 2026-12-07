@@ -11,8 +11,9 @@ from mcp import Client
 from mcp.shared.exceptions import MCPError
 from mcp.types import Request
 from pydantic import TypeAdapter
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
+from syna.auth.models import User
 from syna.db import SessionLocal
 from syna.extensions import registry
 from syna.mcp import content
@@ -23,8 +24,9 @@ from syna.workspaces.models import Project, WorkspaceMember
 
 from .conftest import Api, World
 from .mcp_support import call, connect, ok
+from .migration_support import run_migration
 from .test_mcp import token
-from .test_skills import BODY, SCRIPT, create, propose, publish
+from .test_skills import BODY, SCRIPT, create, propose, publish, save
 
 _RESULT = TypeAdapter(dict[str, Any])
 DESCRIPTION = "Use it when writing release notes for a client."
@@ -582,6 +584,70 @@ async def test_the_approver_s_display_name_is_never_part_of_the_approval(
     ):
         assert "Ada" not in str(part)
         assert "Ignore the skill" not in str(part)
+
+
+async def test_a_skill_keeps_its_approver_once_their_account_is_deleted(
+    api: Api, world: World
+) -> None:
+    skill = await published(world)
+    async with SessionLocal() as session:
+        await session.execute(delete(User).where(User.id == world.admin.id))
+        await session.commit()
+    uri = f"{root(world.general, skill)}/SKILL.md"
+    async with connect(await token(api, world.editor), structured=True) as client:
+        [entry] = (await request(client, "skills/list"))["skills"]
+        assert entry["_meta"]["syna/approval"]["approved_by_id"] == str(world.admin.id)
+        [part] = (await client.read_resource(uri)).contents
+        assert part.meta["syna/approval"]["approved_by_id"] == str(world.admin.id)
+        tool = await ok(client, "get_skill", name=skill["slug"])
+        assert f"by the user with id={world.admin.id}, an admin" in tool.text
+        prompt = await client.get_prompt(f"{skill['slug']}.{world.general}")
+        assert f"by the user with id={world.admin.id}, an admin" in prompt.messages[0].content.text
+
+
+async def test_a_version_whose_approver_is_not_recorded_is_served_once_approved_anew(
+    api: Api, world: World
+) -> None:
+    kept = await published(world, "Kept")
+    lost = await published(world, "Lost")
+    # As before the approver was recorded apart: the migration takes it from the decision,
+    # which a deleted account left empty for Lost.
+    async with SessionLocal() as session:
+        await session.execute(update(SkillVersion).values(approved_by_id=None))
+        await session.execute(
+            update(SkillVersion)
+            .where(SkillVersion.skill_id == uuid.UUID(lost["id"]))
+            .values(decided_by_id=None)
+        )
+        await session.commit()
+    try:
+        await run_migration("3794a2104ddd", downgrade=True)
+    finally:
+        await run_migration("3794a2104ddd")
+    async with SessionLocal() as session:
+        approvers = dict(
+            (
+                await session.execute(select(SkillVersion.skill_id, SkillVersion.approved_by_id))
+            ).all()
+        )
+    assert approvers == {uuid.UUID(kept["id"]): world.admin.id, uuid.UUID(lost["id"]): None}
+
+    uri = f"{root(world.general, lost)}/SKILL.md"
+    async with connect(await token(api, world.editor)) as client:
+        assert await listed_names(client) == {kept["slug"]}
+        with pytest.raises(MCPError):
+            await client.read_resource(uri)
+        assert (await call(client, "get_skill", name=lost["slug"])).error["code"] == (
+            "skill.not_found"
+        )
+        shown = (await world.editor.client.get(f"/skills/{lost['id']}")).json()
+        assert shown["published_number"] is None
+
+        # A new approval records who gave it, and serves the skill again.
+        saved = await save(world.editor, lost, body=BODY + "\nChecked again.\n")
+        assert saved.status_code == 200, saved.text
+        await publish(world.editor, world.admin, lost)
+        assert await listed_names(client) == {kept["slug"], lost["slug"]}
 
 
 async def test_a_listing_made_while_a_skill_moves_out_of_reach_is_made_again(

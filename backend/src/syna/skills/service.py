@@ -452,6 +452,7 @@ def _candidate(skill: Skill, versions: list[SkillVersion]) -> SkillVersion | Non
         latest is None
         or skill.trashed_at is not None
         or latest.suspended_at is not None
+        or latest.approved_by_id is None
         or latest.approved_hash != latest.content_hash
     ):
         return None
@@ -462,7 +463,8 @@ async def _published(
     session: AsyncSession, skill: Skill, versions: list[SkillVersion]
 ) -> SkillVersion | None:
     """What clients receive: the last approved version, unless it is suspended, the skill is
-    in the trash, or its stored content no longer has the hash that was approved."""
+    in the trash, who approved it is no longer recorded, or its stored content no longer has
+    the hash that was approved."""
     candidate = _candidate(skill, versions)
     if candidate is None or candidate.id not in await _intact(session, [candidate]):
         return None
@@ -510,9 +512,9 @@ def _published_rows(
 ) -> tuple[Select, Any]:
     """``SELECT Skill, role, clearance_rank, latest`` for the skills the caller reads whose
     last approved version (``latest``) is published as far as its row tells: the skill not
-    in the trash, the version not suspended, with the content that was approved, under the
-    agent name of the skill. Whether its stored files still have that content is checked
-    apart (:func:`_has_approved_content`)."""
+    in the trash, the version not suspended, with the content that was approved and who
+    approved it recorded, under the agent name of the skill. Whether its stored files still
+    have that content is checked apart (:func:`_has_approved_content`)."""
     latest_rows = _latest_approved_row()
     latest = aliased(SkillVersion, latest_rows)
     stmt = (
@@ -522,6 +524,7 @@ def _published_rows(
         .where(
             Skill.trashed_at.is_(None),
             latest.suspended_at.is_(None),
+            latest.approved_by_id.is_not(None),
             latest.approved_hash == latest.content_hash,
             latest.slug == Skill.slug,
         )
@@ -1802,6 +1805,7 @@ async def approve(
     version.decided_at = _now()
     version.decision_note = note
     version.approved_hash = version.content_hash
+    version.approved_by_id = principal.user_id
     if (
         version.rollback_of_id is not None
         and version.draft_revision is not None
