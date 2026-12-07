@@ -950,3 +950,20 @@ async def test_legacy_approval_project_backfill(api, world, db):
     assert (
         await world.owner.client.get(f"/skill-versions/{old['id']}/download")
     ).status_code == 404
+
+
+async def test_download_refuses_an_exact_version_without_a_recorded_approver(world, db):
+    skill = await create(world.editor, world.general)
+    first = await publish(world.editor, world.admin, skill)
+    await save(world.editor, skill, body=BODY + "Version two.")
+    second = await publish(world.editor, world.admin, skill)
+    await db.execute(
+        update(SkillVersion).where(SkillVersion.id == UUID(first["id"])).values(approved_by_id=None)
+    )
+    await db.commit()
+    assert (
+        await world.editor.client.get(f"/skill-versions/{first['id']}/download")
+    ).status_code == 404
+    assert (
+        await world.editor.client.get(f"/skill-versions/{second['id']}/download")
+    ).status_code == 200

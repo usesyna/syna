@@ -93,6 +93,7 @@ async def distributable_version(
         or version is None
         or version.state != SkillVersionState.APPROVED
         or version.suspended_at is not None
+        or version.approved_by_id is None
         or version.approved_project_id != found.skill.project_id
         or version.approved_hash != version.content_hash
     ):
