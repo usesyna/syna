@@ -576,8 +576,12 @@ function DecisionBar({
             {t('review.approve', { number: review.version.number })}
             <Kbd
               aria-hidden
-              tone={review.can_approve && !pending ? 'inverse' : 'default'}
-              className="max-md:hidden"
+              className={cn(
+                'max-md:hidden',
+                review.can_approve &&
+                  !pending &&
+                  'bg-on-secondary/15 text-on-secondary shadow-none',
+              )}
             >
               A
             </Kbd>
