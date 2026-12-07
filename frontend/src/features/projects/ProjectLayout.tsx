@@ -100,6 +100,7 @@ export function ProjectLayout() {
           project,
           sources.shown,
           !!(site.data?.can_publish || site.data?.settings),
+          !isPersonal,
         )}
         sourcesAttention={sources.attention}
         project={project}

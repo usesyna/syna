@@ -5,6 +5,7 @@ import { graphTool } from '@/features/graph/routes'
 import { healthTool } from '@/features/health/routes'
 import { memoriesTool } from '@/features/memories/routes'
 import { reviewTool } from '@/features/review/routes'
+import { skillsTool } from '@/features/skills/routes'
 import { sourcesTool } from '@/features/sources/routes'
 
 const tools = [
@@ -40,6 +41,7 @@ export default {
           lazy: async () => ({ Component: (await import('./ProjectHomePage')).ProjectHomePage }),
         },
         ...tools.flatMap((tool) => tool.project),
+        ...skillsTool.project,
         {
           path: 'site',
           lazy: async () => ({

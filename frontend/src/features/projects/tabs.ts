@@ -9,6 +9,7 @@ export type ScopeTab =
   | 'review'
   | 'memories'
   | 'files'
+  | 'skills'
   | 'automations'
   | 'sources'
   | 'health'
@@ -24,15 +25,22 @@ type ProjectRole = Pick<Project, 'role'>
  * page already has: the review inbox, automations and health for the people who
  * edit the project, its settings for the people who manage it, memories, files and the graph for everyone. Sources
  * when `sources` says so: for whoever sees one of the project's sources or may
- * add one (see `sourcesTab`).
+ * add one (see `sourcesTab`). Skills when `skills` says so: in a shared workspace,
+ * where a second admin can approve them.
  */
-export function projectTabs(project: ProjectRole, sources = false, site = false): ScopeTab[] {
+export function projectTabs(
+  project: ProjectRole,
+  sources = false,
+  site = false,
+  skills = false,
+): ScopeTab[] {
   const writer = canEditIn(project)
   return [
     'overview',
     ...(writer ? (['review'] as const) : []),
     'memories',
     'files',
+    ...(skills ? (['skills'] as const) : []),
     ...(writer ? (['automations'] as const) : []),
     ...(sources ? (['sources'] as const) : []),
     ...(writer ? (['health'] as const) : []),

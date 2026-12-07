@@ -41,7 +41,7 @@ export const paths = {
   /** "All projects": the projects the person can reach, above the workspace-wide tools. */
   projects: (workspace: string) => `/w/${workspace}/projects`,
   project: (workspace: string, project: string) => `/w/${workspace}/p/${project}`,
-  /** A tab of a project's page: its review inbox, memories, files, automations, sources, health, graph or settings. */
+  /** A tab of a project's page: its review inbox, memories, files, skills, automations, sources, health, graph or settings. */
   projectTab: (workspace: string, project: string, tab: ProjectTab) =>
     `/w/${workspace}/p/${project}/${tab}`,
   /** A file of a project, opened in its Files tab: what "Copy link" copies. */
@@ -82,6 +82,7 @@ export type ProjectTab =
   | 'review'
   | 'memories'
   | 'files'
+  | 'skills'
   | 'automations'
   | 'sources'
   | 'health'
