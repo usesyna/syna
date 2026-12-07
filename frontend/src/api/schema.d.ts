@@ -9398,7 +9398,8 @@ export interface paths {
      * @description Propose the draft for approval, or revise the open proposal with it.
      *
      *     A validation error is 422 ``skill.invalid`` with ``params.issues``. Any admin of the
-     *     project other than its authors can then approve it.
+     *     project other than its authors can then approve it. At a browser only (403
+     *     ``auth.session_required``): an agent writes drafts, a person proposes them.
      */
     post: operations['propose_skill_version']
     delete?: never
@@ -9455,7 +9456,8 @@ export interface paths {
     put?: never
     /**
      * Rollback Skill
-     * @description Propose an approved version again, as a new version: a second admin approves it.
+     * @description Propose an approved version again, as a new version: a second admin approves it. At a
+     *     browser only (403 ``auth.session_required``).
      */
     post: operations['rollback_skill']
     delete?: never

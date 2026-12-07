@@ -94102,7 +94102,7 @@
     },
     "/api/v1/skills/{skill_id}/propose": {
       "post": {
-        "description": "Propose the draft for approval, or revise the open proposal with it.\n\nA validation error is 422 ``skill.invalid`` with ``params.issues``. Any admin of the\nproject other than its authors can then approve it.",
+        "description": "Propose the draft for approval, or revise the open proposal with it.\n\nA validation error is 422 ``skill.invalid`` with ``params.issues``. Any admin of the\nproject other than its authors can then approve it. At a browser only (403\n``auth.session_required``): an agent writes drafts, a person proposes them.",
         "operationId": "propose_skill_version",
         "parameters": [
           {
@@ -94380,7 +94380,7 @@
     },
     "/api/v1/skills/{skill_id}/rollback": {
       "post": {
-        "description": "Propose an approved version again, as a new version: a second admin approves it.",
+        "description": "Propose an approved version again, as a new version: a second admin approves it. At a\nbrowser only (403 ``auth.session_required``).",
         "operationId": "rollback_skill",
         "parameters": [
           {
