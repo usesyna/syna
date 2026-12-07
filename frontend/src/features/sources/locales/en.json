@@ -229,7 +229,8 @@
     "privateSwitchHelp": "Turn it off to share the imports with everyone who can read the project at this level.",
     "privateHelp": "Only you will be able to read what it imports, whatever the level.",
     "onlyYou": "Only you",
-    "unknownProject": "Unknown project"
+    "unknownProject": "Unknown project",
+    "byRules": "Filed by its rules"
   },
   "connect": {
     "title": "Connect it",

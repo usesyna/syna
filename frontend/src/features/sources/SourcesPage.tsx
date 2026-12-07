@@ -394,7 +394,13 @@ function ConnectionRow({
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg-subtle">
             {[
               connectorName(connection.connector, connection.connector_name),
-              scoped ? null : (project?.name ?? t('target.unknownProject')),
+              scoped
+                ? null
+                : (project?.name ??
+                  // A source of the whole instance files by its rules, not into one project.
+                  (connection.scope === 'instance'
+                    ? t('target.byRules')
+                    : t('target.unknownProject'))),
               connection.private ? t('target.onlyYou') : null,
             ]
               .filter(Boolean)

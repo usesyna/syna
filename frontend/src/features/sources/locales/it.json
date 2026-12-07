@@ -229,7 +229,8 @@
     "privateSwitchHelp": "Disattivalo per condividere le importazioni con tutti quelli che possono leggere il progetto a questo livello.",
     "privateHelp": "Solo tu potrai leggere ciò che importa, qualunque sia il livello.",
     "onlyYou": "Solo tu",
-    "unknownProject": "Progetto sconosciuto"
+    "unknownProject": "Progetto sconosciuto",
+    "byRules": "Smistata dalle sue regole"
   },
   "connect": {
     "title": "Collegala",
