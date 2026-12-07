@@ -35,7 +35,7 @@ import {
   SKILL_FILE,
   validPath,
 } from './draft'
-import { FileGlyph, useSkillError } from './parts'
+import { FileGlyph, runs, useSkillError } from './parts'
 import { skillPaths } from './paths'
 import { useSkillScope } from './SkillLayout'
 
@@ -901,8 +901,9 @@ function ProposeDialog({
       alive.current = false
     }
   }, [])
+  // Scripts the proposed version will run: a deleted one is an ordinary change.
   const scripts = skill.file_changes.filter(
-    (item) => item.script && item.status !== 'unchanged',
+    (item) => item.status !== 'unchanged' && runs(item),
   ).length
   return (
     <Dialog open onOpenChange={(open) => (open || busy ? undefined : onClose())}>

@@ -212,6 +212,36 @@ describe('the versions of a skill', () => {
     expect(screen.getByText('Changes a script')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'scripts/check.py' })).toHaveTextContent('print(2)')
   })
+
+  it('counts a deleted script among the changed files, not the scripts that change', async () => {
+    stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'GET /api/v1/skills/s1/versions': [v4, v3],
+      'GET /api/v1/skills/s1/diff': {
+        from_number: 3,
+        to_number: 4,
+        from_name: 'Release notes',
+        to_name: 'Release notes',
+        files: [
+          {
+            path: 'scripts/check.py',
+            status: 'removed',
+            sha256: null,
+            old_sha256: 'b'.repeat(64),
+            script: true,
+            added: 0,
+            removed: 1,
+            diff: '@@ -1 +0,0 @@\n-print(1)\n',
+            hints: [],
+          },
+        ],
+      },
+    })
+    renderAt('/w/lume/p/ops/skills/s1/versions?from=v3&to=v4', routes)
+    expect(await screen.findByRole('heading', { name: 'v3 → v4' })).toBeInTheDocument()
+    expect(screen.getByText(/1 file changed/)).toBeInTheDocument()
+    expect(screen.queryByText(/Changes a script/)).not.toBeInTheDocument()
+  })
 })
 
 describe('the usage of a skill', () => {

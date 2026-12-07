@@ -373,6 +373,32 @@ describe('the skill editor', () => {
     expect(sent('POST', '/api/v1/skills/s1/propose')).toEqual([{ expected_revision: 5, note: '' }])
   })
 
+  it('leaves a deleted script out of the scripts the proposal says will run', async () => {
+    const removed = {
+      path: 'scripts/check.py',
+      status: 'removed' as const,
+      sha256: null,
+      old_sha256: 'c'.repeat(64),
+      script: true,
+      added: 0,
+      removed: 1,
+      diff: '@@ -1 +0,0 @@\n-print(1)\n',
+      hints: [],
+    }
+    stubApi({
+      'GET /api/v1/skills/s1': skill({
+        has_unproposed_changes: true,
+        files: [],
+        file_changes: [skill().file_changes[0]!, removed],
+      }),
+    })
+    renderAt('/w/lume/p/ops/skills/s1', routes)
+    fireEvent.click(await screen.findByRole('button', { name: 'Propose for review' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).queryByText(/script change/)).not.toBeInTheDocument()
+    expect(within(dialog).queryByText(/One script changes/)).not.toBeInTheDocument()
+  })
+
   it('marks a script in coral and says when the instructions never mention it', async () => {
     stubApi({
       'GET /api/v1/skills/s1': skill({ body: 'No mention here.' }),

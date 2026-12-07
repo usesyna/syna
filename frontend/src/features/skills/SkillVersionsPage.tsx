@@ -25,7 +25,7 @@ import { useToast } from '@/lib/toast'
 import type { SkillVersionSummary } from './api'
 import { useRollback, useSkillDiff, useSkillVersions, useSuspend } from './api'
 import { FileDiff } from './FileDiff'
-import { SkillLoadError, StateMark, usePersonName, useSkillError } from './parts'
+import { runs, SkillLoadError, StateMark, usePersonName, useSkillError } from './parts'
 import { skillPaths } from './paths'
 import { useSkillScope } from './SkillLayout'
 
@@ -337,7 +337,8 @@ function Comparison({
   const unchanged = diff.data.files.length - changed.length
   const added = changed.reduce((sum, file) => sum + file.added, 0)
   const removed = changed.reduce((sum, file) => sum + file.removed, 0)
-  const scripts = changed.filter((file) => file.script).length
+  // Scripts the newer side runs: a deleted one counts among the changed files only.
+  const scripts = changed.filter(runs).length
   const side = (id: string | null, fallback: string) =>
     id ? t('state.version', { number: number(id) ?? '?' }) : fallback
   return (
