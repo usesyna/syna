@@ -91,3 +91,21 @@ async def test_notification_excerpts_show_their_source_levels(api: Api, world: W
         listing = await ok(client, "list_notifications")
         for rank in (0, 10):
             assert f"#channel-{rank}, unread, level {rank}]" in listing.text
+
+
+async def test_derived_excerpt_is_labelled_with_the_level_of_its_inputs(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.admin, world.general, "Digest", level_rank=0)
+    message = await post(world.admin, channel, f"{mention(world.editor)} summary")
+    source = await note(db, world.admin, world.general, "Plan", "Internal", level_rank=10)
+    await db.execute(
+        update(Message)
+        .where(Message.id == uuid.UUID(message["id"]))
+        .values(integration={"input_ids": [str(source.id)]})
+    )
+    await db.commit()
+    async with connect(await token(api, world.editor, include_conversations=True)) as client:
+        listing = await ok(client, "list_notifications")
+        assert "#Digest, unread, level 10]" in listing.text
+        assert "level 0]" not in listing.text

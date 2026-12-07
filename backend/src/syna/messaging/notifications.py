@@ -30,7 +30,9 @@ from syna import events, realtime, weblinks
 from syna.auth.models import User
 from syna.auth.principal import active_session_principals, principal_of_user
 from syna.messaging.access import readable_conversations, readers
+from syna.messaging.integration_models import AssistantRequest
 from syna.messaging.models import (
+    AuthorKind,
     Conversation,
     ConversationKind,
     ConversationMember,
@@ -408,6 +410,7 @@ class ConversationSource:
         hidden_pages = await unreadable_pages(
             session, principal, (message.body for message in messages.values())
         )
+        derived = await _derived_levels(session, list(messages.values()))
         rendered: dict[uuid.UUID, Rendered] = {}
         for notification in notifications:
             conversation = conversations.get(notification.source_id)
@@ -416,6 +419,7 @@ class ConversationSource:
             slug = slugs[conversation.workspace_id]
             path = weblinks.conversation(slug, conversation.id)
             excerpt = None
+            level_rank = conversation.level_rank
             if notification.target_type == "message":
                 message = messages.get(notification.target_id)
                 if message is None or message.id in hidden:
@@ -423,15 +427,53 @@ class ConversationSource:
                 path = weblinks.message(slug, conversation.id, message.id, message.thread_root_id)
                 excerpt = with_names(without_pages(message.body, hidden_pages), names)
                 excerpt = excerpt[:EXCERPT_LENGTH] or None
+                if message.id in derived:
+                    level_rank = max(level_rank or 0, derived[message.id])
             name = f"#{conversation.name}" if conversation.name is not None else None
             rendered[notification.id] = Rendered(
                 place=name,
                 excerpt=excerpt,
                 path=path,
                 withheld=notification.target_id in hidden,
-                level_rank=conversation.level_rank,
+                level_rank=level_rank,
             )
         return rendered
+
+
+async def _derived_levels(session: AsyncSession, messages: list[Message]) -> dict[uuid.UUID, int]:
+    from syna.memory.models import MemoryItem
+
+    """The highest level among the items each derived message (an answer or a rule's post)
+    was written from: its excerpt is at least that level, whatever its conversation's."""
+    inputs: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for message in messages:
+        ids = (message.integration or {}).get("input_ids")
+        if ids:
+            inputs[message.id] = {uuid.UUID(item_id) for item_id in ids}
+    answers = [m.id for m in messages if m.author_kind is AuthorKind.ASSISTANT]
+    if answers:
+        for reply_id, item_ids in await session.execute(
+            select(AssistantRequest.reply_id, AssistantRequest.item_ids).where(
+                AssistantRequest.reply_id.in_(answers)
+            )
+        ):
+            if item_ids:
+                inputs.setdefault(reply_id, set()).update(item_ids)
+    if not inputs:
+        return {}
+    levels = dict(
+        (
+            await session.execute(
+                select(MemoryItem.id, MemoryItem.level_rank).where(
+                    MemoryItem.id.in_(set().union(*inputs.values()))
+                )
+            )
+        ).all()
+    )
+    return {
+        message_id: max((levels.get(item_id, 0) for item_id in ids), default=0)
+        for message_id, ids in inputs.items()
+    }
 
 
 registry.register_source(ConversationSource())
