@@ -1514,7 +1514,8 @@ async def _passages(
     ).join(positions, positions.c.chunk_id == MemoryChunk.id)
     if rank_verified:
         # A summary flagged as needing a redo or older than a source of it is not trusted
-        # as verified, and comes after the rest: the original it was written from first.
+        # as verified. When a source it was written from is retrieved too, it comes after
+        # the rest, that source first; otherwise it keeps its place by relevance.
         flagged = derivations.flagged()
         verified = and_(
             or_(
@@ -1523,7 +1524,9 @@ async def _passages(
             ),
             ~flagged,
         )
-        stmt = stmt.order_by(verified.is_(True).desc(), flagged.asc())
+        retrieved = {entry.candidate.item_id for entry in scored}
+        behind_source = and_(flagged, derivations.derived_from_any(retrieved))
+        stmt = stmt.order_by(verified.is_(True).desc(), behind_source.asc())
     rows = await session.execute(stmt.order_by(positions.c.position).limit(k))
     passages = []
     for item, body, position, state, input_ids in rows:

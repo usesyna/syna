@@ -65,6 +65,7 @@ __all__ = [
     "clear_redo",
     "confirm",
     "contents",
+    "derived_from_any",
     "ensure_revision",
     "flagged",
     "mirror_ids",
@@ -368,6 +369,24 @@ def flagged(item: type[MemoryItem] = MemoryItem) -> ColumnElement[bool]:
         item.stale_since.is_not(None),
         and_(item.kind == MemoryKind.FACT, item.evidence_changed.is_(True)),
         changed,
+    )
+
+
+def derived_from_any(
+    source_ids: Collection[uuid.UUID], item: type[MemoryItem] = MemoryItem
+) -> ColumnElement[bool]:
+    """In SQL, whether ``item`` was derived from any of ``source_ids``: the evidence of a
+    fact, the sources linked to a page."""
+    ids = list(source_ids)
+    return or_(
+        select(FactEvidence.id)
+        .where(FactEvidence.fact_id == item.id, FactEvidence.source_id.in_(ids))
+        .correlate(item)
+        .exists(),
+        select(MemoryDerivation.id)
+        .where(MemoryDerivation.item_id == item.id, MemoryDerivation.source_id.in_(ids))
+        .correlate(item)
+        .exists(),
     )
 
 

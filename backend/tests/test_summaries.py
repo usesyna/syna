@@ -872,6 +872,7 @@ async def test_a_flagged_summary_never_crowds_its_source_out_of_ask(
             for part in range(12)
         ],
     )
+    assert (await set_sources(world.owner.client, page["id"], source.json()["id"])).is_success
     assert (await world.owner.client.post(f"/pages/{page['id']}/verification")).is_success
     flagged = await world.editor.client.post(f"/pages/{page['id']}/summary/redo", json={})
     assert flagged.status_code == 200, flagged.text
@@ -882,6 +883,33 @@ async def test_a_flagged_summary_never_crowds_its_source_out_of_ask(
     titles = [title for _, title, _ in chat.sources_of(chat.prompts()[-1])]
     assert "Heron census" in titles
     assert titles.index("Heron census") < titles.index("Heron digest")
+
+
+async def test_a_flagged_summary_keeps_its_place_among_unrelated_passages(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat = install_models(monkeypatch)
+    page = await create(world.owner, world.general, "Heron digest", level_rank=0)
+    await settle(page["id"], ["Heron count in the west marsh: forty herons, counted in spring."])
+    flagged = await world.editor.client.post(f"/pages/{page['id']}/summary/redo", json={})
+    assert flagged.status_code == 200, flagged.text
+    # A weaker match that the digest was not written from.
+    weaker = await world.owner.client.post(
+        "/memory/items",
+        json={
+            "project_id": world.general,
+            "title": "Marsh paths",
+            "body": "The west marsh paths reopen in spring.",
+            "level_rank": 0,
+        },
+    )
+    assert weaker.status_code == 201, weaker.text
+    await run_jobs()
+
+    chat.reply = "The west marsh counts forty herons [1]."
+    await ask(world.viewer.client, "How many herons in the west marsh?")
+    titles = [title for _, title, _ in chat.sources_of(chat.prompts()[-1])]
+    assert titles.index("Heron digest") < titles.index("Marsh paths")
 
 
 async def test_a_public_link_shows_the_flags_and_nothing_behind_them(
