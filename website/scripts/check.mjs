@@ -123,8 +123,8 @@ for (const file of [...files(join(SITE, 'docs'), '.md'), join(SITE, 'src', 'land
 const feedbackRow = agentToolsReference(REPO)
   .split('\n')
   .find((line) => line.startsWith('| `give_feedback` |'));
-if (!feedbackRow?.includes('except context-only Claude Code tokens')) {
-  problem(join(SITE, 'scripts', 'tools.mjs'), 'the give_feedback row must say it is withheld from context-only Claude Code tokens');
+if (!feedbackRow?.includes('except read-only Claude Code tokens')) {
+  problem(join(SITE, 'scripts', 'tools.mjs'), 'the give_feedback row must say it is withheld from read-only Claude Code tokens');
 }
 
 if (problems.length) {
