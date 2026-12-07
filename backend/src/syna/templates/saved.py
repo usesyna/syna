@@ -25,9 +25,12 @@ was raised comes at the new level, and one whose original was made private, purg
 to another workspace no longer comes. Who uses the template receives the parts at or
 below their own clearance in the workspace of the template, at their own level or the new
 project's, whichever is higher. An instance admin may make a template available to every
-workspace: there only the parts at the lowest level of the template's workspace travel, and
-they take the new project's level. The text and rows of a private project never leave it: such
-a project is saved as structure only, and a project made private later keeps them back. Text
+workspace: there only the parts at the lowest level of the template's workspace travel, they
+take the new project's level, and they come as structure only, even from a template saved
+with content: the page tree with empty pages, the databases with their properties and views,
+the rules, and no text, rows or files. No content leaves its workspace through a template.
+The text and rows of a private project never leave it: such a project is saved as structure
+only, and a project made private later keeps them back. Text
 built from other content, and the title of its page, keep the restrictions of the original
 page: they are copied only in the template's workspace, while that page exists, where its
 readers may read every source; elsewhere the page comes untitled and empty. Rules are created
@@ -1264,10 +1267,10 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
 
     A part comes at the higher of its saved level and the level of its original now, and not
     at all once its original is private, gone or in another workspace; its children come
-    only with it. The text and rows
-    whose original is now in a private project stay behind, and so, in another workspace, do
-    those that keep the restrictions of their original. A ``preview`` leaves out the text of
-    those too: whether it comes is known only when the project is created. The schemas lose
+    only with it. The text and rows whose original is now in a private project stay behind,
+    and in another workspace all of them do: there a template is structure only. A
+    ``preview`` leaves out the text that keeps the restrictions of its original too: whether
+    it comes is known only when the project is created. The schemas lose
     the relations to databases left out, the views those that name what is not received, the files
     are those the parts kept still show, and the rules those that refer to nothing else.
     """
@@ -1281,7 +1284,8 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
         return reader.admits(max(part["level"], now.levels[part["id"]]))
 
     def held(part: Json) -> bool:
-        return part["id"] in now.held or (reader.foreign and bool(part.get("restricted")))
+        # In another workspace a template is structure only: no text, rows or files.
+        return reader.foreign or part["id"] in now.held
 
     def text(part: Json) -> Json:
         # A copy: what is cut here is not cut from the template. The image of a cover is
@@ -1436,7 +1440,9 @@ async def catalog(
             template.name,
             template.description,
             instance_wide=template.instance_wide,
-            include_content=template.include_content,
+            # Elsewhere it brings its structure only.
+            include_content=template.include_content
+            and template.workspace_id == access.workspace_id,
             snapshot=await received(session, template, access, preview=True),
         )
         for template in await session.scalars(_usable(access.workspace_id))

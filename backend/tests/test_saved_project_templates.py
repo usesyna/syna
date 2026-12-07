@@ -382,21 +382,36 @@ async def test_only_an_instance_admin_offers_a_template_to_every_workspace(
     assert promoted.status_code == 200, promoted.text
     assert promoted.json()["instance_wide"] is True
 
-    # In another workspace only the parts at the lowest level of Acme travel.
+    # In another workspace only the parts at the lowest level of Acme travel, and as
+    # structure only although the template was saved with content.
     offered = (await gallery(world.owner, world.other))[template["id"]]
     assert offered["scope"] == "instance"
+    assert offered["include_content"] is False
     assert [page["title"] for page in offered["pages"]] == ["Brief", "Notes"]
-    assert [item["rows"] for item in offered["databases"]] == [1, 1]
+    assert [item["rows"] for item in offered["databases"]] == [0, 0]
     response = await world.owner.client.post(
         f"/workspaces/{world.other}/projects",
         json={"name": "Copied", "default_level_rank": 10, "template": {"id": template["id"]}},
     )
     assert response.status_code == 201, response.text
     pages = await tree(db, response.json()["id"])
-    assert "Board minutes" not in pages
-    assert "Secret deal" not in pages
+    assert set(pages) == {"Brief", "Notes", "Clients", "Deals"}
     assert {page.level_rank for page in pages.values()} == {10}
-    assert "See" in await content(world.owner, pages["Brief"])
+    assert "See" not in await content(world.owner, pages["Brief"])
+    copied = await db.scalars(
+        select(Attachment.id).where(Attachment.project_id == uuid.UUID(response.json()["id"]))
+    )
+    assert copied.all() == []
+    views = await db.scalars(
+        select(DatabaseView.name).where(DatabaseView.database_id == pages["Clients"].id)
+    )
+    assert "By stage" in views.all()
+    # In its own workspace the same template still brings its content.
+    mine = (await gallery(world.owner, world.acme))[template["id"]]
+    assert mine["include_content"] is True
+    own = await tree(db, await start(world.owner, world.acme, template["id"]))
+    assert "See" in await content(world.owner, own["Brief"])
+    assert "Rossi" in own
     # A member of the other workspace who does not create projects does not see it.
     assert template["id"] not in await gallery(world.outsider, world.other)
 
@@ -1048,7 +1063,7 @@ async def test_the_views_of_a_withheld_database_stay_behind_with_their_blocks(
         "Lease rule" not in (await gallery(world.owner, world.other))[template["id"]]["automations"]
     )
 
-    async def made(response) -> None:
+    async def made(response, *, text: bool = True) -> None:
         assert response.status_code == 201, response.text
         pages = await tree(db, response.json()["id"])
         copied = pages[""]
@@ -1058,7 +1073,8 @@ async def test_the_views_of_a_withheld_database_stay_behind_with_their_blocks(
         # The database comes as a plain table, and nothing of its views comes with it.
         assert names.all() == ["Table"]
         body = await content(world.owner, pages["Leases"])
-        assert "Open leases" in body
+        # Elsewhere the template is structure only: no text at all.
+        assert ("Open leases" in body) is text
         assert "databaseView" not in body
         rules = await db.scalars(
             select(AutomationRule.name).where(
@@ -1078,7 +1094,8 @@ async def test_the_views_of_a_withheld_database_stay_behind_with_their_blocks(
         await world.owner.client.post(
             f"/workspaces/{world.other}/projects",
             json={"name": "There", "default_level_rank": 10, "template": {"id": template["id"]}},
-        )
+        ),
+        text=False,
     )
 
 
@@ -1424,8 +1441,13 @@ async def test_files_moved_into_a_private_project_stay_there(
         created = uuid.UUID(response.json()["id"])
         pages = await tree(db, str(created))
         body = json.loads(await content(world.owner, pages["Notes"]))
-        [label] = [node for node in document.nodes(body["content"]) if node.get("type") == "text"]
-        assert (label["text"], label.get("marks")) == ("the mood", None)
+        texts = [node for node in document.nodes(body["content"]) if node.get("type") == "text"]
+        # Elsewhere the template is structure only: the page comes empty.
+        if workspace_id == world.acme:
+            [label] = texts
+            assert (label["text"], label.get("marks")) == ("the mood", None)
+        else:
+            assert texts == []
         copied = await db.scalars(
             select(Attachment.file_name).where(Attachment.project_id == created)
         )
