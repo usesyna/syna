@@ -12,6 +12,7 @@ from syna.audit.models import AuditEvent
 from syna.db import SessionLocal
 from syna.mcp import files as mcp_files
 from syna.mcp.router import ImportedSkill
+from syna.skills import importing
 
 from .conftest import Api, World
 from .mcp_support import call, connect, http_client, ok
@@ -193,7 +194,7 @@ async def test_a_skill_zip_sent_to_an_upload_link(
     assert (refused.status_code, refused.json()["code"]) == (422, "skill.import_invalid")
     assert [p["code"] for p in refused.json()["params"]["errors"]] == ["skill.archive_invalid"]
     too_large = await anonymous.put(
-        _path(broken.data["upload_url"]), content=b"PK" + b"0" * (1024 * 1024)
+        _path(broken.data["upload_url"]), content=b"PK" + b"0" * importing.MAX_ARCHIVE_BYTES
     )
     assert (too_large.status_code, too_large.json()["code"]) == (413, "skill.archive_too_large")
 

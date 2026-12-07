@@ -93,9 +93,10 @@ did not write them approved. Your client may offer skills as skills or prompts; 
 `get_skill` reads one. Use it when the person asks for it or the task matches its \
 description.
 - `import_skill_zip` imports a zip in the Agent Skills format (SKILL.md with name and \
-description, plus text files) as a draft: a new skill of a project (`project_id`) or the next \
-draft of a skill you can edit (`skill_id`). For a large zip, call `create_upload_link` with \
-`new_skill_project_id` or `skill_id` and send the file to the link. Only an approved version \
+description, plus text files and small png, jpg, gif or webp images) as a draft: a new skill \
+of a project (`project_id`) or the next draft of a skill you can edit (`skill_id`). For a \
+large zip, call `create_upload_link` with `new_skill_project_id` or `skill_id` and send the \
+file to the link. Only an approved version \
 is served to agents as a skill or prompt. You can never propose, roll back or approve a \
 skill: a person proposes it in the project's Skills and another admin approves it.
 - `create_automation`, `update_automation`, `run_automation` and `get_automation` (its \

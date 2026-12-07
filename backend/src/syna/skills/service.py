@@ -1500,11 +1500,12 @@ async def import_skill(
     data: bytes,
     *,
     min_level_rank: int | None = None,
-) -> Skill:
+) -> tuple[Skill, list[str]]:
     """A new skill from a zip in the Agent Skills format, as a draft that goes through the
     usual review: :func:`create_skill` with what the archive holds. Its agent name is the
     name of the front matter for whoever may choose one, else derived from it as usual. It
-    is at the default level of the project, or at ``min_level_rank`` when that is higher."""
+    is at the default level of the project, or at ``min_level_rank`` when that is higher.
+    With it, the paths of the zip left out (:attr:`importing.Imported.skipped`)."""
     imported = _read_archive(data, new_skill=True)
     try:
         payload = SkillCreate(
@@ -1517,17 +1518,19 @@ async def import_skill(
     except ValidationError as error:
         raise _refused_content(error) from error
     with _as_problems(imported):
-        return await create_skill(
+        skill = await create_skill(
             session, principal, access, payload, min_level_rank=min_level_rank
         )
+    return skill, list(imported.skipped)
 
 
 async def import_draft(
     session: AsyncSession, found: SkillAccess, data: bytes, expected_revision: int | None
-) -> None:
+) -> list[str]:
     """Replace the draft of a skill with a zip in the Agent Skills format, as a save of the
     draft (:func:`update_draft`): the description, the instructions and every file. The
-    skill keeps its name and agent name; files the zip lacks are removed from the draft."""
+    skill keeps its name and agent name; files the zip lacks are removed from the draft.
+    The paths of the zip left out (:attr:`importing.Imported.skipped`)."""
     imported = _read_archive(data, new_skill=False)
     current = {row.path for row in await _draft_files(session, found.skill.id)}
     try:
@@ -1544,6 +1547,7 @@ async def import_draft(
         raise _refused_content(error) from error
     with _as_problems(imported):
         await update_draft(session, found, payload)
+    return list(imported.skipped)
 
 
 # --- Proposals and decisions --------------------------------------------------

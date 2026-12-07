@@ -8,7 +8,8 @@ backslash), no link or special file, no encryption, a known compression, and the
 declares within the limits of a skill. Content is then inflated here, never past those
 limits, and must be exactly what the entry declares, size and checksum. What is read is
 held to the rules of the editor (:func:`syna.skills.content.problems`). Every problem found
-is reported, not only the first, so that one fix of the archive is enough.
+is reported, not only the first, so that one fix of the archive is enough. What tools
+leave beside the files (``__pycache__``, ``.pyc``, ``.DS_Store``) is skipped and listed.
 """
 
 import io
@@ -27,8 +28,8 @@ from syna.files.extract import zip_directory
 from syna.skills import content
 from syna.skills.content import ContentError
 
-# A stored zip of a skill at its limits takes a little more than 400 KB.
-MAX_ARCHIVE_BYTES = 1024 * 1024
+# A stored zip of a skill at its limits takes a little more than 2 MB.
+MAX_ARCHIVE_BYTES = 4 * 1024 * 1024
 # Entries of any kind, folders included.
 MAX_ENTRIES = 512
 # The name of an entry, a folder around the skill included.
@@ -88,6 +89,7 @@ class Imported:
     body: str
     files: dict[str, str]
     root: str = ""
+    skipped: tuple[str, ...] = ()
 
 
 def _problem(code: str, detail: str, path: str | None = None, **params: object) -> Problem:
@@ -120,9 +122,16 @@ def _unsafe(name: str) -> bool:
 
 
 def _junk(name: str) -> bool:
-    """What the archiver of macOS adds beside the files: names the editor refuses anyway."""
-    base = name.rsplit("/", 1)[-1]
-    return base == ".DS_Store" or (name.startswith("__MACOSX/") and base.startswith("._"))
+    """What the archiver of macOS and Python leave beside the files: names the editor
+    refuses anyway, skipped rather than refused."""
+    segments = name.removesuffix("/").split("/")
+    base = segments[-1]
+    return (
+        base == ".DS_Store"
+        or (name.startswith("__MACOSX/") and base.startswith("._"))
+        or "__pycache__" in segments
+        or content.extension(base) in ("pyc", "pyo")
+    )
 
 
 def _kind(info: zipfile.ZipInfo) -> int:
@@ -152,20 +161,26 @@ def _conflict(name: str, other: str) -> Problem:
     )
 
 
+def _limit(path: str) -> int:
+    image = content.extension(path) in content.IMAGE_TYPES
+    return content.MAX_IMAGE_BYTES if image else content.MAX_FILE_BYTES
+
+
 def _too_large(path: str) -> Problem:
-    return _problem(
-        "skill.file_too_large",
-        "A file of a skill is at most 100 KB",
-        path,
-        limit=content.MAX_FILE_BYTES,
+    limit = _limit(path)
+    detail = (
+        "An image of a skill is at most 512 KB"
+        if limit == content.MAX_IMAGE_BYTES
+        else ("A file of a skill is at most 100 KB")
     )
+    return _problem("skill.file_too_large", detail, path, limit=limit)
 
 
 def _entries(
-    archive: zipfile.ZipFile,
+    archive: zipfile.ZipFile, skipped: list[str]
 ) -> tuple[list[zipfile.ZipInfo], list[str], list[Problem]]:
     """The files of the archive that can be read, in order, the names of every file, and
-    what is wrong with the rest."""
+    what is wrong with the rest. Files left out are added to ``skipped``."""
     infos = archive.infolist()
     if len(infos) > MAX_ENTRIES:
         raise ArchiveError([_too_many_entries()])
@@ -190,6 +205,8 @@ def _entries(
             problems.append(_not_a_file(name))
             continue
         if info.is_dir():
+            if _junk(name):
+                continue
             if info.file_size:
                 problems.append(_not_a_file(name))
             else:
@@ -199,6 +216,7 @@ def _entries(
             problems.append(_not_a_file(name))
             continue
         if _junk(name):
+            skipped.append(name)
             continue
         key = _key(name)
         if key in seen:
@@ -217,7 +235,7 @@ def _entries(
                     name,
                 )
             )
-        elif info.file_size > content.MAX_FILE_BYTES:
+        elif info.file_size > _limit(name):
             problems.append(_too_large(name))
         else:
             files.append(info)
@@ -228,7 +246,7 @@ def _entries(
         problems.append(
             _problem(
                 "skill.too_large",
-                "A skill is at most 400 KB, its files together",
+                "A skill is at most 2 MB, its files together",
                 limit=content.MAX_SKILL_BYTES,
             )
         )
@@ -308,7 +326,7 @@ def _read(data: bytes, info: zipfile.ZipInfo, bounds: dict[int, int]) -> bytes:
         out = raw
     else:
         inflater = zlib.decompressobj(-zlib.MAX_WBITS)
-        out = inflater.decompress(raw, content.MAX_FILE_BYTES + 1)
+        out = inflater.decompress(raw, max(content.MAX_FILE_BYTES, content.MAX_IMAGE_BYTES) + 1)
         if not inflater.eof or inflater.unconsumed_tail:
             raise zipfile.BadZipFile("more than declared")
     if len(out) != info.file_size or zlib.crc32(out) != info.CRC:
@@ -386,7 +404,7 @@ def read_archive(data: bytes, *, new_skill: bool) -> Imported:
             [
                 _problem(
                     "skill.archive_too_large",
-                    "A zip of a skill is at most 1 MB",
+                    "A zip of a skill is at most 4 MB",
                     limit=MAX_ARCHIVE_BYTES,
                 )
             ]
@@ -404,8 +422,9 @@ def read_archive(data: bytes, *, new_skill: bool) -> Imported:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except _OPENING_ERRORS:
         raise ArchiveError([_invalid()]) from None
+    skipped: list[str] = []
     with archive:
-        infos, names, problems = _entries(archive)
+        infos, names, problems = _entries(archive, skipped)
         bounds = _bounds(archive)
     texts: dict[str, str] = {}
     for info in infos:
@@ -413,6 +432,12 @@ def read_archive(data: bytes, *, new_skill: bool) -> Imported:
             raw = _read(data, info, bounds)
         except (zipfile.BadZipFile, zlib.error, struct.error):
             problems.append(_invalid(info.filename))
+            continue
+        if content.extension(info.filename) in content.IMAGE_TYPES:
+            try:
+                texts[info.filename] = content.check_image(info.filename, raw)
+            except ContentError as error:
+                problems.append(Problem.of(error))
             continue
         try:
             texts[info.filename] = raw.decode()
@@ -493,7 +518,7 @@ def read_archive(data: bytes, *, new_skill: bool) -> Imported:
     problems.extend(named_in_zip(Problem.of(error), root) for error in content.problems(snapshot))
     if problems:
         raise ArchiveError(_unique(problems))
-    return Imported(name, description, body, files, root)
+    return Imported(name, description, body, files, root, tuple(skipped))
 
 
 def named_in_zip(problem: Problem, root: str) -> Problem:

@@ -146,6 +146,14 @@ class SkillOut(SkillSummary):
     duplicated_from_id: uuid.UUID | None
 
 
+class SkillImported(SkillOut):
+    skipped: list[str] = Field(
+        default_factory=list,
+        description="Paths in the zip left out on purpose: `__pycache__` folders, `.pyc` and "
+        "`.pyo` files, `.DS_Store` and macOS resource forks.",
+    )
+
+
 class SkillDraftRevisionSummary(BaseModel):
     revision: int = Field(description="The `draft_revision` the save made.")
     editor: SkillPerson | None
@@ -380,3 +388,4 @@ class SkillActivity(BaseModel):
 
 
 SkillOut.model_rebuild()
+SkillImported.model_rebuild()

@@ -542,7 +542,7 @@ class ImportSkillZip(Arguments):
         default=None,
         min_length=1,
         max_length=4 * ((importing.MAX_ARCHIVE_BYTES + 2) // 3),
-        description="The zip as standard base64, at most 1 MB.",
+        description="The zip as standard base64, at most 4 MB.",
     )
     staged_upload: str | None = Field(
         default=None,
@@ -595,9 +595,10 @@ async def _zip_bytes(args: ImportSkillZip) -> tuple[bytes, files.StagedUpload | 
     description=(
         "Import a skill from a zip in the Agent Skills format: SKILL.md with name and "
         "description front matter, at the root or in one folder, plus text files (100 KB "
-        "each, 400 KB in all, no archives or binaries). With project_id it becomes a new "
-        "skill of that project; with skill_id it replaces that skill's draft as its next "
-        "version. Either way it is only a draft: only an approved version is served to "
+        "each) and png, jpg, gif or webp images (512 KB each), 2 MB in all, no archives or "
+        "other binaries; __pycache__, .pyc and .DS_Store are skipped. With project_id it "
+        "becomes a new skill of that project; with skill_id it replaces that skill's draft as "
+        "its next version. Either way it is only a draft: only an approved version is served to "
         "agents as a skill or prompt, once a person proposes it and another admin approves it "
         "in Syna. Give the zip as content_base64, "
         "or call create_upload_link with skill_id or new_skill_project_id and PUT the file "
@@ -625,10 +626,10 @@ async def import_skill_zip(call: Call, args: ImportSkillZip) -> Outcome:
                 )
             await staged.claim(call.session)
         if args.skill_id is not None:
-            await skills.import_draft(call.session, found, data, args.expected_revision)
+            skipped = await skills.import_draft(call.session, found, data, args.expected_revision)
             skill_id = found.skill.id
         else:
-            imported = await skills.import_skill(
+            imported, skipped = await skills.import_skill(
                 call.session, call.principal, access, data, min_level_rank=args.level_rank
             )
             skill_id = imported.id
@@ -660,6 +661,8 @@ async def import_skill_zip(call: Call, args: ImportSkillZip) -> Outcome:
     )
     if issues:
         text += "\nWhat a proposal would check:\n" + "\n".join(issues)
+    if skipped:
+        text += "\nLeft out of the zip: " + ", ".join(skipped)
     return Outcome(
         {
             "skill_id": skill.id,
@@ -670,6 +673,7 @@ async def import_skill_zip(call: Call, args: ImportSkillZip) -> Outcome:
             "created": args.project_id is not None,
             "files": [file.path for file in out.files],
             "issues": [issue.model_dump() for issue in out.issues],
+            "skipped": skipped,
         },
         text,
     )

@@ -25,6 +25,7 @@ from syna.skills.schemas import (
     SkillDraftUpdate,
     SkillDuplicate,
     SkillDuplicated,
+    SkillImported,
     SkillOut,
     SkillPropose,
     SkillReview,
@@ -121,7 +122,7 @@ ArchiveUpload = Annotated[
     UploadFile,
     File(
         description="A zip in the Agent Skills format: SKILL.md with `name` and `description` "
-        "front matter, at the root or in one folder, and the files beside it. At most 1 MB."
+        "front matter, at the root or in one folder, and the files beside it. At most 4 MB."
     ),
 ]
 
@@ -141,19 +142,23 @@ async def _archive(upload: UploadFile) -> bytes:
 )
 async def import_skill(
     file: ArchiveUpload, access: AsProjectEditor, principal: PrincipalDep, session: SessionDep
-) -> SkillOut:
+) -> SkillImported:
     """Create a skill from a zip, as a draft that goes through the usual review. Its agent
     name is the `name` of the front matter for whoever may choose one (as on create).
 
     A zip that breaks a rule is 422 ``skill.import_invalid`` with every problem in
     ``params.errors`` (``code``, ``detail``, ``path``): the limits of the editor (100 KB per
-    file, 400 KB per skill, text only), paths that stay inside the skill (no absolute path,
+    text file, 512 KB per png, jpg, gif or webp image checked by its bytes, 2 MB per skill, no
+    other binary), paths that stay inside the skill (no absolute path,
     ``..``, backslash, link, or two paths equal but for case), and the archive itself (at most
-    1 MB and 512 entries, sizes as declared, no encryption, stored or deflated).
+    4 MB and 512 entries, sizes as declared, no encryption, stored or deflated).
+    ``__pycache__`` folders, ``.pyc`` and ``.pyo`` files and ``.DS_Store`` are left out and
+    listed in ``skipped``.
     """
-    skill = await service.import_skill(session, principal, access, await _archive(file))
+    skill, skipped = await service.import_skill(session, principal, access, await _archive(file))
     await session.commit()
-    return await _out(session, principal, skill.id)
+    out = await _out(session, principal, skill.id)
+    return SkillImported(**out.model_dump(), skipped=skipped)
 
 
 @router.get("/projects/{project_id}/skill-trash")
@@ -191,14 +196,15 @@ async def import_skill_draft(
         int | None,
         Form(description="The `draft_revision` the import replaces, as for a save."),
     ] = None,
-) -> SkillOut:
+) -> SkillImported:
     """Replace the draft with a zip, as a new draft version to propose: its description,
     instructions and every file; files the zip lacks leave the draft. The skill keeps its
     name and agent name. Errors as for ``import_skill``; 409 ``skill.draft_conflict`` when
     the draft was saved since ``expected_revision``."""
-    await service.import_draft(session, found, await _archive(file), expected_revision)
+    skipped = await service.import_draft(session, found, await _archive(file), expected_revision)
     await session.commit()
-    return await _out(session, principal, found.skill.id)
+    out = await _out(session, principal, found.skill.id)
+    return SkillImported(**out.model_dump(), skipped=skipped)
 
 
 @router.get("/skills/{skill_id}/draft-revisions")
