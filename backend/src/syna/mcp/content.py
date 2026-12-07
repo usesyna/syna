@@ -80,19 +80,27 @@ STRUCTURED_RESULTS = False
 
 @dataclass(frozen=True, slots=True)
 class Guide:
-    """An agent guide (``syna.agent_guides``): the instance's when ``project_id`` is None. An
-    empty guide of a project stands for the notice that it was withdrawn."""
+    """An agent guide (``syna.agent_guides``): the instance's when ``project_id`` is None, the
+    base guide of Syna with ``base``. An empty guide of a project stands for the notice that it
+    was withdrawn."""
 
     markdown: str
     project_id: uuid.UUID | None = None
     project_name: str | None = None
     # When an empty guide was cleared (``Project.agent_guide_withdrawn_at``).
     withdrawn_at: datetime | None = None
+    # The base guide (``syna.agent_base_guide``), shipped with Syna.
+    base: bool = False
 
     def text(self) -> str:
         """The guide as an agent reads it: from the people who manage the place, not stored
         content, so it travels apart from the untrusted part of a result. A project is named
         by its id alone: its name is stored content, which anyone who renames it writes."""
+        if self.base:
+            return (
+                "Base guide of Syna, the same on every instance; the guides of this instance "
+                f"and of its projects come after it:\n\n{self.markdown}"
+            )
         if self.project_id is None:
             return f"Agent guide of this Syna instance, from its admins:\n\n{self.markdown}"
         if not self.markdown:

@@ -1,9 +1,11 @@
 """The agent guides on the MCP server (``syna.agent_guides``).
 
-The guide of the instance or a pointer to it follows the server instructions, which
-every client reads when it connects. The guide of a project comes with the result of a call
-that works in that project: one that names it (``project_id``), loads content of it or shows
-content of it (a search hit), and with a resource read of a page or an item of it. The guides
+The server instructions, which every client reads when it connects, send the agent to the
+base guide of Syna (``syna.agent_base_guide``) first; the guide of the instance or a pointer to
+it follows them. ``get_agent_guide`` returns the base guide, then the instance's. The guide of
+a project comes with the result of a call that works in that project: one that names it
+(``project_id``), loads content of it or shows content of it (a search hit), and with a
+resource read of a page or an item of it. The guides
 are read inside the call (:func:`collect`), before its final check, so they leave only while
 the call is still allowed what it read.
 
@@ -16,7 +18,7 @@ process may send a guide once more. A guide that was cleared is followed by a no
 was withdrawn: to the readers this process sent it, and, since when it was cleared is kept
 with the project, for :data:`WITHDRAWAL_NOTICE` after to every reader that works there and
 was not told yet, whichever process sent it the guide (once per session, with every result
-without one). ``get_agent_guide`` reads both guides at any time.
+without one). ``get_agent_guide`` reads the guides at any time.
 
 A guide is written by the people who manage the place for the agents working there, so it
 travels apart from the untrusted text of a result (``content.tool_result``). It reaches only
@@ -50,14 +52,19 @@ SESSION_IDLE = 3600.0
 WITHDRAWAL_NOTICE = timedelta(days=1)
 
 
+# The longest server instructions: every client reads them whole when it connects.
+MAX_INSTRUCTIONS = 1300
+
+
 def instructions(fixed: str, guide: str) -> str:
-    """The server instructions, with the guide of the instance after them when it has one."""
+    """The server instructions, with the guide of the instance after them when it has one.
+    The fixed part sends the agent to the base guide first, so it comes before this one."""
     if not guide:
         return fixed
     assembled = f"{fixed}\n\n{Guide(guide).text()}"
-    if len(assembled) <= 1300:
+    if len(assembled) <= MAX_INSTRUCTIONS:
         return assembled
-    return f"{fixed}\n\nRead the instance guide with get_agent_guide."
+    return f"{fixed}\n\nget_agent_guide also returns the instance guide."
 
 
 class Reader(NamedTuple):
@@ -193,6 +200,9 @@ def deliver(reader: Reader, found: Sequence[Guide], given: Sequence[Guide] = ())
 
 class GetAgentGuide(Arguments):
     project_id: Id | None = Field(default=None, description="Also read the guide of this project.")
+    base: bool = Field(
+        default=True, description="Include the base guide of Syna; false once you have read it."
+    )
 
 
 @tool(
@@ -200,18 +210,24 @@ class GetAgentGuide(Arguments):
     GetAgentGuide,
     target="project",
     description=(
-        "Read the agent guides: the full guide of this instance "
-        "and, with project_id, the one of that project (also sent with your results in it). "
-        "The people who manage them write there where things live and how they work."
+        "Read the agent guides, in order: the base guide of Syna (how to work with pages, "
+        "databases, memory, skills and automations, and its rules), the full guide of this "
+        "instance and, with project_id, the one of that project (also sent with your results "
+        "in it). The people who manage the instance and the project write there where things "
+        "live and how they work."
     ),
 )
 async def get_agent_guide(call: Call, args: GetAgentGuide) -> Outcome:
     guides: list[Guide] = []
     found: list[Guide] = []
+    base = agent_guides.base_guide() if args.base else None
+    if base:
+        guides.append(Guide(base, base=True))
     instance = await agent_guides.instance_guide(call.session)
     if instance:
         guides.append(Guide(instance))
-    lines = ["Instance: " + ("guide below." if instance else "no guide.")]
+    lines = ["Base guide of Syna: below."] if base else []
+    lines.append("Instance: " + ("guide below." if instance else "no guide."))
     if args.project_id is not None:
         await permissions.require_project_access(call.session, call.principal, args.project_id)
         found = [
@@ -222,6 +238,7 @@ async def get_agent_guide(call: Call, args: GetAgentGuide) -> Outcome:
         guides += found
         lines.append(f"Project {args.project_id}: " + ("guide below." if found else "no guide."))
     data = {
+        "base_guide": base,
         "instance_guide": instance,
         "project_guide": found[0].markdown if found else None,
     }

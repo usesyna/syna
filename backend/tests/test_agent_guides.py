@@ -1,5 +1,6 @@
 """Agent guides: the instance's and a project's, kept as settings and sent to MCP agents."""
 
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -8,11 +9,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import agent_guides
+from syna.agent_base_guide import BASE_GUIDE
 from syna.agent_guides import MAX_LENGTH
 from syna.mcp import guides, tools
 from syna.mcp.content import Guide
 from syna.mcp.guides import Reader, deliver, deliveries
 from syna.mcp.server import INSTRUCTIONS, rate_limit
+from syna.mcp.tools import TOOLS
+from syna.pages.markdown import markdown_to_page_content, page_content_to_markdown
 
 from .conftest import Api, World
 from .mcp_support import call, connect, ok
@@ -283,6 +287,7 @@ async def test_a_result_in_a_project_brings_its_guide(api: Api, world: World) ->
         await set_instance_guide(world, markdown=INSTANCE_GUIDE)
         both = await ok(client, "get_agent_guide", project_id=world.general)
         assert [part.text.split("\n\n", 1)[1] for part in both.raw.content[1:]] == [
+            agent_guides.base_guide(),
             INSTANCE_GUIDE,
             "Ask before you trash a page.",
         ]
@@ -535,3 +540,57 @@ async def test_a_guide_is_not_searchable(api: Api, world: World) -> None:
         found = await ok(client, "search", query="zanzibar staples")
         assert found.data["hits"] == []
         assert len(found.raw.content) == 1
+
+
+# --- The base guide ----------------------------------------------------------
+
+
+def test_the_base_guide_names_only_what_syna_has() -> None:
+    """Every tool, argument and value it names in code exists, so it follows the tools."""
+    arguments = {name for spec in TOOLS.values() for name in spec.arguments.model_fields}
+    values = {"append", "replace_block", "delete_block", "insert_after", "not_covered", "if"}
+    named = set(re.findall(r"`([a-z][a-z_]*)`", BASE_GUIDE))
+    assert named
+    unknown = named - set(TOOLS) - arguments - values - {"idempotency_key"}
+    assert not unknown
+    for product in ("Notion", "Confluence", "Slack", "GitHub", "Jira", "Claude", "Obsidian"):
+        assert product not in BASE_GUIDE
+    # Shown in settings with the page editor, it reads back as it is written.
+    guide = agent_guides.base_guide()
+    converted = page_content_to_markdown(markdown_to_page_content(guide), directives=True)
+    assert converted.strip() == guide
+
+
+async def test_get_agent_guide_returns_the_base_guide_first(api: Api, world: World) -> None:
+    # A guide as long as the limit is kept: the base guide is not part of it.
+    full = "x" * MAX_LENGTH
+    assert (await set_instance_guide(world, markdown=full))["markdown"] == full
+    await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+    async with connect(await token(api, world.editor)) as client:
+        assert client.instructions is not None
+        assert client.instructions.index("get_agent_guide") < len(INSTRUCTIONS)
+        assert "base guide" in INSTRUCTIONS
+
+        read = await ok(client, "get_agent_guide", project_id=world.general)
+        parts = [part.text for part in read.raw.content[1:]]
+        assert parts[0].startswith("Base guide of Syna")
+        assert parts[0].endswith(agent_guides.base_guide())
+        assert parts[1].endswith(full)
+        assert parts[2].endswith(PROJECT_GUIDE)
+        assert read.data["base_guide"] == agent_guides.base_guide()
+
+        # Once read, an agent leaves it out.
+        again = await ok(client, "get_agent_guide", base=False)
+        assert [part.text.split("\n\n", 1)[1] for part in again.raw.content[1:]] == [full]
+        assert again.data["base_guide"] is None
+
+
+async def test_the_instructions_send_an_agent_to_the_base_guide_before_the_instance_guide(
+    api: Api, world: World
+) -> None:
+    await set_instance_guide(world, markdown=INSTANCE_GUIDE)
+    async with connect(await token(api, world.editor)) as client:
+        instructions = client.instructions
+    assert instructions is not None
+    assert len(instructions) <= guides.MAX_INSTRUCTIONS
+    assert instructions.index("base guide") < instructions.index(INSTANCE_GUIDE)

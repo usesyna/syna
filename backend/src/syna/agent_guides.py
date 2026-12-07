@@ -1,7 +1,9 @@
 """Agent guides: what the people of an instance and of a project tell the agents working there.
 
 There are two: the guide of the instance, written by an instance admin, and the guide of a
-project, written by the admins of the project. Each is Markdown with the directives of a page
+project, written by the admins of the project. Before both comes the base guide, the same on
+every instance and shipped with the code (``syna.agent_base_guide``): it is not written here
+and does not count against :data:`MAX_LENGTH`. Each is Markdown with the directives of a page
 (``syna.pages.markdown``) and is edited in settings with the page editor, which sends its
 ProseMirror JSON. A guide is a setting, not a page: the instance's lives in the instance
 settings (key ``agent_guide``), a project's in ``projects.agent_guide``, and nothing indexes
@@ -18,6 +20,7 @@ from fastapi import status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.agent_base_guide import BASE_GUIDE
 from syna.errors import ApiError
 from syna.instance import settings as instance_settings
 from syna.pages.markdown import markdown_to_page_content, page_content_to_markdown
@@ -58,6 +61,10 @@ class AgentGuideUpdate(BaseModel):
 
 def guide_out(markdown: str) -> AgentGuideOut:
     return AgentGuideOut(markdown=markdown, content=markdown_to_page_content(markdown))
+
+
+def base_guide() -> str:
+    return BASE_GUIDE.strip()
 
 
 def _invalid() -> ApiError:
