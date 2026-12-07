@@ -500,6 +500,7 @@ def references(node: Node) -> list[str]:
 
 
 _NONE: frozenset[str] = frozenset()
+_ELSEWHERE = frozenset(["\0"])
 # Functions whose result holds rows of their first argument, and only those.
 _KEEPS_ROWS = ("filter", "sort", "slice", "reverse", "unique", "first", "last", "at", "find")
 
@@ -528,8 +529,10 @@ def _row_members(node: Node, name: str, relations: Collection[str]) -> set[int]:
         if isinstance(current, ListOf):
             parts = [sources(item, scopes) for item in current.items]
             return frozenset().union(*(part for part in parts if part))
-        # Rows of a second relation, or values that are not rows.
-        return frozenset(["\0"]) if isinstance(current, Member) else None
+        if isinstance(current, Literal | Unary | Binary):
+            return None
+        # Rows of a second relation, or of any other function: they might come from elsewhere.
+        return _ELSEWHERE
 
     def walk(current: Node, scopes: tuple[frozenset[str], ...]) -> None:
         if isinstance(current, Member):

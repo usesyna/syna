@@ -611,11 +611,15 @@ async def update_property(
         _ensure_free_name(schema, new_name, exclude=prop.id)
         if new_name != prop.name:
             old_name, prop.name = prop.name, new_name
-            # Related rows of a relation to this same database read the renamed property too.
+            # Related rows of a relation to this same database read the renamed property too,
+            # deleted relations included unless an active property took their name since.
+            active = {other.id: other.name for other in schema.active}
             own = [
                 old_name if other.id == prop.id else other.name
-                for other in schema.active
-                if other.type is T.RELATION and other.config.get("database_id") == str(found.id)
+                for other in schema.all
+                if other.type is T.RELATION
+                and other.config.get("database_id") == str(found.id)
+                and (other.id in active or other.name not in active.values())
             ]
             for other in schema.all:
                 if other.type is T.FORMULA:

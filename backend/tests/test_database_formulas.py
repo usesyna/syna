@@ -418,6 +418,9 @@ def test_list_references_and_renaming() -> None:
         'if(false, prop("Parent"), prop("Other").map(current)).first().prop("Hours")'
         ' + prop("Parent").map(current).first().prop("Time")'
     )
+    # Rows that may come from elsewhere keep their name.
+    unknown = 'concat(prop("Other").flat(), prop("Parent")).first().prop("Hours")'
+    assert formula.rename_references(unknown, "Hours", "Time", ["Parent"]) == unknown
     # Renaming the relation itself renames what its rows read under the same name.
     looped = 'prop("Parent").first().prop("Parent").length()'
     assert formula.rename_references(looped, "Parent", "Up", ["Parent"]) == (

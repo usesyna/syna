@@ -1215,7 +1215,14 @@ async def test_renaming_a_property_follows_a_relation_to_the_same_database(
     database = await create_database(world.editor, world.general, "Steps")
     other = await create_database(world.editor, world.general, "Elsewhere")
     hours = await add_property(world.editor, database, "Hours", "number")
-    # A deleted relation to the same database no longer counts: its name now points elsewhere.
+    # A deleted relation to the same database still counts, for when it is restored...
+    up = await add_property(world.editor, database, "Up", "relation", database_id=database["id"])
+    above = await add_property(
+        world.editor, database, "Above", "formula", expression='prop("Up").first().prop("Hours")'
+    )
+    removed = await world.editor.client.delete(f"/databases/{database['id']}/properties/{up['id']}")
+    assert removed.status_code in (200, 204), removed.text
+    # ...unless its name points elsewhere since.
     gone = await add_property(
         world.editor, database, "Link", "relation", database_id=database["id"]
     )
@@ -1257,6 +1264,13 @@ async def test_renaming_a_property_follows_a_relation_to_the_same_database(
     )
     kept = next(p for p in detail["properties"] if p["id"] == elsewhere["id"])["config"]
     assert kept["expression"] == 'prop("Link").first().prop("Hours")'
+    restored = await world.editor.client.post(
+        f"/databases/{database['id']}/properties/{up['id']}/restore"
+    )
+    assert restored.status_code == 200, restored.text
+    detail = (await world.editor.client.get(f"/databases/{database['id']}")).json()
+    followed = next(p for p in detail["properties"] if p["id"] == above["id"])["config"]
+    assert followed["expression"] == 'prop("Up").first().prop("Time")'
     assert (await get_row(world.editor, child))["values"][total["id"]] == {
         "type": "number",
         "value": 3,
