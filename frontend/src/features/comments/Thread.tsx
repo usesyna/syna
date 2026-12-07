@@ -198,6 +198,20 @@ function CommentItem({
           )}
         >
           <span className="truncate font-semibold text-fg">{name}</span>
+          {comment.agent ? (
+            <span
+              className="shrink-0 text-xs text-fg-subtle"
+              title={
+                comment.agent === 'assistant'
+                  ? t('comment.assistantTitle')
+                  : comment.agent_client
+                    ? t('comment.agentTitle', { client: comment.agent_client })
+                    : t('comment.agentTitleNameless')
+              }
+            >
+              {t(comment.agent === 'assistant' ? 'comment.viaAssistant' : 'comment.viaAgent')}
+            </span>
+          ) : null}
           <time
             dateTime={comment.created_at}
             title={fullDate(comment.created_at, i18n.language)}

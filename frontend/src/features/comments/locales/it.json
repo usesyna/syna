@@ -73,6 +73,11 @@
   "comment": {
     "by": "Commento di {{name}}",
     "edited": "modificato",
+    "viaAgent": "tramite un agente",
+    "viaAssistant": "tramite Chiedi a Syna",
+    "agentTitle": "Scritto da un agente tramite MCP ({{client}})",
+    "agentTitleNameless": "Scritto da un agente tramite MCP",
+    "assistantTitle": "Scritto da Chiedi a Syna, con la conferma della persona",
     "edit": "Modifica",
     "editLabel": "Modifica il commento",
     "save": "Salva",

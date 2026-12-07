@@ -73,6 +73,11 @@
   "comment": {
     "by": "Comment by {{name}}",
     "edited": "edited",
+    "viaAgent": "via an agent",
+    "viaAssistant": "via Ask Syna",
+    "agentTitle": "Written by an agent through MCP ({{client}})",
+    "agentTitleNameless": "Written by an agent through MCP",
+    "assistantTitle": "Written by Ask Syna, as confirmed by the person",
     "edit": "Edit",
     "editLabel": "Edit comment",
     "save": "Save",
