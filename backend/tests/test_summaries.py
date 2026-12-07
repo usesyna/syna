@@ -280,3 +280,28 @@ async def test_the_dependency_upgrade_loads_facts_from_before_summaries(
         await migration.module._recover_writes(await db.connection())
     finally:
         await db.rollback()
+
+
+async def test_renaming_a_flagged_fact_keeps_the_redo(api: Api, world: World) -> None:
+    source = await note(world.owner, world.general, "Event budget table")
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={"kind": "fact", "body": "The budget is 4000 euros.", "evidence_ids": [source["id"]]},
+    )
+    assert fact.status_code == 201, fact.text
+    fact_id = fact.json()["id"]
+    editor_token, _ = await api.token(world.editor, read_only=False)
+    flagged = await editor_token.post(f"/memory/items/{fact_id}/redo", json={"note": "Wrong."})
+    assert flagged.status_code == 200, flagged.text
+
+    # A token renames the fact or changes its labels: the text it was asked to redo stays.
+    for change in ({"title": "Budget"}, {"labels": ["budget"]}):
+        response = await editor_token.patch(f"/memory/items/{fact_id}", json=change)
+        assert response.status_code == 200, response.text
+        assert (await fact_summary(world.viewer.client, fact_id))["needs_redo"] is True
+
+    response = await editor_token.patch(
+        f"/memory/items/{fact_id}", json={"body": "The budget is 4500 euros."}
+    )
+    assert response.status_code == 200, response.text
+    assert (await fact_summary(world.viewer.client, fact_id))["needs_redo"] is False

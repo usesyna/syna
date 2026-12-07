@@ -1086,7 +1086,8 @@ def _apply_edit(item: MemoryItem, changes: Mapping[str, Any], principal: Princip
         if principal.token_id is not None:
             author["token_id"] = str(principal.token_id)
         item.fact_text_authors = item.fact_text_authors | dict.fromkeys(text_fields, author)
-        # Rewritten: a redo asked of the earlier text is done.
+    if item.kind is MemoryKind.FACT and "body" in changed:
+        # Rewritten: a redo asked of the earlier text is done. A new title is not a rewrite.
         derivations.clear_redo(item)
     if changed:
         item.content_hash = _item_hash(item)
