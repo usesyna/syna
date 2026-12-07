@@ -16,6 +16,7 @@ from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.memory import derivations
 from syna.memory import service as memory_service
+from syna.pages import mirror as page_mirror
 
 from .ask_support import ask, ask_stream, install_models
 from .conftest import Api, World
@@ -1238,3 +1239,17 @@ async def test_a_source_page_edit_marked_out_of_order_is_still_pending(
         json={"source_ids": [], "revision": confirmed["revision"]},
     )
     assert removed.status_code == 409, removed.text
+
+
+async def test_an_edit_after_a_refresh_in_one_transaction_is_pending(world: World) -> None:
+    source = await create(world.owner, world.general, "Budget page", level_rank=0)
+    await settle(source["id"], ["Budget for the event is 4000 euros."])
+    source_item = uuid.UUID((await summary(world.owner.client, source["id"]))["item_id"])
+    page_id = uuid.UUID(source["id"])
+    async with SessionLocal() as session:
+        # An edit, a refresh that takes it in (a rename), then another edit.
+        await page_mirror.mark_for_sync(session, [page_id])
+        assert await page_mirror.sync_page(session, page_id)
+        await page_mirror.mark_for_sync(session, [page_id])
+        assert (await derivations.contents(session, [source_item]))[source_item][1] is not None
+        await session.rollback()
