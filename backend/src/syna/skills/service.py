@@ -383,43 +383,63 @@ def _open(versions: list[SkillVersion]) -> SkillVersion | None:
     return next((v for v in versions if v.state in OPEN_STATES), None)
 
 
-async def _intact(session: AsyncSession, versions: Collection[SkillVersion]) -> set[uuid.UUID]:
-    """The approved versions whose stored content still has the hash that was approved.
+@dataclass(frozen=True, slots=True)
+class ServedFile:
+    path: str
+    sha256: str
+    size: int
 
-    The digests of the files are computed by the database, so the content is not loaded.
-    """
-    approved = {v.id: v for v in versions if v.approved_hash is not None}
-    if not approved:
-        return set()
-    computed = func.encode(func.sha256(func.convert_to(SkillVersionFile.content, "UTF8")), "hex")
+
+async def _stored_files(
+    session: AsyncSession, versions: Collection[SkillVersion]
+) -> dict[uuid.UUID, list[ServedFile]]:
+    """The files of the current revision of each version, by path, with the digest and size
+    the database computes from what it stores: the content is not loaded, and a stored
+    digest is never taken for it."""
+    files: dict[uuid.UUID, list[ServedFile]] = {version.id: [] for version in versions}
+    if not files:
+        return files
+    raw = func.convert_to(SkillVersionFile.content, "UTF8")
     rows = await session.execute(
         select(
             SkillVersionFile.version_id,
             SkillVersionFile.path,
-            SkillVersionFile.sha256,
-            (computed == SkillVersionFile.sha256).label("intact"),
+            func.encode(func.sha256(raw), "hex"),
+            func.octet_length(raw),
         )
         .join(SkillVersion, SkillVersion.id == SkillVersionFile.version_id)
         .where(
-            SkillVersionFile.version_id.in_(approved),
+            SkillVersionFile.version_id.in_(files),
             SkillVersionFile.revision == SkillVersion.revision,
         )
+        .order_by(SkillVersionFile.path)
     )
-    digests: dict[uuid.UUID, dict[str, str]] = {version_id: {} for version_id in approved}
-    broken: set[uuid.UUID] = set()
-    for version_id, path, sha, intact in rows:
-        if not intact:
-            broken.add(version_id)
-        digests[version_id][path] = sha
-    return {
-        version_id
-        for version_id, version in approved.items()
-        if version_id not in broken
-        and content.digest_hash(
-            version.slug, version.name, version.description, version.body, digests[version_id]
+    for version_id, path, sha, size in rows:
+        files[version_id].append(ServedFile(path, sha, size))
+    return files
+
+
+def _has_approved_content(version: SkillVersion, files: list[ServedFile]) -> bool:
+    """Whether the stored content of a version, its files as computed by
+    :func:`_stored_files`, still has the hash that was approved: the one rule for what is
+    listed and what is read."""
+    return version.approved_hash is not None and (
+        content.digest_hash(
+            version.slug,
+            version.name,
+            version.description,
+            version.body,
+            {file.path: file.sha256 for file in files},
         )
         == version.approved_hash
-    }
+    )
+
+
+async def _intact(session: AsyncSession, versions: Collection[SkillVersion]) -> set[uuid.UUID]:
+    """The approved versions whose stored content still has the hash that was approved."""
+    approved = [v for v in versions if v.approved_hash is not None]
+    files = await _stored_files(session, approved)
+    return {v.id for v in approved if _has_approved_content(v, files[v.id])}
 
 
 def _candidate(skill: Skill, versions: list[SkillVersion]) -> SkillVersion | None:
@@ -458,13 +478,6 @@ async def published_version(
     if content.content_hash(snapshot) != published.approved_hash:
         return None
     return published, snapshot
-
-
-@dataclass(frozen=True, slots=True)
-class ServedFile:
-    path: str
-    sha256: str
-    size: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -513,38 +526,12 @@ async def served_skills(
         candidate = _candidate(item.skill, [row[3]])
         if candidate is not None and candidate.slug == item.skill.slug:
             candidates.append((item, candidate))
-    if not candidates:
-        return []
-    raw = func.convert_to(SkillVersionFile.content, "UTF8")
-    rows = await session.execute(
-        select(
-            SkillVersionFile.version_id,
-            SkillVersionFile.path,
-            func.encode(func.sha256(raw), "hex"),
-            func.octet_length(raw),
-        )
-        .join(SkillVersion, SkillVersion.id == SkillVersionFile.version_id)
-        .where(
-            SkillVersionFile.version_id.in_([version.id for _, version in candidates]),
-            SkillVersionFile.revision == SkillVersion.revision,
-        )
-        .order_by(SkillVersionFile.path)
-    )
-    files: dict[uuid.UUID, list[ServedFile]] = {version.id: [] for _, version in candidates}
-    for version_id, path, sha, size in rows:
-        files[version_id].append(ServedFile(path, sha, size))
+    files = await _stored_files(session, [version for _, version in candidates])
     candidates = [
         (item, version)
         for item, version in candidates
         if not any(file.path.lower() in content.RESERVED_PATHS for file in files[version.id])
-        and content.digest_hash(
-            version.slug,
-            version.name,
-            version.description,
-            version.body,
-            {file.path: file.sha256 for file in files[version.id]},
-        )
-        == version.approved_hash
+        and _has_approved_content(version, files[version.id])
     ]
     people = await _people(session, [version.decided_by_id for _, version in candidates])
     served = []

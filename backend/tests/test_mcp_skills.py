@@ -483,3 +483,31 @@ async def test_nothing_of_a_skill_may_be_cached_past_a_suspension(api: Api, worl
         with pytest.raises(MCPError) as refused:
             await client.read_resource(uri)
         assert refused.value.error.code == -32602
+
+
+async def test_a_damaged_stored_digest_changes_neither_the_listing_nor_the_reads(
+    api: Api, world: World
+) -> None:
+    skill = await published(world)
+    # Only the stored digest column changes: the content still has the approved hash, and
+    # what is listed and what is read follow that one rule.
+    async with SessionLocal() as session:
+        await session.execute(
+            update(SkillVersionFile)
+            .where(
+                SkillVersionFile.version_id.in_(
+                    select(SkillVersion.id).where(SkillVersion.skill_id == uuid.UUID(skill["id"]))
+                )
+            )
+            .values(sha256="0" * 64)
+        )
+        await session.commit()
+    async with connect(await token(api, world.editor)) as client:
+        [entry] = (await request(client, "skills/list"))["skills"]
+        for item in entry["resources"]:
+            [part] = (await client.read_resource(item["uri"])).contents
+            assert digest(part.text) == item["digest"]
+        assert (await client.get_prompt(f"{skill['slug']}")).messages
+        assert (await ok(client, "get_skill", name=skill["slug"], path="scripts/check.py")).text
+    shown = await world.editor.client.get(f"/skills/{skill['id']}")
+    assert shown.status_code == 200, shown.text
