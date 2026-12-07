@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { isApiError } from '@/api/client'
+import { onSessionCleared } from '@/api/session'
 import { FormAlert } from '@/components/FormAlert'
 import { Button, IconButton } from '@/components/ui/Button'
 import {
@@ -40,6 +41,23 @@ import { useSkillScope } from './SkillLayout'
 const SAVE_DELAY = 800
 
 type SaveState = 'saved' | 'pending' | 'saving' | 'failed' | 'conflict'
+
+/** An editor left with a save that did not go through: the next editor of the skill resumes it. */
+interface LeftDraft {
+  draft: DraftState
+  saved: DraftState
+  revision: number
+  issues: SkillIssue[]
+  error: unknown
+}
+
+// By skill, for this session only: kept until a save succeeds or the person discards them.
+const leftBehind = new Map<string, LeftDraft>()
+onSessionCleared(() => leftBehind.clear())
+
+function failureOf(error: unknown): SaveState {
+  return isApiError(error, 409) && error.code === 'skill.draft_conflict' ? 'conflict' : 'failed'
+}
 
 /** The draft of a skill: its instructions and files, saved as they are typed. */
 export function SkillEditor() {
@@ -87,13 +105,15 @@ function DraftEditor({
   const { workspace, project } = useSkillScope()
   const navigate = useNavigate()
   const skillError = useSkillError()
-  const [draft, setDraft] = useState<DraftState>(() => draftOf(skill))
+  // Edits a previous visit could not save come back with the failure, never the server copy.
+  const [left] = useState(() => leftBehind.get(skill.id) ?? null)
+  const [draft, setDraft] = useState<DraftState>(() => left?.draft ?? draftOf(skill))
   // The last saved draft and its revision: refs for the saves, state for what is shown.
-  const saved = useRef<DraftState>(draftOf(skill))
-  const revision = useRef(skill.draft_revision)
-  const [savedDraft, setSavedDraft] = useState<DraftState>(() => draftOf(skill))
-  const [saveState, setState] = useState<SaveState>('saved')
-  const [saveError, setSaveError] = useState<unknown>(null)
+  const saved = useRef<DraftState>(left?.saved ?? draftOf(skill))
+  const revision = useRef(left?.revision ?? skill.draft_revision)
+  const [savedDraft, setSavedDraft] = useState<DraftState>(() => left?.saved ?? draftOf(skill))
+  const [saveState, setState] = useState<SaveState>(() => (left ? failureOf(left.error) : 'saved'))
+  const [saveError, setSaveError] = useState<unknown>(left?.error ?? null)
   const [selected, setSelected] = useState(SKILL_FILE)
   const [adding, setAdding] = useState(false)
   const [proposing, setProposing] = useState(false)
@@ -105,7 +125,14 @@ function DraftEditor({
     latest.current = draft
   }, [draft])
   // The draft a save failed with: it is tried again on the next change or on request.
-  const failed = useRef<DraftState | null>(null)
+  const failed = useRef<DraftState | null>(left?.draft ?? null)
+  // The issues of the last saved revision: what a proposal of it is checked against.
+  const savedIssues = useRef<SkillIssue[]>(left?.issues ?? skill.issues)
+  // Set when the person chose the latest draft over their edits: leaving keeps nothing.
+  const discarded = useRef(false)
+  useEffect(() => {
+    leftBehind.delete(skill.id)
+  }, [skill.id])
   // The save on its way: the next one waits for it, so each starts from the revision it made.
   const inFlight = useRef<Promise<unknown> | null>(null)
   // What the last save of this editor returned: its issues are the current ones.
@@ -124,6 +151,7 @@ function DraftEditor({
       lastSaved.current = result
       saved.current = sending
       revision.current = result.draft_revision
+      savedIssues.current = result.issues
       setSavedDraft(sending)
       setSaveError(null)
       failed.current = null
@@ -132,9 +160,7 @@ function DraftEditor({
     } catch (error) {
       setSaveError(error)
       failed.current = sending
-      setState(
-        isApiError(error, 409) && error.code === 'skill.draft_conflict' ? 'conflict' : 'failed',
-      )
+      setState(failureOf(error))
       throw error
     } finally {
       inFlight.current = null
@@ -162,13 +188,32 @@ function DraftEditor({
   }, [])
 
   // Leaving for another tab of the skill saves what is still waiting: after any save on its
-  // way, so a change typed back is not lost to it.
+  // way, so a change typed back is not lost to it. A save that fails keeps the edits for
+  // the next visit, with what went wrong.
   useEffect(
     () => () => {
-      if (editable) void flush().catch(() => undefined)
+      if (!editable || discarded.current) return
+      void flush().catch((error: unknown) => {
+        if (discarded.current) return
+        leftBehind.set(skill.id, {
+          draft: latest.current,
+          saved: saved.current,
+          revision: revision.current,
+          issues: savedIssues.current,
+          error,
+        })
+      })
     },
+    // `skill.id` is fixed for an editor: another skill gets another one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [editable, flush],
   )
+
+  const loadLatest = () => {
+    discarded.current = true
+    leftBehind.delete(skill.id)
+    onReload()
+  }
 
   const nameIssue: SkillIssue | null = draft.name.trim()
     ? null
@@ -246,7 +291,7 @@ function DraftEditor({
         <div className="flex flex-wrap items-center gap-3">
           <SaveIndicator state={editable ? state : 'readonly'} error={saveError} />
           {state === 'conflict' ? (
-            <Button size="sm" onClick={onReload}>
+            <Button size="sm" onClick={loadLatest}>
               {t('editor.loadLatest')}
             </Button>
           ) : null}

@@ -94,6 +94,51 @@ describe('the skill editor', () => {
     )
   })
 
+  it('keeps edits whose save hit a conflict on leaving, with the conflict', async () => {
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'PATCH /api/v1/skills/s1': () =>
+        Response.json({ detail: 'Conflict', code: 'skill.draft_conflict' }, { status: 409 }),
+    })
+    const { router } = renderAt('/w/lume/p/ops/skills/s1', routes)
+    fireEvent.change(await screen.findByLabelText('When to use it'), {
+      target: { value: 'Use it for briefs.' },
+    })
+    await act(() => router.navigate('/w/lume/p/ops/skills/s1/versions'))
+    await waitFor(() => expect(sent('PATCH', '/api/v1/skills/s1')).toHaveLength(1))
+    await act(() => router.navigate('/w/lume/p/ops/skills/s1'))
+    expect(await screen.findByLabelText('When to use it')).toHaveValue('Use it for briefs.')
+    expect(screen.getByRole('status')).toHaveTextContent('Someone else saved this draft')
+    expect(screen.getByRole('button', { name: 'Load the latest draft' })).toBeInTheDocument()
+  })
+
+  it('brings back edits a network failure kept from saving, and saves them on retry', async () => {
+    let down = true
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'PATCH /api/v1/skills/s1': () =>
+        down
+          ? Response.json({ detail: 'Unavailable' }, { status: 503 })
+          : skill({ draft_revision: 4, description: 'Use it for briefs.' }),
+    })
+    const { router } = renderAt('/w/lume/p/ops/skills/s1', routes)
+    fireEvent.change(await screen.findByLabelText('When to use it'), {
+      target: { value: 'Use it for briefs.' },
+    })
+    await act(() => router.navigate('/w/lume/p/ops/skills/s1/versions'))
+    await waitFor(() => expect(sent('PATCH', '/api/v1/skills/s1')).toHaveLength(1))
+    await act(() => router.navigate('/w/lume/p/ops/skills/s1'))
+    expect(await screen.findByLabelText('When to use it')).toHaveValue('Use it for briefs.')
+    expect(screen.getByRole('status')).toHaveTextContent('Not saved')
+    down = false
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved in the draft'))
+    expect(sent('PATCH', '/api/v1/skills/s1').at(-1)).toEqual({
+      description: 'Use it for briefs.',
+      expected_revision: 3,
+    })
+  })
+
   it('keeps a blank name out of the save and blocks the proposal on it', async () => {
     const { sent } = stubApi({
       'GET /api/v1/skills/s1': skill({ has_unproposed_changes: true }),
