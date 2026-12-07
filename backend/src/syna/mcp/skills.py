@@ -93,20 +93,10 @@ def parse_uri(uri: str) -> tuple[uuid.UUID, str, str] | None:
     return project_id, slug, path
 
 
-def prompt_names(served: list[Served]) -> dict[uuid.UUID, str]:
-    """The name of the prompt of each skill: its agent name, followed by the id of its
-    project when another skill the caller reads has the same."""
-    counts: dict[str, int] = {}
-    for item in served:
-        counts[item.version.slug] = counts.get(item.version.slug, 0) + 1
-    return {
-        item.version.id: (
-            item.version.slug
-            if counts[item.version.slug] == 1
-            else f"{item.version.slug}.{item.found.skill.project_id}"
-        )
-        for item in served
-    }
+def prompt_name(served: Served) -> str:
+    """The name of the prompt of a skill: its agent name and the id of its project, always,
+    so that a name saved once names the same skill whatever else the caller reads later."""
+    return f"{served.version.slug}.{served.found.skill.project_id}"
 
 
 def _parse_name(name: str) -> tuple[uuid.UUID | None, str] | None:
@@ -325,12 +315,11 @@ async def list_prompts(
     """The prompts, :data:`MAX_LISTED` a page: unlike the skills, every one can be listed."""
     start = int(cursor) if cursor and cursor.isdigit() else 0
     served = await _listing(principal, client_name, "prompts/list")
-    names = prompt_names(served)
     page = served[start : start + MAX_LISTED]
     return ListPromptsResult(
         prompts=[
             Prompt(
-                name=names[item.version.id],
+                name=prompt_name(item),
                 title=_one_line(item.version.name),
                 description=item.version.description,
                 meta={APPROVAL_META: approval(item)},
@@ -356,7 +345,8 @@ async def get_prompt(principal: Principal, client_name: str | None, name: str) -
     parsed = _parse_name(name)
 
     async def work(call: Call) -> tuple[Served, dict[str, str]]:
-        if parsed is None:
+        # Only a name with its project: a bare agent name could reach another skill later.
+        if parsed is None or parsed[0] is None:
             raise NotServed
         served = await _one(call, *parsed)
         return served, await _files(call, served)

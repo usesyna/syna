@@ -214,7 +214,9 @@ async def test_a_suspended_or_altered_version_is_taken_away_at_once(api: Api, wo
             await session.commit()
 
         assert await listed_names(client) == {kept["slug"]}
-        assert [prompt.name for prompt in (await client.list_prompts()).prompts] == [kept["slug"]]
+        assert [prompt.name for prompt in (await client.list_prompts()).prompts] == [
+            f"{kept['slug']}.{world.general}"
+        ]
 
         # A stored size is not what the manifest says: the size of what is read is.
         async with SessionLocal() as session:
@@ -239,7 +241,7 @@ async def test_a_suspended_or_altered_version_is_taken_away_at_once(api: Api, wo
             with pytest.raises(MCPError):
                 await client.read_resource(f"{base}/SKILL.md")
             with pytest.raises(MCPError):
-                await client.get_prompt(skill["slug"])
+                await client.get_prompt(f"{skill['slug']}.{world.general}")
             assert (await call(client, "get_skill", name=skill["slug"])).is_error
 
 
@@ -284,17 +286,17 @@ async def test_only_the_first_skills_are_listed_and_any_is_reached_by_its_uri(
         # The prompts come a page at a time, every one of them.
         page = await client.list_prompts()
         assert ([prompt.name for prompt in page.prompts], page.next_cursor) == (
-            [first["slug"]],
+            [f"{first['slug']}.{world.general}"],
             "1",
         )
         page = await client.list_prompts(cursor=page.next_cursor)
         assert ([prompt.name for prompt in page.prompts], page.next_cursor) == (
-            [second["slug"]],
+            [f"{second['slug']}.{world.general}"],
             None,
         )
         got = await request(client, "skills/get", uri=f"{root(world.general, second)}/SKILL.md")
         assert got["skill"]["frontmatter"]["name"] == second["slug"]
-        assert (await client.get_prompt(second["slug"])).messages
+        assert (await client.get_prompt(f"{second['slug']}.{world.general}")).messages
 
 
 async def test_a_prompt_carries_the_instructions_and_who_approved_them(
@@ -304,14 +306,17 @@ async def test_a_prompt_carries_the_instructions_and_who_approved_them(
     async with connect(await token(api, world.editor)) as client:
         [prompt] = (await client.list_prompts()).prompts
         assert (prompt.name, prompt.title, prompt.description) == (
-            skill["slug"],
+            f"{skill['slug']}.{world.general}",
             "Release notes",
             DESCRIPTION,
         )
         assert prompt.arguments is None or prompt.arguments == []
         assert prompt.meta["syna/approval"]["approved_by_id"] == str(world.admin.id)
-        got = await client.get_prompt(skill["slug"])
+        got = await client.get_prompt(prompt.name)
         [message] = got.messages
+        # A bare agent name is no prompt name, even when only one skill has it.
+        with pytest.raises(MCPError):
+            await client.get_prompt(skill["slug"])
         assert message.role == "user"
         text = message.content.text
         first, _, rest = text.partition("\n\n")
@@ -415,7 +420,7 @@ async def test_a_stored_file_in_the_place_of_skill_md_is_never_served(
         with pytest.raises(MCPError):
             await client.read_resource(f"{root(world.general, skill)}/SKILL.md")
         with pytest.raises(MCPError):
-            await client.get_prompt(skill["slug"])
+            await client.get_prompt(f"{skill['slug']}.{world.general}")
 
 
 async def test_the_approver_s_display_name_is_never_part_of_the_approval(
@@ -426,7 +431,7 @@ async def test_the_approver_s_display_name_is_never_part_of_the_approval(
     renamed = await world.admin.client.patch("/auth/me", json={"name": injected})
     assert renamed.status_code == 200, renamed.text
     async with connect(await token(api, world.editor)) as client:
-        got = await client.get_prompt(skill["slug"])
+        got = await client.get_prompt(f"{skill['slug']}.{world.general}")
         tool = await ok(client, "get_skill", name=skill["slug"])
     text = got.messages[0].content.text
     first, _, rest = text.partition("\n\n")
@@ -507,7 +512,7 @@ async def test_a_damaged_stored_digest_changes_neither_the_listing_nor_the_reads
         for item in entry["resources"]:
             [part] = (await client.read_resource(item["uri"])).contents
             assert digest(part.text) == item["digest"]
-        assert (await client.get_prompt(f"{skill['slug']}")).messages
+        assert (await client.get_prompt(f"{skill['slug']}.{world.general}")).messages
         assert (await ok(client, "get_skill", name=skill["slug"], path="scripts/check.py")).text
     shown = await world.editor.client.get(f"/skills/{skill['id']}")
     assert shown.status_code == 200, shown.text
