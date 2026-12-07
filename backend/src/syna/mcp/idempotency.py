@@ -36,6 +36,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.ask.provenance import SourceKind, readable_rows
+from syna.comments import service as comments
+from syna.errors import ApiError
 from syna.mcp.models import McpIdempotencyKey
 from syna.mcp.tools import IDEMPOTENCY_KEY, TOOLS, Call, Outcome, ReplayIds, ToolError
 from syna.messaging import access as conversation_access
@@ -50,7 +52,18 @@ WINDOW = timedelta(hours=24)
 # property, an option, a view, a block) is readable with what the result names it with.
 PART = "part"
 THREAD = "thread"
-KINDS = frozenset({*SourceKind, "project", "workspace", "scheduled_message", THREAD, PART})
+KINDS = frozenset(
+    {
+        *SourceKind,
+        "project",
+        "workspace",
+        "scheduled_message",
+        "comment",
+        "comment_thread",
+        THREAD,
+        PART,
+    }
+)
 
 _KEYS = McpIdempotencyKey.__table__
 
@@ -212,6 +225,18 @@ async def _readable_ids(call: Call, kind: str, ids: set[uuid.UUID]) -> set[uuid.
         found = select(ScheduledMessage.id).where(
             ScheduledMessage.id.in_(ids), ScheduledMessage.author_id == principal.user_id
         )
+    elif kind in {"comment", "comment_thread"}:
+        for identity in ids:
+            try:
+                if kind == "comment":
+                    await comments.get_comment(session, principal, identity)
+                else:
+                    await comments.get_thread(session, principal, identity)
+            except ApiError as exc:
+                if exc.status_code == 404:
+                    return set()
+                raise
+        return ids
     elif kind == THREAD:
         found = (
             conversation_access.readable_conversations(principal)

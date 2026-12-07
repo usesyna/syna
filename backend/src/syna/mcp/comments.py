@@ -3,9 +3,10 @@
 from typing import Annotated, Literal
 
 from pydantic import Field
+from sqlalchemy import select
 
 from syna.comments import service, targets
-from syna.comments.models import CommentThread
+from syna.comments.models import Comment, CommentThread
 from syna.comments.schemas import MAX_BODY_CHARACTERS, MAX_BODY_NODES, CommentOut, CommentThreadOut
 from syna.comments.targets import Target
 from syna.mcp.tools import (
@@ -84,6 +85,41 @@ def _follow(call: Call, target: Target) -> None:
     call.authorization.guard(recheck)
 
 
+def _recheck_threads(call: Call, threads: list[CommentThreadOut]) -> None:
+    call.authorization.recheck(
+        select(
+            CommentThread.id,
+            CommentThread.target_id,
+            CommentThread.target_type,
+            CommentThread.quote,
+            CommentThread.block_id,
+            CommentThread.last_activity_at,
+            CommentThread.resolved_at,
+        ).where(CommentThread.id.in_([t.id for t in threads])),
+        [
+            (
+                t.id,
+                t.target_id,
+                t.target_type,
+                t.quote,
+                t.block_id,
+                t.last_activity_at,
+                t.resolved_at,
+            )
+            for t in threads
+        ],
+        "busy",
+    )
+    comments = [comment for thread in threads for comment in thread.comments]
+    call.authorization.recheck(
+        select(
+            Comment.id, Comment.thread_id, Comment.deleted_at.is_not(None), Comment.edited_at
+        ).where(Comment.id.in_([c.id for c in comments])),
+        [(c.id, c.thread_id, c.deleted, c.edited_at) for c in comments],
+        "busy",
+    )
+
+
 def _comment_line(comment: CommentOut) -> str:
     parts = []
     for node in comment.body or []:
@@ -144,6 +180,7 @@ async def list_comment_threads(call: Call, args: ListThreads) -> Outcome:
     names = await Names.load(call.session, [target.workspace_id])
     level = names.level(target.workspace_id, target.level_rank)
     level_name = names.level_name(target.workspace_id, target.level_rank)
+    _recheck_threads(call, items)
     lines = [_thread_text(item) for item in items]
     if cursor:
         lines.append(f"More: cursor={cursor}")
@@ -180,6 +217,7 @@ async def get_comment_thread(call: Call, args: ReadThread) -> Outcome:
         call.session, call.principal, thread, after=args.cursor, limit=args.limit
     )
     out.comments = await service.comments_out(call.session, call.principal, target, comments)
+    _recheck_threads(call, [out])
     out.more_comments = cursor is not None
     names = await Names.load(call.session, [target.workspace_id])
     level_name = names.level_name(target.workspace_id, target.level_rank)
@@ -228,6 +266,7 @@ async def _written(
 @tool(
     "create_comment_thread",
     CreateThread,
+    replay={"thread_id": "comment_thread"},
     target="comment_target",
     writes=True,
     description=(
@@ -257,6 +296,7 @@ class Reply(ThreadRef):
 @tool(
     "reply_to_comment_thread",
     Reply,
+    replay={"thread_id": "comment_thread", "comment_id": "comment"},
     target="comment_thread",
     writes=True,
     description="Reply with plain text. A reply reopens a resolved thread.",
