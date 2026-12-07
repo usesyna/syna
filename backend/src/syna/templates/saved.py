@@ -990,6 +990,34 @@ def _withheld_database(spec: Json) -> Json:
     }
 
 
+def _structure_only(spec: Json) -> Json:
+    """A database as another workspace receives it: its properties and views, without the
+    text written in it. No description; its forms keep their fields, without their
+    description, confirmation, help texts and defaults, and without the hidden fields that
+    exist only for their defaults."""
+
+    def form(settings: Json) -> Json:
+        return {
+            **settings,
+            "description": "",
+            "confirmation": "",
+            "fields": [
+                {**field, "help_text": "", "default": None}
+                for field in settings.get("fields", [])
+                if not field.get("hidden")
+            ],
+        }
+
+    return {
+        **spec,
+        "description": "",
+        "views": [
+            {**view, "form": form(view["form"])} if "form" in view else view
+            for view in spec.get("views", [])
+        ],
+    }
+
+
 def _row_order(row: DatabaseRow | None, row_id: uuid.UUID) -> tuple[bool, float, str]:
     position = row.position if row is not None else None
     return (position is None, position or 0.0, str(row_id))
@@ -1307,6 +1335,8 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
         node = text(node)
         if "database" in node:
             spec = node["database"]
+            if reader.foreign:
+                spec = _structure_only(spec)
             if node.get("restricted") and (reader.foreign or preview):
                 spec = _withheld_database(spec)
                 withheld.add(node["id"])

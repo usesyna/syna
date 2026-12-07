@@ -1585,6 +1585,47 @@ async def test_forms_keep_their_fields_and_start_closed(
         for field in copied["settings"]["fields"]
     ] == [("Company", "", False, []), ("Where are they?", "Pick one", True, [lead])]
 
+    # In another workspace the template is structure only: no text written in the database.
+    described = await world.owner.client.patch(route, json={"description": "Our best clients."})
+    assert described.status_code == 200, described.text
+    hidden = {
+        "property_id": parts["stage"]["id"],
+        "property_type": "select",
+        "hidden": True,
+        "default": lead,
+        "option_ids": [lead],
+    }
+    response = await world.owner.client.put(
+        manager, json={**settings, "fields": [*settings["fields"][:1], hidden]}
+    )
+    assert response.status_code == 200, response.text
+    refreshed = await world.owner.client.post(
+        f"/project-templates/{template['id']}/refresh", json={}
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    offered = await world.owner.client.patch(
+        f"/project-templates/{template['id']}", json={"instance_wide": True}
+    )
+    assert offered.status_code == 200, offered.text
+    pages = await tree(db, await start(world.owner, world.other, template["id"]))
+    elsewhere = await world.owner.client.get(f"/databases/{pages['Clients'].id}")
+    assert elsewhere.json()["description"] == ""
+    view = await db.scalar(
+        select(DatabaseView).where(
+            DatabaseView.database_id == pages["Clients"].id, DatabaseView.name == "Intake"
+        )
+    )
+    assert view is not None
+    copied = (
+        await world.owner.client.get(f"/databases/{pages['Clients'].id}/forms/{view.id}")
+    ).json()["settings"]
+    assert (copied["description"], copied["confirmation"]) == ("", "")
+    assert [(field["label"], field["help_text"]) for field in copied["fields"]] == [("Company", "")]
+    # In its own workspace the text still comes.
+    here = await tree(db, await start(world.owner, world.acme, template["id"]))
+    own = await world.owner.client.get(f"/databases/{here['Clients'].id}")
+    assert own.json()["description"] == "Our best clients."
+
 
 async def test_hidden_option_fields_keep_their_default(
     world: World, api: Api, db: AsyncSession
