@@ -107,6 +107,8 @@ export interface PreviewPart {
   /** Why it could not be read, with a way to try again. */
   error?: unknown
   onRetry?: () => void
+  /** Why it is not shown, when trying again would not help. */
+  note?: string
   /** The language of its text, when it is not the interface's. */
   lang?: string
 }
@@ -118,13 +120,14 @@ export function AgentGuidePreview({ parts }: { parts: PreviewPart[] }) {
     t('agentGuide.characters', { count: value, formatted: formatNumber(value, i18n.language) })
   // A total only once every part is there: a part missing would make it look complete.
   const complete = parts.every((part) => part.markdown !== null)
+  const blocked = parts.some((part) => part.markdown === null && part.note)
   const total = parts.reduce((sum, part) => sum + characters(part.markdown ?? ''), 0)
   return (
     <Disclosure
       summary={t('agentGuide.preview.title')}
       aside={
         <span className="text-xs text-fg-muted tabular-nums">
-          {complete ? count(total) : t('agentGuide.counting')}
+          {complete ? count(total) : blocked ? null : t('agentGuide.counting')}
         </span>
       }
     >
@@ -144,7 +147,9 @@ export function AgentGuidePreview({ parts }: { parts: PreviewPart[] }) {
               )}
             </div>
             {part.markdown === null ? (
-              part.error ? (
+              part.note ? (
+                <p className="text-sm text-danger-text">{part.note}</p>
+              ) : part.error ? (
                 <LoadError error={part.error} onRetry={part.onRetry} />
               ) : (
                 <ListLoading rows={1} />

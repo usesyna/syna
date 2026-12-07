@@ -255,6 +255,35 @@ describe('AgentGuideSection', () => {
     expect(screen.getByRole('button', { name: 'Save guide' })).toBeEnabled()
   })
 
+  it('asks to shorten a draft too long to count, without counting it again', async () => {
+    const send = serve({})
+    const answer = send.getMockImplementation()!
+    let length: number | undefined = 40123
+    send.mockImplementation(async (input) => {
+      const request = input as Request
+      if (request.url.endsWith('/agent-guide/preview')) {
+        const params = length === undefined ? { max_length: 8000 } : { max_length: 8000, length }
+        return json({ detail: 'Too long', code: 'agent_guide.too_long', params }, 422)
+      }
+      return answer(input)
+    })
+    show(PROJECT, true)
+    fireEvent.click(await screen.findByRole('button', { name: 'editor' }))
+    expect(await screen.findByText(/40,123 of 8,000 characters/)).toBeInTheDocument()
+    expect(screen.getByText(/Shorten it to save/)).toBeInTheDocument()
+    expect(screen.getByText('Too long to show: shorten the guide to save it.')).toBeInTheDocument()
+    expect(screen.queryByText('The characters could not be counted.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Count again' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save guide' })).toBeDisabled()
+
+    // Without the length, it says the draft is over the limit.
+    length = undefined
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'editor' }))
+    expect(await screen.findByText(/More than 8,000 characters/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save guide' })).toBeDisabled()
+  })
+
   it('keeps the editor still while the outline comes', async () => {
     const send = serve({})
     const answer = send.getMockImplementation()!

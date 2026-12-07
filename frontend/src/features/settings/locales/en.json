@@ -820,6 +820,7 @@
     "countFailed": "The characters could not be counted.",
     "countRetry": "Count again",
     "tooLong": "Shorten it to save.",
+    "overLimit": "More than {{max}} characters.",
     "editedBy": "Last changed by {{name}}, {{when}}",
     "edited": "Last changed {{when}}",
     "state": {
@@ -837,7 +838,8 @@
       "help": "In this order, as agents read it. The count follows your changes as you type.",
       "none": "Nothing here yet.",
       "instance": "This server's guide",
-      "project": "This project's guide"
+      "project": "This project's guide",
+      "tooLong": "Too long to show: shorten the guide to save it."
     },
     "outline": {
       "title": "What to cover",

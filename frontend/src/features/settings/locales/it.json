@@ -820,6 +820,7 @@
     "countFailed": "Non è stato possibile contare i caratteri.",
     "countRetry": "Conta di nuovo",
     "tooLong": "Accorciala per salvarla.",
+    "overLimit": "Più di {{max}} caratteri.",
     "editedBy": "Ultima modifica di {{name}}, {{when}}",
     "edited": "Ultima modifica {{when}}",
     "state": {
@@ -837,7 +838,8 @@
       "help": "In quest'ordine, come la leggono gli agenti. Il conteggio segue le modifiche mentre scrivi.",
       "none": "Ancora niente.",
       "instance": "La guida di questo server",
-      "project": "La guida di questo progetto"
+      "project": "La guida di questo progetto",
+      "tooLong": "Troppo lunga da mostrare: accorcia la guida per salvarla."
     },
     "outline": {
       "title": "Cosa scrivere",

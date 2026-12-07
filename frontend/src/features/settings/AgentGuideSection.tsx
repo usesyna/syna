@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { api, unwrap } from '@/api/client'
+import { api, ApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
@@ -59,8 +59,18 @@ const COUNT_DELAY_MS = 400
 interface DraftCount {
   /** Null while there is no draft, or it is still being counted. */
   markdown: string | null
+  /** Why it could not be counted this time, to be tried again. */
   error: unknown
+  /** Set when the draft is too long to count at all, with its length when the server gave it:
+   * counting it again would fail again. */
+  tooLong: { length: number | null } | null
   retry: () => void
+}
+
+function tooLongError(error: unknown): { length: number | null } | null {
+  if (!(error instanceof ApiError) || error.code !== 'agent_guide.too_long') return null
+  const length = error.params.length
+  return { length: typeof length === 'number' ? length : null }
 }
 
 /** The Markdown of a draft, once typing pauses. */
@@ -87,9 +97,12 @@ function useDraftMarkdown(draft: Content | null): DraftCount {
     }
   }, [draft, attempt])
   const mine = draft !== null && counted?.draft === draft ? counted : null
+  const failed = mine && 'error' in mine ? mine.error : null
+  const tooLong = tooLongError(failed)
   return {
     markdown: mine && 'markdown' in mine ? mine.markdown : null,
-    error: mine && 'error' in mine ? mine.error : null,
+    error: tooLong ? null : failed,
+    tooLong,
     retry: () => {
       setCounted(null)
       setAttempt((value) => value + 1)
@@ -176,9 +189,10 @@ export function AgentGuideSection({
   const saved = guide.data?.markdown ?? ''
   // The text as agents would read it now: the draft once counted, the saved guide otherwise.
   const current = draft === null ? saved : counted.markdown
-  const length = current === null ? null : characters(current)
+  const over = draft === null ? null : counted.tooLong
+  const length = over ? over.length : current === null ? null : characters(current)
   const maxLength = guide.data?.max_length ?? 0
-  const tooLong = length !== null && length > maxLength
+  const tooLong = over !== null || (length !== null && length > maxLength)
   const state = save.isPending ? 'saving' : draft !== null ? 'unsaved' : 'saved'
 
   return (
@@ -259,7 +273,9 @@ export function AgentGuideSection({
             {counted.error && draft !== null
               ? t('agentGuide.countFailed')
               : length === null
-                ? t('agentGuide.counting')
+                ? over
+                  ? t('agentGuide.overLimit', { max: formatNumber(maxLength, i18n.language) })
+                  : t('agentGuide.counting')
                 : t('agentGuide.count', {
                     length: formatNumber(length, i18n.language),
                     max: formatNumber(maxLength, i18n.language),
@@ -295,6 +311,7 @@ export function AgentGuideSection({
           scope={scope}
           own={editable ? current : saved}
           ownError={editable && draft !== null ? counted.error : null}
+          ownTooLong={editable && over !== null}
           onRetryOwn={counted.retry}
         />
       )}
@@ -308,11 +325,13 @@ function ReceivedPreview({
   scope,
   own,
   ownError,
+  ownTooLong,
   onRetryOwn,
 }: {
   scope: GuideScope
   own: string | null
   ownError: unknown
+  ownTooLong: boolean
   onRetryOwn: () => void
 }) {
   const { t } = useTranslation('settings')
@@ -322,7 +341,12 @@ function ReceivedPreview({
     queryFn: () => readGuide({ kind: 'instance' }),
     enabled: scope.kind === 'project',
   })
-  const mine = { markdown: own, error: ownError, onRetry: onRetryOwn }
+  const mine = {
+    markdown: own,
+    error: ownError,
+    onRetry: onRetryOwn,
+    note: ownTooLong ? t('agentGuide.preview.tooLong') : undefined,
+  }
   const parts: PreviewPart[] = [
     {
       key: 'base',
