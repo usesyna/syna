@@ -333,7 +333,7 @@ class ReferenceTarget(enum.StrEnum):
 
 
 class PurgedTarget(Base):
-    """Where a memory item, page or whiteboard was, once purged: who could read it.
+    """Where a memory item, page, whiteboard or skill was, once purged: who could read it.
 
     Written by the database as the row goes (the ``keep_purged_target`` trigger), with no
     foreign key to it, and gone with its project. A page that still holds a reference to

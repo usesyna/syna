@@ -831,6 +831,29 @@ async def test_trash_restore_and_purge(world: World) -> None:
     assert (await world.admin.client.get(url)).status_code == 404
 
 
+async def test_a_purged_skill_keeps_its_audit_trail_for_who_could_read_it(
+    api: Api, world: World
+) -> None:
+    skill = await create(world.editor, world.general)
+    await publish(world.editor, world.admin, skill)
+    secret = await create(world.owner, world.general, "Above the admin", level_rank=30)
+    for item in (skill, secret):
+        await world.owner.client.post(f"/skills/{item['id']}/trash")
+        assert (await world.owner.client.post(f"/skills/{item['id']}/purge")).status_code == 204
+
+    # The admin could read the first one: its whole history stays in their log.
+    seen = {
+        (event["action"], event["target_id"])
+        for event in await api.audit(world.admin, world.acme)
+        if event["target_type"] == "skill"
+    }
+    assert {("skill.approve", skill["id"]), ("skill.purge", skill["id"])} <= seen
+    # Not the one above their clearance, which the owner still sees.
+    assert all(target != secret["id"] for _, target in seen)
+    purged = await api.audit(world.owner, world.acme, action="skill.purge")
+    assert {event["target_id"] for event in purged} == {skill["id"], secret["id"]}
+
+
 async def test_duplicate_to_another_project(world: World) -> None:
     skill = await create(world.owner, world.secret, "Secret notes")
     preview = await world.owner.client.post(

@@ -444,8 +444,15 @@ def upgrade() -> None:
         ),
     )
 
+    # Who could read a purged skill stays known, for its events in the audit log.
+    op.execute("""
+        CREATE TRIGGER skills_keep_purged_target AFTER DELETE ON skills
+        FOR EACH ROW EXECUTE FUNCTION keep_purged_target()
+    """)
+
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER skills_keep_purged_target ON skills")
     op.drop_table("skill_version_files")
     op.drop_table("skill_usage")
     op.drop_table("skill_revisions")

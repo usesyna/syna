@@ -31,6 +31,7 @@ from syna.audit.models import AuditEvent
 from syna.auth.models import User
 from syna.errors import ApiError, raise_on_unique
 from syna.extensions import registry
+from syna.pages.models import PurgedTarget
 from syna.pages.service import TRASH_RETENTION
 from syna.permissions import Principal, ProjectAccess
 from syna.skills import content
@@ -2169,15 +2170,30 @@ async def _audited_skill(
     session: AsyncSession,
     principal: Principal,
     workspace_id: uuid.UUID,
-    _include_deleted: bool = False,
+    include_deleted: bool = False,
 ) -> ColumnElement[bool]:
-    # The events of a skill purged or moved away are hidden: who could read it is unknown.
+    """The events of a skill the reader can read now, or, once purged, could have read as it
+    last was (its project and level are kept as it goes). A skill moved to another workspace
+    leaves its events here hidden: who reads it there is not who read it here."""
     visible = (
         visible_skills(principal)
         .where(Skill.workspace_id == workspace_id)
         .with_only_columns(cast(Skill.id, Text))
     )
-    return AuditEvent.target_id.in_(visible)
+    if not include_deleted:
+        return AuditEvent.target_id.in_(visible)
+    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
+    purged = (
+        select(cast(PurgedTarget.id, Text))
+        .join(
+            scope,
+            permissions.content_visible(
+                principal, scope, PurgedTarget.project_id, PurgedTarget.level_rank
+            ),
+        )
+        .where(PurgedTarget.id.not_in(select(Skill.id)))
+    )
+    return AuditEvent.target_id.in_(visible.union(purged))
 
 
 audit.restrict_to_readers("skill", _audited_skill)
