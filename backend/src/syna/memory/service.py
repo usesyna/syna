@@ -1632,12 +1632,20 @@ async def _has_stale_mirror_evidence(
 
 
 async def set_verified(
-    session: AsyncSession, principal: Principal, fact_id: uuid.UUID, verified: bool
+    session: AsyncSession,
+    principal: Principal,
+    fact_id: uuid.UUID,
+    verified: bool,
+    *,
+    summary_revision: str | None = None,
 ) -> MemoryItem:
     """Mark an approved fact as confirmed by a human, or take the mark back (editor role).
 
     Verifying confirms the fact against its evidence as it is now: the
-    ``evidence_changed`` flag is cleared.
+    ``evidence_changed`` flag is cleared. With ``summary_revision``, the fact as a summary
+    the person was shown (:func:`derivations.confirm`): a redo asked of it is cleared too,
+    and nothing changed since is. Without it, a redo request and a removed changed source
+    stay.
     """
     fact, _ = await get_manageable(session, principal, fact_id)
     _ensure_fact(fact)
@@ -1647,19 +1655,21 @@ async def set_verified(
     if verified or fact.verified:
         _record_changer(fact, Provenance.of(principal))
     if verified:
+        if summary_revision is not None:
+            await derivations.confirm(session, fact, principal=principal, revision=summary_revision)
         fact.verified = True
         fact.verified_by_id = principal.user_id
         fact.verified_at = datetime.now(UTC)
         fact.evidence_changed = False
         fact.evidence_needs_confirmation = False
-        derivations.clear_redo(fact)
-        source = aliased(MemoryItem)
-        await session.execute(
-            update(FactEvidence)
-            .where(FactEvidence.fact_id == fact.id, FactEvidence.source_id == source.id)
-            .values(content_hash=source.content_hash)
-            .execution_options(synchronize_session=False)
-        )
+        if summary_revision is None:
+            source = aliased(MemoryItem)
+            await session.execute(
+                update(FactEvidence)
+                .where(FactEvidence.fact_id == fact.id, FactEvidence.source_id == source.id)
+                .values(content_hash=source.content_hash)
+                .execution_options(synchronize_session=False)
+            )
     else:
         _unverify(fact)
     await session.flush()

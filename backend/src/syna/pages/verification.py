@@ -181,7 +181,9 @@ async def set_owner(session: AsyncSession, found: PageAccess, owner_id: uuid.UUI
     await _record(session, page, "page.change_owner", owner_id=owner_id)
 
 
-async def verify(session: AsyncSession, found: PageAccess) -> None:
+async def verify(
+    session: AsyncSession, found: PageAccess, *, summary_revision: str | None = None
+) -> None:
     current = await _lock(session, found, verify_content=True)
     if not can_verify(current):
         permissions.ensure_browser_session(current.principal)
@@ -202,10 +204,13 @@ async def verify(session: AsyncSession, found: PageAccess) -> None:
     page.verification_notified_at = None
     await _clear_expiry_notices(session, page.id)
     await _record(session, page, "page.verify", interval_days=days)
-    # Verifying confirms the page as a summary of its sources too.
-    mirror = await derivations.page_mirror(session, page.id)
+    # Verifying the page as it was shown confirms it as a summary of its sources too: a redo
+    # asked or a source changed since the person looked is never cleared unseen.
+    mirror = await derivations.page_mirror(session, page.id) if summary_revision else None
     if mirror is not None:
-        await derivations.confirm(session, mirror)
+        await derivations.confirm(
+            session, mirror, principal=current.principal, revision=summary_revision
+        )
 
 
 async def reset_after_edit(

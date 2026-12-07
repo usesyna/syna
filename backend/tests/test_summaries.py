@@ -244,14 +244,61 @@ async def test_a_redo_asked_after_an_edit_waits_for_the_next_one(world: World) -
     await run_job(page["id"])
     assert (await summary(world.viewer.client, page["id"]))["needs_redo"] is True
 
-    # A person verifying the page confirms it as a summary too.
+    # A person verifying the page as they were shown it confirms it as a summary too, and
+    # only so: a verification that does not say what it saw leaves both flags.
     source = await note(world.owner, world.general, "Event budget table")
     assert (await set_sources(world.owner.client, page["id"], source["id"])).is_success
     await edit(world.owner.client, source["id"], "Budget for the event is 4600 euros.")
-    assert (await world.owner.client.post(f"/pages/{page['id']}/verification")).is_success
+    url = f"/pages/{page['id']}/verification"
+    shown = await summary(world.owner.client, page["id"])
+    assert (await world.owner.client.post(url)).is_success
+    kept = await summary(world.viewer.client, page["id"])
+    assert (kept["needs_redo"], kept["possibly_stale"]) == (True, True)
+    # Asked again after the person looked: their verification is refused.
+    again = await world.editor.client.post(
+        f"/pages/{page['id']}/summary/redo", json={"note": "Check the venue too."}
+    )
+    assert again.status_code == 200, again.text
+    stale = await world.owner.client.post(url, json={"summary_revision": shown["revision"]})
+    assert stale.status_code == 409, stale.text
+    assert (await summary(world.viewer.client, page["id"]))["redo_note"] == "Check the venue too."
+    shown = await summary(world.owner.client, page["id"])
+    verified = await world.owner.client.post(url, json={"summary_revision": shown["revision"]})
+    assert verified.status_code == 200, verified.text
     verified = await summary(world.viewer.client, page["id"])
     assert verified["needs_redo"] is False
     assert verified["possibly_stale"] is False
+
+
+async def test_verifying_a_fact_never_clears_a_redo_asked_after_it_was_shown(
+    world: World,
+) -> None:
+    source = await note(world.owner, world.general, "Event budget table")
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={"kind": "fact", "body": "Budget is 4000.", "evidence_ids": [source["id"]]},
+    )
+    assert fact.status_code == 201, fact.text
+    fact_id = fact.json()["id"]
+    url = f"/memory/items/{fact_id}/verified"
+    shown = await fact_summary(world.owner.client, fact_id)
+    asked = await world.editor.client.post(
+        f"/memory/items/{fact_id}/redo", json={"note": "Check the table."}
+    )
+    assert asked.status_code == 200, asked.text
+    refused = await world.owner.client.put(
+        url, json={"verified": True, "summary_revision": shown["revision"]}
+    )
+    assert refused.status_code == 409, refused.text
+    # Without what they saw, the fact is verified and the redo stays.
+    assert (await world.owner.client.put(url, json={"verified": True})).is_success
+    assert (await fact_summary(world.viewer.client, fact_id))["needs_redo"] is True
+    shown = await fact_summary(world.owner.client, fact_id)
+    confirmed = await world.owner.client.put(
+        url, json={"verified": True, "summary_revision": shown["revision"]}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert (await fact_summary(world.viewer.client, fact_id))["needs_redo"] is False
 
 
 async def test_a_source_changed_before_the_mirror_caught_up_keeps_the_page_stale(

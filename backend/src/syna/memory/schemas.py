@@ -318,6 +318,16 @@ class SummaryConfirm(BaseModel):
     )
 
 
+class PageVerify(BaseModel):
+    summary_revision: str | None = Field(
+        default=None,
+        max_length=64,
+        description="The `revision` of the page as a summary, as the person was shown it: "
+        "verifying then confirms it too. Refused (409) when it changed since. Without it, "
+        "the page keeps its redo request and possibly stale flag.",
+    )
+
+
 class RedoRequest(BaseModel):
     note: (
         Annotated[
@@ -686,6 +696,13 @@ class ReviewBatchResult(BaseModel):
 
 class VerifiedUpdate(BaseModel):
     verified: bool
+    summary_revision: str | None = Field(
+        default=None,
+        max_length=64,
+        description="The `revision` of the fact as a summary, as the person was shown it: "
+        "verifying then confirms it too, and clears a redo asked of it. Refused (409) when it "
+        "changed since. Without it, a redo request stays.",
+    )
 
 
 # --- Ingest -----------------------------------------------------------------

@@ -295,12 +295,14 @@ async def change_memory_item_level(
     return LevelChangeOut(item=item, audience=AudienceOut.of(change.audience))
 
 
-@router.put("/memory/items/{item_id}/verified")
+@router.put("/memory/items/{item_id}/verified", responses=responses(409))
 async def set_memory_item_verified(
     item_id: uuid.UUID, payload: VerifiedUpdate, principal: PrincipalDep, session: SessionDep
 ) -> MemoryItemOut:
     """Mark a fact as confirmed by a human, or take the mark back (browser session only)."""
-    fact = await service.set_verified(session, principal, item_id, payload.verified)
+    fact = await service.set_verified(
+        session, principal, item_id, payload.verified, summary_revision=payload.summary_revision
+    )
     await session.commit()
     return MemoryItemOut.of(fact)
 

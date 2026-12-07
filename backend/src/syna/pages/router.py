@@ -19,6 +19,7 @@ from syna.memory import derivations
 from syna.memory.access import get_readable
 from syna.memory.models import MemoryItem
 from syna.memory.schemas import (
+    PageVerify,
     RedoRequest,
     SummaryConfirm,
     SummaryOut,
@@ -213,12 +214,17 @@ async def assign_page_owner(
 
 @router.post("/pages/{page_id}/verification", responses=errors.responses(403, 404, 409))
 async def verify_page(
-    principal: SessionPrincipalDep, found: Readable, session: SessionDep
+    principal: SessionPrincipalDep,
+    found: Readable,
+    session: SessionDep,
+    payload: PageVerify | None = None,
 ) -> PageOut:
     """Verify a page from a browser session as its owner or an editor."""
     if verification.can_verify(found) and found.page.trashed_at is None:
         await rooms.flush(found.page.id)
-    await verification.verify(session, found)
+    await verification.verify(
+        session, found, summary_revision=payload.summary_revision if payload else None
+    )
     await session.commit()
     return await service.page_out(session, principal, found.page.id)
 
