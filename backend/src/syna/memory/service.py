@@ -1666,11 +1666,11 @@ async def set_verified(
 ) -> MemoryItem:
     """Mark an approved fact as confirmed by a human, or take the mark back (editor role).
 
-    Verifying confirms the fact against its evidence as it is now: the
-    ``evidence_changed`` flag is cleared. With ``summary_revision``, the fact as a summary
-    the person was shown (:func:`derivations.confirm`): a redo asked of it is cleared too,
-    and nothing changed since is. Without it, a redo request and a removed changed source
-    stay.
+    With ``summary_revision``, the fact as a summary the person was shown, verifying confirms
+    it against its evidence as it is now (:func:`derivations.confirm`): ``evidence_changed``
+    and a redo asked of it are cleared, unless something changed since they were shown.
+    Without it, the fact is verified and every flag stays: a person confirms only what
+    they saw.
     """
     fact, _ = await get_manageable(session, principal, fact_id)
     _ensure_fact(fact)
@@ -1685,16 +1685,6 @@ async def set_verified(
         fact.verified = True
         fact.verified_by_id = principal.user_id
         fact.verified_at = datetime.now(UTC)
-        fact.evidence_changed = False
-        fact.evidence_needs_confirmation = False
-        if summary_revision is None:
-            source = aliased(MemoryItem)
-            await session.execute(
-                update(FactEvidence)
-                .where(FactEvidence.fact_id == fact.id, FactEvidence.source_id == source.id)
-                .values(content_hash=source.content_hash)
-                .execution_options(synchronize_session=False)
-            )
     else:
         _unverify(fact)
     await session.flush()

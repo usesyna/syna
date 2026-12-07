@@ -597,7 +597,10 @@ async def test_reopening_a_token_verified_fact_preserves_its_stale_evidence_pin(
         json={"decision": "approve", "review_revision": repaired["review_revision"]},
     )
     assert approved.status_code == 200, approved.text
-    confirmed = await world.admin.client.put(f"{url}/verified", json={"verified": True})
+    shown = await world.admin.client.get(f"{url}/summary")
+    confirmed = await world.admin.client.put(
+        f"{url}/verified", json={"verified": True, "summary_revision": shown.json()["revision"]}
+    )
     assert confirmed.status_code == 200, confirmed.text
     assert not confirmed.json()["evidence_changed"]
 

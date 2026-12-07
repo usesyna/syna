@@ -1023,3 +1023,25 @@ async def test_a_source_only_verified_after_the_summary_is_not_a_change(world: W
     relinked = await set_sources(world.owner.client, other["id"], fact.json()["id"])
     assert relinked.status_code == 200, relinked.text
     assert relinked.json()["possibly_stale"] is True
+
+
+async def test_verifying_a_fact_without_what_was_shown_keeps_its_changed_evidence(
+    world: World,
+) -> None:
+    source = await note(world.owner, world.general, "Event budget table")
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={"kind": "fact", "body": "Budget is 4000.", "evidence_ids": [source["id"]]},
+    )
+    assert fact.status_code == 201, fact.text
+    fact_id = fact.json()["id"]
+    await edit(world.owner.client, source["id"], "The budget is now 5000 euros.")
+    verified = await world.owner.client.put(
+        f"/memory/items/{fact_id}/verified", json={"verified": True}
+    )
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["evidence_changed"] is True
+    shown = await fact_summary(world.viewer.client, fact_id)
+    assert shown["possibly_stale"] is True
+    detail = (await world.owner.client.get(f"/memory/items/{fact_id}")).json()
+    assert [entry["changed"] for entry in detail["evidence"]] == [True]

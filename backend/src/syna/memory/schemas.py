@@ -700,8 +700,8 @@ class VerifiedUpdate(BaseModel):
         default=None,
         max_length=64,
         description="The `revision` of the fact as a summary, as the person was shown it: "
-        "verifying then confirms it too, and clears a redo asked of it. Refused (409) when it "
-        "changed since. Without it, a redo request stays.",
+        "verifying then confirms it against its evidence too, and clears a redo asked of it. "
+        "Refused (409) when it changed since. Without it, the fact keeps every flag.",
     )
 
 

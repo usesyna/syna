@@ -1051,7 +1051,13 @@ async def test_editing_evidence_flags_the_fact_until_someone_verifies_it_again(
     assert (flagged["evidence_changed"], flagged["verified"]) == (True, True)
     assert flagged["evidence"][0]["changed"] is True
 
-    confirmed = await world.editor.client.put(verify, json={"verified": True})
+    # Verifying the fact as shown confirms it: without that, the flag stays.
+    kept = await world.editor.client.put(verify, json={"verified": True})
+    assert kept.json()["evidence_changed"] is True
+    shown = await world.editor.client.get(f"/memory/items/{derived['id']}/summary")
+    confirmed = await world.editor.client.put(
+        verify, json={"verified": True, "summary_revision": shown.json()["revision"]}
+    )
     assert confirmed.json()["evidence_changed"] is False
     assert (await get(world.editor, derived["id"]))["evidence"][0]["changed"] is False
 
