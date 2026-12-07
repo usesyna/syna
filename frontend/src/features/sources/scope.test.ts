@@ -91,6 +91,7 @@ describe('the Sources tab', () => {
     expect(sourcesTab(company('editor'), [], [support], support)).toEqual({
       shown: true,
       attention: false,
+      failing: false,
       sorting: 0,
       canAdd: true,
     })
@@ -102,12 +103,13 @@ describe('the Sources tab', () => {
     expect(sourcesTab(company('viewer'), [failing], [sales], sales)).toEqual({
       shown: true,
       attention: true,
+      failing: true,
       sorting: 0,
       canAdd: false,
     })
     // A source of another project neither shows the tab nor marks it.
     expect(sourcesTab(company('viewer'), [connection({ state: 'error' })], [sales], sales)).toEqual(
-      { shown: false, attention: false, sorting: 0, canAdd: false },
+      { shown: false, attention: false, failing: false, sorting: 0, canAdd: false },
     )
   })
 
@@ -116,6 +118,7 @@ describe('the Sources tab', () => {
     expect(sourcesTab(company('viewer'), [failing], [support, sales])).toEqual({
       shown: true,
       attention: true,
+      failing: true,
       sorting: 0,
       canAdd: false,
     })
@@ -159,6 +162,7 @@ describe('what waits to be sorted', () => {
     expect(sourcesTab(company('admin'), [], [sales], undefined, waitingIn(counts, 'w1'))).toEqual({
       shown: true,
       attention: true,
+      failing: false,
       sorting: 242,
       canAdd: false,
     })

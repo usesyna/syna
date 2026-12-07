@@ -110,7 +110,8 @@ export function ScopeFrame({
                     {t('tabs.sourcesSorting', { count: sourcesSorting })}
                   </span>
                 </>
-              ) : tab === 'sources' && sourcesAttention ? (
+              ) : null}
+              {tab === 'sources' && sourcesAttention ? (
                 <>
                   <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-danger" />
                   <span className="sr-only">{t('tabs.sourcesAttention')}</span>

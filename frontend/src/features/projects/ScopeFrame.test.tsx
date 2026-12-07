@@ -24,7 +24,7 @@ function show(props: { sourcesAttention?: boolean; sourcesSorting?: number }) {
 }
 
 it('counts on the sources tab the items waiting to be sorted', () => {
-  show({ sourcesAttention: true, sourcesSorting: 5 })
+  show({ sourcesSorting: 5 })
   const tab = screen.getByRole('link', { name: /Sources/ })
   expect(tab).toHaveTextContent('5')
   expect(tab).toHaveAccessibleName('Sources5 to sort')
@@ -33,4 +33,11 @@ it('counts on the sources tab the items waiting to be sorted', () => {
 it('keeps a quiet dot for a source in trouble with nothing to sort', () => {
   show({ sourcesAttention: true })
   expect(screen.getByRole('link', { name: 'SourcesA source needs attention' })).toBeVisible()
+})
+
+it('shows a failing source next to the count of items to sort', () => {
+  show({ sourcesAttention: true, sourcesSorting: 2 })
+  expect(screen.getByRole('link', { name: /Sources/ })).toHaveAccessibleName(
+    'Sources2 to sortA source needs attention',
+  )
 })

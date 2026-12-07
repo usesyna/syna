@@ -72,6 +72,8 @@ export interface SourcesTab {
   shown: boolean
   /** One of those sources is failing or stopped, or has items waiting to be sorted. */
   attention: boolean
+  /** One of those sources is failing or stopped. */
+  failing: boolean
   /** How many items of those sources wait here to be sorted. */
   sorting: number
   /** The person may add a source here. */
@@ -101,9 +103,11 @@ export function sourcesTab(
   const sorting = project
     ? own.reduce((total, connection) => total + (waiting.get(connection.id) ?? 0), 0)
     : [...waiting.values()].reduce((total, count) => total + count, 0)
+  const failing = own.some(isFailing)
   return {
     shown: own.length > 0 || canAdd || sorting > 0,
-    attention: own.some(isFailing) || sorting > 0,
+    attention: failing || sorting > 0,
+    failing,
     sorting,
     canAdd,
   }

@@ -105,7 +105,7 @@ export function ProjectLayout() {
           !!(site.data?.can_publish || site.data?.settings),
           !isPersonal,
         )}
-        sourcesAttention={sources.attention}
+        sourcesAttention={sources.failing}
         sourcesSorting={sources.sorting}
         project={project}
         fill={onGraph}
