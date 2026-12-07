@@ -148,8 +148,6 @@ function DraftEditor({
   }, [drafts, skill.id])
   // The save on its way: the next one waits for it, so each starts from the revision it made.
   const inFlight = useRef<Promise<unknown> | null>(null)
-  // What the last save of this editor returned: its issues are the current ones.
-  const lastSaved = useRef<Skill | null>(null)
 
   const flush = useCallback(async (): Promise<Skill | null> => {
     while (inFlight.current) await inFlight.current.catch(() => undefined)
@@ -161,7 +159,6 @@ function DraftEditor({
     inFlight.current = request
     try {
       const result = await request
-      lastSaved.current = result
       saved.current = sending
       revision.current = result.draft_revision
       savedIssues.current = result.issues
@@ -257,10 +254,9 @@ function DraftEditor({
       setIssues([nameIssue])
       return
     }
-    let fresh: Skill | null
     setChecking(true)
     try {
-      fresh = await flush()
+      await flush()
     } catch {
       return
     } finally {
@@ -271,7 +267,7 @@ function DraftEditor({
       setIssues([{ code: 'name.missing', severity: 'error', path: null }])
       return
     }
-    const found = (fresh ?? lastSaved.current ?? skill).issues
+    const found = savedIssues.current
     setIssues(found)
     if (found.some((issue) => issue.severity === 'error')) return
     setProposing(true)
@@ -490,22 +486,22 @@ function DraftEditor({
         <ProposeDialog
           skill={skill}
           prepare={async () => {
-            // What was typed since the check goes into the proposal too, checked again:
-            // an error closes the dialog, a new warning is shown before anything is sent.
-            const fresh = await flush()
+            // What was typed since the check goes into the proposal too, checked again
+            // against the issues of the last saved revision, whoever saved it: an error
+            // closes the dialog, a warning it does not show yet is shown before sending.
+            await flush()
             if (!latest.current.name.trim()) {
               setProposing(false)
               setIssues([{ code: 'name.missing', severity: 'error', path: null }])
               return null
             }
-            if (fresh) {
-              setIssues(fresh.issues)
-              if (fresh.issues.some((issue) => issue.severity === 'error')) {
-                setProposing(false)
-                return null
-              }
-              if (warningKey(fresh.issues) !== warningKey(issues ?? [])) return null
+            const current = savedIssues.current
+            setIssues(current)
+            if (current.some((issue) => issue.severity === 'error')) {
+              setProposing(false)
+              return null
             }
+            if (warningKey(current) !== warningKey(issues ?? [])) return null
             return revision.current
           }}
           warnings={(issues ?? []).filter((issue) => issue.severity === 'warning')}

@@ -258,6 +258,44 @@ describe('the skill editor', () => {
     ])
   })
 
+  it('shows a warning saved while the proposal dialog was open before proposing', async () => {
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill({ has_unproposed_changes: true }),
+      'POST /api/v1/skills/s1/propose': {},
+    })
+    const { client, router } = renderAt('/w/lume/p/ops/skills/s1', routes)
+    fireEvent.click(await screen.findByRole('button', { name: 'Propose for review' }))
+    const dialog = await screen.findByRole('dialog')
+    act(() => {
+      client.setQueryData(
+        skillKeys.skill('s1'),
+        skill({
+          has_unproposed_changes: true,
+          draft_revision: 5,
+          issues: [{ code: 'script.not_mentioned', severity: 'warning', path: 'scripts/new.py' }],
+        }),
+      )
+    })
+    // The cache tells its readers on the next turn.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Propose' }))
+    })
+    expect(
+      await within(dialog).findByText(
+        'scripts/new.py is a script that the instructions never mention.',
+      ),
+    ).toBeInTheDocument()
+    expect(sent('POST', '/api/v1/skills/s1/propose')).toEqual([])
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Propose' }))
+    })
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/w/lume/p/ops/skills/s1/review'),
+    )
+    expect(sent('POST', '/api/v1/skills/s1/propose')).toEqual([{ expected_revision: 5, note: '' }])
+  })
+
   it('marks a script in coral and says when the instructions never mention it', async () => {
     stubApi({
       'GET /api/v1/skills/s1': skill({ body: 'No mention here.' }),
