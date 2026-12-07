@@ -218,6 +218,16 @@ class ToolSource:
 OUTDATED = "unverified, may be outdated"
 
 
+def effective_verification(
+    state: VerificationState | None, summary: "derivations.Signals | derivations.Shown | None"
+) -> VerificationState | None:
+    """How far a source is trusted: a verified summary that someone asked to redo, or that
+    predates a change of its sources, is cited as unverified."""
+    if state is VerificationState.VERIFIED and summary is not None and summary.flagged:
+        return VerificationState.UNVERIFIED
+    return state
+
+
 def source_verification(
     page_verification: VerificationState | None, kind: MemoryKind | None, verified: bool | None
 ) -> VerificationState:

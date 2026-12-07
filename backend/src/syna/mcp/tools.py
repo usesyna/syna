@@ -2826,8 +2826,12 @@ async def ask(call: Call, args: Ask) -> Outcome:
             if passage.page_id
             else content.memory_link(passage.item_id)
         )
-        trust = ask_service.source_verification(verification.get(item.id), item.kind, item.verified)
         signals = summaries.get(item.id)
+        trust = ask_service.effective_verification(
+            ask_service.source_verification(verification.get(item.id), item.kind, item.verified),
+            signals,
+        )
+        assert trust is not None
         trust_label = ask_service.OUTDATED if signals and signals.flagged else trust.value
         sources.append(
             {
@@ -2859,12 +2863,7 @@ async def ask(call: Call, args: Ask) -> Outcome:
     unverified_only = (
         outcome == "answered"
         and bool(sources)
-        and all(
-            source["verification_state"] != "verified"
-            or source.get("needs_redo")
-            or source.get("possibly_stale")
-            for source in sources
-        )
+        and all(source["verification_state"] != "verified" for source in sources)
     )
     if unverified_only:
         text.append("This answer relies only on unverified or expired sources.")

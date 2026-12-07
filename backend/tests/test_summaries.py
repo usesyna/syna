@@ -603,3 +603,28 @@ async def test_the_evidence_of_a_fact_is_corrected_under_the_rules_of_facts(
         assert both.error["code"] == "request.invalid"
     item = (await world.viewer.client.get(f"/memory/items/{fact_id}")).json()
     assert [entry["id"] for entry in item["evidence"]] == [budget["id"]]
+
+
+async def test_a_flagged_verified_summary_is_cited_as_unverified(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat = install_models(monkeypatch)
+    source = await note(world.owner, world.general, "Heron census")
+    page = await create(world.owner, world.general, "Heron digest", level_rank=0)
+    await settle(page["id"], ["Heron count in the west marsh is forty."])
+    assert (await set_sources(world.owner.client, page["id"], source["id"])).is_success
+    assert (await world.owner.client.post(f"/pages/{page['id']}/verification")).is_success
+    flagged = await world.editor.client.post(f"/pages/{page['id']}/summary/redo", json={})
+    assert flagged.status_code == 200, flagged.text
+    await run_jobs()
+
+    chat.reply = "The west marsh counts forty herons [1]."
+    turn = await ask(world.viewer.client, "How many herons in the west marsh?")
+    cited = {entry["title"]: entry for entry in turn["sources"]}
+    assert cited["Heron digest"]["needs_redo"] is True
+    assert cited["Heron digest"]["verification_state"] == "unverified"
+    _, token = await api.token(world.owner, read_only=False)
+    async with connect(token["token"]) as mcp:
+        answered = await ok(mcp, "ask", question="How many herons in the west marsh?")
+    entry = next(s for s in answered.data["sources"] if s["title"] == "Heron digest")
+    assert entry["verification_state"] == "unverified"

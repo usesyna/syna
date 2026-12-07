@@ -57,6 +57,7 @@ from syna.ask.service import (
     AskSource,
     HistoryTurn,
     ToolSource,
+    effective_verification,
     remap_citations,
 )
 from syna.errors import ApiError
@@ -538,7 +539,12 @@ def _with_summary(
     found = summaries.get(item_id) if item_id else None
     if found is None:
         return source
-    return source.model_copy(update=SummarySignals.fields(found))
+    return source.model_copy(
+        update={
+            **SummarySignals.fields(found),
+            "verification_state": effective_verification(source.verification_state, found),
+        }
+    )
 
 
 async def with_summaries(
