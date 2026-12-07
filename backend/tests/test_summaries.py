@@ -966,10 +966,13 @@ async def test_a_fact_stays_flagged_after_its_changed_evidence_is_removed(world:
     )
     assert response.status_code == 200, response.text
     assert response.json()["possibly_stale"] is True
-    # What it still names changes and changes back: the removed change still stands.
+    # What it still names changes and changes back: the removed change still stands, also
+    # for the review of the fact.
     await edit(world.owner.client, venue["id"], "The venue holds 300 people.")
     await edit(world.owner.client, venue["id"], "Body of Venue table")
     assert (await fact_summary(world.viewer.client, fact_id))["possibly_stale"] is True
+    item = (await world.owner.client.get(f"/memory/items/{fact_id}")).json()
+    assert item["evidence_changed"] is True
 
 
 async def test_purging_a_changed_source_leaves_its_summary_possibly_stale(

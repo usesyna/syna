@@ -309,8 +309,18 @@ async def _refresh_evidence_changed(
             )
         )
     )
+    # Evidence that changed and was removed since stays a change (``stale_since``) until the
+    # fact is rewritten or confirmed: the review queue and safe approval read this flag.
+    latched = set(
+        await session.scalars(
+            select(MemoryItem.id).where(
+                MemoryItem.id.in_([fact.id for fact in facts]),
+                MemoryItem.stale_since.is_not(None),
+            )
+        )
+    )
     for fact in facts:
-        changed = fact.evidence_needs_confirmation or fact.id in outdated
+        changed = fact.evidence_needs_confirmation or fact.id in outdated or fact.id in latched
         if changed != fact.evidence_changed:
             _record_changer(fact, writer)
             fact.evidence_changed = changed
