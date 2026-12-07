@@ -632,12 +632,8 @@ async def diff(
     for version_id in (from_id, to_id):
         if version_id is not None and version_id not in versions:
             raise _version_not_found()
-    old = (
-        content.all_files(await version_snapshot(session, versions[from_id]))
-        if from_id is not None
-        else {}
-    )
-    new = content.all_files(
+    before = await version_snapshot(session, versions[from_id]) if from_id is not None else None
+    after = (
         await version_snapshot(session, versions[to_id])
         if to_id is not None
         else await draft_snapshot(session, found.skill)
@@ -645,7 +641,9 @@ async def diff(
     return SkillDiff(
         from_number=versions[from_id].number if from_id is not None else None,
         to_number=versions[to_id].number if to_id is not None else None,
-        files=_file_changes(old, new),
+        from_name=before.name if before is not None else None,
+        to_name=after.name,
+        files=_file_changes(content.all_files(before) if before else {}, content.all_files(after)),
     )
 
 

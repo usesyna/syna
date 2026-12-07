@@ -267,6 +267,11 @@ class SkillReview(BaseModel):
 class SkillDiff(BaseModel):
     from_number: int | None
     to_number: int | None = Field(description="Null when comparing with the draft.")
+    from_name: str | None = Field(
+        description="The display name on the old side; null when comparing with nothing. "
+        "It is part of what an approval covers, though no file holds it."
+    )
+    to_name: str
     files: list[SkillFileChange]
 
 

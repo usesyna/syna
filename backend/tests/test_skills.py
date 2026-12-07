@@ -558,6 +558,17 @@ async def test_rollback_needs_approval_and_suspend_does_not(world: World, db: As
         ("scripts/check.py", "unchanged"),
         ("SKILL.md", "modified"),
     ]
+    # A new display name changes no file but the approval covers it: the diff shows it.
+    await save(world.editor, skill, name="Client release notes")
+    renamed = await world.editor.client.get(
+        f"/skills/{skill['id']}/diff", params={"from_version": second["id"]}
+    )
+    assert (renamed.json()["from_name"], renamed.json()["to_name"]) == (
+        "Release notes",
+        "Client release notes",
+    )
+    assert all(f["status"] == "unchanged" for f in renamed.json()["files"])
+    await save(world.editor, skill, name="Release notes")
 
     # An editor cannot suspend; an admin can, at once and with nothing in its place.
     assert (await world.editor.client.post(f"/skills/{skill['id']}/suspend")).status_code == 403
