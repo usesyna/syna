@@ -26,7 +26,7 @@ MAX_SLUG_LENGTH = 64
 MAX_DESCRIPTION_LENGTH = 1024
 
 SKILL_FILE = "SKILL.md"
-# Written next to a synced skill by the clients: never part of its content.
+# SKILL.md is generated. Older sync helpers used .syna.json for installation state.
 RESERVED_PATHS = {SKILL_FILE.lower(), ".syna.json"}
 
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")

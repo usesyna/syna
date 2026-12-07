@@ -6,13 +6,11 @@ import hashlib
 import json
 import os
 import re
-import secrets
 import stat
 import subprocess
 import sys
 import tempfile
-import time
-from contextlib import ExitStack, contextmanager, suppress
+from contextlib import suppress
 from functools import partial
 from http.client import HTTPException
 from pathlib import Path
@@ -28,8 +26,21 @@ if __package__ or TYPE_CHECKING:
         checkout_fingerprint,
         installation_identity,
         message,
+    )
+    from .skill_files import (
+        check_manifest,
+        check_skill_destination,
         open_directory,
         read_file,
+        read_skill_bytes,
+        recover_tree,
+        repository_git,
+        skill_directory,
+        skill_state,
+        tree_entries,
+        tree_state,
+        valid_skill_slug,
+        write_skill_file,
     )
     from .transport_client import secure_opener, secure_url
 
@@ -130,7 +141,6 @@ def save_report(session_id, report):
             temporary.unlink(missing_ok=True)
 
 
-SKILL_STATE = ".syna.json"
 SYNC_ERRORS = (HTTPException, OSError, ValueError, KeyError, TypeError)
 
 
@@ -139,100 +149,6 @@ def sync_error():
         message("Could not sync skills from Syna.", "Impossibile sincronizzare le skill da Syna."),
         file=sys.stderr,
     )
-
-
-@contextmanager
-def skill_directory(path, parent=None, *, create=False):
-    """Open each component relative to its held parent, with O_NOFOLLOW."""
-    with ExitStack() as stack:
-        for part in Path(path).parts:
-            if part == "..":
-                raise ValueError("Invalid skill directory")
-            parent = stack.enter_context(
-                open_directory(part, parent=parent, create=create and part != "/")
-            )
-        if parent is None:
-            raise ValueError("Missing skill directory")
-        yield parent
-
-
-def check_skill_path(path):
-    if (
-        not isinstance(path, str)
-        or "\\" in path
-        or "\x00" in path
-        or any(part.lower() in {"", ".", "..", SKILL_STATE} for part in path.split("/"))
-    ):
-        raise ValueError("Invalid skill file path")
-
-
-def check_manifest(files):
-    if not isinstance(files, dict):
-        raise ValueError("Invalid skill manifest")
-    for path, digest in files.items():
-        check_skill_path(path)
-        if not re.fullmatch(r"[a-f0-9]{64}", digest):
-            raise ValueError("Invalid skill file hash")
-
-
-def read_skill_bytes(directory, path):
-    with skill_directory(Path(path).parent, directory) as parent:
-        fd = os.open(Path(path).name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
-        with os.fdopen(fd, "rb") as source:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise ValueError("Invalid skill file")
-            return source.read()
-
-
-def write_skill_file(directory, path, data, mode):
-    with skill_directory(Path(path).parent, directory, create=True) as parent:
-        temp = f".syna-{secrets.token_hex(12)}"
-        fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=parent)
-        try:
-            with os.fdopen(fd, "wb") as target:
-                target.write(data)
-                os.fchmod(fd, mode)
-            os.replace(temp, Path(path).name, src_dir_fd=parent, dst_dir_fd=parent)
-        finally:
-            with suppress(FileNotFoundError):
-                os.unlink(temp, dir_fd=parent)
-
-
-def skill_state(directory, filename=SKILL_STATE):
-    raw = read_file(directory, filename)
-    if raw is None:
-        return {}
-    state = json.loads(raw)
-    if not isinstance(state, dict):
-        raise ValueError("Invalid skill state")
-    check_manifest(state["files"])
-    if "pending" in state:
-        check_manifest(state["pending"])
-    return state
-
-
-def backup_directory(slug):
-    base = DATA / "edited" / slug
-    now = time.time()
-    with skill_directory(base, create=True) as parent:
-        while True:
-            stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))
-            try:
-                os.mkdir(stamp, mode=0o700, dir_fd=parent)
-                return base / stamp
-            except FileExistsError:
-                now += 1
-
-
-def tree_entries(directory, prefix=""):
-    """Walk held directories and identify links and special files without opening them."""
-    for name in os.listdir(directory):
-        path = prefix + name
-        mode = os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode
-        if stat.S_ISDIR(mode):
-            with open_directory(name, parent=directory) as child:
-                yield from tree_entries(child, path + "/")
-        yield path, mode
 
 
 def installed_tree_matches(directory, desired):
@@ -244,22 +160,15 @@ def installed_tree_matches(directory, desired):
             continue
         if not stat.S_ISREG(mode):
             return False
-        if path == SKILL_STATE:
-            if (
-                stat.S_IMODE(mode) != 0o600
-                or read_skill_bytes(directory, path) != json.dumps(desired).encode()
-            ):
-                return False
-        elif path in expected:
-            data = read_skill_bytes(directory, path)
-            if hashlib.sha256(data).hexdigest() != expected[path] or stat.S_IMODE(
-                mode
-            ) != skill_mode(data):
-                return False
-        else:
+        if path not in expected:
+            return False
+        data = read_skill_bytes(directory, path)
+        if hashlib.sha256(data).hexdigest() != expected[path] or stat.S_IMODE(mode) != skill_mode(
+            data
+        ):
             return False
         seen.add(path)
-    return seen == expected.keys() | {SKILL_STATE}
+    return seen == expected.keys()
 
 
 def skill_mode(data):
@@ -328,54 +237,8 @@ def fetch_skill_files(skill, approved):
     return files
 
 
-def write_skill_state(directory, state, filename=SKILL_STATE):
+def write_skill_state(directory, state, filename):
     write_skill_file(directory, filename, json.dumps(state).encode(), 0o600)
-
-
-def tree_state(state, info):
-    # After an interrupted exchange either the live or the detached directory
-    # can be the new tree. Its inode is stable across the exchange.
-    if "staged" not in state:
-        return state
-    if info is not None and info.st_ino == state["staged"]["inode"]:
-        return {"files": state["staged"]["files"]}
-    return {k: v for k, v in state.items() if k != "staged"}
-
-
-def recover_tree(work, slot, slug, state):
-    """Recover regular-file edits from the detached tree. Never follow a displaced link."""
-    try:
-        info = os.stat(slot, dir_fd=work, follow_symlinks=False)
-    except FileNotFoundError:
-        return None
-    # A stage still in its original slot was never published. A killed writer
-    # may have left temporary or incomplete files there, none of them local edits.
-    unpublished = slot == slug and info.st_ino == state.get("staged", {}).get("inode")
-    state = tree_state(state, info)
-    if not stat.S_ISDIR(info.st_mode):
-        os.unlink(slot, dir_fd=work)
-        return None
-    backup = None
-    with open_directory(slot, parent=work) as directory:
-        for path, mode in tree_entries(directory):
-            with skill_directory(Path(path).parent, directory) as parent:
-                name = Path(path).name
-                if stat.S_ISDIR(mode):
-                    os.rmdir(name, dir_fd=parent)
-                    continue
-                if not unpublished and stat.S_ISREG(mode) and path != SKILL_STATE:
-                    data = read_skill_bytes(parent, name)
-                    digest = hashlib.sha256(data).hexdigest()
-                    if digest not in (
-                        state.get("files", {}).get(path),
-                        state.get("pending", {}).get(path),
-                    ):
-                        backup = backup or backup_directory(slug)
-                        with skill_directory(backup) as dest:
-                            write_skill_file(dest, path, data, 0o600)
-                os.unlink(name, dir_fd=parent)
-    os.rmdir(slot, dir_fd=work)
-    return backup
 
 
 def publish_tree(work, target, slug, replacing):
@@ -405,15 +268,18 @@ def lost_skill_notice():
 
 def sync_one_skill(target, work, inventory, slug, skill, notices, check_destination):
     state = skill_state(inventory, slug)
+    if skill is None and not state:
+        return
     info = None
     with suppress(FileNotFoundError):
         info = os.stat(slug, dir_fd=target, follow_symlinks=False)
-    if not state and info:
+    check_destination()
+    live_state = tree_state(state, info)
+    if skill is not None and not state and info:
         # Adopt the marker written by earlier helpers on their next successful sync.
         with open_directory(slug, parent=target) as directory:
-            state = skill_state(directory)
+            live_state = skill_state(directory)
 
-    live_state = tree_state(state, info)
     if skill is None:
         managed = bool(live_state.get("files") or live_state.get("pending"))
         if info and managed:
@@ -421,21 +287,19 @@ def sync_one_skill(target, work, inventory, slug, skill, notices, check_destinat
             if lost_skill_notice() not in notices:
                 notices.append(lost_skill_notice())
         # Removal from discovery precedes opening any of the displaced files.
-        recover_tree(work, slug + ".removed", slug, state)
-        recover_tree(work, slug, slug, state)
+        recover_tree(work, slug + ".removed", slug, state, DATA)
+        recover_tree(work, slug, slug, state, DATA)
         with suppress(FileNotFoundError):
             os.unlink(slug, dir_fd=inventory)
         return
 
     desired = approved_state(skill)
     approved = desired["files"]
-    recover_tree(work, slug + ".removed", slug, state)
-    recover_tree(work, slug, slug, state)
+    recover_tree(work, slug + ".removed", slug, state, DATA)
+    recover_tree(work, slug, slug, state, DATA)
     if info:
         with open_directory(slug, parent=target) as directory:
-            if installed_tree_matches(directory, desired):
-                if skill_state(inventory, slug) != desired:
-                    write_skill_state(inventory, desired, slug)
+            if state == desired and installed_tree_matches(directory, desired):
                 return
     files = fetch_skill_files(skill, approved)
     check_destination()
@@ -451,12 +315,11 @@ def sync_one_skill(target, work, inventory, slug, skill, notices, check_destinat
         write_skill_state(inventory, journal, slug)
         for path, data in files.items():
             write_skill_file(staged, path, data, skill_mode(data))
-        write_skill_state(staged, desired)
         if not installed_tree_matches(staged, desired):
             raise ValueError("Staged skill differs from the approved manifest")
     check_destination()
     publish_tree(work, target, slug, info is not None)
-    backup = recover_tree(work, slug, slug, live_state)
+    backup = recover_tree(work, slug, slug, live_state, DATA)
     write_skill_state(inventory, desired, slug)
     name, version = skill["name"], skill["version"]
     if backup is not None:
@@ -501,95 +364,26 @@ def listed_skills():
     result = {}
     for skill in skills:
         slug = skill["slug"]
-        if len(slug) > 64 or not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug) or slug in result:
+        if not valid_skill_slug(slug) or slug in result:
             raise ValueError("Invalid skill slug")
         result[slug] = skill
     return result
 
 
-def repository_git(root, *args):
-    # The event's environment may point Git at a different checkout or index.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    try:
-        return subprocess.run(
-            ["git", "-C", root, *args], env=env, capture_output=True, timeout=5, check=True
-        ).stdout
-    except subprocess.SubprocessError as error:
-        raise ValueError("Cannot verify repository skill destination") from error
-
-
-def protect_repository_paths(root, paths):
-    tracked = repository_git(root, "ls-files", "-z", "--", ".claude").split(b"\0")
-    for path in paths:
-        parent = root / path
-        while not parent.is_dir():
-            parent = parent.parent
-        if os.fsdecode(repository_git(parent, "rev-parse", "--show-toplevel").rstrip(b"\n")) != str(
-            root
-        ):
-            raise ValueError("Skill destination belongs to another checkout")
-        name = os.fsencode(path)
-        if any(
-            p and (p == name or p.startswith(name + b"/") or name.startswith(p + b"/"))
-            for p in tracked
-        ):
-            raise ValueError("Skill destination is tracked")
-    exclude = Path(
-        os.fsdecode(
-            repository_git(
-                root, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"
-            ).rstrip(b"\n")
-        )
-    )
-    with skill_directory(exclude.parent, create=True) as parent:
-        fd = os.open(
-            exclude.name,
-            os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK,
-            0o600,
-            dir_fd=parent,
-        )
-        with os.fdopen(fd, "a+b") as output:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise ValueError("Invalid Git exclude file")
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            output.seek(0)
-            rules = set(output.read().splitlines())
-            missing = sorted({os.fsencode(f"/{path}/") for path in paths} - rules)
-            if missing:
-                output.write(b"\n" + b"\n".join(missing) + b"\n")
-    for path in paths:
-        repository_git(root, "check-ignore", "-q", "--", path + "/")
-
-
-def check_skill_destination(root, directories, paths):
-    for path, directory in directories:
-        with skill_directory(root / path) as current:
-            if not os.path.samestat(os.fstat(current), os.fstat(directory)):
-                raise ValueError("Skill destination moved")
-    if SCOPE == "repository":
-        protect_repository_paths(root, paths)
-
-
-def apply_skill_list(root, base, skills, notices):
+def apply_skill_list(root, base, skills, notices, *, removal_only=False):
     stage_path = f".claude/.syna-skill-sync/{DATA.name}"
     with (
-        skill_directory(".claude/skills", base, create=bool(skills)) as target,
+        skill_directory(".claude/skills", base, create=bool(skills) and not removal_only) as target,
         skill_directory(DATA / "skills", create=True) as inventory,
     ):
         usage = []
         known = set(os.listdir(inventory))
-        for slug in sorted(skills.keys() | set(os.listdir(target)) | known):
-            if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug) or len(slug) > 64:
+        for slug in sorted(known - skills.keys() if removal_only else known | skills.keys()):
+            if not valid_skill_slug(slug):
                 continue
             skill = skills.get(slug)
             try:
-                if skill is None and slug not in known:
-                    with open_directory(slug, parent=target) as directory:
-                        if not skill_state(directory):
-                            continue
-                paths = [stage_path]
-                if skill is not None:
-                    paths.append(f".claude/skills/{slug}")
+                paths = [stage_path, f".claude/skills/{slug}"]
                 with skill_directory(stage_path, base, create=True) as work:
                     check = partial(
                         check_skill_destination,
@@ -600,8 +394,9 @@ def apply_skill_list(root, base, skills, notices):
                             (stage_path, work),
                         ],
                         paths,
+                        publish=skill is not None,
+                        scope=SCOPE,
                     )
-                    check()
                     sync_one_skill(target, work, inventory, slug, skill, notices, check)
                 if skill is not None:
                     usage.append(
@@ -618,7 +413,7 @@ def apply_skill_list(root, base, skills, notices):
                 skill_request("skills/usage", {"skills": usage})
 
 
-def sync_skills(cwd, *, revoked=False):
+def sync_skills(cwd, *, revoked=False, removal_only=False):
     notices = []
     try:
         root = (
@@ -646,7 +441,7 @@ def sync_skills(cwd, *, revoked=False):
                         return notices
             try:
                 skills = {} if revoked else listed_skills()
-                apply_skill_list(root, base, skills, notices)
+                apply_skill_list(root, base, skills, notices, removal_only=removal_only)
             except InvalidSkillToken:
                 notices[:] = [notice for notice in notices if notice == lost_skill_notice()]
                 apply_skill_list(root, base, {}, notices)
@@ -660,15 +455,19 @@ def sync_skills(cwd, *, revoked=False):
 def context(cwd=None):
     notices = []
     cwd = cwd or os.getcwd()
-    if "context" in HOOKS:
+    if "skills" in HOOKS:
         try:
             notices = sync_skills(cwd)
         except (HTTPException, OSError, ValueError):
             sync_error()
+    if "context" not in HOOKS:
+        if notices:
+            print(json.dumps({"systemMessage": " ".join(notices)}))
+        return
     try:
         result = skill_request("context")
     except InvalidSkillToken:
-        if "context" in HOOKS:
+        if "skills" in HOOKS:
             removed = sync_skills(cwd, revoked=True)
             if removed or lost_skill_notice() in notices:
                 print(json.dumps({"systemMessage": lost_skill_notice()}))
@@ -797,6 +596,10 @@ def main():
             return
         # A repository-specific install takes precedence over the computer-wide hooks.
         if SCOPE == "global" and (cwd := event.get("cwd")) and has_repository_install(cwd):
+            if action == "context" and "skills" in HOOKS:
+                notices = sync_skills(cwd, removal_only=True)
+                if notices:
+                    print(json.dumps({"systemMessage": " ".join(notices)}))
             return
         if action == "context":
             context(event.get("cwd"))

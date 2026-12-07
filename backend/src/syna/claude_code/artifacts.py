@@ -38,6 +38,13 @@ def _client_source(name: str) -> str:
     return Path(__file__).with_name(name).read_text()
 
 
+def _installer_source() -> str:
+    return "\n".join(
+        _client_source(name)
+        for name in ("transport_client.py", "skill_files.py", "install_client.py")
+    )
+
+
 def json_text(value: Any) -> str:
     return json.dumps(value, indent=2, ensure_ascii=True) + "\n"
 
@@ -51,7 +58,7 @@ def files_for(binding: uuid.UUID | None, scope: Scope, hooks: set[Hook]) -> list
     home = f"~{MANAGED}{binding or 'installation'}"
     command = f'python3 -I -S "$HOME{home[1:]}/syna-claude.py"'
     settings: dict[str, list[dict]] = {}
-    if "context" in hooks:
+    if hooks & {"context", "skills"}:
         settings["SessionStart"] = _hook(command, "context", timeout=120)
     if hooks & {"save", "diary", "tasks"}:
         settings["Stop"] = _hook(command, "stop")
@@ -118,10 +125,7 @@ The hooks send only the selected fields. Review the reported text in Claude Code
 def file_contents(
     files: list[InstallFile], scope: Scope, hooks: set[Hook], token: str | None
 ) -> dict[str, str]:
-    helper = "\n".join(
-        _client_source(name)
-        for name in ("transport_client.py", "install_client.py", "hook_client.py")
-    )
+    helper = _installer_source() + "\n" + _client_source("hook_client.py")
     base = public_base()
     mcp = mcp_url() if mcp_available() else ""
     config = (
@@ -138,7 +142,8 @@ def file_contents(
         f"        enter_repository({scope!r})\n"
         f"        entries = [(kind, dest, (source / name).read_text(encoding='utf-8'))\n"
         f"                   for kind, dest, name in {downloads!r}]\n"
-        f"        finish_install(entries, {base + INSTALL_PATH + '/confirm'!r}, {scope!r})\n"
+        f"        finish_install(entries, {base + INSTALL_PATH + '/confirm'!r}, "
+        f"{scope!r}, 'skills' in HOOKS)\n"
         "    else:\n"
         "        main()\n"
     )
@@ -165,14 +170,13 @@ def archive(files: dict[str, str], *, directory: str = "") -> bytes:
     return output.getvalue()
 
 
-def script(grant: str, scope: Scope) -> str:
-    transport = _client_source("transport_client.py")
-    installer = _client_source("install_client.py")
+def script(grant: str, scope: Scope, hooks: set[Hook]) -> str:
     base = public_base()
     return (
         "#!/bin/sh\nset -eu\numask 077\npython3 -I -S - <<'SYNA_INSTALL'\n"
-        f"{transport}\n{installer}\n"
-        f"run_installer({install_url(grant)!r}, {base + APPROVAL_PATH!r}, {scope!r})\n"
+        f"{_installer_source()}\n"
+        f"run_installer({install_url(grant)!r}, {base + APPROVAL_PATH!r}, "
+        f"{scope!r}, {'skills' in hooks!r})\n"
         "SYNA_INSTALL\n"
     )
 

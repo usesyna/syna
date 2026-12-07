@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from syna.skills.schemas import Hash
 
-Hook = Literal["context", "save", "diary", "tasks"]
+Hook = Literal["context", "skills", "save", "diary", "tasks"]
 Scope = Literal["repository", "global"]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
 Grant = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{43}$")]
@@ -18,7 +18,7 @@ class InstallOptions(BaseModel):
     project_id: uuid.UUID
     level_rank: int = Field(ge=0)
     scope: Scope
-    hooks: set[Hook] = Field(max_length=4)
+    hooks: set[Hook] = Field(max_length=5)
     channel_id: uuid.UUID | None = None
     issue_link: bool = False
 

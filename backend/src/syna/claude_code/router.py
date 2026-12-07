@@ -82,7 +82,7 @@ async def _ensure_enabled(session):
 
 async def _check_options(session, principal, project_id, level_rank, hooks, channel_id):
     access = await service.project_access(
-        session, principal, project_id, level_rank, writes=bool(set(hooks) - {"context"})
+        session, principal, project_id, level_rank, writes=bool(set(hooks) - {"context", "skills"})
     )
     if (
         channel_id is not None
@@ -279,7 +279,7 @@ async def _contents(session, principal, install, access, *, credential):
             principal,
             name=artifacts.CLIENT_NAME,
             workspace_id=access.workspace_id,
-            read_only=not bool(hooks - {"context"}),
+            read_only=not bool(hooks - {"context", "skills"}),
             expires_at=datetime.now(UTC) + _EXPIRY,
             project_ids=[access.project_id],
             max_level_rank=install.level_rank,
@@ -344,7 +344,9 @@ async def bootstrap_claude_code_install(
     if install is None or _credential_used(install):
         raise _gone()
     return Response(
-        artifacts.script(grant, install.scope), media_type="text/x-shellscript", headers=_NO_STORE
+        artifacts.script(grant, install.scope, set(install.hooks)),
+        media_type="text/x-shellscript",
+        headers=_NO_STORE,
     )
 
 
@@ -478,7 +480,7 @@ async def _lock_install_credential(
         principal,
         project_id,
         pat.max_level_rank,
-        writes=bool(set(binding.hooks) - {"context"}),
+        writes=bool(set(binding.hooks) - {"context", "skills"}),
     )
     if binding.installation_id not in (None, confirmation.installation_id):
         raise ApiError(
@@ -627,7 +629,7 @@ async def claude_code_tasks(
 
 @router.get("/hooks/skills", responses=responses(403, 404))
 async def claude_code_skills(principal: PrincipalDep, session: SessionDep) -> list[SyncedSkill]:
-    _, access, _, authorization = await _hook_access(session, principal, {"context"}, writes=False)
+    _, access, _, authorization = await _hook_access(session, principal, {"skills"}, writes=False)
     result = await distribution.published_skills(session, principal, access.project_id)
     await service.check_authorization(session, principal, authorization)
     return result
@@ -637,7 +639,7 @@ async def claude_code_skills(principal: PrincipalDep, session: SessionDep) -> li
 async def claude_code_skill_files(
     skill_id: uuid.UUID, content_hash: Hash, principal: PrincipalDep, session: SessionDep
 ) -> SyncedSkillFiles:
-    _, _, _, authorization = await _hook_access(session, principal, {"context"}, writes=False)
+    _, _, _, authorization = await _hook_access(session, principal, {"skills"}, writes=False)
     result = await distribution.published_skill_files(session, principal, skill_id, content_hash)
     await service.check_authorization(session, principal, authorization)
     return result
@@ -647,7 +649,7 @@ async def claude_code_skill_files(
 async def report_synced_skills(
     report: SyncedSkillUsage, principal: PrincipalDep, session: SessionDep
 ) -> None:
-    binding, _, _, authorization = await _hook_access(session, principal, {"context"}, writes=False)
+    binding, _, _, authorization = await _hook_access(session, principal, {"skills"}, writes=False)
     await service.check_authorization(session, principal, authorization, lock=True)
     for entry in sorted(report.skills, key=lambda skill: skill.skill_id):
         try:

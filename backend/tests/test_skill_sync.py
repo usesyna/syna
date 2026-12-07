@@ -4,9 +4,11 @@ import asyncio
 import hashlib
 import io
 import json
+import os
 import shutil
 import stat
 import subprocess
+import sys
 from email.message import Message
 from urllib.error import HTTPError
 from uuid import UUID, uuid4
@@ -34,14 +36,14 @@ def digest(data):
     return hashlib.sha256(data.encode()).hexdigest()
 
 
-async def context_token(api, world, installation=None):
-    grant = await prepare(world.admin, world.general, ["context"])
+async def skills_token(api, world, installation=None):
+    grant = await prepare(world.admin, world.general, ["skills"])
     return (await redeem_confirmed(api, world.admin, grant, installation)).text.strip()
 
 
 async def test_hook_manifest_pins_access_and_usage(api, world):
     installation = uuid4()
-    client = credential(api, await context_token(api, world, installation))
+    client = credential(api, await skills_token(api, world, installation))
     skill = await create(world.editor, world.general)
     version = await publish(world.editor, world.owner, skill)
     await create(world.editor, world.general, "Draft")
@@ -166,7 +168,7 @@ async def test_download_records_exact_approved_version_even_after_rollback(api, 
         )
         for e in events
     ] == [(str(user.id), skill["id"], v["id"], v["content_hash"]) for v in (first, second, third)]
-    token = credential(api, await context_token(api, world))
+    token = credential(api, await skills_token(api, world))
     report = {
         "skills": [
             {
@@ -182,7 +184,7 @@ async def test_download_records_exact_approved_version_even_after_rollback(api, 
 
     url = f"/skill-versions/{third['id']}/download"
     assert (await world.viewer.client.get(url)).json()["code"] == "skill.version_not_found"
-    pat = credential(api, await context_token(api, world))
+    pat = credential(api, await skills_token(api, world))
     assert (await pat.get(url)).json()["code"] == "auth.session_required"
     await save(user, skill, body="Unreviewed changes.")
     draft = await propose(user, skill)
@@ -201,7 +203,7 @@ async def test_download_records_exact_approved_version_even_after_rollback(api, 
 async def test_corrupted_approved_content_is_withheld_from_both_channels(api, world, db):
     skill = await create(world.editor, world.general)
     version = await publish(world.editor, world.admin, skill)
-    client = credential(api, await context_token(api, world))
+    client = credential(api, await skills_token(api, world))
     await db.execute(
         update(SkillVersionFile)
         .where(SkillVersionFile.version_id == UUID(version["id"]))
@@ -223,7 +225,7 @@ async def test_repository_sync_against_server(api, world, tmp_path, monkeypatch)
     first = await publish(world.editor, world.admin, skill)
     data = tmp_path / str(uuid4())
     data.mkdir()
-    (data / "token").write_text(await context_token(api, world))
+    (data / "token").write_text(await skills_token(api, world))
     repo = tmp_path / "repo"
     await asyncio.to_thread(subprocess.run, ["git", "init", "-q", str(repo)], check=True)
     cwd = repo / "work"
@@ -233,7 +235,7 @@ async def test_repository_sync_against_server(api, world, tmp_path, monkeypatch)
     target = repo / ".claude" / "skills" / skill["slug"]
     body = target / "SKILL.md"
     script = target / "scripts" / "check.py"
-    marker = target / ".syna.json"
+    inventory = data / "skills" / skill["slug"]
     async with serve_app(app) as url:
         monkeypatch.setattr(
             hook_client, "API_URL", url.replace("ws:", "http:") + "/api/v1" + PREFIX + "/hooks"
@@ -268,15 +270,15 @@ async def test_repository_sync_against_server(api, world, tmp_path, monkeypatch)
             0o600,
             0o700,
         )
-        assert json.loads(marker.read_text()) == {
+        assert json.loads(inventory.read_text()) == {
             "version": 1,
             "version_id": first["id"],
             "content_hash": first["content_hash"],
             "files": {"SKILL.md": digest(first["skill_md"]), "scripts/check.py": digest(SCRIPT)},
         }
-        mtime = marker.stat().st_mtime_ns
+        mtime = inventory.stat().st_mtime_ns
         assert await sync() == []
-        assert marker.stat().st_mtime_ns == mtime
+        assert inventory.stat().st_mtime_ns == mtime
         body.write_bytes(b"my edit\xff")
         script.unlink()
         await save(world.editor, skill, body=BODY + "New version.")
@@ -327,7 +329,7 @@ def local_skill(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LC_ALL", "it_IT.UTF-8")
     monkeypatch.setattr(hook_client, "SCOPE", "global")
-    monkeypatch.setattr(hook_client, "HOOKS", ["context"])
+    monkeypatch.setattr(hook_client, "HOOKS", ["context", "skills"])
     monkeypatch.setattr(hook_client, "DATA", tmp_path / "private")
     files = {"SKILL.md": "approved", "scripts/check": "#!test"}
     manifest = {
@@ -383,7 +385,7 @@ def test_unsafe_path_is_refused(local_skill, tmp_path, capsys, bad_path):
     target, manifest, _, calls = local_skill
     manifest["files"][1]["path"] = bad_path
     assert hook_client.sync_skills(tmp_path) == []
-    assert not (target / ".syna.json").exists()
+    assert not target.exists()
     assert capsys.readouterr().err
     assert [action for action, _ in calls] == ["skills"]
 
@@ -392,7 +394,7 @@ def test_unsafe_path_is_refused(local_skill, tmp_path, capsys, bad_path):
 def test_invalid_update_preserves_installation(local_skill, tmp_path, capsys, change):
     target, manifest, files, calls = local_skill
     hook_client.sync_skills(tmp_path)
-    marker = (target / ".syna.json").read_bytes()
+    inventory = (tmp_path / "private/skills/one").read_bytes()
     manifest.update(version=2, version_id=str(uuid4()))
     if change == "pin":
         files["SKILL.md"] = "unapproved"
@@ -407,7 +409,7 @@ def test_invalid_update_preserves_installation(local_skill, tmp_path, capsys, ch
         manifest["slug"] = "../outside"
     calls.clear()
     assert hook_client.sync_skills(tmp_path) == []
-    assert (target / ".syna.json").read_bytes() == marker
+    assert (tmp_path / "private/skills/one").read_bytes() == inventory
     assert (target / "scripts/check").read_text() == "#!test"
     assert capsys.readouterr().err
     assert "skills/usage" not in [action for action, _ in calls]
@@ -469,7 +471,7 @@ def test_skill_sync_runs_when_context_is_empty(local_skill, tmp_path, monkeypatc
         lambda action, payload=None: None if action == "context" else original(action, payload),
     )
     hook_client.context(tmp_path)
-    assert (target / ".syna.json").is_file()
+    assert (target / "SKILL.md").is_file()
     assert not capsys.readouterr().out
 
 
@@ -523,8 +525,36 @@ def test_interrupted_first_install_can_be_repaired_or_revoked(
     else:
         assert hook_client.sync_skills(tmp_path) == ["Skill «One» aggiunta (v1)"]
         assert (target / "scripts/check").read_text() == "#!test"
-        assert "pending" not in json.loads((target / ".syna.json").read_text())
+        assert "pending" not in json.loads((tmp_path / "private/skills/one").read_text())
     assert not (tmp_path / "private/edited").exists()
+
+
+def test_revocation_recovers_both_trees_after_interrupted_exchange(
+    local_skill, tmp_path, monkeypatch
+):
+    target, manifest, files, _ = local_skill
+    hook_client.sync_skills(tmp_path)
+    (target / "SKILL.md").write_bytes(b"old local edit")
+    files["SKILL.md"] = "new approved text"
+    manifest["files"][0]["sha256"] = digest(files["SKILL.md"])
+    manifest.update(version=2, version_id=str(uuid4()), content_hash=manifest_pin("One", files))
+    original = hook_client.publish_tree
+
+    def interrupt(*args):
+        original(*args)
+        raise OSError("interrupted after exchange")
+
+    monkeypatch.setattr(hook_client, "publish_tree", interrupt)
+    assert hook_client.sync_skills(tmp_path) == []
+    assert (target / "SKILL.md").read_text() == "new approved text"
+    assert not (target / ".syna.json").exists()
+    (target / "local").write_bytes(b"new local edit")
+    monkeypatch.setattr(hook_client, "request", lambda action: [])
+    assert hook_client.sync_skills(tmp_path) == ["Una skill non è più disponibile per te."]
+    assert not target.exists()
+    assert not (hook_client.DATA / "skills/one").exists()
+    saved = {p.name: p.read_bytes() for p in (hook_client.DATA / "edited/one").glob("*/*")}
+    assert saved == {"SKILL.md": b"old local edit", "local": b"new local edit"}
 
 
 @pytest.mark.parametrize("damage", ["missing", "invalid", "link"])
@@ -534,7 +564,6 @@ def test_inventory_revokes_damaged_installation(local_skill, tmp_path, monkeypat
     outside = tmp_path / "outside"
     outside.write_bytes(b"private external bytes")
     marker = target / ".syna.json"
-    marker.unlink()
     if damage == "invalid":
         marker.write_text("{")
     elif damage == "link":
@@ -571,7 +600,7 @@ def test_atomic_update_recovers_late_edit_and_local_addition(local_skill, tmp_pa
     assert hook_client.sync_skills(tmp_path) == []
     assert (target / "SKILL.md").read_text() == "approved"
     assert (target / "scripts/check").read_text() == "#!test"
-    assert json.loads((target / ".syna.json").read_text())["version"] == 1
+    assert json.loads((tmp_path / "private/skills/one").read_text())["version"] == 1
 
     def edit_then_publish(*args):
         (target / "SKILL.md").write_text("edit at publication")
@@ -626,6 +655,207 @@ def test_repository_identity_and_tracked_collision(
     assert (target / "SKILL.md").read_text() == "committed locally"
     assert len(calls) == (2 if track_during_fetch else 1)
     assert all(action != "skills/usage" for action, _ in calls)
+
+
+@pytest.fixture
+def bound_repo(local_skill, tmp_path, monkeypatch):
+    repo, data = tmp_path / "repo", tmp_path / str(uuid4())
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    data.mkdir()
+    bind_repository(repo, data, hook_client.API_URL)
+    monkeypatch.setattr(hook_client, "SCOPE", "repository")
+    monkeypatch.setattr(hook_client, "DATA", data)
+    return repo, repo / ".claude/skills/one", data / "skills/one"
+
+
+def test_mixed_case_index_blocks_skill_publication(bound_repo, local_skill):
+    repo, target, _ = bound_repo
+    # Write the index entry directly so this covers both kinds of filesystem.
+    blob = (
+        subprocess.check_output(
+            ["git", "-C", repo, "hash-object", "-w", "--stdin"], input=b"tracked"
+        )
+        .strip()
+        .decode()
+    )
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            repo,
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            f"100644,{blob},.CLAUDE/skills/One/SKILL.md",
+        ],
+        check=True,
+    )
+    assert hook_client.sync_skills(repo) == []
+    assert not target.exists()
+    assert [action for action, _ in local_skill[3]] == ["skills"]
+
+
+def test_revocation_with_read_only_exclude(bound_repo, monkeypatch, capsys):
+    repo, target, inventory = bound_repo
+    hook_client.sync_skills(repo)
+    (target / "SKILL.md").write_bytes(b"edited")
+    exclude = repo / ".git/info/exclude"
+    exclude.chmod(0o444)
+    original_open = os.open
+
+    def open_file(path, flags, *args, **kwargs):
+        if path == "exclude" and flags & (os.O_RDWR | os.O_WRONLY):
+            pytest.fail("Revocation opened the exclude file for writing")
+        return original_open(path, flags, *args, **kwargs)
+
+    def revoked(*_):
+        raise HTTPError(
+            "http://localhost", 401, "", Message(), io.BytesIO(b'{"code":"auth.invalid_token"}')
+        )
+
+    monkeypatch.setattr(os, "open", open_file)
+    monkeypatch.setattr(hook_client, "request", revoked)
+    monkeypatch.setenv("LC_ALL", "C")
+    hook_client.context(repo)
+    assert json.loads(capsys.readouterr().out) == {"systemMessage": LOST}
+    assert not target.exists()
+    assert not inventory.exists()
+    assert next((hook_client.DATA / "edited/one").glob("*/SKILL.md")).read_bytes() == b"edited"
+
+
+@pytest.mark.parametrize("owned", [True, False])
+def test_tracked_skill_survives_revocation(bound_repo, local_skill, monkeypatch, owned):
+    repo, target, inventory = bound_repo
+    hook_client.sync_skills(repo)
+    (target / ".syna.json").write_bytes(inventory.read_bytes())
+    if not owned:
+        inventory.unlink()
+    subprocess.run(["git", "-C", repo, "add", "-f", ".claude/skills/one"], check=True)
+    monkeypatch.setattr(hook_client, "request", lambda action: [])
+    assert hook_client.sync_skills(repo) == []
+    assert (target / "SKILL.md").read_text() == local_skill[2]["SKILL.md"]
+    assert inventory.is_file() == owned
+
+
+def test_legacy_marker_only_adopted_after_tracked_check(bound_repo, local_skill, monkeypatch):
+    repo, target, inventory = bound_repo
+    target.mkdir(parents=True)
+    (target / "SKILL.md").write_text("local edit")
+    marker = target / ".syna.json"
+    marker.write_text(json.dumps(hook_client.approved_state(local_skill[1])))
+    with monkeypatch.context() as patch:
+        patch.setattr(hook_client, "request", lambda action: [])
+        assert hook_client.sync_skills(repo) == []
+        assert marker.is_file()
+    subprocess.run(["git", "-C", repo, "add", "-f", ".claude/skills/one"], check=True)
+    original_state = hook_client.skill_state
+
+    def inventory_only(directory, filename=None):
+        assert filename == "one"
+        return original_state(directory, filename)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(hook_client, "skill_state", inventory_only)
+        assert hook_client.sync_skills(repo) == []
+    assert not inventory.exists()
+    assert (target / "SKILL.md").read_text() == "local edit"
+    subprocess.run(["git", "-C", repo, "rm", "-qr", "--cached", ".claude/skills/one"], check=True)
+    hook_client.sync_skills(repo)
+    assert (target / "SKILL.md").read_text() == "approved"
+    assert not marker.exists()
+    assert json.loads(inventory.read_text()) == hook_client.approved_state(local_skill[1])
+
+
+@pytest.mark.parametrize("loss", ["unlisted", "revoked", "denied", "missing", "listed", "disabled"])
+def test_global_session_with_repository_install_only_reconciles_removals(
+    local_skill, tmp_path, monkeypatch, capsys, loss
+):
+    target, manifest, _, _ = local_skill
+    hook_client.sync_skills(tmp_path)
+    (target / "SKILL.md").write_text("local edit")
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    (repo / ".claude").mkdir()
+    (repo / ".claude/settings.local.json").write_text('{"env":{"SYNA_INSTALLATION":"present"}}')
+    calls = []
+
+    def request(action):
+        calls.append(action)
+        assert action == "skills"
+        if loss in {"revoked", "denied", "missing"}:
+            status, code = {
+                "revoked": (401, "auth.invalid_token"),
+                "denied": (403, "permission.denied"),
+                "missing": (404, "project.not_found"),
+            }[loss]
+            raise HTTPError(
+                "http://localhost",
+                status,
+                "",
+                Message(),
+                io.BytesIO(json.dumps({"code": code}).encode()),
+            )
+        other = {**manifest, "slug": "new"}
+        return [other, manifest] if loss == "listed" else [other]
+
+    if loss == "disabled":
+        monkeypatch.setattr(hook_client, "HOOKS", ["context"])
+    monkeypatch.setattr(hook_client, "request", request)
+    monkeypatch.setenv("LC_ALL", "C")
+    monkeypatch.setattr(sys, "argv", ["hook", "context"])
+    monkeypatch.setattr(
+        sys, "stdin", io.StringIO(json.dumps({"session_id": "session", "cwd": str(repo)}))
+    )
+    hook_client.main()
+    assert calls == ([] if loss == "disabled" else ["skills"])
+    assert not (target.parent / "new").exists()
+    output = capsys.readouterr().out
+    if loss in {"listed", "disabled"}:
+        assert not output
+        assert (target / "SKILL.md").read_text() == "local edit"
+    else:
+        assert json.loads(output) == {"systemMessage": LOST}
+        assert not target.exists()
+        assert (
+            next((hook_client.DATA / "edited/one").glob("*/SKILL.md")).read_text() == "local edit"
+        )
+
+
+@pytest.mark.parametrize("selected", ["context", "skills"])
+def test_session_start_selections_are_independent(
+    local_skill, tmp_path, monkeypatch, capsys, selected
+):
+    target, _, _, calls = local_skill
+    monkeypatch.setattr(hook_client, "HOOKS", [selected])
+    hook_client.context(tmp_path)
+    output = json.loads(capsys.readouterr().out)
+    actions = [action for action, _ in calls]
+    if selected == "context":
+        assert actions == ["context"]
+        assert output["hookSpecificOutput"]["additionalContext"] == "Reference"
+        assert not target.exists()
+    else:
+        assert actions[0] == "skills"
+        assert actions[-1] == "skills/usage"
+        assert "context" not in actions
+        assert set(output) == {"systemMessage"}
+        assert (target / "SKILL.md").is_file()
+
+
+def test_full_size_skill_has_only_approved_files(local_skill, tmp_path):
+    target, manifest, files, _ = local_skill
+    files.clear()
+    files.update(dict.fromkeys(("SKILL.md", "a", "b", "c"), "x" * (100 * 1024)))
+    manifest.update(
+        content_hash=manifest_pin("One", files),
+        files=[{"path": p, "sha256": digest(t), "size": len(t)} for p, t in files.items()],
+    )
+    hook_client.sync_skills(tmp_path)
+    assert {p.name for p in target.iterdir()} == set(files)
+    assert sum(p.stat().st_size for p in target.iterdir()) == 400 * 1024
+    assert json.loads((hook_client.DATA / "skills/one").read_text()) == hook_client.approved_state(
+        manifest
+    )
 
 
 def test_download_openapi_declares_zip():

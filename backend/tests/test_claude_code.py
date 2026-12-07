@@ -1,6 +1,7 @@
 """Claude Code installs and hook requests use the same scoped token as MCP."""
 
 import asyncio
+import hashlib
 import io
 import json
 import os
@@ -8,7 +9,7 @@ import re
 import shlex
 import shutil
 import subprocess
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from urllib.error import HTTPError
@@ -270,7 +271,7 @@ async def test_install_link_is_single_use_scoped_and_revocable(api: Api, world: 
     ("hook", "endpoint", "report"),
     [
         ("save", "finish", {"session_id": "one", "summary": "Finished the work"}),
-        ("context", "skills/usage", {"skills": []}),
+        ("skills", "skills/usage", {"skills": []}),
     ],
 )
 async def test_hook_write_is_retryable_when_the_token_lock_times_out(
@@ -494,6 +495,28 @@ async def test_terminal_exchange_requires_approval_for_its_verifier_and_is_atomi
     assert (await redeem(actor, grant, "README.txt")).status_code == 404
 
 
+async def test_skills_fallback_is_read_only_and_independent_of_context(api, world):
+    for hooks in (["context"], ["skills"], ["context", "skills", "save", "diary", "tasks"]):
+        grant = await prepare(world.editor, world.general, hooks)
+        assert grant.status_code == 200
+        fragment = next(f for f in grant.json()["files"] if f["kind"] == "settings")
+        assert len(json.loads(fragment["preview"])["hooks"]["SessionStart"]) == 1
+        token = await redeem_confirmed(api, world.editor, grant)
+        client = credential(api, token.text)
+        assert (await client.get(f"{PREFIX}/hooks/context")).status_code == (
+            200 if "context" in hooks else 403
+        )
+        assert (await client.get(f"{PREFIX}/hooks/skills")).status_code == (
+            200 if "skills" in hooks else 403
+        )
+        assert (
+            await client.post(f"{PREFIX}/hooks/skills/usage", json={"skills": []})
+        ).status_code == (204 if "skills" in hooks else 403)
+        if hooks == ["skills"]:
+            listed = (await world.editor.client.get("/auth/tokens")).json()
+            assert all(t["read_only"] for t in listed)
+
+
 async def test_context_only_credential_cannot_send_mcp_feedback(api: Api, world: World, db):
     actor = world.editor
     token = await redeem_confirmed(api, actor, await prepare(actor, world.general, ["context"]))
@@ -617,6 +640,74 @@ def install_entries(binding, token, hooks=("context",)):
     files = artifacts.files_for(binding, "repository", set(hooks))
     contents = artifacts.file_contents(files, "repository", set(hooks), token)
     return [(file.kind, file.destination, contents[file.name]) for file in files]
+
+
+@pytest.mark.parametrize("sync_enabled", [False, True])
+def test_replacement_reconciles_private_skill_inventory(tmp_path, monkeypatch, sync_enabled):
+    repo, home = tmp_path / "repo", tmp_path / "home"
+    home.mkdir()
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(install_client, "post", lambda *_: nullcontext(SimpleNamespace(status=204)))
+    url = "http://localhost/install/confirm"
+    old, new = uuid4(), uuid4()
+    install_client.install(install_entries(old, "old", ["skills"]), url, "repository", True)
+    private = home / ".claude/syna"
+    source, dest = (private / str(binding) / "skills" for binding in (old, new))
+    source.mkdir()
+    dest.mkdir(parents=True)
+    target = repo / ".claude/skills"
+    state = json.dumps({"files": {"SKILL.md": hashlib.sha256(b"approved").hexdigest()}})
+    for slug in ("one", "two", "personal"):
+        directory = target / slug
+        directory.mkdir(parents=True)
+        (directory / "SKILL.md").write_text("approved")
+        if slug != "personal":
+            (source / slug).write_text(state)
+    (target / "one/SKILL.md").write_bytes(b"edited\xff")
+    (target / "one/link").symlink_to(target / "personal")
+    (target / "personal/.syna.json").write_text(state)
+    existing = json.dumps({"files": {}, "version": 7})
+    (dest / "two").write_text(existing)
+    hooks = ["skills"] if sync_enabled else ["context"]
+    entries = install_entries(new, "new", hooks)
+    old_settings = (repo / ".claude/settings.local.json").read_bytes()
+    with monkeypatch.context() as patch:
+
+        def fail_publication(*_):
+            raise OSError("publication interrupted")
+
+        patch.setattr(install_client, "publish_configuration", fail_publication)
+        with pytest.raises(OSError, match="publication interrupted"):
+            install_client.install(entries, url, "repository", sync_enabled)
+    assert (repo / ".claude/settings.local.json").read_bytes() == old_settings
+    assert (source / "one").read_text() == state
+    assert not (dest / "one").exists()
+    assert (target / "one/SKILL.md").read_bytes() == b"edited\xff"
+    assert (target / "two/SKILL.md").is_file()
+
+    install_client.install(entries, url, "repository", sync_enabled)
+    assert list(source.iterdir()) == []
+    assert (dest / "two").read_text() == existing
+    assert (target / "personal/SKILL.md").read_text() == "approved"
+    if sync_enabled:
+        assert (dest / "one").read_text() == state
+        assert (target / "one/SKILL.md").read_bytes() == b"edited\xff"
+        monkeypatch.setattr(hook_client, "DATA", dest.parent)
+        monkeypatch.setattr(hook_client, "API_URL", "http://localhost/hooks")
+        monkeypatch.setattr(hook_client, "request", lambda *_: [])
+        hook_client.sync_skills(repo)
+    assert not (target / "one").exists()
+    backups = list((dest.parent / "edited/one").glob("*/SKILL.md"))
+    assert backups
+    assert all(p.read_bytes() == b"edited\xff" for p in backups)
+    if not sync_enabled:
+        link = next((dest.parent / "edited/one").glob("*/link"))
+        assert link.is_symlink()
+        assert link.readlink() == target / "personal"
+        assert not (target / "two").exists()
+        assert not (dest.parent / "edited/two").exists()
 
 
 @pytest.mark.parametrize("link", [".claude", ".claude/settings.local.json", ".mcp.json"])
@@ -1398,6 +1489,7 @@ async def test_context_filters_facts_favourites_and_open_tasks(api: Api, world: 
     ],
 )
 def test_context_banner_uses_the_terminal_locale(monkeypatch, capsys, locale, counts, banner):
+    monkeypatch.setattr(hook_client, "HOOKS", ["context"])
     decisions, pages, tasks = counts
     monkeypatch.setenv("LC_ALL", locale)
     monkeypatch.setattr(

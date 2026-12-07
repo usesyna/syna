@@ -17,6 +17,18 @@ from urllib.request import Request
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 if __package__:
+    from .skill_files import (
+        backup_tree_edits,
+        check_skill_destination,
+        open_directory,
+        read_file,
+        recover_tree,
+        remove_tree,
+        skill_directory,
+        skill_state,
+        tree_state,
+        valid_skill_slug,
+    )
     from .transport_client import secure_opener
 
 
@@ -90,30 +102,6 @@ CONFIG_PATHS = {
     "repository": {"settings": ".claude/settings.local.json", "mcp": ".mcp.json"},
     "global": {"settings": ".claude/settings.json", "mcp": ".claude.json"},
 }
-_DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-
-
-@contextmanager
-def open_directory(path, *, parent=None, create=False):
-    if create:
-        with suppress(FileExistsError):
-            os.mkdir(path, mode=0o700, dir_fd=parent)
-    descriptor = os.open(path, _DIRECTORY, dir_fd=parent)
-    try:
-        yield descriptor
-    finally:
-        os.close(descriptor)
-
-
-def read_file(directory, name):
-    try:
-        descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-    except FileNotFoundError:
-        return None
-    with os.fdopen(descriptor, encoding="utf-8", newline="") as source:
-        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
-            raise ValueError("Invalid configuration file")
-        return source.read()
 
 
 @contextmanager
@@ -214,13 +202,101 @@ def finalize_installation(managed, binding, confirm_url, fingerprint, checkout_i
         )
 
 
+@contextmanager
+def replace_skill_inventory(
+    root,
+    checkout,
+    managed,
+    previous_binding,
+    private,
+    private_root,
+    fingerprint,
+    scope,
+    sync_enabled,
+):
+    """Keep the old inventory and detached trees until the settings are published."""
+    with ExitStack() as held:
+        source = None
+        with suppress(FileNotFoundError):
+            previous = held.enter_context(open_directory(previous_binding, parent=managed))
+            if read_file(previous, "checkout") == fingerprint:
+                source = held.enter_context(open_directory("skills", parent=previous))
+        slugs = (
+            []
+            if source is None
+            else [name for name in os.listdir(source) if valid_skill_slug(name)]
+        )
+        if not slugs:
+            yield
+            return
+        stage_path = f".claude/.syna-skill-sync/{previous_binding}"
+        work = held.enter_context(skill_directory(stage_path, checkout, create=True))
+        directories = [(".", checkout), (stage_path, work)]
+        target = None
+        if sync_enabled:
+            dest = held.enter_context(open_directory("skills", parent=private, create=True))
+        else:
+            with suppress(FileNotFoundError):
+                target = held.enter_context(skill_directory(".claude/skills", checkout))
+                directories.append((".claude/skills", target))
+
+        retired = []
+        with ExitStack() as rollback:
+            for slug in slugs:
+                state = skill_state(source, slug)
+                check_skill_destination(
+                    root,
+                    directories,
+                    [stage_path],
+                    publish=False,
+                    scope=scope,
+                )
+                # Finish any interrupted exchange before retiring its staging directory.
+                recover_tree(work, slug + ".removed", slug, state, private_root)
+                recover_tree(work, slug, slug, state, private_root)
+                if sync_enabled:
+                    try:
+                        os.link(
+                            slug, slug, src_dir_fd=source, dst_dir_fd=dest, follow_symlinks=False
+                        )
+                    except FileExistsError:
+                        skill_state(dest, slug)
+                        continue
+                    rollback.callback(os.unlink, slug, dir_fd=dest)
+                elif target is not None:
+                    check_skill_destination(
+                        root, directories, [f".claude/skills/{slug}"], publish=False, scope=scope
+                    )
+                    try:
+                        info = os.stat(slug, dir_fd=target, follow_symlinks=False)
+                    except FileNotFoundError:
+                        continue
+                    live = tree_state(state, info)
+                    if not (live.get("files") or live.get("pending")):
+                        continue
+                    slot = slug + ".removed"
+                    os.rename(slug, slot, src_dir_fd=target, dst_dir_fd=work)
+                    rollback.callback(os.rename, slot, slug, src_dir_fd=work, dst_dir_fd=target)
+                    if stat.S_ISDIR(info.st_mode):
+                        with open_directory(slot, parent=work) as directory:
+                            backup_tree_edits(directory, slug, live, private_root)
+                    retired.append(slot)
+            yield
+            rollback.pop_all()
+        for slot in retired:
+            remove_tree(work, slot)
+        for slug in slugs:
+            os.unlink(slug, dir_fd=source)
+
+
 def save_configuration(
-    entries, paths, scope, root, managed, private, private_root, confirm_url, token
+    entries, paths, scope, root, managed, private, private_root, confirm_url, token, sync_enabled
 ):
     with (
         open_directory("." if scope == "repository" else root) as checkout,
         open_directory(".claude", parent=checkout, create=True) as claude,
     ):
+        fcntl.flock(checkout, fcntl.LOCK_EX)
         info = os.fstat(checkout)
         # A checkout keeps its directory identity when renamed. A fresh clone or
         # a copied configuration cannot inherit that identity from the old path.
@@ -288,6 +364,21 @@ def save_configuration(
                 if response.status != 204:
                     raise ValueError("Install confirmation failed")
             check_destinations()
+            if previous_binding is not None and previous_binding != binding:
+                cleanup.enter_context(
+                    replace_skill_inventory(
+                        root,
+                        checkout,
+                        managed,
+                        previous_binding,
+                        private,
+                        private_root,
+                        fingerprint,
+                        scope,
+                        sync_enabled,
+                    )
+                )
+                check_destinations()
             publish_configuration(files, originals, contents, staged, check_directories)
         finalize_installation(managed, binding, confirm_url, fingerprint, checkout_id)
         if previous is None and any(
@@ -306,7 +397,7 @@ def save_configuration(
             )
 
 
-def install(entries, confirm_url, scope):
+def install(entries, confirm_url, scope, sync_enabled=False):
     entries = {kind: (destination, content) for kind, destination, content in entries}
     paths = CONFIG_PATHS[scope]
     home = Path.home().resolve()
@@ -351,6 +442,7 @@ def install(entries, confirm_url, scope):
                     home / private_path[2:],
                     confirm_url,
                     token,
+                    sync_enabled,
                 )
     print(
         message(
@@ -376,9 +468,9 @@ def enter_repository(scope):
     os.chdir(root.stdout.rstrip("\n"))
 
 
-def finish_install(entries, confirm_url, scope):
+def finish_install(entries, confirm_url, scope, sync_enabled=False):
     try:
-        install(entries, confirm_url, scope)
+        install(entries, confirm_url, scope, sync_enabled)
     except (OSError, ValueError, AttributeError, TypeError, KeyError) as error:
         if isinstance(error, HTTPError) and error.code == 404:
             raise SystemExit(
@@ -408,7 +500,7 @@ def finish_install(entries, confirm_url, scope):
         ) from None
 
 
-def run_installer(url, approval_url, scope):
+def run_installer(url, approval_url, scope, sync_enabled):
     enter_repository(scope)
     try:
         entries = exchange(url, approval_url)
@@ -419,4 +511,4 @@ def run_installer(url, approval_url, scope):
                 "Impossibile completare l'approvazione. Genera un nuovo link e riprova.",
             )
         ) from None
-    finish_install(entries, url.rsplit("/", 1)[0] + "/confirm", scope)
+    finish_install(entries, url.rsplit("/", 1)[0] + "/confirm", scope, sync_enabled)

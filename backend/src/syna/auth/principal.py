@@ -451,7 +451,7 @@ async def optional_principal(
     """The caller, or None when the request carries no valid session.
 
     A bearer token takes precedence over the cookie and must be valid.
-    Read-only tokens may report installed skills through their context hook. Bot tokens
+    Read-only tokens may report installed skills through their skills hook. Bot tokens
     are rejected on every route that does not accept bots (:func:`allow_bots`).
     """
     principal = None
