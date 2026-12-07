@@ -1445,11 +1445,22 @@ async def leave_project(
     project_id: uuid.UUID,
     *,
     actor_id: uuid.UUID,
+    other_workspace: bool = False,
 ) -> None:
     """Before the skills of a project join another project, by a merge or a move: what they
     publish is suspended. Its approval was given by an admin here, and the person moving
     them may have written it: it comes back only once an admin of the project it joins, who
-    did not write it, approves it again. The decision stays in the history."""
+    did not write it, approves it again. The decision stays in the history.
+
+    Moving to ``other_workspace``, what clients reported stays behind: who uses a skill,
+    from which installation and when is known to the workspace they reported it in.
+    """
+    if other_workspace:
+        await session.execute(
+            delete(SkillUsage).where(
+                SkillUsage.skill_id.in_(select(Skill.id).where(Skill.project_id == project_id))
+            )
+        )
     latest = (
         select(SkillVersion.id)
         .join(Skill, Skill.id == SkillVersion.skill_id)

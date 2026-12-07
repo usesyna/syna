@@ -911,7 +911,9 @@ async def _apply_transfer(
         session, source.workspace_id, source.id, target.id, cross_workspace=True
     )
     await _deduplicate_receipts(session, source.id, target.id, plan.ranks)
-    await skills.leave_project(session, source.workspace_id, source.id, actor_id=principal.user_id)
+    await skills.leave_project(
+        session, source.workspace_id, source.id, actor_id=principal.user_id, other_workspace=True
+    )
     moved_ids = await project_transfer.move_content(
         session, source, target, plan.ranks, container_id
     )

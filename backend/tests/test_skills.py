@@ -863,6 +863,16 @@ async def test_skills_follow_their_project_when_it_is_merged_or_moved(
     # Moved to another workspace, it takes the level its project maps to there.
     other = await api.create_project(world.owner, world.acme, "Elsewhere")
     travelling = await create(world.owner, other["id"], "Travelling")
+    shipped = await publish(world.owner, world.admin, travelling)
+    reported = await world.admin.client.post(
+        f"/skills/{travelling['id']}/usage",
+        json={
+            "client": "claude_code",
+            "installation_id": "desk",
+            "content_hash": shipped["content_hash"],
+        },
+    )
+    assert reported.status_code == 204
     moved_away = await world.owner.client.post(
         f"/projects/{other['id']}/merge-into",
         json={"target_project_id": world.other_general, "confirm_name": "Elsewhere"},
@@ -874,6 +884,9 @@ async def test_skills_follow_their_project_when_it_is_merged_or_moved(
         uuid.UUID(world.other_general),
     )
     assert (await world.outsider.client.get(f"/skills/{travelling['id']}")).status_code == 200
+    # Who used it in Acme, from where and when, is not told to the other workspace.
+    usage = (await world.owner.client.get(f"/skills/{travelling['id']}/usage")).json()
+    assert usage["entries"] == []
 
 
 async def test_a_skill_is_never_below_the_default_level_of_its_project(
