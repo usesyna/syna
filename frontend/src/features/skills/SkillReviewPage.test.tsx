@@ -94,6 +94,51 @@ describe('the review of a skill version', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('places line comments on the old lines of a removed file', async () => {
+    const removed = review({
+      files: [
+        {
+          path: 'references/old.md',
+          status: 'removed',
+          sha256: null,
+          old_sha256: 'e'.repeat(64),
+          script: false,
+          added: 0,
+          removed: 2,
+          diff: '@@ -1,2 +0,0 @@\n-First line\n-Second line\n',
+          hints: [],
+          seen: false,
+        },
+      ],
+      unseen: ['references/old.md'],
+      comments: [
+        {
+          id: 'c0',
+          version_id: 'v5',
+          revision: 1,
+          path: 'references/old.md',
+          line: 1,
+          body: 'Keep this one',
+          author: sara,
+          created_at: '2026-11-27T08:00:00Z',
+        },
+      ],
+    })
+    const { sent } = show(removed)
+    const file = await screen.findByRole('region', { name: 'references/old.md' })
+    expect(within(file).getByText('Keep this one')).toBeInTheDocument()
+    fireEvent.click(within(file).getByRole('button', { name: 'Comment on line 2' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Comment on line 2' }), {
+      target: { value: 'Why remove it?' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    await waitFor(() =>
+      expect(sent('POST', '/api/v1/skill-versions/v5/comments')).toEqual([
+        { revision: 1, path: 'references/old.md', line: 2, body: 'Why remove it?' },
+      ]),
+    )
+  })
+
   it('keeps approval until every changed file is seen, then approves the exact content', async () => {
     const { sent } = show()
     const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })

@@ -53,6 +53,7 @@ export function FileDiff({
   }, [commenting?.comments, commenting?.revision])
   const hintLines = new Set(change.hints.map((hint) => hint.line))
   const running = runs(change)
+  const oldSide = change.status === 'removed'
 
   return (
     <section
@@ -120,9 +121,38 @@ export function FileDiff({
                     </tr>
                   )
                 }
-                const line = row.new
+                // A removed file has only its old lines: comments are placed on those.
+                const line = oldSide ? row.old : row.new
                 const comments = line !== null ? (byLine.get(line) ?? []) : []
-                const canComment = commenting?.onComment && line !== null
+                const canComment = Boolean(commenting?.onComment) && line !== null
+                const number = (side: number | null, commentable: boolean) => (
+                  <td className="w-10 px-2 text-right align-top text-fg-subtle tabular-nums select-none max-sm:w-8">
+                    {commentable && canComment ? (
+                      <button
+                        type="button"
+                        onClick={() => setWriting(line)}
+                        aria-label={t('review.commentLine', { line })}
+                        className={cn(
+                          'w-full text-right hover:text-fg focus-visible:shadow-focus focus-visible:outline-none',
+                          line !== null && hintLines.has(line) && 'font-semibold text-accent-text',
+                        )}
+                      >
+                        {side}
+                      </button>
+                    ) : (
+                      <span
+                        className={cn(
+                          commentable &&
+                            line !== null &&
+                            hintLines.has(line) &&
+                            'font-semibold text-accent-text',
+                        )}
+                      >
+                        {side ?? ''}
+                      </span>
+                    )}
+                  </td>
+                )
                 return (
                   <Fragment key={index}>
                     <tr
@@ -131,36 +161,8 @@ export function FileDiff({
                         row.kind === 'del' && 'bg-danger-soft',
                       )}
                     >
-                      <td className="w-10 px-2 text-right align-top text-fg-subtle tabular-nums select-none max-sm:w-8">
-                        {row.old ?? ''}
-                      </td>
-                      <td className="w-10 px-2 text-right align-top text-fg-subtle tabular-nums select-none max-sm:w-8">
-                        {canComment ? (
-                          <button
-                            type="button"
-                            onClick={() => setWriting(line)}
-                            aria-label={t('review.commentLine', { line })}
-                            className={cn(
-                              'w-full text-right hover:text-fg focus-visible:shadow-focus focus-visible:outline-none',
-                              line !== null &&
-                                hintLines.has(line) &&
-                                'font-semibold text-accent-text',
-                            )}
-                          >
-                            {row.new}
-                          </button>
-                        ) : (
-                          <span
-                            className={cn(
-                              line !== null &&
-                                hintLines.has(line) &&
-                                'font-semibold text-accent-text',
-                            )}
-                          >
-                            {row.new ?? ''}
-                          </span>
-                        )}
-                      </td>
+                      {number(row.old, oldSide)}
+                      {number(row.new, !oldSide)}
                       <td
                         aria-hidden
                         className={cn(
