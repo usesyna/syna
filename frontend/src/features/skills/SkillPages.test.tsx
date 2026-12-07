@@ -61,6 +61,33 @@ describe('a skill out of reach', () => {
     expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
     expect(screen.queryByText('Release notes')).not.toBeInTheDocument()
   })
+
+  it('drops the whole skill, name, actions and title, when a tab read is refused', async () => {
+    const titles: unknown[][] = []
+    stubApi({
+      'GET /api/v1/skills/s1': skill({ description: 'Write release notes for a client.' }),
+      'GET /api/v1/skills/s1/usage': Response.json(
+        { detail: 'Not found', code: 'skill.not_found' },
+        { status: 403 },
+      ),
+    })
+    renderAt('/w/lume/p/ops/skills/s1/usage', routes, undefined, (crumbs) => titles.push(crumbs))
+    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Release notes/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('Write release notes for a client.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More for this skill' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+    expect(titles.at(-1)).toEqual(['Nothing here'])
+  })
+
+  it('never puts the name of a skill from another project in the title', async () => {
+    const titles: unknown[][] = []
+    stubApi({ 'GET /api/v1/skills/s1': skill({ project_id: 'elsewhere' }) })
+    renderAt('/w/lume/p/ops/skills/s1/versions', routes, undefined, (crumbs) => titles.push(crumbs))
+    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(JSON.stringify(titles)).not.toContain('Release notes')
+    expect(titles.at(-1)).toEqual(['Nothing here'])
+  })
 })
 
 describe('the versions of a skill', () => {

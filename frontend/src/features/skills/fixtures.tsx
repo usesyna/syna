@@ -197,6 +197,7 @@ export function renderAt(
   path: string,
   routes: RouteObject[],
   wrap?: (node: ReactNode) => ReactNode,
+  setTitle: (crumbs: unknown[]) => void = () => {},
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createMemoryRouter(routes, { initialEntries: [path] })
@@ -205,7 +206,7 @@ export function renderAt(
       <ShellPageContext.Provider
         value={{
           workspace,
-          setTitle: () => {},
+          setTitle,
           topBarSlots: { level: null, presence: null, actions: null },
         }}
       >

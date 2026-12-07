@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { FileText, SquareTerminal } from 'lucide-react'
-import { useEffect } from 'react'
+import { createContext, useContext, useLayoutEffect } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError, isApiError } from '@/api/client'
@@ -141,9 +141,15 @@ export function saveBlob(blob: Blob, name: string) {
 }
 
 /**
+ * Set by the skill's layout: a tab whose read is refused calls it, and the whole skill,
+ * its name and actions included, gives way to the not found page at once.
+ */
+export const SkillRefusal = createContext<(() => void) | null>(null)
+
+/**
  * A read of a skill's tab that failed. Refused or not found means access went away
- * since the skill was opened, or a link names a version that is not there: the tab
- * says not found, and the skill is read again so a skill gone as a whole says so too.
+ * since the skill was opened, or a link names a version that is not there: the skill
+ * says not found as a whole, and is read again so a skill gone as a whole says so too.
  */
 export function SkillLoadError({
   skillId,
@@ -157,10 +163,14 @@ export function SkillLoadError({
   className?: string
 }) {
   const queryClient = useQueryClient()
+  const refuse = useContext(SkillRefusal)
   const gone = isApiError(error, 404) || isApiError(error, 403)
-  useEffect(() => {
-    if (gone) void queryClient.invalidateQueries({ queryKey: skillKeys.skill(skillId) })
-  }, [gone, queryClient, skillId])
-  if (gone) return <NotFoundPage />
+  // Before the browser paints: the name and actions of the skill never show beside it.
+  useLayoutEffect(() => {
+    if (!gone) return
+    refuse?.()
+    void queryClient.invalidateQueries({ queryKey: skillKeys.skill(skillId) })
+  }, [gone, queryClient, refuse, skillId])
+  if (gone) return refuse ? null : <NotFoundPage />
   return <LoadError error={error} onRetry={onRetry} className={className} />
 }

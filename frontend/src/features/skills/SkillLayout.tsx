@@ -1,7 +1,7 @@
 import { ArrowLeft, BookText, Copy, Ellipsis, Trash2 } from 'lucide-react'
-import { createContext, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, NavLink, Outlet, useParams } from 'react-router'
+import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router'
 import { isApiError } from '@/api/client'
 import { useProjects } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
@@ -24,7 +24,7 @@ import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import type { Skill } from './api'
 import { useRestoreSkill, useSkill, useTrashSkill } from './api'
-import { StateMark, useSkillError } from './parts'
+import { SkillRefusal, StateMark, useSkillError } from './parts'
 import { skillPaths } from './paths'
 import { DuplicateDialog } from './SkillsPage'
 
@@ -50,35 +50,57 @@ export function useSkillScope(): SkillScope {
  */
 export function SkillLayout() {
   const { t } = useTranslation('skills')
+  const { t: shell } = useTranslation('shell')
   const { project: slug, skillId } = useParams()
+  const { pathname } = useLocation()
   const workspace = useCurrentWorkspace()
   const projects = useProjects(workspace.id)
   const project = projects.data?.find((item) => item.slug === slug)
   const skill = useSkill(project ? skillId : undefined)
+  // A tab whose read was refused: the skill is not found here until the address changes.
+  const [refusedAt, setRefusedAt] = useState<string | null>(null)
+  const refuse = useCallback(() => setRefusedAt(pathname), [pathname])
+  const status =
+    projects.isPending || (project && skill.isPending)
+      ? 'loading'
+      : projects.isError
+        ? 'error'
+        : !project ||
+            refusedAt === pathname ||
+            isApiError(skill.error, 404) ||
+            isApiError(skill.error, 403)
+          ? 'gone'
+          : skill.isError
+            ? 'error'
+            : !skill.data || skill.data.project_id !== project.id
+              ? 'gone'
+              : 'ok'
+  // The name is shown only once the skill is known to belong to the project in the address.
   usePageTitle(
-    ...(project
-      ? [
-          { label: project.name, href: paths.project(workspace.slug, project.slug) },
-          { label: t('title'), href: skillPaths.list(workspace.slug, project.slug) },
-          skill.data?.name ?? '',
-        ]
-      : []),
+    ...(status === 'gone'
+      ? [shell('notFound.title')]
+      : project
+        ? [
+            { label: project.name, href: paths.project(workspace.slug, project.slug) },
+            { label: t('title'), href: skillPaths.list(workspace.slug, project.slug) },
+            status === 'ok' ? (skill.data?.name ?? '') : '',
+          ]
+        : []),
   )
 
-  if (projects.isPending || (project && skill.isPending)) return <SkillSkeleton />
+  if (status === 'loading') return <SkillSkeleton />
   if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />
-  if (!project || isApiError(skill.error, 404) || isApiError(skill.error, 403)) {
-    return <NotFoundPage />
-  }
-  if (skill.isError) return <LoadError error={skill.error} onRetry={skill.refetch} />
-  if (!skill.data || skill.data.project_id !== project.id) return <NotFoundPage />
+  if (status === 'error') return <LoadError error={skill.error} onRetry={skill.refetch} />
+  if (status !== 'ok' || !project || !skill.data) return <NotFoundPage />
 
   return (
     <SkillContext.Provider value={{ skill: skill.data, project, workspace }}>
       <div className="flex min-h-full flex-col">
         <SkillHeader skill={skill.data} project={project} workspace={workspace} />
         <div className="flex-1">
-          <Outlet />
+          <SkillRefusal.Provider value={refuse}>
+            <Outlet />
+          </SkillRefusal.Provider>
         </div>
       </div>
     </SkillContext.Provider>
