@@ -976,7 +976,18 @@
     "why_one": "come l'altro di {{value}}",
     "why_other": "come gli altri {{count}} di {{value}}",
     "none": "Nessun suggerimento: non è ancora stato smistato niente di simile.",
-    "noneField": "Nessun suggerimento: da questo {{field}} non è ancora stato smistato niente.",
+    "noneField": "Nessun suggerimento: da {{field}} non è ancora stato smistato niente.",
+    "fields": {
+      "repository": "questo repository",
+      "project": "questo progetto",
+      "channel": "questo canale",
+      "space": "questo spazio",
+      "team": "questo team",
+      "mailbox": "questa casella di posta",
+      "folder": "questa cartella",
+      "sender": "questo mittente",
+      "from": "questo mittente"
+    },
     "put": "Smista lì"
   }
 }

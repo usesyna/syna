@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
@@ -95,4 +95,19 @@ it('keeps the button of the suggestion when the menu cannot list its project', a
   show([{ ...elsewhere, suggestion: { ...elsewhere.suggestion!, project_id: 'ops' } }])
   fireEvent.click(screen.getByRole('button', { name: 'Sort it there' }))
   await waitFor(() => expect(filed).toHaveBeenCalledWith('a', 'ops', 20, true))
+})
+
+it('names the field of the source in the language of the interface', async () => {
+  show([{ ...waiting('a', false), fields: { sender: 'ops@acme.test' } } as UnroutedItem])
+  expect(
+    screen.getByText('No suggestion: nothing from this sender has been sorted yet.'),
+  ).toBeVisible()
+  cleanup()
+  await i18n.changeLanguage('it')
+  show([{ ...waiting('a', false), fields: { mailbox: 'support' } } as UnroutedItem])
+  expect(
+    screen.getByText(
+      'Nessun suggerimento: da questa casella di posta non è ancora stato smistato niente.',
+    ),
+  ).toBeVisible()
 })

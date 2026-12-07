@@ -1089,6 +1089,24 @@ export function UnroutedTitle({ item }: { item: UnroutedItem }) {
   )
 }
 
+/** The fields of a source that group its items, as the server tries them. */
+const FIELD_NAMES = [
+  'repository',
+  'project',
+  'channel',
+  'space',
+  'team',
+  'mailbox',
+  'folder',
+  'sender',
+  'from',
+] as const
+type FieldName = (typeof FIELD_NAMES)[number]
+
+function isFieldName(key: string | undefined): key is FieldName {
+  return FIELD_NAMES.some((name) => name === key)
+}
+
 /** The level an item is suggested at: never below its project's level as it is now. */
 function useSuggestedLevel(item: UnroutedItem): number | undefined {
   const { suggestion } = item
@@ -1117,7 +1135,9 @@ export function SuggestionNote({
   if (item.awaiting_parent || item.restricted) return null
   if (!suggestion) {
     if (!explained) return null
-    const field = Object.keys(item.fields)[0]
+    // The field in the words of the interface, as the source names it only in English.
+    const key = Object.keys(item.fields)[0]
+    const field = isFieldName(key) ? t(`suggestion.fields.${key}`) : null
     return (
       <p className="text-xs text-fg-subtle">
         {field ? t('suggestion.noneField', { field }) : t('suggestion.none')}

@@ -976,7 +976,18 @@
     "why_one": "like the other one from {{value}}",
     "why_other": "like the other {{count}} from {{value}}",
     "none": "No suggestion: nothing like it has been sorted yet.",
-    "noneField": "No suggestion: nothing from this {{field}} has been sorted yet.",
+    "noneField": "No suggestion: nothing from {{field}} has been sorted yet.",
+    "fields": {
+      "repository": "this repository",
+      "project": "this project",
+      "channel": "this channel",
+      "space": "this space",
+      "team": "this team",
+      "mailbox": "this mailbox",
+      "folder": "this folder",
+      "sender": "this sender",
+      "from": "this sender"
+    },
     "put": "Sort it there"
   }
 }
