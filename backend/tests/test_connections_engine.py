@@ -1041,6 +1041,9 @@ async def test_webhook_connector_happy_path(db: AsyncSession, world: World, anon
     [stored] = (await items_of(db, connection_id)).values()
     assert (stored.title, stored.body) == ("Deploy done", "Version 2 is live")
     assert stored.external_id.startswith("sha256:")
+    # Its last import is the delivery: a source that sends its items has no runs.
+    await db.refresh(connection)
+    assert connection.last_success_at is not None
 
 
 @pytest.mark.parametrize("fail_first", [False, True])

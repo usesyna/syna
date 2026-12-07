@@ -1840,7 +1840,9 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
             await session.commit()
             return
         counts = writer.counts
-        delivery.processed_at = _now()
+        processed = _now()
+        connection_id = connection.id
+        delivery.processed_at = processed
         delivery.status = DeliveryStatus.PROCESSED
         delivery.events = None
         delivery.reach = counts.reach()
@@ -1848,6 +1850,15 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
         delivery.message = done.text
         delivery.message_code = done.code
         delivery.message_params = dict(done.params)
+        await session.commit()
+        # A source that sends its items has no runs: its last import is its last delivery.
+        # Written apart, once the share lock above is released: two deliveries never wait
+        # for each other to write it.
+        await session.execute(
+            update(Connection)
+            .where(Connection.id == connection_id)
+            .values(last_success_at=func.greatest(Connection.last_success_at, processed))
+        )
         await session.commit()
 
 
