@@ -758,7 +758,6 @@ async def move_content(session, source, target, ranks, container_id):
         ClaudeCodeReceipt,
         DatabaseForm,
         AssistantRequest,
-        Skill,
     ):
         values = location if hasattr(model, "workspace_id") else {"project_id": target.id}
         await session.execute(
@@ -766,6 +765,15 @@ async def move_content(session, source, target, ranks, container_id):
             .where(model.project_id == source_id)
             .values(**values, level_rank=mapped_rank(model, ranks))
         )
+    # A skill is never less confidential than the default level of the project it joins.
+    await session.execute(
+        update(Skill)
+        .where(Skill.project_id == source_id)
+        .values(
+            **location,
+            level_rank=func.greatest(mapped_rank(Skill, ranks), target.default_level_rank),
+        )
+    )
     await session.execute(
         update(DatabaseForm)
         .where(DatabaseForm.id.in_(form_ids), DatabaseForm.token_hash.is_not(None))

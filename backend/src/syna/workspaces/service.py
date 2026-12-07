@@ -24,6 +24,7 @@ from syna.auth.models import PersonalAccessToken, User
 from syna.auth.token_locks import lock_token_owner_for_change, lock_tokens_for_change
 from syna.errors import ApiError, raise_on_unique, unique_constraint
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
+from syna.skills.models import Skill
 from syna.workspaces.models import (
     ConfidentialityLevel,
     FactReviewMode,
@@ -1016,7 +1017,19 @@ async def update_project(
     if default_level_rank is not None and default_level_rank != project.default_level_rank:
         await ensure_level_exists(session, actor.workspace_id, default_level_rank)
         permissions.ensure_can_assign_level(actor, default_level_rank)
-        await record("project.change_default_level", project.default_level_rank, default_level_rank)
+        # A skill is never less confidential than its project's default, trashed ones too.
+        raised = await session.scalars(
+            update(Skill)
+            .where(Skill.project_id == project.id, Skill.level_rank < default_level_rank)
+            .values(level_rank=default_level_rank)
+            .returning(Skill.id)
+        )
+        await record(
+            "project.change_default_level",
+            project.default_level_rank,
+            default_level_rank,
+            raised_skills=len(raised.all()),
+        )
         project.default_level_rank = default_level_rank
     if fact_review_mode is not None and fact_review_mode is not project.fact_review_mode:
         await record("project.change_fact_review_mode", project.fact_review_mode, fact_review_mode)

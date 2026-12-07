@@ -818,6 +818,49 @@ async def test_skills_follow_their_project_when_it_is_merged_or_moved(
     assert (await world.outsider.client.get(f"/skills/{travelling['id']}")).status_code == 200
 
 
+async def test_a_skill_is_never_below_the_default_level_of_its_project(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    async def level(skill: dict) -> int:
+        return (await db.get_one(Skill, uuid.UUID(skill["id"]), populate_existing=True)).level_rank
+
+    project = await api.create_project(world.owner, world.acme, "Floor")
+    kept = await create(world.owner, project["id"], "Kept")
+    trashed = await create(world.owner, project["id"], "Trashed")
+    above = await create(world.owner, project["id"], "Above", level_rank=30)
+    await world.owner.client.post(f"/skills/{trashed['id']}/trash")
+    raised = await world.owner.client.patch(
+        f"/projects/{project['id']}", json={"default_level_rank": 20}
+    )
+    assert raised.status_code == 200, raised.text
+    assert [await level(skill) for skill in (kept, trashed, above)] == [20, 20, 30]
+    # The editor (clearance 10) no longer reads them, the draft included.
+    assert (await world.editor.client.get(f"/skills/{kept['id']}")).status_code == 404
+
+    # Merged into a project with a higher default level, a skill takes that level.
+    source = await api.create_project(world.owner, world.acme, "Low")
+    low = await create(world.owner, source["id"], "Low notes")
+    merged = await world.owner.client.post(
+        f"/projects/{source['id']}/merge-into",
+        json={"target_project_id": project["id"], "confirm_name": "Low"},
+    )
+    assert merged.status_code == 200, merged.text
+    assert await level(low) == 20
+
+    # Moved to another workspace, the level it maps to is raised to the target's default.
+    await world.owner.client.patch(
+        f"/projects/{world.other_general}", json={"default_level_rank": 30}
+    )
+    away = await api.create_project(world.owner, world.acme, "Away")
+    travelling = await create(world.owner, away["id"], "Travelling")
+    moved = await world.owner.client.post(
+        f"/projects/{away['id']}/merge-into",
+        json={"target_project_id": world.other_general, "confirm_name": "Away"},
+    )
+    assert moved.status_code == 200, moved.text
+    assert await level(travelling) == 30
+
+
 async def test_a_merge_preview_counts_who_gains_a_skill(api: Api, world: World) -> None:
     reader = await api.join(world.owner, world.acme, "reader@example.com", clearance_rank=20)
     source = await api.create_project(world.owner, world.acme, "Vault", visibility="private")

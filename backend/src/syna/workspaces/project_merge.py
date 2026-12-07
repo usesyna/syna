@@ -378,7 +378,11 @@ async def _preview(
             ),
             *(
                 select(model.level_rank, null()).where(model.project_id == source.id)
-                for model in (Whiteboard, Attachment, Skill)
+                for model in (Whiteboard, Attachment)
+            ),
+            # A skill takes the default level of the target when that is higher.
+            select(func.greatest(Skill.level_rank, target.default_level_rank), null()).where(
+                Skill.project_id == source.id
             ),
             select(Connection.level_rank, Connection.audience_id).where(
                 Connection.project_id == source.id,
@@ -747,6 +751,11 @@ async def merge_project(
             await _move_tree(session, principal, target.id, roots, root_boards, container.id)
         finally:
             session.info.pop("project_merge")
+        await session.execute(
+            update(Skill)
+            .where(Skill.project_id == source.id, Skill.level_rank < target.default_level_rank)
+            .values(level_rank=target.default_level_rank)
+        )
         await _move_project_records(session, source, target, container, site, form_ids, rules)
         await memory.publish_project_move(session, items, source.id)
         await _ensure_empty(session, source.id)
