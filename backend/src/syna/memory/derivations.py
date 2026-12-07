@@ -67,6 +67,7 @@ __all__ = [
     "shown",
     "signals",
     "snapshot",
+    "sources_removed",
     "summary",
 ]
 
@@ -437,6 +438,26 @@ async def set_sources(
                 )
             )
     await session.flush()
+
+
+async def sources_removed(session: AsyncSession, source_ids: Collection[uuid.UUID]) -> None:
+    """Sources are about to be deleted, with their links: the summaries they changed under
+    stay possibly stale (``stale_since``), as when the link is removed."""
+    source = aliased(MemoryItem)
+    changed = (
+        select(MemoryDerivation.item_id)
+        .join(source, source.id == MemoryDerivation.source_id)
+        .where(
+            MemoryDerivation.source_id.in_(source_ids),
+            MemoryDerivation.content_hash != source.content_hash,
+        )
+    )
+    await session.execute(
+        update(MemoryItem)
+        .where(MemoryItem.id.in_(changed), MemoryItem.id.not_in(source_ids))
+        .values(stale_since=func.coalesce(MemoryItem.stale_since, func.now()))
+        .execution_options(synchronize_session=False)
+    )
 
 
 async def written_at(session: AsyncSession, item_id: uuid.UUID) -> datetime:

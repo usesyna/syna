@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.audit.models import AuditEvent
 from syna.db import SessionLocal
 from syna.memory import derivations
+from syna.memory import service as memory_service
 
 from .ask_support import ask, ask_stream, install_models
 from .conftest import Api, World
@@ -954,3 +955,18 @@ async def test_a_fact_stays_flagged_after_its_changed_evidence_is_removed(world:
     await edit(world.owner.client, venue["id"], "The venue holds 300 people.")
     await edit(world.owner.client, venue["id"], "Body of Venue table")
     assert (await fact_summary(world.viewer.client, fact_id))["possibly_stale"] is True
+
+
+async def test_purging_a_changed_source_leaves_its_summary_possibly_stale(
+    world: World, db: AsyncSession
+) -> None:
+    source = await note(world.owner, world.general, "Event budget table")
+    page = await summary_page(world)
+    assert (await set_sources(world.owner.client, page["id"], source["id"])).is_success
+    await edit(world.owner.client, source["id"], "The budget is now 5000 euros.")
+    assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is True
+    await memory_service.purge_item(db, uuid.UUID(source["id"]))
+    await db.commit()
+    shown = await summary(world.viewer.client, page["id"])
+    assert shown["derived_from"] == []
+    assert shown["possibly_stale"] is True

@@ -474,6 +474,7 @@ async def _delete(session: AsyncSession, item_ids: Collection[uuid.UUID], reason
     items = list(await session.scalars(select(MemoryItem).where(MemoryItem.id.in_(item_ids))))
     for item in items:
         await _emit(session, "purge", item, reason=reason)
+    await derivations.sources_removed(session, item_ids)
     await session.execute(delete(MemoryItem).where(MemoryItem.id.in_(item_ids)))
     return len(items)
 
