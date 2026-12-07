@@ -18,8 +18,9 @@ const change: Schemas['ContentMoveChange'] = {
   gained_access: [],
   widening: false,
   files_staying: [
-    { id: 'a1', name: 'shared.pdf' },
-    { id: 'a2', name: null },
+    { id: 'a1', name: 'shared.pdf', reason: 'used' },
+    { id: 'a2', name: null, reason: 'used' },
+    { id: 'a3', name: null, reason: 'widening' },
   ],
   site_offline: 'engineering',
 }
@@ -124,7 +125,11 @@ describe('MoveDialog', () => {
     await userEvent.click(screen.getByText('Top level of Lab'))
 
     const note = await screen.findByText(/2 files stay in General/)
-    expect(note).toHaveTextContent('because pages or sources outside this move use them')
+    // Each group says its own reason, never both.
+    expect(note).toHaveTextContent(
+      '2 files stay in General because pages or sources outside this move use them. ' +
+        '1 file stays in General because moving it would show it to more people.',
+    )
     // The mover may not be able to open every one of them: none is named.
     expect(note).not.toHaveTextContent('shared.pdf')
     // Only the list of destinations scrolls: what the move brings stays in view below it.

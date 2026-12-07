@@ -75,7 +75,7 @@ it.each([null, 'parent'])('creates an HTML page in the tree under %s', async (pa
 it.each([
   [
     'files that stay behind',
-    [{ id: 'a1', name: 'shared.pdf' }],
+    [{ id: 'a1', name: 'shared.pdf', reason: 'used' as const }],
     null,
     /1 file stays in General because pages or sources outside this move use it/,
   ],

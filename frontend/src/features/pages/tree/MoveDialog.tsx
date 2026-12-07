@@ -238,8 +238,9 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
 }
 
 /**
- * How many files the pages show stay in the project they leave, and why, when there are any.
- * Never their names: the mover may not be able to open some of them.
+ * How many files the pages show stay in the project they leave, and why, when there are any:
+ * each group with its own reason. Never their names: the mover may not be able to open some
+ * of them.
  */
 export function FilesStaying({
   workspaceId,
@@ -252,10 +253,18 @@ export function FilesStaying({
   const projects = useProjects(workspaceId)
   const files = change?.files_staying ?? []
   if (!change || files.length === 0) return null
-  const project = projects.data?.find((entry) => entry.id === change.from_project_id)
+  const project = projects.data?.find((entry) => entry.id === change.from_project_id)?.name ?? ''
+  const widening = files.filter((file) => file.reason === 'widening').length
+  const used = files.length - widening
   return (
     <Callout tone="warning">
-      {t('move.filesStay', { count: files.length, project: project?.name ?? '' })}
+      {[
+        used ? t('move.filesStayUsed', { count: used, project }) : null,
+        widening ? t('move.filesStayWidening', { count: widening, project }) : null,
+        t('move.filesStayAccess', { count: files.length, project }),
+      ]
+        .filter(Boolean)
+        .join(' ')}
     </Callout>
   )
 }
