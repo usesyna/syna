@@ -106,6 +106,16 @@ describe('the templates of a project', () => {
     )
   })
 
+  it('closes the save dialog on cancel without saving', async () => {
+    const user = userEvent.setup()
+    show()
+    await user.click(screen.getByRole('button', { name: 'Save as template' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Save as template' }))
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(call).not.toHaveBeenCalledWith('POST', expect.anything(), expect.anything())
+  })
+
   it('keeps a private project to its structure', async () => {
     const user = userEvent.setup()
     show(false, { ...project, visibility: 'private' } as Project)

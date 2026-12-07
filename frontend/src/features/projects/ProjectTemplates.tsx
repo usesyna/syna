@@ -16,6 +16,7 @@ import { Checkbox } from '@/components/ui/Checkbox'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -330,6 +331,7 @@ function TemplateForm({
   onDone: (template: SavedTemplate, created: boolean) => Promise<void>
 }) {
   const { t } = useTranslation('projects')
+  const { t: tCommon } = useTranslation()
   const [name, setName] = useState(template?.name ?? project?.name ?? '')
   const [description, setDescription] = useState(template?.description ?? '')
   const [content, setContent] = useState(false)
@@ -437,6 +439,11 @@ function TemplateForm({
         )}
       </DialogBody>
       <DialogFooter>
+        <DialogClose asChild>
+          <Button type="button" disabled={submit.isPending}>
+            {tCommon('ui.cancel')}
+          </Button>
+        </DialogClose>
         <Button type="submit" variant="primary" loading={submit.isPending}>
           {t(template ? 'templates.renameSubmit' : 'templates.saveSubmit')}
         </Button>
