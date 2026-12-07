@@ -8,10 +8,11 @@ import { project, renderAt, skill, stubApi } from './fixtures'
 import { SkillEditor } from './SkillEditor'
 import { SkillLayout } from './SkillLayout'
 
+let role = 'admin'
 vi.mock('@/api/hooks', async (original) => ({
   ...(await original<typeof import('@/api/hooks')>()),
   useLevels: () => ({ data: [] }),
-  useProjects: () => ({ data: [project], isPending: false }),
+  useProjects: () => ({ data: [{ ...project, role }], isPending: false }),
 }))
 
 const routes = [
@@ -26,6 +27,7 @@ const routes = [
 
 afterEach(async () => {
   cleanup()
+  role = 'admin'
   vi.useRealTimers()
   await i18n.changeLanguage('en')
 })
@@ -218,6 +220,25 @@ describe('the skill editor', () => {
     await act(() => router.navigate('/w/lume/p/ops/skills/s1'))
     expect(await screen.findByLabelText('When to use it')).toHaveValue(saved)
     expect(screen.getByRole('status')).toHaveTextContent('Saved in the draft')
+  })
+
+  it('shows a viewer the saved draft, without retrying the save their edits failed', async () => {
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'PATCH /api/v1/skills/s1': Response.json({ detail: 'Unavailable' }, { status: 503 }),
+    })
+    const { router } = renderAt('/w/lume/p/ops/skills/s1', routes)
+    const field = await screen.findByLabelText('When to use it')
+    const saved = (field as HTMLTextAreaElement).value
+    fireEvent.change(field, { target: { value: 'Use it for briefs.' } })
+    await act(() => router.navigate('/w/lume/p/ops/skills/s1/versions'))
+    await waitFor(() => expect(sent('PATCH', '/api/v1/skills/s1')).toHaveLength(1))
+    role = 'viewer'
+    await act(() => router.navigate('/w/lume/p/ops/skills/s1'))
+    expect(await screen.findByLabelText('When to use it')).toHaveValue(saved)
+    expect(screen.getByRole('status')).toHaveTextContent('You can read this draft.')
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(sent('PATCH', '/api/v1/skills/s1')).toHaveLength(1)
   })
 
   it('keeps a blank name out of the save and blocks the proposal on it', async () => {

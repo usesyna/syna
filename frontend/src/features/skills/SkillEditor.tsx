@@ -98,9 +98,10 @@ export function SkillEditor() {
       </div>
     )
   }
+  // Another editor once the person can edit, or no longer can: a viewer reads the server copy.
   return (
     <DraftEditor
-      key={`${skill.id}:${generation}`}
+      key={`${skill.id}:${generation}:${editable}`}
       skill={skill}
       editable={editable}
       onReload={reload}
@@ -121,10 +122,11 @@ function DraftEditor({
   const { workspace, project } = useSkillScope()
   const navigate = useNavigate()
   const skillError = useSkillError()
-  // Edits a previous visit could not save come back with the failure, never the server copy.
+  // Edits a previous visit could not save come back with the failure, never the server copy:
+  // to whoever can still edit, a viewer reads what is saved.
   const drafts = draftsLeftIn(useQueryClient())
   const [openedIn] = useState(() => session)
-  const [left] = useState(() => drafts.get(skill.id) ?? null)
+  const [left] = useState(() => (editable ? (drafts.get(skill.id) ?? null) : null))
   const [draft, setDraft] = useState<DraftState>(() => left?.draft ?? draftOf(skill))
   // The last saved draft and its revision: refs for the saves, state for what is shown.
   const saved = useRef<DraftState>(left?.saved ?? draftOf(skill))
@@ -149,12 +151,13 @@ function DraftEditor({
   // Set when the person chose the latest draft over their edits: leaving keeps nothing.
   const discarded = useRef(false)
   useEffect(() => {
-    drafts.delete(skill.id)
-  }, [drafts, skill.id])
+    if (editable) drafts.delete(skill.id)
+  }, [drafts, editable, skill.id])
   // The save on its way: the next one waits for it, so each starts from the revision it made.
   const inFlight = useRef<Promise<unknown> | null>(null)
 
   const flush = useCallback(async (): Promise<Skill | null> => {
+    if (!editable) return null
     while (inFlight.current) await inFlight.current.catch(() => undefined)
     const sending = latest.current
     const update = changesBetween(saved.current, sending)
@@ -180,7 +183,7 @@ function DraftEditor({
     } finally {
       inFlight.current = null
     }
-    // `save.mutateAsync` is stable for this skill.
+    // `save.mutateAsync` is stable for this skill, `editable` for this editor.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -330,7 +333,7 @@ function DraftEditor({
               {t('editor.loadLatest')}
             </Button>
           ) : null}
-          {state === 'failed' ? (
+          {editable && state === 'failed' ? (
             <Button size="sm" onClick={() => void flush().catch(() => undefined)}>
               {t('editor.retry')}
             </Button>
