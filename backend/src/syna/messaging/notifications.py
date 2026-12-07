@@ -280,7 +280,7 @@ class ConversationSource:
         )
 
     def target_visible(self, principal: Principal):
-        from syna.messaging.messages import answer_visible
+        from syna.messaging.messages import content_visible
 
         return or_(
             Notification.target_type != "message",
@@ -288,7 +288,8 @@ class ConversationSource:
             .where(
                 Message.id == Notification.target_id,
                 Message.deleted_at.is_(None),
-                answer_visible(principal),
+                Message.conversation_id == Notification.source_id,
+                content_visible(principal),
             )
             .correlate(Notification)
             .exists(),
@@ -424,7 +425,11 @@ class ConversationSource:
                 excerpt = excerpt[:EXCERPT_LENGTH] or None
             name = f"#{conversation.name}" if conversation.name is not None else None
             rendered[notification.id] = Rendered(
-                place=name, excerpt=excerpt, path=path, withheld=notification.target_id in hidden
+                place=name,
+                excerpt=excerpt,
+                path=path,
+                withheld=notification.target_id in hidden,
+                level_rank=conversation.level_rank,
             )
         return rendered
 

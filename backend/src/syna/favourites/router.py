@@ -78,6 +78,7 @@ class FavouriteProject(BaseModel):
 
 
 class FavouriteOut(BaseModel):
+    level_rank: int | None = Field(default=None, exclude=True)
     favourite_id: uuid.UUID | None = None
     kind: FavouriteKind
     target_id: uuid.UUID
@@ -191,7 +192,7 @@ async def _set_order(session: AsyncSession, ordered: list[Favourite]) -> None:
             )
 
 
-async def _resolve(
+async def resolve_targets(
     session: AsyncSession,
     principal: Principal,
     workspace_id: uuid.UUID | None,
@@ -239,6 +240,7 @@ async def _resolve(
             found["page", page.id] = FavouriteOut(
                 kind="page",
                 target_id=page.id,
+                level_rank=page.level_rank,
                 title=page.title,
                 is_private=page.audience_id is not None,
                 icon=page.icon,
@@ -265,6 +267,7 @@ async def _resolve(
             found["whiteboard", board.id] = FavouriteOut(
                 kind="whiteboard",
                 target_id=board.id,
+                level_rank=board.level_rank,
                 title=board.title,
                 icon=icon,
                 project=FavouriteProject(id=board.project_id, name=name, slug=slug),
@@ -305,6 +308,7 @@ async def _resolve(
             found["conversation", conversation.id] = FavouriteOut(
                 kind="conversation",
                 target_id=conversation.id,
+                level_rank=conversation.level_rank,
                 title=conversation.name or "",
                 conversation_kind=conversation.kind.value,
                 is_private=conversation.is_private,
@@ -340,7 +344,7 @@ async def sidebar_favourites(
         )
     )
     wanted = {(_kind_of(row), _target_of(row)): row for row in rows}
-    shown = await _resolve(session, principal, workspace_id, list(wanted))
+    shown = await resolve_targets(session, principal, workspace_id, list(wanted))
     for item in shown:
         if item.workspace_id is None:
             item.workspace_id = wanted[item.kind, item.target_id].workspace_id
@@ -353,7 +357,7 @@ async def _list(
 ) -> FavouritesOut:
     rows = await _rows(session, access)
     wanted = {(_kind_of(row), _target_of(row)): row.id for row in rows}
-    shown = await _resolve(session, principal, access.workspace_id, list(wanted))
+    shown = await resolve_targets(session, principal, access.workspace_id, list(wanted))
     for item in shown:
         item.favourite_id = wanted[item.kind, item.target_id]
     return FavouritesOut(items=shown)
@@ -398,7 +402,7 @@ async def _let_go_of_stale(
     wanted = [(_kind_of(row), _target_of(row)) for row in rows]
     shown = {
         (item.kind, item.target_id)
-        for item in await _resolve(session, principal, access.workspace_id, wanted)
+        for item in await resolve_targets(session, principal, access.workspace_id, wanted)
     }
     stale = [row.id for row, key in zip(rows, wanted, strict=True) if key not in shown]
     if stale:
@@ -450,7 +454,7 @@ async def add_pin(
     permissions.ensure_browser_session(principal)
     await _lock(session, access, principal)
     await _lock_target(session, principal, payload.kind, payload.target_id)
-    resolved = await _resolve(
+    resolved = await resolve_targets(
         session, principal, access.workspace_id, [(payload.kind, payload.target_id)]
     )
     if not resolved:
@@ -587,7 +591,9 @@ async def restore_favourite(
     current = (await _list(session, principal, access)).items
     if _list_state(current) != receipt.remaining:
         raise _order_changed()
-    if not await _resolve(session, principal, access.workspace_id, [(item.kind, item.target_id)]):
+    if not await resolve_targets(
+        session, principal, access.workspace_id, [(item.kind, item.target_id)]
+    ):
         raise _not_found()
     count, _ = await _count_and_last(session, access)
     if count >= FAVOURITES_MAX:
@@ -655,7 +661,7 @@ async def reorder_pins(
                 named.append(row)
         ordered = named + [row for row in rows if row not in named]
     else:
-        visible = await _resolve(session, principal, access.workspace_id, list(by_key))
+        visible = await resolve_targets(session, principal, access.workspace_id, list(by_key))
         current = [(item.kind, item.target_id) for item in visible]
         expected = [(item.kind, item.target_id) for item in payload.expected_items]
         requested = [(item.kind, item.target_id) for item in payload.items]

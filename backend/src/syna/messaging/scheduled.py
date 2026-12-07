@@ -515,9 +515,11 @@ class ScheduledSource:
 
     async def render(self, session, principal, notifications) -> dict[uuid.UUID, Rendered]:
         rows = {
-            row.id: row
-            for row in await session.scalars(
-                select(ScheduledMessage).where(
+            row.id: (row, rank)
+            for row, rank in await session.execute(
+                select(ScheduledMessage, Conversation.level_rank)
+                .join(Conversation, Conversation.id == ScheduledMessage.conversation_id)
+                .where(
                     ScheduledMessage.id.in_({n.source_id for n in notifications}),
                     ScheduledMessage.id.in_(self.readable(principal, None).scalar_subquery()),
                 )
@@ -527,17 +529,18 @@ class ScheduledSource:
             (
                 await session.execute(
                     select(Workspace.id, Workspace.slug).where(
-                        Workspace.id.in_({row.workspace_id for row in rows.values()})
+                        Workspace.id.in_({row.workspace_id for row, _ in rows.values()})
                     )
                 )
             ).all()
         )
         rendered = {}
         for notification in notifications:
-            row = rows.get(notification.source_id)
-            if row is not None:
+            if notification.source_id in rows:
+                row, rank = rows[notification.source_id]
                 rendered[notification.id] = Rendered(
                     place=None,
+                    level_rank=rank,
                     excerpt=row.body[:280] or None,
                     path=weblinks.scheduled_messages(slugs[row.workspace_id]),
                 )

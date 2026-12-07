@@ -91,6 +91,7 @@ class Rendered:
     path: str
     extra: dict = field(default_factory=dict)
     withheld: bool = False
+    level_rank: int | None = None
 
 
 class Source(Protocol):

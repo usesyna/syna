@@ -60,11 +60,13 @@ async def list_notifications(call: Call, args: ListNotifications) -> Outcome:
     lines.extend(
         f"Workspace {entry.workspace_id}: {entry.unread} unread." for entry in counts.workspaces
     )
-    lines.extend(
-        f"- {item.kind} [{item.place or item.source.type}, {'read' if item.read_at else 'unread'}] "
-        f"id={item.id} {item.path}\n  {item.excerpt or ''}"
-        for item in page.items
-    )
+    for item in page.items:
+        level = f", level {item.level_rank}" if item.level_rank is not None else ""
+        state = "read" if item.read_at else "unread"
+        lines.append(
+            f"- {item.kind} [{item.place or item.source.type}, {state}{level}] "
+            f"id={item.id} {item.path}\n  {item.excerpt or ''}"
+        )
     if page.has_more and page.items:
         lines.append(f"More: before={page.items[-1].id}")
     return Outcome(

@@ -83,12 +83,13 @@ class _TaskReportSource:
         trackers = {
             report_id: registry.Rendered(
                 place=title or None,
+                level_rank=rank,
                 excerpt=None,
                 path=weblinks.page(workspace, project, tracker_id),
             )
-            for report_id, tracker_id, title, workspace, project in await session.execute(
+            for report_id, tracker_id, title, rank, workspace, project in await session.execute(
                 self.readable(principal, None)
-                .add_columns(Page.id, Page.title, Workspace.slug, Project.slug)
+                .add_columns(Page.id, Page.title, Page.level_rank, Workspace.slug, Project.slug)
                 .join(Workspace, Workspace.id == Page.workspace_id)
                 .join(Project, Project.id == Page.project_id)
                 .where(ClaudeCodeTaskReport.id.in_({item.source_id for item in notifications}))

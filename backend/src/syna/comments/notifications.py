@@ -234,7 +234,7 @@ class _TargetSource:
                     slug, target.id, comment_thread_id=notification.thread_id
                 )
             rendered[notification.id] = Rendered(
-                place=target.title or None, excerpt=excerpt, path=path
+                place=target.title or None, excerpt=excerpt, path=path, level_rank=target.level_rank
             )
         return rendered
 

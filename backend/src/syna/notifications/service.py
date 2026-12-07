@@ -50,6 +50,7 @@ class NotificationItem(BaseModel):
         "`conversation_added`, `comment_mention`, `comment_reply`, `comment_thread_opened`, "
         "`comment_thread_resolved`, `scheduled_message_failed`; more may come."
     )
+    level_rank: int | None = Field(default=None, exclude=True)
     actor_id: uuid.UUID | None
     source: RefOut = Field(description="Where it happened: a conversation, a page, ...")
     target: RefOut = Field(description="What it is about: a message, a comment, ...")
@@ -89,7 +90,7 @@ def visible(
     workspace_id: uuid.UUID | None = None,
     *,
     only: str | None = None,
-    targets: bool = False,
+    targets: bool = True,
 ) -> list[ColumnElement[bool]]:
     """One condition per source (or the source named ``only``): the caller's notifications
     about a source of that kind they can read now. Each one is queried on its own (the
@@ -116,7 +117,7 @@ async def unread_ids(
     session: AsyncSession,
     principal: Principal,
     *filters: ColumnElement[bool],
-    targets: bool = False,
+    targets: bool = True,
 ) -> list[uuid.UUID]:
     """The caller's unread notifications matching ``filters`` that they may read now: what a
     bulk change may touch, whatever the filters name."""
@@ -231,6 +232,7 @@ def item(notification: Notification, shown: registry.Rendered) -> NotificationIt
         source=RefOut(type=notification.source_type, id=notification.source_id),
         target=RefOut(type=notification.target_type, id=notification.target_id),
         thread_id=notification.thread_id,
+        level_rank=shown.level_rank,
         place=shown.place,
         excerpt=shown.excerpt,
         path=shown.path,
@@ -247,7 +249,7 @@ async def list_notifications(
     unread_only: bool,
     before: uuid.UUID | None,
     limit: int,
-    targets: bool = False,
+    targets: bool = True,
 ) -> NotificationList:
     stmt = (
         select(Notification)
@@ -400,19 +402,22 @@ async def mark_matching_read(
     session: AsyncSession,
     principal: Principal,
     *filters: ColumnElement[bool],
-    targets: bool = False,
+    targets: bool = True,
 ) -> list[Notification]:
     """Mark matching unread notifications and return the rows changed for auditing."""
-    ids = await unread_ids(session, principal, *filters, targets=targets)
-    if not ids:
-        return []
     stmt = (
         update(Notification)
-        .where(Notification.id.in_(ids), Notification.read_at.is_(None))
+        .where(Notification.read_at.is_(None), *filters)
         .values(read_at=func.now())
         .returning(Notification)
     )
-    changed = list(await session.scalars(stmt.execution_options(synchronize_session=False)))
+    changed = []
+    for condition in visible(principal, targets=targets):
+        changed.extend(
+            await session.scalars(
+                stmt.where(condition).execution_options(synchronize_session=False)
+            )
+        )
     if changed:
         await publish_read(session, principal.user_id, changed)
     return changed

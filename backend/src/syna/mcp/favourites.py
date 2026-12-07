@@ -9,12 +9,17 @@ class Workspace(Arguments):
     workspace_id: Id
 
 
+def _label(pin: favourites.FavouriteOut) -> str:
+    level = f", level {pin.level_rank}" if pin.level_rank is not None else ""
+    return f"{pin.title} [{pin.kind}{level}] target_id={pin.target_id}"
+
+
 def _listed(pins: favourites.FavouritesOut) -> Outcome:
     return Outcome(
         pins.model_dump(mode="json"),
         _lines(
             "Favourites:",
-            [f"- {p.title} [{p.kind}] target_id={p.target_id}" for p in pins.items],
+            [f"- {_label(p)}" for p in pins.items],
             "No favourites in this workspace.",
         ),
     )
@@ -73,7 +78,7 @@ async def add_favourite(call: Call, args: Pin) -> Outcome:
     await _audit_pins(call, args)
     return Outcome(
         {"favourite": pin.model_dump(mode="json")},
-        f"Pinned {pin.title} [{pin.kind}] target_id={pin.target_id}.",
+        f"Pinned {_label(pin)}.",
     )
 
 
