@@ -438,6 +438,10 @@ def test_related_rows_of_a_group_ask_for_their_values() -> None:
         ("[[true]].contains([1])", False),
         ("[[1], 2] == [[1], 2]", True),
         ("[1e308, 1e308].average()", 1e308),
+        ("[5e-324, 5e-324].average()", 5e-324),
+        ("[1.7976931348623157e308, 1.7976931348623157e308].average()", 1.7976931348623157e308),
+        ("2.e3", 2000),
+        ("2.empty()", False),
     ],
 )
 def test_list_edge_cases(source: str, expected: formula.Value) -> None:

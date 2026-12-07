@@ -35,6 +35,7 @@ value of one cell.
 import contextlib
 import math
 import re
+import statistics
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -115,7 +116,9 @@ class Token:
     end: int
 
 
-_NUMBER = re.compile(r"(\d+(\.(?![A-Za-z_])\d*)?|\.\d+)([eE][+-]?\d+)?")
+# A dot after digits is a decimal point, unless a name follows it (``2.abs()``), apart
+# from an exponent (``2.e3``).
+_NUMBER = re.compile(r"(\d+(\.(?:(?=[eE][+-]?\d)|(?![A-Za-z_]))\d*)?|\.\d+)([eE][+-]?\d+)?")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _OPERATORS = ("==", "!=", "<=", ">=", "&&", "||", "+", "-", "*", "/", "%", "^", "<", ">", "!")
 _PUNCTUATION = ("(", ")", ",", ".", "[", "]")
@@ -1255,8 +1258,13 @@ def _sum(_: _Evaluator, *args: Value) -> Value:
 
 def _average(_: _Evaluator, *args: Value) -> Value:
     numbers = _numbers(args, "average")
-    # Divided first, so that large numbers average without overflowing.
-    return math.fsum(number / len(numbers) for number in numbers) if numbers else None
+    if not numbers:
+        return None
+    try:
+        return math.fsum(numbers) / len(numbers)
+    except OverflowError:
+        # A sum past the largest number can still have an average: computed exactly.
+        return float(statistics.mean(numbers))
 
 
 FUNCTIONS: dict[str, Function] = {
