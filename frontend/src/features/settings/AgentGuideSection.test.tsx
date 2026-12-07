@@ -208,6 +208,23 @@ describe('AgentGuideSection', () => {
     expect(screen.getByRole('button', { name: 'Save guide' })).toBeEnabled()
   })
 
+  it('keeps the editor still while the outline comes', async () => {
+    const send = serve({})
+    const answer = send.getMockImplementation()!
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => (release = resolve))
+    send.mockImplementation(async (input) => {
+      const request = input as Request
+      if (request.url.endsWith('/agent-guide/preview')) await held
+      return answer(input)
+    })
+    show({ kind: 'instance' }, true)
+    fireEvent.click(await screen.findByRole('button', { name: 'Start from this outline' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'editor' })).toBeDisabled())
+    release()
+    expect(await screen.findByRole('button', { name: 'outline' })).toBeEnabled()
+  })
+
   it('starts an empty guide from an outline that is saved only when the person saves', async () => {
     const send = serve({})
     show({ kind: 'instance' }, true)

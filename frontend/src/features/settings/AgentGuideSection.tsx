@@ -148,6 +148,7 @@ export function AgentGuideSection({
     },
   })
   const outline = useOutline()
+  // The editor waits while the outline comes: it never replaces what the person typed.
   const start = useMutation({
     mutationFn: () => previewGuide({ markdown: outline }),
     onSuccess: (text) => {
@@ -239,7 +240,7 @@ export function AgentGuideSection({
                 <GuideEditor
                   key={editorKey}
                   content={seed ?? guide.data.content}
-                  editable={editable && !save.isPending}
+                  editable={editable && !save.isPending && !start.isPending}
                   dirty={draft !== null}
                   onChange={editable ? change : undefined}
                   labelledBy={titleId}
