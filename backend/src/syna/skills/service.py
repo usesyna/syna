@@ -460,6 +460,108 @@ async def published_version(
     return published, snapshot
 
 
+@dataclass(frozen=True, slots=True)
+class ServedFile:
+    path: str
+    sha256: str
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
+class Served:
+    """A published skill as agents receive it: its version, who approved it and the digest
+    and size of every file, ``SKILL.md`` first, as approved."""
+
+    found: SkillAccess
+    version: SkillVersion
+    approver: str | None
+    files: tuple[ServedFile, ...]
+
+
+async def served_skills(
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    project_id: uuid.UUID | None = None,
+    slug: str | None = None,
+) -> list[Served]:
+    """The published skills the caller reads, by agent name then project, without their
+    content; ``project_id`` and ``slug`` narrow them. The digest and size of every file are
+    computed by the database from what it stores, in one statement, and a version whose files
+    no longer have the approved hash (or hold a path a skill never has) is left out."""
+    latest_rows = (
+        select(SkillVersion)
+        .where(SkillVersion.skill_id == Skill.id, SkillVersion.state == SkillVersionState.APPROVED)
+        .order_by(SkillVersion.number.desc())
+        .limit(1)
+        .lateral("latest")
+    )
+    latest = aliased(SkillVersion, latest_rows)
+    stmt = (
+        visible_skills(principal, project_id=project_id)
+        .where(Skill.trashed_at.is_(None))
+        .add_columns(latest)
+        .join(latest_rows, true())
+        .order_by(Skill.slug, Skill.project_id)
+        .execution_options(populate_existing=True)
+    )
+    if slug is not None:
+        stmt = stmt.where(Skill.slug == slug)
+    candidates: list[tuple[SkillAccess, SkillVersion]] = []
+    for row in await session.execute(stmt):
+        item = _found(principal, row)
+        candidate = _candidate(item.skill, [row[3]])
+        if candidate is not None and candidate.slug == item.skill.slug:
+            candidates.append((item, candidate))
+    if not candidates:
+        return []
+    raw = func.convert_to(SkillVersionFile.content, "UTF8")
+    rows = await session.execute(
+        select(
+            SkillVersionFile.version_id,
+            SkillVersionFile.path,
+            func.encode(func.sha256(raw), "hex"),
+            func.octet_length(raw),
+        )
+        .join(SkillVersion, SkillVersion.id == SkillVersionFile.version_id)
+        .where(
+            SkillVersionFile.version_id.in_([version.id for _, version in candidates]),
+            SkillVersionFile.revision == SkillVersion.revision,
+        )
+        .order_by(SkillVersionFile.path)
+    )
+    files: dict[uuid.UUID, list[ServedFile]] = {version.id: [] for _, version in candidates}
+    for version_id, path, sha, size in rows:
+        files[version_id].append(ServedFile(path, sha, size))
+    candidates = [
+        (item, version)
+        for item, version in candidates
+        if not any(file.path.lower() in content.RESERVED_PATHS for file in files[version.id])
+        and content.digest_hash(
+            version.slug,
+            version.name,
+            version.description,
+            version.body,
+            {file.path: file.sha256 for file in files[version.id]},
+        )
+        == version.approved_hash
+    ]
+    people = await _people(session, [version.decided_by_id for _, version in candidates])
+    served = []
+    for item, version in candidates:
+        skill_md = content.render_skill_md(version.slug, version.description, version.body)
+        first = ServedFile(content.SKILL_FILE, content.sha256(skill_md), content.size_of(skill_md))
+        served.append(
+            Served(
+                item,
+                version,
+                people.get(version.decided_by_id) if version.decided_by_id else None,
+                (first, *files[version.id]),
+            )
+        )
+    return served
+
+
 async def _people(
     session: AsyncSession, user_ids: Collection[uuid.UUID | None]
 ) -> dict[uuid.UUID, str | None]:
