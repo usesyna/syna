@@ -260,6 +260,30 @@ def _duplicate_entry() -> bytes:
     return output.getvalue()
 
 
+def _renamed(data: bytes, old: bytes, new: bytes) -> bytes:
+    """The archive with an entry renamed in both of its headers, to the same length."""
+    assert len(old) == len(new)
+    return data.replace(old, new)
+
+
+def _entry_with_attributes(name: str, mode: int, text: str = "") -> bytes:
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+        archive.writestr("SKILL.md", SKILL_MD)
+        entry = zipfile.ZipInfo(name)
+        entry.create_system = 3
+        entry.external_attr = mode << 16
+        archive.writestr(entry, text)
+    return output.getvalue()
+
+
+def _version_needed(data: bytes, version: int) -> bytes:
+    buffer = bytearray(data)
+    start = buffer.find(b"PK\x01\x02")
+    struct.pack_into("<H", buffer, start + 6, version)
+    return bytes(buffer)
+
+
 BIG = "a" * (300 * 1024)
 NFC = unicodedata.normalize("NFC", "references/caf\u00e9.md")
 NFD = unicodedata.normalize("NFD", "references/caf\u00e9.md")
@@ -332,6 +356,14 @@ CASES: dict[str, tuple[Callable[[], bytes], list[str]]] = {
         ),
         ["skill.file_too_large"],
     ),
+    "stored size declared smaller than the content": (
+        lambda: _patched(
+            make_zip(skill_zip(**{"references/a.md": "abcdef"}), compression=zipfile.ZIP_STORED),
+            b"references/a.md",
+            size=2,
+        ),
+        ["skill.archive_invalid"],
+    ),
     "encrypted": (
         lambda: _patched(make_zip(skill_zip()), b"scripts/check.py", flags=0x1),
         ["skill.archive_encrypted"],
@@ -347,6 +379,43 @@ CASES: dict[str, tuple[Callable[[], bytes], list[str]]] = {
     "invalid file name": (
         lambda: make_zip(skill_zip(**{"references/.hidden": "x", "references/con.md": "x"})),
         ["skill.file_path_invalid"],
+    ),
+    "NUL in a name": (
+        lambda: _renamed(
+            make_zip(skill_zip(**{"references/aXb.md": "x"})),
+            b"references/aXb.md",
+            b"references/a\x00b.md",
+        ),
+        ["skill.archive_path_unsafe"],
+    ),
+    "folder that is a link": (
+        lambda: _entry_with_attributes("references/", 0o120777),
+        ["skill.archive_not_a_file"],
+    ),
+    "file marked as a folder": (
+        lambda: _entry_with_attributes("references/notes.md", 0o040755, "x"),
+        ["skill.archive_not_a_file"],
+    ),
+    "folder and file with one path": (
+        lambda: make_zip({**skill_zip(), "notes": "x", "Notes/": ""}),
+        ["skill.file_path_conflict"],
+    ),
+    "zip version not supported": (
+        lambda: _version_needed(make_zip(skill_zip()), 100),
+        ["skill.archive_invalid"],
+    ),
+    "front matter with aliases": (
+        lambda: make_zip(
+            {
+                "SKILL.md": "---\na: &a [x, x, x, x]\nb: &b [*a, *a, *a, *a]\n"
+                "name: notes\ndescription: d\n---\n"
+            }
+        ),
+        ["skill.archive_front_matter_invalid"],
+    ),
+    "front matter with a lone surrogate": (
+        lambda: make_zip({"SKILL.md": '---\nname: notes\ndescription: "\\ud800"\n---\n'}),
+        ["skill.archive_front_matter_invalid"],
     ),
     "no SKILL.md": (lambda: make_zip({"README.md": "x"}), ["skill.archive_no_skill_md"]),
     "two skills": (
@@ -370,7 +439,7 @@ CASES: dict[str, tuple[Callable[[], bytes], list[str]]] = {
         ["skill.archive_name_missing", "skill.archive_description_missing"],
     ),
     "description too long": (
-        lambda: make_zip({"SKILL.md": f"---\nname: notes\ndescription: {'d' * 1025}\n---\n"}),
+        lambda: make_zip({"SKILL.md": f"---\nname: notes\ndescription: {'d' * 4097}\n---\n"}),
         ["skill.archive_description_too_long"],
     ),
     "invalid agent name": (
@@ -441,7 +510,7 @@ def test_reading_never_decompresses_past_the_limits() -> None:
         {
             **skill_zip(),
             "__MACOSX/._SKILL.md": b"\x00\x05\x16\x07",
-            "references/Thumbs.db": b"\x00",
+            "references/.DS_Store": b"\x00\x00\x00\x01Bud1",
         }
     )
     imported = importing.read_archive(junk, new_skill=True)
@@ -461,8 +530,10 @@ def test_every_tree_conflict_is_listed_and_invalid_paths_are_not_compared() -> N
                 "notes/a.md": "b",
                 "refs": "c",
                 "refs/b.md": "d",
-                # Far too deep: refused for its length, never split into thousands of folders.
-                "/".join(["d"] * 20000) + "/x.md": "e",
+                # Too long for a path: refused, never compared folder by folder.
+                "/".join(["d"] * 200) + "/x.md": "e",
+                # Far too long even for a name in a zip: refused before anything else.
+                "/".join(["d"] * 20000) + "/x.md": "f",
             }
         )
     )
@@ -472,3 +543,42 @@ def test_every_tree_conflict_is_listed_and_invalid_paths_are_not_compared() -> N
     assert found.count(("skill.file_path_conflict", "notes/a.md")) == 1
     assert found.count(("skill.file_path_conflict", "refs/b.md")) == 1
     assert [code for code, _ in found].count("skill.file_path_invalid") == 1
+    assert [code for code, _ in found].count("skill.archive_path_unsafe") == 1
+
+
+async def test_what_the_editor_keeps_imports_back_as_it_was(world: World) -> None:
+    # Line endings of the instructions, a long draft description and any valid file name.
+    description = "d" * 1025
+    data = make_zip(
+        {
+            "SKILL.md": f"---\r\nname: notes\r\ndescription: {description}\r\n---\r\n\r\n"
+            "Step one.\r\nStep two.\r\n",
+            "references/desktop.ini": "[Notes]\n",
+            "__MACOSX/references/._desktop.ini": b"\x00\x05\x16\x07",
+        }
+    )
+    created = await import_new(world.owner, world.general, data)
+    assert created.status_code == 201, created.text
+    skill = created.json()
+    assert skill["body"] == "Step one.\r\nStep two.\r\n"
+    assert skill["description"] == description
+    assert [f["path"] for f in skill["files"]] == ["references/desktop.ini"]
+    # The draft keeps it; a proposal does not.
+    assert {"code": "description.too_long", "severity": "error", "path": None} in skill["issues"]
+    refused = await world.owner.client.post(f"/skills/{skill['id']}/propose", json={})
+    assert (refused.status_code, refused.json()["code"]) == (422, "skill.invalid")
+
+
+async def test_the_agent_name_a_skill_gets_counts_toward_its_limits(world: World) -> None:
+    # SKILL.md exactly at 100 KB with the name of the zip: the suffix of a derived name
+    # takes it over, refused like any problem of the zip.
+    description = "Use it for notes."
+    base = content.size_of(content.render_skill_md("release-notes", description, ""))
+    body = "x" * (content.MAX_FILE_BYTES - base - 1) + "\n"
+    skill_md = content.render_skill_md("release-notes", description, body)
+    assert content.size_of(skill_md) == content.MAX_FILE_BYTES
+    data = make_zip({"SKILL.md": skill_md}, folder="release-notes/")
+    refused = await import_new(world.editor, world.general, data)
+    assert codes(refused) == ["skill.file_too_large"]
+    assert refused.json()["params"]["errors"][0]["path"] == "release-notes/SKILL.md"
+    assert (await import_new(world.owner, world.general, data)).status_code == 201

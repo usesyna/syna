@@ -1421,6 +1421,37 @@ def _read_archive(data: bytes, *, new_skill: bool) -> importing.Imported:
         raise _import_invalid(error.problems) from error
 
 
+# What the editor's checks of a whole draft refuse: for an import, one more problem of the zip.
+_CONTENT_CODES = {
+    "skill.file_too_large",
+    "skill.too_large",
+    "skill.too_many_files",
+    "skill.file_type_not_allowed",
+    "skill.file_path_invalid",
+    "skill.file_path_conflict",
+    "skill.slug_invalid",
+    "skill.slug_reserved",
+    "skill.slug_unportable",
+}
+
+
+@contextmanager
+def _as_problems(imported: importing.Imported) -> Iterator[None]:
+    """The checks of the draft as saved, with the agent name it gets, refused like the zip:
+    a skill near a limit can cross it with that name in SKILL.md."""
+    try:
+        yield
+    except ApiError as error:
+        if error.code not in _CONTENT_CODES:
+            raise
+        params = dict(error.params or {})
+        path = params.pop("path", None)
+        problem = importing.Problem(
+            error.code, str(error.detail), str(path) if path is not None else None, params
+        )
+        raise _import_invalid([importing.named_in_zip(problem, imported.root)]) from error
+
+
 def _display_name(slug: str) -> str:
     """A name to show for an agent name, e.g. ``release-notes`` -> ``Release notes``."""
     text = slug.replace("-", " ")
@@ -1431,13 +1462,29 @@ def _files_in(files: dict[str, str]) -> list[SkillFileIn]:
     return [SkillFileIn(path=path, content=text) for path, text in files.items()]
 
 
+def _refused_content(error: ValidationError) -> ApiError:
+    return _import_invalid(
+        [importing.Problem("skill.archive_invalid", "The zip holds content Syna refuses")]
+    )
+
+
 async def import_skill(
-    session: AsyncSession, principal: Principal, access: ProjectAccess, data: bytes
+    session: AsyncSession,
+    principal: Principal,
+    access: ProjectAccess,
+    data: bytes,
+    *,
+    min_level_rank: int | None = None,
 ) -> Skill:
     """A new skill from a zip in the Agent Skills format, as a draft that goes through the
     usual review: :func:`create_skill` with what the archive holds. Its agent name is the
-    name of the front matter for whoever may choose one, else derived from it as usual."""
+    name of the front matter for whoever may choose one, else derived from it as usual. It
+    is at the default level of the project, or at ``min_level_rank`` when that is higher."""
     imported = _read_archive(data, new_skill=True)
+    level_rank = None
+    if min_level_rank is not None:
+        project = await session.get_one(Project, access.project_id, populate_existing=True)
+        level_rank = max(min_level_rank, project.default_level_rank)
     try:
         payload = SkillCreate(
             name=_display_name(imported.name),
@@ -1445,12 +1492,12 @@ async def import_skill(
             description=imported.description,
             body=imported.body,
             files=_files_in(imported.files),
+            level_rank=level_rank,
         )
     except ValidationError as error:
-        raise _import_invalid(
-            [importing.Problem("skill.archive_invalid", "The zip holds content Syna refuses")]
-        ) from error
-    return await create_skill(session, principal, access, payload)
+        raise _refused_content(error) from error
+    with _as_problems(imported):
+        return await create_skill(session, principal, access, payload)
 
 
 async def import_draft(
@@ -1472,10 +1519,9 @@ async def import_draft(
             delete_paths=sorted(current - set(imported.files)),
         )
     except ValidationError as error:
-        raise _import_invalid(
-            [importing.Problem("skill.archive_invalid", "The zip holds content Syna refuses")]
-        ) from error
-    await update_draft(session, found, payload)
+        raise _refused_content(error) from error
+    with _as_problems(imported):
+        await update_draft(session, found, payload)
 
 
 # --- Proposals and decisions --------------------------------------------------

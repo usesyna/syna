@@ -1,12 +1,14 @@
 """A skill read from a zip in the Agent Skills format: ``SKILL.md`` with its ``name`` and
 ``description`` front matter, and the files beside it.
 
-The archive is only read, never written to disk. Every entry is checked before its content
-is read: a path stays inside the skill (no absolute path, no ``..``, no backslash), no link
-or special file, no encryption, a known compression, and the sizes it declares within the
-limits of a skill, which bounds what is decompressed whatever the archive claims. What is
-read is then held to the rules of the editor (:func:`syna.skills.content.problems`). Every
-problem found is reported, not only the first, so that one fix of the archive is enough.
+The archive is only read, never written to disk. Its end record is read first, so that an
+archive of too many entries is refused before any of them is listed. Every entry is checked
+before its content is read: a path stays inside the skill (no absolute path, no ``..``, no
+backslash), no link or special file, no encryption, a known compression, and the sizes it
+declares within the limits of a skill. Content is then inflated here, never past those
+limits, and must be exactly what the entry declares, size and checksum. What is read is
+held to the rules of the editor (:func:`syna.skills.content.problems`). Every problem found
+is reported, not only the first, so that one fix of the archive is enough.
 """
 
 import io
@@ -21,6 +23,7 @@ from dataclasses import dataclass, field, replace
 
 import yaml
 
+from syna.files.extract import zip_directory
 from syna.skills import content
 from syna.skills.content import ContentError
 
@@ -28,12 +31,25 @@ from syna.skills.content import ContentError
 MAX_ARCHIVE_BYTES = 1024 * 1024
 # Entries of any kind, folders included.
 MAX_ENTRIES = 512
+# The name of an entry, a folder around the skill included.
+MAX_ENTRY_NAME = 2 * content.MAX_PATH_LENGTH
 MAX_FRONT_MATTER_BYTES = 16 * 1024
-# Folders and files the archivers of macOS and Windows add, never part of a skill.
-_JUNK_FOLDERS = ("__MACOSX/",)
-_JUNK_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}
+# What the front matter may hold: plain values, no anchors or aliases, shallow.
+MAX_YAML_EVENTS = 1000
+MAX_YAML_DEPTH = 16
 _DRIVE = re.compile(r"^[A-Za-z]:")
-_FRONT_MATTER = re.compile(r"\A---[ \t]*\n(.*?\n)?---[ \t]*(?:\n|\Z)", re.DOTALL)
+_FRONT_MATTER = re.compile(r"\A---[ \t]*\r?\n(.*?\r?\n)?---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+_LOCAL_HEADER = struct.Struct("<4s5H3L2H")
+_OPENING_ERRORS = (
+    zipfile.BadZipFile,
+    zipfile.LargeZipFile,
+    NotImplementedError,
+    RuntimeError,
+    ValueError,
+    EOFError,
+    OSError,
+    struct.error,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,18 +79,35 @@ class ArchiveError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Imported:
-    """What the archive holds: the front matter, the instructions and the other files."""
+    """What the archive holds: the front matter, the instructions and the other files.
+    ``root`` is the folder of the zip they are in, to name a path as the zip has it."""
 
     name: str
     description: str
     body: str
     files: dict[str, str]
+    root: str = ""
+
+
+def _problem(code: str, detail: str, path: str | None = None, **params: object) -> Problem:
+    return Problem(code, detail, path, params)
+
+
+def _invalid(path: str | None = None) -> Problem:
+    if path is None:
+        return _problem("skill.archive_invalid", "The file is not a zip, or it is damaged")
+    return _problem(
+        "skill.archive_invalid",
+        "A file in the zip is damaged, or holds another size than it declares",
+        path,
+    )
 
 
 def _unsafe(name: str) -> bool:
     """A name that would leave the skill folder, or that no system writes as it is."""
     if (
         not name
+        or len(name) > MAX_ENTRY_NAME
         or name.startswith("/")
         or "\\" in name
         or _DRIVE.match(name)
@@ -86,7 +119,9 @@ def _unsafe(name: str) -> bool:
 
 
 def _junk(name: str) -> bool:
-    return name.startswith(_JUNK_FOLDERS) or name.rsplit("/", 1)[-1] in _JUNK_FILES
+    """What the archiver of macOS adds beside the files: names the editor refuses anyway."""
+    base = name.rsplit("/", 1)[-1]
+    return base == ".DS_Store" or (name.startswith("__MACOSX/") and base.startswith("._"))
 
 
 def _kind(info: zipfile.ZipInfo) -> int:
@@ -96,11 +131,33 @@ def _kind(info: zipfile.ZipInfo) -> int:
 
 def _key(path: str) -> str:
     """Two paths with the same key are one file where case or Unicode forms do not count."""
-    return unicodedata.normalize("NFKC", path).casefold()
+    return unicodedata.normalize("NFKC", path.removesuffix("/")).casefold()
 
 
-def _problem(code: str, detail: str, path: str | None = None, **params: object) -> Problem:
-    return Problem(code, detail, path, params)
+def _not_a_file(name: str) -> Problem:
+    return _problem(
+        "skill.archive_not_a_file",
+        "The zip holds a link or a special file: only plain files are imported",
+        name,
+    )
+
+
+def _conflict(name: str, other: str) -> Problem:
+    return _problem(
+        "skill.file_path_conflict",
+        "Two files have the same path, letter case aside",
+        name,
+        other=other,
+    )
+
+
+def _too_large(path: str) -> Problem:
+    return _problem(
+        "skill.file_too_large",
+        "A file of a skill is at most 100 KB",
+        path,
+        limit=content.MAX_FILE_BYTES,
+    )
 
 
 def _entries(
@@ -110,21 +167,15 @@ def _entries(
     what is wrong with the rest."""
     infos = archive.infolist()
     if len(infos) > MAX_ENTRIES:
-        raise ArchiveError(
-            [
-                _problem(
-                    "skill.archive_too_many_entries",
-                    f"A zip of a skill has at most {MAX_ENTRIES} entries",
-                    limit=MAX_ENTRIES,
-                )
-            ]
-        )
+        raise ArchiveError([_too_many_entries()])
     problems: list[Problem] = []
     files: list[zipfile.ZipInfo] = []
     seen: dict[str, str] = {}
+    folders: dict[str, str] = {}
     for info in infos:
-        name = info.filename
-        if _unsafe(name):
+        # The name as stored: ``filename`` stops at a NUL.
+        name = info.orig_filename
+        if name != info.filename or _unsafe(name):
             problems.append(
                 _problem(
                     "skill.archive_path_unsafe",
@@ -133,30 +184,24 @@ def _entries(
                 )
             )
             continue
-        if _junk(name):
-            continue
         kind = _kind(info)
-        if info.is_dir() or kind == stat.S_IFDIR:
+        if kind not in (0, stat.S_IFREG, stat.S_IFDIR):
+            problems.append(_not_a_file(name))
             continue
-        if kind not in (0, stat.S_IFREG):
-            problems.append(
-                _problem(
-                    "skill.archive_not_a_file",
-                    "The zip holds a link or a special file: only plain files are imported",
-                    name,
-                )
-            )
+        if info.is_dir():
+            if info.file_size:
+                problems.append(_not_a_file(name))
+            else:
+                folders.setdefault(_key(name), name)
+            continue
+        if kind == stat.S_IFDIR:
+            problems.append(_not_a_file(name))
+            continue
+        if _junk(name):
             continue
         key = _key(name)
         if key in seen:
-            problems.append(
-                _problem(
-                    "skill.file_path_conflict",
-                    "Two files have the same path, letter case aside",
-                    name,
-                    other=seen[key],
-                )
-            )
+            problems.append(_conflict(name, seen[key]))
             continue
         seen[key] = name
         if info.flag_bits & 0x1:
@@ -172,9 +217,11 @@ def _entries(
                 )
             )
         elif info.file_size > content.MAX_FILE_BYTES:
-            problems.append(Problem.of(_too_large(name)))
+            problems.append(_too_large(name))
         else:
             files.append(info)
+    # A folder entry where a file has the same path.
+    problems.extend(_conflict(folders[key], name) for key, name in seen.items() if key in folders)
     declared = sum(info.file_size for info in files)
     if declared > content.MAX_SKILL_BYTES:
         problems.append(
@@ -184,29 +231,61 @@ def _entries(
                 limit=content.MAX_SKILL_BYTES,
             )
         )
-        # Nothing more is decompressed.
+        # Nothing more is inflated.
         raise ArchiveError(problems)
     return files, list(seen.values()), problems
 
 
-def _too_large(path: str) -> ContentError:
-    return ContentError(
-        "skill.file_too_large",
-        "A file of a skill is at most 100 KB",
-        status=413,
-        path=path,
-        limit=content.MAX_FILE_BYTES,
+def _too_many_entries() -> Problem:
+    return _problem(
+        "skill.archive_too_many_entries",
+        f"A zip of a skill has at most {MAX_ENTRIES} entries",
+        limit=MAX_ENTRIES,
     )
 
 
-def _read(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
-    """The content of an entry, never more than it declares: a size or a checksum that does
-    not match is a damaged archive."""
-    with archive.open(info) as stream:
-        data = stream.read(content.MAX_FILE_BYTES + 1)
-        if len(data) != info.file_size or stream.read(1):
-            raise zipfile.BadZipFile("size mismatch")
-    return data
+def _read(data: bytes, info: zipfile.ZipInfo) -> bytes:
+    """The content of an entry, inflated here and never past the limit of a file: it must
+    be exactly the size and checksum the entry declares, or the archive is damaged."""
+    at = info.header_offset
+    if at < 0 or at + _LOCAL_HEADER.size > len(data):
+        raise zipfile.BadZipFile("no local header")
+    signature, *_, name_length, extra_length = _LOCAL_HEADER.unpack_from(data, at)
+    if signature != b"PK\x03\x04":
+        raise zipfile.BadZipFile("no local header")
+    start = at + _LOCAL_HEADER.size + name_length + extra_length
+    end = start + info.compress_size
+    if end > len(data):
+        raise zipfile.BadZipFile("truncated")
+    raw = data[start:end]
+    if info.compress_type == zipfile.ZIP_STORED:
+        out = raw
+    else:
+        inflater = zlib.decompressobj(-zlib.MAX_WBITS)
+        out = inflater.decompress(raw, content.MAX_FILE_BYTES + 1)
+        if not inflater.eof or inflater.unconsumed_tail:
+            raise zipfile.BadZipFile("more than declared")
+    if len(out) != info.file_size or zlib.crc32(out) != info.CRC:
+        raise zipfile.BadZipFile("size or checksum mismatch")
+    return out
+
+
+def _vetted(block: str) -> bool:
+    """Front matter of plain values: no anchor or alias, which a loader expands, and a
+    bounded number of nodes and depth."""
+    depth = 0
+    for count, event in enumerate(yaml.parse(block, Loader=yaml.SafeLoader)):
+        if count > MAX_YAML_EVENTS or isinstance(event, yaml.AliasEvent):
+            return False
+        if getattr(event, "anchor", None) is not None:
+            return False
+        if isinstance(event, yaml.CollectionStartEvent):
+            depth += 1
+            if depth > MAX_YAML_DEPTH:
+                return False
+        elif isinstance(event, yaml.CollectionEndEvent):
+            depth -= 1
+    return True
 
 
 def _front_matter(text: str, where: str) -> tuple[dict, str] | Problem:
@@ -225,18 +304,29 @@ def _front_matter(text: str, where: str) -> tuple[dict, str] | Problem:
             where,
         )
     try:
-        data = yaml.safe_load(block) if block.strip() else {}
+        data = yaml.safe_load(block) if _vetted(block) else None
     except (yaml.YAMLError, RecursionError, ValueError):
         data = None
     if not isinstance(data, dict):
         return _problem(
             "skill.archive_front_matter_invalid",
-            "The front matter of SKILL.md is not valid YAML with name and description",
+            "The front matter of SKILL.md is not plain YAML with name and description",
             where,
         )
-    # SKILL.md as Syna writes it leaves a blank line before the instructions.
+    # SKILL.md as Syna writes it leaves a blank line before the instructions, which keep
+    # their own line endings.
     body = text[match.end() :]
-    return data, body.removeprefix("\n")
+    return data, body.removeprefix("\r\n") if body.startswith("\r\n") else body.removeprefix("\n")
+
+
+def _encodable(value: object) -> bool:
+    """Whether a value of the front matter is text that can be stored: YAML escapes can
+    write a lone surrogate, which no encoding keeps."""
+    try:
+        str(value).encode()
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def read_archive(data: bytes, *, new_skill: bool) -> Imported:
@@ -253,41 +343,35 @@ def read_archive(data: bytes, *, new_skill: bool) -> Imported:
                 )
             ]
         )
+    # The number of entries, from the end record alone, before any of them is listed.
+    directory = zip_directory(io.BytesIO(data))
+    if directory is None or directory[1] > len(data):
+        raise ArchiveError([_invalid()])
+    if directory[0] > MAX_ENTRIES:
+        raise ArchiveError([_too_many_entries()])
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, EOFError, OSError, struct.error):
-        raise ArchiveError(
-            [_problem("skill.archive_invalid", "The file is not a zip, or it is damaged")]
-        ) from None
+    except _OPENING_ERRORS:
+        raise ArchiveError([_invalid()]) from None
     with archive:
         infos, names, problems = _entries(archive)
-        texts: dict[str, str] = {}
-        for info in infos:
-            try:
-                raw = _read(archive, info)
-            except (
-                zipfile.BadZipFile,
-                zlib.error,
-                EOFError,
-                ValueError,
-                NotImplementedError,
-                OSError,
-                struct.error,
-            ):
-                problems.append(
-                    _problem("skill.archive_invalid", "A file in the zip is damaged", info.filename)
+    texts: dict[str, str] = {}
+    for info in infos:
+        try:
+            raw = _read(data, info)
+        except (zipfile.BadZipFile, zlib.error, struct.error):
+            problems.append(_invalid(info.filename))
+            continue
+        try:
+            texts[info.filename] = raw.decode()
+        except UnicodeDecodeError:
+            problems.append(
+                _problem(
+                    "skill.file_type_not_allowed",
+                    "Archives and binaries are not allowed",
+                    info.filename,
                 )
-                continue
-            try:
-                texts[info.filename] = raw.decode()
-            except UnicodeDecodeError:
-                problems.append(
-                    _problem(
-                        "skill.file_type_not_allowed",
-                        "Archives and binaries are not allowed",
-                        info.filename,
-                    )
-                )
+            )
     root = _root(names)
     if root is None:
         problems.append(
@@ -301,20 +385,27 @@ def read_archive(data: bytes, *, new_skill: bool) -> Imported:
     skill_md = texts.pop(where, None)
     files = {name.removeprefix(root): text for name, text in texts.items()}
     if skill_md is None:
-        # Read but unreadable: already reported.
+        # Listed but unreadable: already reported.
         raise ArchiveError(problems)
-    parsed = _front_matter(skill_md.removeprefix("\ufeff").replace("\r\n", "\n"), where)
+    parsed = _front_matter(skill_md.removeprefix("﻿"), where)
     if isinstance(parsed, Problem):
         problems.append(parsed)
         raise ArchiveError(problems)
     front, body = parsed
     name, description = front.get("name"), front.get("description")
+    if not (_encodable(name) and _encodable(description)):
+        problems.append(
+            _problem(
+                "skill.archive_front_matter_invalid",
+                "The front matter of SKILL.md holds characters that are not valid text",
+                where,
+            )
+        )
+        raise ArchiveError(problems)
     if not isinstance(name, str) or not name.strip():
         problems.append(
             _problem(
-                "skill.archive_name_missing",
-                "The front matter of SKILL.md has no name",
-                where,
+                "skill.archive_name_missing", "The front matter of SKILL.md has no name", where
             )
         )
         name = ""
@@ -327,13 +418,13 @@ def read_archive(data: bytes, *, new_skill: bool) -> Imported:
             )
         )
         description = ""
-    elif len(description) > content.MAX_DESCRIPTION_LENGTH:
+    elif len(description) > content.MAX_DRAFT_DESCRIPTION_LENGTH:
         problems.append(
             _problem(
                 "skill.archive_description_too_long",
-                "The description is at most 1024 characters",
+                "The description of a draft is at most 4096 characters, 1024 once proposed",
                 where,
-                limit=content.MAX_DESCRIPTION_LENGTH,
+                limit=content.MAX_DRAFT_DESCRIPTION_LENGTH,
             )
         )
     name = name.strip()
@@ -344,23 +435,20 @@ def read_archive(data: bytes, *, new_skill: bool) -> Imported:
             problems.append(replace(Problem.of(error), path=where))
     if "\x00" in body or "\x00" in description:
         problems.append(
-            _problem(
-                "skill.file_type_not_allowed",
-                "Archives and binaries are not allowed",
-                where,
-            )
+            _problem("skill.file_type_not_allowed", "Archives and binaries are not allowed", where)
         )
     snapshot = content.Snapshot(name or "skill", name, description, body, files)
-    # Named as in the zip, like the problems of its entries.
-    for error in content.problems(snapshot):
-        problem = Problem.of(error)
-        if problem.path is not None:
-            path = where if problem.path == content.SKILL_FILE else root + problem.path
-            problem = replace(problem, path=path)
-        problems.append(problem)
+    problems.extend(named_in_zip(Problem.of(error), root) for error in content.problems(snapshot))
     if problems:
         raise ArchiveError(_unique(problems))
-    return Imported(name, description, body, files)
+    return Imported(name, description, body, files, root)
+
+
+def named_in_zip(problem: Problem, root: str) -> Problem:
+    """A problem of the skill's files, named by its path in the zip."""
+    if problem.path is None:
+        return problem
+    return replace(problem, path=root + problem.path)
 
 
 def _root(names: list[str]) -> str | None:
