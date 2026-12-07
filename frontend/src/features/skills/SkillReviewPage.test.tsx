@@ -148,9 +148,9 @@ describe('the review of a skill version', () => {
     expect(approve).toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(approve)
     expect(
-      screen.getByText(
-        'Mark every changed file as seen first. Still to see: scripts/check_links.py.',
-      ),
+      screen
+        .getByText('Mark every changed file as seen first. Still to see: scripts/check_links.py.')
+        .closest('p'),
     ).toHaveClass('text-danger-text')
     expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
 
@@ -205,6 +205,38 @@ describe('the review of a skill version', () => {
         { content_hash: 'a'.repeat(64), note: 'Add a timeout.' },
       ]),
     )
+  })
+
+  it('keeps the phone decision bar to a count of the files still to see', async () => {
+    const paths = Array.from({ length: 12 }, (_, index) => `references/part-${index}.md`)
+    show(
+      review({
+        files: paths.map((path) => ({
+          path,
+          status: 'added' as const,
+          sha256: 'e'.repeat(64),
+          old_sha256: null,
+          script: false,
+          added: 1,
+          removed: 0,
+          diff: '@@ -0,0 +1 @@\n+Text\n',
+          hints: [],
+          seen: false,
+        })),
+        unseen: paths,
+      }),
+    )
+    const decision = await screen.findByRole('region', { name: 'Your decision' })
+    const count = within(decision).getByText(
+      'Mark every changed file as seen first: 12 are still to see, in the list of files.',
+    )
+    expect(count).toHaveClass('md:hidden')
+    expect(within(decision).getByText(/Still to see: references\/part-0\.md/)).toHaveClass(
+      'max-md:hidden',
+    )
+    const list = screen.getByRole('navigation', { name: 'Changed files' }).querySelector('ul')
+    expect(list).toHaveClass('max-md:overflow-y-auto')
+    expect(within(list!).getAllByRole('listitem')).toHaveLength(12)
   })
 
   it('shows the author why approval is not theirs', async () => {

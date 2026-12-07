@@ -167,6 +167,11 @@ function ReviewBody({ review }: { review: SkillReview }) {
     )
 
   const approveReason = review.can_approve ? null : blockerText(review, t)
+  // The bar fixed at the bottom of a phone stays short: a count, the paths are in the list.
+  const shortReason =
+    approveReason && blockerOf(review) === 'unseen_files'
+      ? t('review.blockers.unseen_count', { count: review.unseen.length })
+      : null
 
   return (
     <div className="px-4 pt-6 pb-28 sm:px-8 md:pb-16">
@@ -256,7 +261,7 @@ function ReviewBody({ review }: { review: SkillReview }) {
               <h3 className="mb-2 text-xs font-semibold text-fg-subtle">
                 {t('review.filesCount', { count: review.files.length })}
               </h3>
-              <ul className="grid gap-0.5">
+              <ul className="grid gap-0.5 max-md:max-h-56 max-md:overflow-y-auto">
                 {review.files.map((file) => (
                   <li key={file.path} className="flex items-center gap-1">
                     <button
@@ -297,6 +302,7 @@ function ReviewBody({ review }: { review: SkillReview }) {
                 onNote={setNote}
                 tried={tried}
                 reason={approveReason}
+                shortReason={shortReason}
                 pending={decide.isPending ? (decide.variables?.decision ?? null) : null}
                 error={decide.error ? skillError(decide.error) : null}
                 reviewer={reviewer}
@@ -413,22 +419,30 @@ function ReviewBody({ review }: { review: SkillReview }) {
   )
 }
 
+const BLOCKERS = ['not_open', 'author', 'not_admin', 'browser_session_required', 'unseen_files']
+
+/** The blocker said to the reviewer: the first of them in this order. */
+function blockerOf(review: SkillReview): string | null {
+  return BLOCKERS.find((blocker) => review.blockers.includes(blocker)) ?? null
+}
+
 function blockerText(review: SkillReview, t: ReturnType<typeof useTranslation<'skills'>>['t']) {
-  const blockers = review.blockers
-  if (blockers.includes('not_open')) return t('review.blockers.not_open')
-  if (blockers.includes('author')) {
-    return review.needs_another_admin
-      ? t('review.blockers.authorAlone')
-      : t('review.blockers.author')
+  switch (blockerOf(review)) {
+    case 'not_open':
+      return t('review.blockers.not_open')
+    case 'author':
+      return review.needs_another_admin
+        ? t('review.blockers.authorAlone')
+        : t('review.blockers.author')
+    case 'not_admin':
+      return t('review.blockers.not_admin')
+    case 'browser_session_required':
+      return t('review.blockers.browser_session_required')
+    case 'unseen_files':
+      return t('review.blockers.unseen_files', { files: review.unseen.join(', ') })
+    default:
+      return null
   }
-  if (blockers.includes('not_admin')) return t('review.blockers.not_admin')
-  if (blockers.includes('browser_session_required')) {
-    return t('review.blockers.browser_session_required')
-  }
-  if (blockers.includes('unseen_files')) {
-    return t('review.blockers.unseen_files', { files: review.unseen.join(', ') })
-  }
-  return null
 }
 
 function ScriptCallout({ scripts }: { scripts: SkillReviewFile[] }) {
@@ -468,6 +482,7 @@ function Decision({
   onNote,
   tried,
   reason,
+  shortReason,
   pending,
   error,
   reviewer,
@@ -480,6 +495,7 @@ function Decision({
   onNote: (note: string) => void
   tried: boolean
   reason: string | null
+  shortReason: string | null
   pending: Decision | null
   error: string | null
   reviewer: boolean
@@ -542,7 +558,8 @@ function Decision({
           id="skill-approve-reason"
           className={cn('text-xs', tried ? 'text-danger-text' : 'text-fg-subtle')}
         >
-          {reason}
+          <span className={cn(shortReason && 'max-md:hidden')}>{reason}</span>
+          {shortReason ? <span className="md:hidden">{shortReason}</span> : null}
         </p>
       ) : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
