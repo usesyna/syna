@@ -147,6 +147,17 @@ async def test_calculations_per_property(
     assert item["value"] == pytest.approx(expected)
 
 
+async def test_count_unique_reads_nested_formula_lists(world: World, shop: dict) -> None:
+    nested = await add_property(
+        world.editor, shop["database"], "Nested", "formula", expression="[[[1]], [[1]]]"
+    )
+    result = await calculate(
+        world.editor, shop["database"], calculations={nested["id"]: "count_unique"}
+    )
+    [item] = result["results"]
+    assert (item["value"], item["error"]) == (1, None)
+
+
 async def test_a_view_stores_its_calculations(world: World, shop: dict) -> None:
     database, props = shop["database"], shop["props"]
     view = (

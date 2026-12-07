@@ -164,7 +164,7 @@ def _empty(prop: Property, value: Any) -> bool:
 
 
 def _hashable(value: Any) -> Any:
-    return tuple(value) if isinstance(value, list) else value
+    return tuple(_hashable(item) for item in value) if isinstance(value, list) else value
 
 
 def _percent(part: int, total: int) -> float | None:
