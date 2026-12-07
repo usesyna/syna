@@ -106,7 +106,6 @@ const KNOWN = new Set([
   'skill.draft_conflict',
   'skill.content_changed',
   'skill.unseen_files',
-  'skill.author_cannot_approve',
   'skill.no_changes',
   'skill.invalid',
   'skill.limit_reached',

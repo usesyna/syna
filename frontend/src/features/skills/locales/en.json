@@ -10,7 +10,7 @@
     "version": "v{{number}}",
     "inReview": "v{{number}} in review",
     "reviewer": "{{name}} approves",
-    "anyAdmin": "Any other admin approves",
+    "anyAdmin": "Any admin approves",
     "changesRequested": "Changes requested",
     "onVersion": "on v{{number}}",
     "draft": "Draft",
@@ -61,7 +61,7 @@
       },
       "approve": {
         "title": "Have it approved.",
-        "body": "Another admin of the project reads every file and approves the version."
+        "body": "An admin of the project reads every file and approves the version."
       },
       "arrive": {
         "title": "It reaches your agents.",
@@ -73,7 +73,7 @@
   },
   "create": {
     "title": "New skill",
-    "lead": "It starts as a draft: nobody receives it until another admin approves a version.",
+    "lead": "It starts as a draft: nobody receives it until an admin of the project approves a version of it.",
     "name": "Name",
     "nameHelp": "What people see. Agents know it by a name derived from this one.",
     "namePlaceholder": "Release notes",
@@ -85,8 +85,8 @@
     "actionVersion": "Import new version from zip",
     "title": "Import a skill from a zip",
     "titleVersion": "Import a new version from a zip",
-    "lead": "A zip in the Agent Skills format: SKILL.md with its name and description, and the files beside it. It becomes a draft that another admin of the project approves.",
-    "leadVersion": "The zip replaces the draft: its description, instructions and files. The skill keeps its name, earlier saves stay in its history, and agents keep the published version until another admin approves this one.",
+    "lead": "A zip in the Agent Skills format: SKILL.md with its name and description, and the files beside it. It becomes a draft that an admin of the project approves.",
+    "leadVersion": "The zip replaces the draft: its description, instructions and files. The skill keeps its name, earlier saves stay in its history, and agents keep the published version until an admin approves this one.",
     "file": "Zip file",
     "limits": "Text files up to 100 KB each, and PNG, JPEG, GIF or WebP images up to 512 KB each, 2 MB in all.",
     "choose": "Choose a zip",
@@ -170,7 +170,7 @@
     "removeConfirm": "Remove from the draft?",
     "remove": "Remove",
     "scriptTitle": "Code that will run",
-    "scriptBody": "Agents run this file on the computers of the team, but only once another admin has approved the version that contains it."
+    "scriptBody": "Agents run this file on the computers of the team, but only once an admin has approved the version that contains it."
   },
   "issues": {
     "blocking": "Fix these before proposing",
@@ -199,7 +199,7 @@
   "propose": {
     "title": "Propose for review",
     "reviseTitle": "Update the proposal of v{{number}}",
-    "lead": "An admin of the project who did not write it reads every changed file and approves it. Until then clients keep the published version.",
+    "lead": "An admin of the project reads every changed file and approves it. Until then clients keep the published version.",
     "scripts_one": "One script changes: the reviewer has to mark it as read.",
     "scripts_other": "{{count}} scripts change: the reviewer has to mark each as read.",
     "note": "What changes",
@@ -257,7 +257,7 @@
     "comparedWithNothing": "nothing published to compare with",
     "reviewer": "{{name}} approves",
     "reviewerYou": "you approve",
-    "anyAdmin": "any other admin approves",
+    "anyAdmin": "any admin approves",
     "noteFrom": "Note from {{name}} for the reviewer",
     "changesRequestedBy": "{{name}} asked for changes",
     "reviseDraft": "Revise the draft",
@@ -297,9 +297,7 @@
     },
     "blockers": {
       "not_open": "This proposal is no longer open.",
-      "author": "You wrote this version: another admin of the project approves it.",
-      "authorAlone": "You wrote this version and no other admin can approve it. Add a second admin to the project.",
-      "not_admin": "Only an admin of the project who did not write it approves.",
+      "not_admin": "Only an admin of the project approves.",
       "browser_session_required": "Approving needs a signed-in browser, not an access token.",
       "unseen_count_one": "Mark every changed file as read first: one is still to read, in the list of files.",
       "unseen_count_other": "Mark every changed file as read first: {{count}} are still to read, in the list of files."
@@ -366,13 +364,13 @@
     "same": "The two sides have the same content.",
     "suspendTitle": "Suspend v{{number}}?",
     "suspendBody": "Every client stops receiving this skill: clients with the skills extension and those that use it as a prompt no longer see it, the sync client removes it at its next sync. It needs no approval, because removing runs nothing.",
-    "suspendAfter": "Nothing older comes back in its place. To publish again, bring back a version or propose a new one: both need a second admin.",
+    "suspendAfter": "Nothing older comes back in its place. To publish again, bring back a version or propose a new one: both need an admin to approve.",
     "suspended": "Suspended. Clients drop it at their next sync."
   },
   "rollback": {
     "title": "Bring back v{{number}}",
     "lead": "This proposes v{{number}} again as a new version, identical to it.",
-    "why": "Another admin approves it like any version: it may bring back a script that was retired for a reason.",
+    "why": "An admin approves it like any version: it may bring back a script that was retired for a reason.",
     "meanwhile": "Until then clients keep v{{number}}.",
     "suspendNow": "Suspend v{{number}} now",
     "note": "Why it comes back",
@@ -494,7 +492,6 @@
     "skill_draft_conflict": "Someone else saved this draft in the meantime.",
     "skill_content_changed": "The proposal changed since you opened it. Read it again.",
     "skill_unseen_files": "Mark every changed file as read before approving.",
-    "skill_author_cannot_approve": "You wrote this version: another admin approves it.",
     "skill_no_changes": "Nothing changed since the last proposal or the published version.",
     "skill_invalid": "The draft has problems to fix before it can be proposed.",
     "skill_limit_reached": "This project already has 100 skills, the most it can hold.",

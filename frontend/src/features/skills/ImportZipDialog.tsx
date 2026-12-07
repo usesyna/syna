@@ -55,7 +55,7 @@ function useProblemText() {
 
 /**
  * Imports a zip in the Agent Skills format: as a new skill of the project, or, given the
- * skill, as the new draft of it. Either way a draft for another admin to approve; a refused
+ * skill, as the new draft of it. Either way a draft for an admin to approve; a refused
  * zip lists every problem, each with the path it is about.
  */
 export function ImportZipDialog({

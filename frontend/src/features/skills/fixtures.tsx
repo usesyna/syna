@@ -179,8 +179,8 @@ export function review(overrides: Partial<SkillReview> = {}): SkillReview {
     can_approve: false,
     blockers: ['unseen_files'],
     unseen: ['scripts/check_links.py'],
+    is_author: false,
     eligible_reviewers: [davide],
-    needs_another_admin: false,
     ...overrides,
   }
 }

@@ -10,7 +10,7 @@
     "version": "v{{number}}",
     "inReview": "v{{number}} in revisione",
     "reviewer": "approva {{name}}",
-    "anyAdmin": "approva un altro amministratore",
+    "anyAdmin": "approva un amministratore",
     "changesRequested": "Modifiche richieste",
     "onVersion": "sulla v{{number}}",
     "draft": "Bozza",
@@ -61,7 +61,7 @@
       },
       "approve": {
         "title": "Falla approvare.",
-        "body": "Un altro amministratore del progetto legge ogni file e approva la versione."
+        "body": "Un amministratore del progetto legge ogni file e approva la versione."
       },
       "arrive": {
         "title": "Arriva ai tuoi agenti.",
@@ -73,7 +73,7 @@
   },
   "create": {
     "title": "Nuova skill",
-    "lead": "Parte come bozza: nessuno la riceve finché un altro amministratore non ne approva una versione.",
+    "lead": "Parte come bozza: nessuno la riceve finché un amministratore del progetto non ne approva una versione.",
     "name": "Nome",
     "nameHelp": "Quello che vedono le persone. Gli agenti la conoscono con un nome ricavato da questo.",
     "namePlaceholder": "Note di rilascio",
@@ -85,8 +85,8 @@
     "actionVersion": "Importa una nuova versione da ZIP",
     "title": "Importa una skill da uno ZIP",
     "titleVersion": "Importa una nuova versione da uno ZIP",
-    "lead": "Uno ZIP nel formato Agent Skills: SKILL.md con nome e descrizione, e i file accanto. Diventa una bozza che approva un altro amministratore del progetto.",
-    "leadVersion": "Lo ZIP sostituisce la bozza: descrizione, istruzioni e file. La skill tiene il suo nome, i salvataggi precedenti restano nella cronologia e gli agenti ricevono la versione pubblicata finché un altro amministratore non approva questa.",
+    "lead": "Uno ZIP nel formato Agent Skills: SKILL.md con nome e descrizione, e i file accanto. Diventa una bozza che approva un amministratore del progetto.",
+    "leadVersion": "Lo ZIP sostituisce la bozza: descrizione, istruzioni e file. La skill tiene il suo nome, i salvataggi precedenti restano nella cronologia e gli agenti ricevono la versione pubblicata finché un amministratore non approva questa.",
     "file": "File ZIP",
     "limits": "File di testo fino a 100 KB l’uno e immagini PNG, JPEG, GIF o WebP fino a 512 KB l’una, 2 MB in tutto.",
     "choose": "Scegli uno ZIP",
@@ -170,7 +170,7 @@
     "removeConfirm": "Togliere dalla bozza?",
     "remove": "Togli",
     "scriptTitle": "Codice che verrà eseguito",
-    "scriptBody": "Gli agenti eseguono questo file sui computer del team, ma solo dopo che un altro amministratore ha approvato la versione che lo contiene."
+    "scriptBody": "Gli agenti eseguono questo file sui computer del team, ma solo dopo che un amministratore ha approvato la versione che lo contiene."
   },
   "issues": {
     "blocking": "Da sistemare prima dell’invio",
@@ -199,7 +199,7 @@
   "propose": {
     "title": "Invia in revisione",
     "reviseTitle": "Aggiorna la proposta della v{{number}}",
-    "lead": "Un amministratore del progetto che non l’ha scritta legge ogni file cambiato e la approva. Fino ad allora i client tengono la versione pubblicata.",
+    "lead": "Un amministratore del progetto legge ogni file cambiato e la approva. Fino ad allora i client tengono la versione pubblicata.",
     "scripts_one": "Cambia uno script: chi approva deve segnarlo come letto.",
     "scripts_other": "Cambiano {{count}} script: chi approva deve segnarli tutti come letti.",
     "note": "Cosa cambia",
@@ -257,7 +257,7 @@
     "comparedWithNothing": "nessuna versione pubblicata con cui confrontarla",
     "reviewer": "approva {{name}}",
     "reviewerYou": "approvi tu",
-    "anyAdmin": "approva un altro amministratore",
+    "anyAdmin": "approva un amministratore",
     "noteFrom": "Nota di {{name}} per chi approva",
     "changesRequestedBy": "{{name}} ha chiesto modifiche",
     "reviseDraft": "Rivedi la bozza",
@@ -297,9 +297,7 @@
     },
     "blockers": {
       "not_open": "Questa proposta non è più aperta.",
-      "author": "Hai scritto tu questa versione: la approva un altro amministratore del progetto.",
-      "authorAlone": "Hai scritto tu questa versione e nessun altro amministratore può approvarla. Aggiungi un secondo amministratore al progetto.",
-      "not_admin": "Approva solo un amministratore del progetto che non l’ha scritta.",
+      "not_admin": "Approva solo un amministratore del progetto.",
       "browser_session_required": "Per approvare serve un browser con l’accesso fatto, non un token.",
       "unseen_count_one": "Prima segna come letto ogni file cambiato: ne manca uno, nell’elenco dei file.",
       "unseen_count_other": "Prima segna come letto ogni file cambiato: ne mancano {{count}}, nell’elenco dei file."
@@ -366,13 +364,13 @@
     "same": "I due lati hanno lo stesso contenuto.",
     "suspendTitle": "Sospendere la v{{number}}?",
     "suspendBody": "Ogni client smette di ricevere questa skill: i client con l’estensione per le skill e quelli che la usano come prompt non la vedono più, il client di sincronizzazione la toglie alla sincronizzazione successiva. Non serve un’approvazione, perché togliere non esegue niente.",
-    "suspendAfter": "Al suo posto non torna niente di più vecchio. Per pubblicare di nuovo ripristina una versione o proponine una nuova: in entrambi i casi serve un secondo amministratore.",
+    "suspendAfter": "Al suo posto non torna niente di più vecchio. Per pubblicare di nuovo ripristina una versione o proponine una nuova: in entrambi i casi serve l’approvazione di un amministratore.",
     "suspended": "Sospesa. I client la tolgono alla sincronizzazione successiva."
   },
   "rollback": {
     "title": "Ripristina la v{{number}}",
     "lead": "Propone di nuovo la v{{number}} come una nuova versione, identica a lei.",
-    "why": "Un altro amministratore la approva come ogni versione: potrebbe riportare uno script tolto per un buon motivo.",
+    "why": "Un amministratore la approva come ogni versione: potrebbe riportare uno script tolto per un buon motivo.",
     "meanwhile": "Fino ad allora i client tengono la v{{number}}.",
     "suspendNow": "Sospendi subito la v{{number}}",
     "note": "Perché torna",
@@ -494,7 +492,6 @@
     "skill_draft_conflict": "Qualcun altro ha salvato questa bozza nel frattempo.",
     "skill_content_changed": "La proposta è cambiata da quando l’hai aperta. Rileggila.",
     "skill_unseen_files": "Segna come letto ogni file cambiato prima di approvare.",
-    "skill_author_cannot_approve": "Hai scritto tu questa versione: la approva un altro amministratore.",
     "skill_no_changes": "Non è cambiato niente rispetto all’ultima proposta o alla versione pubblicata.",
     "skill_invalid": "La bozza ha dei problemi da sistemare prima dell’invio.",
     "skill_limit_reached": "Questo progetto ha già 100 skill, il massimo.",

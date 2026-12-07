@@ -26,7 +26,7 @@ type ProjectRole = Pick<Project, 'role'>
  * edit the project, its settings for the people who manage it, memories, files and the graph for everyone. Sources
  * when `sources` says so: for whoever sees one of the project's sources or may
  * add one (see `sourcesTab`). Skills when `skills` says so: in a shared workspace,
- * where a second admin can approve them.
+ * where an admin can approve them.
  */
 export function projectTabs(
   project: ProjectRole,

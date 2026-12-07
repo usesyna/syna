@@ -192,9 +192,7 @@ describe('the versions of a skill', () => {
     const { router } = renderAt('/w/lume/p/ops/skills/s1/versions', routes)
     fireEvent.click(await screen.findByRole('button', { name: 'Bring back' }))
     const dialog = await screen.findByRole('dialog', { name: 'Bring back v3' })
-    expect(
-      within(dialog).getByText(/Another admin approves it like any version/),
-    ).toBeInTheDocument()
+    expect(within(dialog).getByText(/An admin approves it like any version/)).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Suspend v4 now' })).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Propose for review' }))
     await waitFor(() =>

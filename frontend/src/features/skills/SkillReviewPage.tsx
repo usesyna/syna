@@ -109,10 +109,10 @@ function ReviewBody({ review }: { review: SkillReview }) {
   const scripts = review.files.filter(runs)
   const current = review.files.find((file) => file.path === selected) ?? review.files[0]
   const seenCount = review.files.filter((file) => file.seen).length
-  const author = review.blockers.includes('author')
+  const author = review.is_author
   // Withdrawing and commenting are writes: a viewer reads the review only.
   const writer = open && canEdit(skill.role)
-  const reviewer = isAdminRole(skill.role) && !author
+  const reviewer = isAdminRole(skill.role)
   // Its authors withdraw it. The server lets admins withdraw it too, but one reviewing it
   // decides on it instead: only once changes were asked does the bar offer them to withdraw.
   const canWithdraw = writer && (author || (isAdminRole(skill.role) && !inReview))
@@ -444,7 +444,7 @@ function ReviewBody({ review }: { review: SkillReview }) {
   )
 }
 
-const BLOCKERS = ['not_open', 'author', 'not_admin', 'browser_session_required', 'unseen_files']
+const BLOCKERS = ['not_open', 'not_admin', 'browser_session_required', 'unseen_files']
 
 /** The blocker said to the reviewer: the first of them in this order. */
 function blockerOf(review: SkillReview): string | null {
@@ -455,10 +455,6 @@ function blockerText(review: SkillReview, t: ReturnType<typeof useTranslation<'s
   switch (blockerOf(review)) {
     case 'not_open':
       return t('review.blockers.not_open')
-    case 'author':
-      return review.needs_another_admin
-        ? t('review.blockers.authorAlone')
-        : t('review.blockers.author')
     case 'not_admin':
       return t('review.blockers.not_admin')
     case 'browser_session_required':

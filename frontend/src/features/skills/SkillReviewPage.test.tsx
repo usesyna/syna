@@ -360,34 +360,22 @@ describe('the review of a skill version', () => {
     expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
   })
 
-  it('keeps A and R from the author, as their buttons are', async () => {
-    me = sara.user_id
-    const { sent } = show(review({ blockers: ['author'], can_approve: false }))
-    const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
-    expect(approve).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.queryByRole('button', { name: 'Ask for changes' })).not.toBeInTheDocument()
-    fireEvent.keyDown(document.body, { key: 'a' })
-    fireEvent.keyDown(document.body, { key: 'r' })
-    expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(
-      screen
-        .getByText('You wrote this version: another admin of the project approves it.')
-        .closest('p'),
-    ).toHaveClass('text-danger-text')
-  })
-
-  it('keeps A from the author who is the only admin, saying a second one is needed', async () => {
-    me = sara.user_id
+  it('lets an author who is an admin approve once every file is read', async () => {
     const { sent } = show(
-      review({ blockers: ['author'], needs_another_admin: true, eligible_reviewers: [] }),
+      review({
+        files: review().files.map((file) => ({ ...file, seen: true })),
+        can_approve: true,
+        blockers: [],
+        unseen: [],
+        is_author: true,
+      }),
     )
-    await screen.findByRole('button', { name: 'Approve and publish v5' })
+    const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
+    expect(approve).not.toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Ask for changes' })).toBeInTheDocument()
     fireEvent.keyDown(document.body, { key: 'a' })
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
-    expect(
-      screen.getByText(/no other admin can approve it\. Add a second admin/).closest('p'),
-    ).toHaveClass('text-danger-text')
   })
 
   it('keeps the decision bar to a count of the files still to read', async () => {
@@ -448,26 +436,6 @@ describe('the review of a skill version', () => {
     fireEvent.keyDown(document.body, { key: 'r' })
     expect(screen.queryByRole('dialog', { name: 'Ask for changes' })).not.toBeInTheDocument()
     expect(api.sent('POST', '/api/v1/skill-versions/v5/request-changes')).toEqual([])
-  })
-
-  it('shows the author why approval is not theirs', async () => {
-    me = sara.user_id
-    show(review({ blockers: ['author', 'unseen_files'] }))
-    const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
-    expect(approve).toHaveAttribute('aria-disabled', 'true')
-    expect(
-      screen.getByText('You wrote this version: another admin of the project approves it.'),
-    ).toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: 'Read' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Withdraw the proposal' })).toBeInTheDocument()
-  })
-
-  it('says when no second admin exists', async () => {
-    me = sara.user_id
-    show(review({ blockers: ['author'], needs_another_admin: true, eligible_reviewers: [] }))
-    expect(
-      await screen.findByText(/no other admin can approve it\. Add a second admin/),
-    ).toBeInTheDocument()
   })
 
   it('comments on a line of the proposed file', async () => {
