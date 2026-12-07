@@ -101,6 +101,7 @@ async def test_a_published_skill_is_listed_with_digests_that_bind_its_files(
         assert approval["approver_display_name"] == await name_of(world.admin)
         assert approval["version"] == 1
         assert approval["project_id"] == world.general
+        assert approval["level_rank"] == 10
         approved_at = datetime.fromisoformat(approval["approved_at"])
         assert abs((datetime.now(UTC) - approved_at).total_seconds()) < 600
 
@@ -315,6 +316,7 @@ async def test_a_prompt_carries_the_instructions_and_who_approved_them(
         text = message.content.text
         first, _, rest = text.partition("\n\n")
         assert first.startswith(f'Approved skill "Release notes" ({skill["slug"]}), version 1')
+        assert f"project with id={world.general}, confidentiality level rank 10: " in first
         assert (
             f"approved on {datetime.now(UTC):%Y-%m-%d} by the user with id={world.admin.id}, "
             "an admin of the project then who did not write it"

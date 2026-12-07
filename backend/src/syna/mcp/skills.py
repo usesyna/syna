@@ -135,6 +135,8 @@ def approval(served: Served) -> Json:
         "version": version.number,
         "content_hash": version.approved_hash,
         "project_id": str(served.found.skill.project_id),
+        # The confidentiality level of the skill: what it says leaves at that level.
+        "level_rank": served.found.skill.level_rank,
         "name": version.name,
     }
 
@@ -154,7 +156,8 @@ def approval_line(served: Served) -> str:
     )
     return (
         f'Approved skill "{_one_line(version.name)}" ({version.slug}), version {version.number}, '
-        f"from the Syna project with id={served.found.skill.project_id}: approved on "
+        f"from the Syna project with id={served.found.skill.project_id}, confidentiality level "
+        f"rank {served.found.skill.level_rank}: approved on "
         f"{version.decided_at:%Y-%m-%d} by {approver}an admin of the project then who did not "
         "write it, after reviewing this exact content."
     )
