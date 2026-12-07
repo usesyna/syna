@@ -4,6 +4,7 @@ What the tools never reveal is in ``test_mcp_permissions``.
 """
 
 import asyncio
+import base64
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -37,6 +38,7 @@ from .search_support import imported, note
 from .test_database_memory import sync_marked
 from .test_guests import invite_guest
 from .test_mcp_conversations import CONVERSATION_READ_TOOLS, CONVERSATION_TOOLS, revoke
+from .test_skill_import import make_zip, skill_zip
 from .test_whiteboards_nesting import board
 
 WRITE_TOOLS = {
@@ -665,6 +667,10 @@ async def test_no_tool_reaches_a_privilege_path(
             "get_source": {"id": str(uuid.uuid4())},
             "get_agent_guide": {"project_id": world.general},
             "get_skill": {"name": "release-notes"},
+            "import_skill_zip": {
+                "project_id": world.general,
+                "content_base64": base64.b64encode(make_zip(skill_zip())).decode(),
+            },
             "approve_fact": {"id": str(uuid.uuid4()), "review_revision": ""},
             "reject_fact": {"id": str(uuid.uuid4())},
             "set_derived_from": {"page_id": page_id, "source_ids": [str(item.id)]},
