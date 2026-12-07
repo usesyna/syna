@@ -563,6 +563,34 @@ async def test_a_pending_fact_stays_when_more_editors_would_review_it(
     assert inbox.status_code in (403, 404)
 
 
+async def test_a_pending_fact_resting_also_outside_the_move_keeps_its_file_as_used(
+    world: World, db: AsyncSession
+) -> None:
+    # More editors would review the fact in Secret, but its other evidence stays anyway.
+    response = await world.owner.client.post(
+        f"/projects/{world.secret}/members",
+        json={"user_id": str(world.viewer.id), "role": "editor"},
+    )
+    assert response.status_code in (200, 201), response.text
+    [report, other] = await upload(
+        world.owner.client, world.general, ("report.txt", b"r"), ("other.txt", b"o"), level_rank="0"
+    )
+    pending = await fact(db, report["item"]["id"], other["item"]["id"])
+    await db.execute(
+        update(MemoryItem)
+        .where(MemoryItem.id == pending)
+        .values(review_status=ReviewStatus.PENDING, level_rank=0)
+    )
+    await db.commit()
+    plan = await create(world.owner, world.general, "Plan", level_rank=0)
+    await store(plan["id"], shows(report["attachment_id"]))
+
+    preview = await move(world.owner, plan["id"], world.secret, dry_run=True)
+    assert preview["move_change"]["files_staying"] == [
+        {"id": report["attachment_id"], "name": "report.txt", "reason": "used"}
+    ]
+
+
 async def test_a_file_in_the_trash_stays_when_more_editors_would_see_it_there(
     api: Api, world: World, db: AsyncSession
 ) -> None:

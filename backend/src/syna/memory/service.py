@@ -2152,6 +2152,7 @@ async def plan_sources_move(
         or widens(item, levels[item.id])
         or (allowed is not None and item.id not in allowed)
     }
+    candidates = levels.keys() | mirrors.keys()
     moving: dict[uuid.UUID, int] = {}
     while True:
         present = {**{i: r for i, r in levels.items() if i not in staying}, **mirrors}
@@ -2162,7 +2163,12 @@ async def plan_sources_move(
         held_widening: set[uuid.UUID] = set()
         for fact in facts:
             level = max(fact.level_rank, *(present.get(i, 0) for i in evidence[fact.id]))
-            if fact.id in tied or (allowed is not None and fact.id not in allowed):
+            if (
+                fact.id in tied
+                or not evidence[fact.id] <= candidates
+                or (allowed is not None and fact.id not in allowed)
+            ):
+                # Something outside the move needs it: it stays whoever reads the target.
                 held |= evidence[fact.id] & levels.keys()
             elif widens(fact, level):
                 held_widening |= evidence[fact.id] & levels.keys()
