@@ -486,6 +486,13 @@ def test_list_functions_are_budgeted() -> None:
         run(visits, **many)
     assert raised.value.code == formula.TOO_LARGE
     assert fails('[prop("Items"), 1]', **many) == "Lists are limited to 1000 items"
+    # A rollup may hold more: what a list function makes of it is bounded all the same.
+    rolled = {"Items": [float(item) for item in range(1001)]}
+    assert run('prop("Items").length()', **rolled) == 1001
+    for made in ("filter(true)", "sort()", "sort(current)", "reverse()", "map(current)"):
+        assert fails(f'prop("Items").{made}.length()', **rolled) == (
+            "Lists are limited to 1000 items"
+        )
     assert fails("[1e308, 1e308].sum()") == "The result is not a valid number"
     joined = 'prop("Items").map(("" + prop("Items")).length())'
     # Arithmetic on an empty value reads no list.

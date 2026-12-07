@@ -730,7 +730,7 @@ class _Evaluator:
             return self.binary(node)
         function = FUNCTIONS[node.name]
         if function.lazy:
-            return function.implementation(self, node.args)
+            return _checked(function.implementation(self, node.args))
         args = [self.eval(arg) for arg in node.args]
         if function.visits:
             self.visit(*args)
