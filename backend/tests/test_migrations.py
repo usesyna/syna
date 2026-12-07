@@ -1224,3 +1224,73 @@ async def test_synced_blocks_upgrade_runs_again_after_an_interruption() -> None:
         await asyncio.to_thread(command.stamp, config, "head")
     async with engine.connect() as connection:
         assert await connection.scalar(text("SELECT to_regclass('synced_blocks')")) is not None
+
+
+LAST_IMPORT_FROM_DELIVERIES = "9cf195a64083"
+
+
+async def test_last_import_backfills_from_the_latest_delivery_applied(
+    world: World, db: AsyncSession
+) -> None:
+    from datetime import UTC, datetime
+
+    from syna.connections.models import Connection as SourceConnection
+    from syna.connections.models import DeliveryStatus, WebhookDelivery
+
+    from .test_connections_engine import connect
+
+    def at(day: int) -> datetime:
+        return datetime(2026, 11, day, 9, tzinfo=UTC)
+
+    options = {
+        "connector": "webhook",
+        "config": {"authentication": "bearer"},
+        "secrets": {"secret": "a-long-enough-shared-secret"},
+    }
+    idle, noted_later, noted_earlier, unsent = [
+        await connect(db, world, **options) for _ in range(4)
+    ]
+    last = {idle: None, noted_later: at(20), noted_earlier: at(2), unsent: None}
+    for connection_id, value in last.items():
+        await db.execute(
+            update(SourceConnection)
+            .where(SourceConnection.id == connection_id)
+            .values(last_success_at=value)
+        )
+    for connection_id in (idle, noted_later, noted_earlier):
+        db.add_all(
+            [
+                WebhookDelivery(
+                    connection_id=connection_id,
+                    status=DeliveryStatus.PROCESSED,
+                    processed_at=at(5),
+                ),
+                WebhookDelivery(
+                    connection_id=connection_id,
+                    status=DeliveryStatus.PROCESSED,
+                    processed_at=at(10),
+                ),
+                # Neither a delivery waiting nor one refused is an import.
+                WebhookDelivery(connection_id=connection_id, status=DeliveryStatus.PENDING),
+                WebhookDelivery(
+                    connection_id=connection_id,
+                    status=DeliveryStatus.DUPLICATE,
+                    processed_at=at(15),
+                ),
+            ]
+        )
+    await db.commit()
+
+    await run_migration(LAST_IMPORT_FROM_DELIVERIES)
+
+    rows = await db.execute(
+        select(SourceConnection.id, SourceConnection.last_success_at).where(
+            SourceConnection.id.in_(last)
+        )
+    )
+    assert dict(rows.all()) == {
+        idle: at(10),
+        noted_later: at(20),
+        noted_earlier: at(10),
+        unsent: None,
+    }
