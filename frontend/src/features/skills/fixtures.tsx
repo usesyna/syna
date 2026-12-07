@@ -180,7 +180,9 @@ export function stubApi(routes: Record<string, unknown | ((request: Request) => 
     const url = new URL(request.url, 'http://localhost')
     const text = request.method === 'GET' ? '' : await request.clone().text()
     const key = `${request.method} ${url.pathname}`
-    bodies.push({ key, body: text ? JSON.parse(text) : null })
+    // A multipart body (a file) is kept as its raw text, for the test that sends it to read.
+    const multipart = request.headers.get('content-type')?.startsWith('multipart/form-data')
+    bodies.push({ key, body: multipart ? text : text ? JSON.parse(text) : null })
     const answer = routes[`${key}${url.search}`] ?? routes[key]
     if (answer === undefined) return Response.json({ detail: 'not stubbed' }, { status: 404 })
     const value: unknown = typeof answer === 'function' ? await answer(request) : answer

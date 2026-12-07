@@ -1,4 +1,4 @@
-import { BookText, Copy, Ellipsis, Plug, Plus, Trash2 } from 'lucide-react'
+import { BookText, Copy, Ellipsis, FileArchive, Plug, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
@@ -37,6 +37,7 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useToast } from '@/lib/toast'
 import type { SkillSummary } from './api'
 import { useCreateSkill, useDuplicateSkill, useSkills, useTrashSkill } from './api'
+import { ImportZipDialog } from './ImportZipDialog'
 import { ProjectSkillsRefused, refused, StateMark, useProgress, useSkillError } from './parts'
 import { skillPaths } from './paths'
 
@@ -59,6 +60,7 @@ export function SkillsPage() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [creating, setCreating] = useState(false)
+  const [importing, setImporting] = useState(false)
   const search = useRef<HTMLInputElement>(null)
   const skills = useSkills(project.id, query.trim())
   const editor = canEditIn(project)
@@ -94,9 +96,14 @@ export function SkillsPage() {
           workspace={workspace}
           project={project}
           onCreate={editor ? () => setCreating(true) : undefined}
+          onImport={editor && !empty ? () => setImporting(true) : undefined}
         />
         {empty ? (
-          <FirstSkill canCreate={editor} onCreate={() => setCreating(true)} />
+          <FirstSkill
+            canCreate={editor}
+            onCreate={() => setCreating(true)}
+            onImport={() => setImporting(true)}
+          />
         ) : (
           <>
             <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -156,12 +163,20 @@ export function SkillsPage() {
         )}
       </div>
       {editor ? (
-        <CreateSkillDialog
-          open={creating}
-          onOpenChange={setCreating}
-          workspace={workspace}
-          project={project}
-        />
+        <>
+          <CreateSkillDialog
+            open={creating}
+            onOpenChange={setCreating}
+            workspace={workspace}
+            project={project}
+          />
+          <ImportZipDialog
+            open={importing}
+            onOpenChange={setImporting}
+            workspace={workspace}
+            project={project}
+          />
+        </>
       ) : null}
     </div>
   )
@@ -171,10 +186,12 @@ function SkillsHeader({
   workspace,
   project,
   onCreate,
+  onImport,
 }: {
   workspace: Workspace
   project: Project
   onCreate?: () => void
+  onImport?: () => void
 }) {
   const { t } = useTranslation('skills')
   const levels = useLevels(workspace.kind === 'personal' ? undefined : workspace.id)
@@ -204,6 +221,12 @@ function SkillsHeader({
             {t('list.useInAgents')}
           </Link>
         </Button>
+        {onImport ? (
+          <Button onClick={onImport}>
+            <FileArchive aria-hidden />
+            {t('import.action')}
+          </Button>
+        ) : null}
         {onCreate ? (
           <Button variant="primary" onClick={onCreate}>
             <Plus aria-hidden />
@@ -215,7 +238,15 @@ function SkillsHeader({
   )
 }
 
-function FirstSkill({ canCreate, onCreate }: { canCreate: boolean; onCreate: () => void }) {
+function FirstSkill({
+  canCreate,
+  onCreate,
+  onImport,
+}: {
+  canCreate: boolean
+  onCreate: () => void
+  onImport: () => void
+}) {
   const { t } = useTranslation('skills')
   return (
     <section aria-labelledby="first-skill" className="mt-10 max-w-140">
@@ -243,10 +274,16 @@ function FirstSkill({ canCreate, onCreate }: { canCreate: boolean; onCreate: () 
         ))}
       </ol>
       {canCreate ? (
-        <Button variant="primary" className="mt-6" onClick={onCreate}>
-          <Plus aria-hidden />
-          {t('empty.action')}
-        </Button>
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Button variant="primary" onClick={onCreate}>
+            <Plus aria-hidden />
+            {t('empty.action')}
+          </Button>
+          <Button onClick={onImport}>
+            <FileArchive aria-hidden />
+            {t('import.action')}
+          </Button>
+        </div>
       ) : (
         <p className="mt-6 text-sm text-fg-subtle">{t('empty.reader')}</p>
       )}

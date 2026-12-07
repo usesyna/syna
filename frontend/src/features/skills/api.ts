@@ -85,6 +85,53 @@ export function useCreateSkill(projectId: string) {
   })
 }
 
+/** A zip sent as the multipart body of an import. */
+function zipBody(file: File, fields: Record<string, string> = {}): FormData {
+  const form = new FormData()
+  form.set('file', file, file.name)
+  for (const [key, value] of Object.entries(fields)) form.set(key, value)
+  return form
+}
+
+/** Imports a zip in the Agent Skills format as a new skill of the project: a draft. */
+export function useImportSkill(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (file: File) =>
+      unwrap(
+        api.POST('/api/v1/projects/{project_id}/skills/import', {
+          params: { path: { project_id: projectId } },
+          body: { file: '' },
+          bodySerializer: () => zipBody(file),
+        }),
+      ),
+    onSuccess: (skill) => {
+      queryClient.setQueryData(skillKeys.skill(skill.id), skill)
+      void queryClient.invalidateQueries({ queryKey: skillKeys.lists(projectId) })
+    },
+  })
+}
+
+/** Replaces the draft of a skill with a zip, from the revision the caller saw. */
+export function useImportDraft(skillId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    scope: { id: `skill-draft:${skillId}` },
+    mutationFn: ({ file, expectedRevision }: { file: File; expectedRevision: number }) =>
+      unwrap(
+        api.POST('/api/v1/skills/{skill_id}/import', {
+          params: { path: { skill_id: skillId } },
+          body: { file: '', expected_revision: expectedRevision },
+          bodySerializer: () => zipBody(file, { expected_revision: String(expectedRevision) }),
+        }),
+      ),
+    onSuccess: (skill) => {
+      queryClient.setQueryData(skillKeys.skill(skill.id), skill)
+      void refreshAll(queryClient)
+    },
+  })
+}
+
 /** Saves the draft; the caller passes the revision it started from. */
 export function useSaveDraft(skillId: string) {
   const queryClient = useQueryClient()

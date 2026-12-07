@@ -1,4 +1,4 @@
-import { ArrowLeft, BookText, Copy, Ellipsis, Trash2 } from 'lucide-react'
+import { ArrowLeft, BookText, Copy, Ellipsis, FileArchive, Trash2 } from 'lucide-react'
 import { createContext, useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet, useParams } from 'react-router'
@@ -25,6 +25,7 @@ import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import type { Skill } from './api'
 import { useRestoreSkill, useSkill, useTrashSkill } from './api'
+import { ImportZipDialog } from './ImportZipDialog'
 import { SkillRefusal, StateMark, useSkillError } from './parts'
 import { skillPaths } from './paths'
 import { DuplicateDialog } from './SkillsPage'
@@ -115,6 +116,7 @@ function SkillHeader({
 }) {
   const { t } = useTranslation('skills')
   const [duplicating, setDuplicating] = useState(false)
+  const [importing, setImporting] = useState(false)
   const trash = useTrashSkill()
   const restore = useRestoreSkill()
   const toast = useToast()
@@ -184,6 +186,12 @@ function SkillHeader({
                 />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  icon={<FileArchive aria-hidden />}
+                  onSelect={() => setImporting(true)}
+                >
+                  {t('import.actionVersion')}
+                </DropdownMenuItem>
                 <DropdownMenuItem icon={<Copy aria-hidden />} onSelect={() => setDuplicating(true)}>
                   {t('duplicate.action')}
                 </DropdownMenuItem>
@@ -237,6 +245,15 @@ function SkillHeader({
           </NavLink>
         ))}
       </nav>
+      {editor && !skill.trashed_at ? (
+        <ImportZipDialog
+          open={importing}
+          onOpenChange={setImporting}
+          workspace={workspace}
+          project={project}
+          skill={skill}
+        />
+      ) : null}
       {duplicating ? (
         <DuplicateDialog
           skill={skill}
