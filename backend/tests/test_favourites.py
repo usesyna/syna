@@ -7,12 +7,15 @@ with the access. Adding what the person cannot open answers like adding nothing.
 
 import asyncio
 import contextlib
+import dataclasses
 import uuid
 
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import permissions
+from syna.errors import ApiError
 from syna.favourites import router
 from syna.favourites.models import Favourite
 from syna.limits import FAVOURITES_MAX
@@ -221,6 +224,28 @@ async def test_the_list_is_capped(world: World, monkeypatch: pytest.MonkeyPatch)
         json={"items": [{"kind": "page", "target_id": str(uuid.uuid4())}] * 101},
     )
     assert too_long.status_code == 422
+
+
+async def test_a_workspace_scoped_caller_at_the_limit_never_lets_go_of_pins(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("syna.favourites.router.FAVOURITES_MAX", 2)
+    hidden, kept, added = [await page(world.owner, world.general, t) for t in ("H", "K", "A")]
+    await add(world.editor, world.acme, "page", hidden["id"])
+    await add(world.editor, world.acme, "page", kept["id"])
+    await world.owner.client.put(f"/pages/{hidden['id']}/level", json={"level_rank": 20})
+    scoped = dataclasses.replace(world.editor.principal, workspace_id=uuid.UUID(world.acme))
+    access = await permissions.get_workspace_access(db, scoped, uuid.UUID(world.acme))
+    assert access is not None
+    with pytest.raises(ApiError) as refused:
+        await router.add_pin(
+            db, scoped, access, router.FavouriteTarget(kind="page", target_id=added["id"])
+        )
+    assert refused.value.code == "favourite.limit_reached"
+    await db.rollback()
+    # The pin the person cannot open now is still theirs: the scoped call did not delete it.
+    mine = select(func.count()).select_from(Favourite).where(Favourite.user_id == world.editor.id)
+    assert await db.scalar(mine) == 2
 
 
 async def test_at_the_limit_what_the_person_can_no_longer_open_makes_room(

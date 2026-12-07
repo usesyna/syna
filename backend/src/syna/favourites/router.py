@@ -467,7 +467,9 @@ async def add_pin(
         resolved[0].favourite_id = existing
         return resolved[0], False
     count, last = await _count_and_last(session, access)
-    if count >= FAVOURITES_MAX:
+    if count >= FAVOURITES_MAX and principal.workspace_id is None:
+        # A principal scoped to one workspace (the assistant) cannot tell what is stale from
+        # what lies outside its scope, so it never lets go of a pin.
         await _let_go_of_stale(session, principal, access)
         count, last = await _count_and_last(session, access)
     if count >= FAVOURITES_MAX:
