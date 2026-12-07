@@ -68,7 +68,11 @@ export function ValuesInput({
     const text = event.clipboardData.getData('text')
     if (!text.includes(',') && !text.includes('\n')) return
     event.preventDefault()
-    type(`${typing}${text.replace(/\n/g, ',')}`)
+    // The list takes the place of what is selected, as a paste does.
+    const { selectionStart, selectionEnd } = event.currentTarget
+    const start = selectionStart ?? typing.length
+    const end = selectionEnd ?? start
+    type(`${typing.slice(0, start)}${text.replace(/\r?\n/g, ',')}${typing.slice(end)}`)
   }
   return (
     <div
