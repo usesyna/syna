@@ -1887,23 +1887,33 @@ async def add_comment(
     return found, comment
 
 
+def _comment_not_found() -> ApiError:
+    return ApiError(404, "skill.comment_not_found", "Comment not found")
+
+
 async def delete_comment(
     session: AsyncSession, principal: Principal, comment_id: uuid.UUID
 ) -> None:
-    """Delete a comment: only its author does."""
+    """Delete a comment: only its author does, with access checked again under the locks."""
     version_id = await session.scalar(
         select(SkillReviewComment.version_id).where(SkillReviewComment.id == comment_id)
     )
     if version_id is None:
-        raise ApiError(404, "skill.comment_not_found", "Comment not found")
+        raise _comment_not_found()
     try:
-        await get_version(session, principal, version_id, Role.EDITOR)
+        await get_version(session, principal, version_id, Role.EDITOR, lock=True)
     except ApiError as error:
         if error.status_code == 404:
-            raise ApiError(404, "skill.comment_not_found", "Comment not found") from error
+            raise _comment_not_found() from error
         raise
-    comment = await session.get(SkillReviewComment, comment_id)
-    assert comment is not None
+    comment = await session.scalar(
+        select(SkillReviewComment)
+        .where(SkillReviewComment.id == comment_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if comment is None:
+        raise _comment_not_found()
     if comment.author_id != principal.user_id:
         raise ApiError(403, "skill.not_comment_author", "Only its author deletes a comment")
     await session.delete(comment)

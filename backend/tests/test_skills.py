@@ -6,13 +6,13 @@ import re
 import uuid
 
 import pytest
-from sqlalchemy import event, select, text, update
+from sqlalchemy import delete, event, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.extensions import registry
 from syna.permissions import Principal
 from syna.skills import content, service
-from syna.skills.models import Skill, SkillVersion, SkillVersionFile
+from syna.skills.models import Skill, SkillReviewComment, SkillVersion, SkillVersionFile
 from syna.workspaces.models import Project, Role, WorkspaceMember
 
 from .conftest import Actor, Api, World, wait_until_blocked
@@ -693,6 +693,42 @@ async def test_an_approval_waiting_for_a_lock_checks_the_role_again(
     assert (refused.status_code, refused.json()["code"]) == (403, "permission.role_required")
     stored = await db.get_one(SkillVersion, uuid.UUID(version["id"]), populate_existing=True)
     assert stored.state == "in_review"
+
+
+async def test_deleting_a_comment_waits_for_the_skill_and_checks_again(
+    world: World, db: AsyncSession
+) -> None:
+    skill = await create(world.editor, world.general)
+    version = await propose(world.editor, skill)
+    urls = []
+    for body in ("First.", "Second."):
+        posted = await world.editor.client.post(
+            f"/skill-versions/{version['id']}/comments",
+            json={"revision": 1, "path": "SKILL.md", "body": body},
+        )
+        assert posted.status_code == 201, posted.text
+        urls.append(f"/skill-comments/{posted.json()['id']}")
+    skill_id = uuid.UUID(skill["id"])
+
+    # The comment is deleted by someone else while the request waits for the skill.
+    await db.execute(select(Skill).where(Skill.id == skill_id).with_for_update())
+    await db.execute(
+        delete(SkillReviewComment).where(SkillReviewComment.id == uuid.UUID(urls[0].split("/")[-1]))
+    )
+    deleting = asyncio.create_task(world.editor.client.delete(urls[0]))
+    await wait_until_blocked(deleting)
+    await db.commit()
+    gone = await deleting
+    assert (gone.status_code, gone.json()["code"]) == (404, "skill.comment_not_found")
+
+    # Its author loses the editor role while the request waits.
+    await db.execute(select(Skill).where(Skill.id == skill_id).with_for_update())
+    await _demote(db, world.acme, world.editor, Role.VIEWER)
+    deleting = asyncio.create_task(world.editor.client.delete(urls[1]))
+    await wait_until_blocked(deleting)
+    await db.commit()
+    refused = await deleting
+    assert (refused.status_code, refused.json()["code"]) == (403, "permission.role_required")
 
 
 async def test_a_new_skill_waiting_for_its_project_checks_the_role_again(
