@@ -49,7 +49,16 @@ from syna.auth.principal import Principal
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.mcp import files, tools
-from syna.mcp.tools import Arguments, Call, Id, Outcome, ToolError, _audit_write, tool
+from syna.mcp.tools import (
+    Arguments,
+    Call,
+    Id,
+    LevelRank,
+    Outcome,
+    ToolError,
+    _audit_write,
+    tool,
+)
 from syna.permissions import Role
 from syna.skills import content, importing
 from syna.skills import service as skills
@@ -519,6 +528,16 @@ class ImportSkillZip(Arguments):
         default=None,
         description="A skill you can edit: the zip replaces its draft, as its next version.",
     )
+    level_rank: LevelRank | None = Field(
+        default=None,
+        description="With project_id: the confidentiality level of the new skill, when "
+        "higher than the default level of the project.",
+    )
+    expected_revision: int | None = Field(
+        default=None,
+        description="With skill_id: the draft_revision the zip replaces, refused when the "
+        "draft was saved since.",
+    )
     content_base64: str | None = Field(
         default=None,
         min_length=1,
@@ -535,6 +554,10 @@ class ImportSkillZip(Arguments):
     def check_target(self) -> Self:
         if (self.project_id is None) == (self.skill_id is None):
             raise ValueError("Give either project_id or skill_id")
+        if self.level_rank is not None and self.project_id is None:
+            raise ValueError("level_rank is for a new skill, with project_id")
+        if self.expected_revision is not None and self.skill_id is None:
+            raise ValueError("expected_revision is for a skill, with skill_id")
         if (self.content_base64 is None) == (self.staged_upload is None):
             raise ValueError("Give content_base64, or send the zip to an upload link")
         return self
@@ -601,10 +624,13 @@ async def import_skill_zip(call: Call, args: ImportSkillZip) -> Outcome:
                 )
             await staged.claim(call.session)
         if args.skill_id is not None:
-            await skills.import_draft(call.session, found, data, None)
+            await skills.import_draft(call.session, found, data, args.expected_revision)
             skill_id = found.skill.id
         else:
-            skill_id = (await skills.import_skill(call.session, call.principal, access, data)).id
+            imported = await skills.import_skill(
+                call.session, call.principal, access, data, min_level_rank=args.level_rank
+            )
+            skill_id = imported.id
     except ApiError as error:
         if error.code == "skill.import_invalid":
             raise ToolError(error.code, _problems_text(error), **(error.params or {})) from None

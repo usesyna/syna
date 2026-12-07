@@ -279,8 +279,10 @@ async def upload_through_link(link: str, request: Request) -> JSONResponse:
             arguments = {"staged_upload": upload.marker}
             if payload.get("s") is not None:
                 arguments["skill_id"] = payload["s"]
+                arguments["expected_revision"] = payload["r"]
             else:
                 arguments["project_id"] = payload["project_id"]
+                arguments["level_rank"] = payload["l"]
         else:
             name = "upload_file"
             arguments = {"page_id": payload["p"], "url": upload.marker, "level_rank": payload["l"]}

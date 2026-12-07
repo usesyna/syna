@@ -13,10 +13,10 @@ from syna.db import SessionLocal
 from syna.mcp.router import ImportedSkill
 
 from .conftest import Api, World
-from .mcp_support import call, connect, ok
+from .mcp_support import call, connect, http_client, ok
 from .test_mcp import token
 from .test_skill_import import SKILL_MD, make_zip, skill_zip
-from .test_skills import approve, create, propose, see_all
+from .test_skills import approve, create, propose, save, see_all
 
 
 def _path(url: str) -> str:
@@ -28,7 +28,8 @@ def encoded(data: bytes) -> str:
 
 
 async def test_an_agent_imports_a_zip_only_as_a_draft(api: Api, world: World) -> None:
-    async with connect(await token(api, world.owner)) as client:
+    admin_token = await token(api, world.admin)
+    async with connect(admin_token) as client:
         result = await ok(
             client,
             "import_skill_zip",
@@ -36,14 +37,14 @@ async def test_an_agent_imports_a_zip_only_as_a_draft(api: Api, world: World) ->
             content_base64=encoded(make_zip(skill_zip(), folder="release-notes/")),
         )
         assert result.data["created"] is True
-        assert result.data["slug"] == "release-notes"
+        assert re.fullmatch(r"release-notes-[0-9a-f]{6}", result.data["slug"])
         assert result.data["files"] == ["scripts/check.py"]
         assert "It is a draft" in result.text
         # Not approved: no agent receives it.
-        unserved = await call(client, "get_skill", name="release-notes")
+        unserved = await call(client, "get_skill", name=result.data["slug"])
         assert unserved.error["code"] == "skill.not_found"
 
-    skill = (await world.owner.client.get(f"/skills/{result.data['skill_id']}")).json()
+    skill = (await world.admin.client.get(f"/skills/{result.data['skill_id']}")).json()
     assert skill["open_proposal"] is None
     assert skill["published_number"] is None
     async with SessionLocal() as session:
@@ -55,13 +56,18 @@ async def test_an_agent_imports_a_zip_only_as_a_draft(api: Api, world: World) ->
     assert audited is not None
     assert audited.details["tool"] == "import_skill_zip"
 
-    # The person whose token imported it is an author: another admin approves it.
-    version = await propose(world.owner, skill)
-    await see_all(world.owner, version)
-    refused = await approve(world.owner, version)
-    assert (refused.status_code, refused.json()["code"]) == (403, "skill.author_cannot_approve")
+    # The token cannot put it up for approval either: a person proposes, at a browser.
+    async with http_client(admin_token) as http:
+        proposed = await http.post(f"/api/v1/skills/{skill['id']}/propose", json={})
+    assert (proposed.status_code, proposed.json()["code"]) == (403, "auth.session_required")
+
+    # Someone else proposes it: the person whose token imported it is still its author.
+    version = await propose(world.editor, skill)
     await see_all(world.admin, version)
-    assert (await approve(world.admin, version)).status_code == 200
+    refused = await approve(world.admin, version)
+    assert (refused.status_code, refused.json()["code"]) == (403, "skill.author_cannot_approve")
+    await see_all(world.owner, version)
+    assert (await approve(world.owner, version)).status_code == 200
 
 
 async def test_a_zip_replaces_the_draft_of_a_skill_an_agent_can_edit(
@@ -180,3 +186,33 @@ async def test_a_skill_zip_sent_to_an_upload_link(
         _path(broken.data["upload_url"]), content=b"PK" + b"0" * (1024 * 1024)
     )
     assert (too_large.status_code, too_large.json()["code"]) == (413, "skill.archive_too_large")
+
+
+async def test_an_upload_link_keeps_the_draft_and_level_it_was_made_for(
+    api: Api, world: World, anonymous: AsyncClient
+) -> None:
+    skill = await create(world.editor, world.general)
+    async with connect(await token(api, world.owner)) as client:
+        draft = await ok(client, "create_upload_link", skill_id=skill["id"], filename="a.zip")
+        new = await ok(
+            client, "create_upload_link", new_skill_project_id=world.general, filename="b.zip"
+        )
+    # A person saves the draft after the link was made: the zip does not overwrite it.
+    saved = await save(world.editor, skill, body="Saved meanwhile.")
+    assert saved.status_code == 200, saved.text
+    late = await anonymous.put(_path(draft.data["upload_url"]), content=make_zip(skill_zip()))
+    assert (late.status_code, late.json()["code"]) == (409, "skill.draft_conflict")
+    after = (await world.editor.client.get(f"/skills/{skill['id']}")).json()
+    assert after["body"] == "Saved meanwhile."
+
+    # The project became less confidential after the link was made: the new skill is not.
+    lowered = await world.owner.client.patch(
+        f"/projects/{world.general}", json={"default_level_rank": 0}
+    )
+    assert lowered.status_code == 200, lowered.text
+    created = await anonymous.put(_path(new.data["upload_url"]), content=make_zip(skill_zip()))
+    assert created.status_code == 200, created.text
+    imported = (await world.owner.client.get(f"/skills/{created.json()['skill_id']}")).json()
+    assert imported["level_rank"] == 10
+    hidden = await world.viewer.client.get(f"/skills/{imported['id']}")
+    assert hidden.status_code == 404

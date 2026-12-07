@@ -59,6 +59,7 @@ from syna.permissions import Role
 from syna.skills import service as skills
 from syna.storage import service as storage
 from syna.storage.download import INLINE_TYPES
+from syna.workspaces.models import Project
 
 _PUBLIC_ONLY = net.Allowlist()
 _MAX_REDIRECTS = 4
@@ -460,12 +461,20 @@ async def _skill_import_target(call: Call, args: UploadLinkArgs) -> dict[str, ob
         found = await skills.get_skill(
             call.session, call.principal, args.skill_id, Role.EDITOR, in_trash=False
         )
-        return {"k": "skill", "s": str(found.skill.id), "project_id": str(found.skill.project_id)}
+        # The draft the link replaces: a save after the link was made is not overwritten.
+        return {
+            "k": "skill",
+            "s": str(found.skill.id),
+            "r": found.skill.draft_revision,
+            "project_id": str(found.skill.project_id),
+        }
     assert args.new_skill_project_id is not None
     access = await permissions.require_project_access(
         call.session, call.principal, args.new_skill_project_id, Role.EDITOR
     )
-    return {"k": "skill", "project_id": str(access.project_id)}
+    # The level the new skill would have now: a lower default by then does not lower it.
+    project = await call.session.get_one(Project, access.project_id)
+    return {"k": "skill", "l": project.default_level_rank, "project_id": str(access.project_id)}
 
 
 @tool(
