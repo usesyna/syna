@@ -160,7 +160,7 @@ def archive(files: dict[str, str], *, directory: str = "") -> bytes:
         for name, content in files.items():
             info = ZipInfo(directory + name)
             info.create_system = 3
-            info.external_attr = 0o100600 << 16
+            info.external_attr = (0o100700 if content.startswith("#!") else 0o100600) << 16
             package.writestr(info, content, compress_type=ZIP_DEFLATED)
     return output.getvalue()
 
