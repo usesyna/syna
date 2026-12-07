@@ -804,7 +804,7 @@
   },
   "agentGuide": {
     "title": "Guida per gli agenti",
-    "instanceHelp": "Quello che ogni agente collegato a questo server legge dopo la guida di base di Syna: dove stanno le cose, quali convenzioni seguite. Una guida breve viaggia con le istruzioni del server; una più lunga l'agente la legge con get_agent_guide. È un'impostazione, non una pagina: la ricerca e la memoria non la vedono mai.",
+    "instanceHelp": "Quello che ogni agente collegato a questo server legge dopo la guida di base di Syna: dove stanno le cose, quali convenzioni seguite. Le istruzioni del server la segnalano, e l'agente la legge con get_agent_guide. È un'impostazione, non una pagina: la ricerca e la memoria non la vedono mai.",
     "projectHelp": "Quello che gli agenti leggono quando lavorano in questo progetto: quali database contengono cosa, le convenzioni del gruppo. Chi può aprire il progetto può leggerla; la ricerca e la memoria non la vedono mai.",
     "empty": "Ancora nessuna guida.",
     "save": "Salva la guida",

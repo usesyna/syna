@@ -23,8 +23,8 @@ Every request
    (DNS-rebinding protection), then dispatches to the handlers below, which
    read the principal of the request and call ``syna.mcp.tools``.
 
-The instructions send the agent to the base guide of Syna first (``get_agent_guide``), then
-include the instance guide when it fits, or direct the reader to it.
+The instructions send the agent to the base guide of Syna first (``get_agent_guide``), which
+returns the instance guide after it.
 The skills approved in a project come through the Skills Extension, a prompt per skill
 and the ``get_skill`` tool (``syna.mcp.skills``).
 A result or resource read in a project brings its guide (``syna.mcp.guides``).
@@ -485,7 +485,7 @@ class McpEndpoint:
             ):
                 principal = None
             if principal is not None:
-                # The instructions carry the guide of the instance as it is now: the same
+                # The instructions say whether the instance has a guide as it is now: the same
                 # for every request, whichever answers ``initialize`` or ``server/discover``.
                 server.instructions = guides.instructions(
                     INSTRUCTIONS, await agent_guides.instance_guide(session)

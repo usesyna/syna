@@ -1,8 +1,8 @@
 """The agent guides on the MCP server (``syna.agent_guides``).
 
 The server instructions, which every client reads when it connects, send the agent to the
-base guide of Syna (``syna.agent_base_guide``) first; the guide of the instance or a pointer to
-it follows them. ``get_agent_guide`` returns the base guide, then the instance's. The guide of
+base guide of Syna (``syna.agent_base_guide``) first, and say whether the instance has a guide
+of its own; ``get_agent_guide`` returns the base guide, then the instance's. The guide of
 a project comes with the result of a call that works in that project: one that names it
 (``project_id``), loads content of it or shows content of it (a search hit), and with a
 resource read of a page or an item of it. The guides
@@ -54,17 +54,14 @@ WITHDRAWAL_NOTICE = timedelta(days=1)
 
 # The longest server instructions: every client reads them whole when it connects.
 MAX_INSTRUCTIONS = 1300
+# What follows the instructions when the instance has a guide. The guide itself comes only
+# from get_agent_guide, after the base guide, so that an agent always reads that one first.
+INSTANCE_GUIDE_POINTER = "This instance has a guide of its own: get_agent_guide returns it."
 
 
 def instructions(fixed: str, guide: str) -> str:
-    """The server instructions, with the guide of the instance after them when it has one.
-    The fixed part sends the agent to the base guide first, so it comes before this one."""
-    if not guide:
-        return fixed
-    assembled = f"{fixed}\n\n{Guide(guide).text()}"
-    if len(assembled) <= MAX_INSTRUCTIONS:
-        return assembled
-    return f"{fixed}\n\nget_agent_guide also returns the instance guide."
+    """The server instructions, and a pointer to the guide of the instance when it has one."""
+    return f"{fixed}\n\n{INSTANCE_GUIDE_POINTER}" if guide else fixed
 
 
 class Reader(NamedTuple):

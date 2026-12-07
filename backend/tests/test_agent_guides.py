@@ -231,20 +231,21 @@ async def test_the_project_guide_is_written_by_its_admins_and_read_by_its_member
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
-async def test_the_instructions_end_with_the_instance_guide(
+async def test_the_instructions_point_to_the_instance_guide(
     api: Api, world: World, mode: str
 ) -> None:
     value = await token(api, world.editor)
     async with connect(value, mode=mode) as client:
         assert client.instructions == INSTRUCTIONS
 
+    # Never the guide itself: it comes after the base guide, from get_agent_guide.
     await set_instance_guide(world, markdown=INSTANCE_GUIDE)
     async with connect(value, mode=mode) as client:
         assert client.instructions is not None
         assert client.instructions.startswith(INSTRUCTIONS)
         assert len(client.instructions) <= 1300
-        assert client.instructions.endswith(INSTANCE_GUIDE)
-        assert "Agent guide of this Syna instance" in client.instructions
+        assert INSTANCE_GUIDE not in client.instructions
+        assert client.instructions.endswith(guides.INSTANCE_GUIDE_POINTER)
 
     long_guide = "Consult the project notes. " * 60
     await set_instance_guide(world, markdown=long_guide)
@@ -591,9 +592,14 @@ async def test_the_instructions_send_an_agent_to_the_base_guide_before_the_insta
     await set_instance_guide(world, markdown=INSTANCE_GUIDE)
     async with connect(await token(api, world.editor)) as client:
         instructions = client.instructions
+        read = await ok(client, "get_agent_guide")
     assert instructions is not None
     assert len(instructions) <= guides.MAX_INSTRUCTIONS
-    assert instructions.index("base guide") < instructions.index(INSTANCE_GUIDE)
+    assert "base guide" in instructions
+    assert INSTANCE_GUIDE not in instructions
+    # The first text an agent gets of the instance guide follows the base guide.
+    text = "\n".join(part.text for part in read.raw.content)
+    assert text.index(agent_guides.base_guide()) < text.index(INSTANCE_GUIDE)
 
 
 async def test_settings_show_the_base_guide(world: World) -> None:

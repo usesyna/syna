@@ -11,8 +11,9 @@ either for search or the memory. Every person reads the guide of the instance, a
 reaches a project reads its guide. Who changed a guide last, and when, is kept with it (the
 instance's under ``agent_guide_edited``) and shown only to those who may change it.
 
-The MCP server sends the guide of the instance with its instructions, and the guide of a
-project with the first result of a call that works in that project (``syna.mcp.guides``).
+The MCP server sends the guide of the instance through ``get_agent_guide``, after the base
+guide, and its instructions point there; it sends the guide of a project with the first result
+of a call that works in that project (``syna.mcp.guides``).
 """
 
 import uuid

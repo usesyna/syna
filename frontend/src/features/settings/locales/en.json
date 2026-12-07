@@ -804,7 +804,7 @@
   },
   "agentGuide": {
     "title": "Agent guide",
-    "instanceHelp": "What every agent connected to this server reads after the Syna base guide: where things live, which conventions you follow. A short guide is sent with the server instructions; a longer one is fetched by the agent with get_agent_guide. It is a setting, not a page: search and the memory never see it.",
+    "instanceHelp": "What every agent connected to this server reads after the Syna base guide: where things live, which conventions you follow. The server instructions point to it, and the agent reads it with get_agent_guide. It is a setting, not a page: search and the memory never see it.",
     "projectHelp": "What agents read when they work in this project: which databases hold what, the conventions of the team. Everyone who can open the project can read it; search and the memory never see it.",
     "empty": "No guide yet.",
     "save": "Save guide",
