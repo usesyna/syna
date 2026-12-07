@@ -523,7 +523,7 @@
   },
   "formula": {
     "label": "Formula",
-    "help": "Usa prop(\"Nome\") per leggere una proprietà. Funzioni come if(), concat() e dateBetween() si completano mentre scrivi, e sulle liste map(), filter() o join() usano current per ogni elemento.",
+    "help": "Usa prop(\"Nome\") per leggere una proprietà. Funzioni come if(), concat() e dateBetween() si completano mentre scrivi. Su una lista, map() e filter() leggono ogni elemento come current, e join(\", \") unisce gli elementi in un solo testo.",
     "checking": "Controllo in corso",
     "valid": "La formula funziona.",
     "errorAt": "{{error}}, al carattere {{position}}.",
