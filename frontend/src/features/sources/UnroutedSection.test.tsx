@@ -73,12 +73,12 @@ it('explains on the first row that shows a note, past a restricted item', () => 
 
 it('starts the project menu on the suggested project', () => {
   show([waiting('a', true)])
-  expect(screen.getByRole('combobox', { name: 'Project to file it in' })).toHaveValue('eng')
+  expect(screen.getByRole('combobox', { name: 'Project to sort it into' })).toHaveValue('eng')
 })
 
 it('files in the suggested project at the suggested level from the menu too', async () => {
   filed.mockResolvedValue({})
   show([waiting('a', true)])
-  fireEvent.click(screen.getByRole('button', { name: 'File' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sort' }))
   await waitFor(() => expect(filed).toHaveBeenCalledWith('a', 'eng', 20, true))
 })

@@ -217,7 +217,7 @@
       "instanceHelp": "La gestiscono solo gli amministratori del server. Le regole mandano ogni elemento in uno spazio e un progetto; quello che nessuna prende aspetta, da smistare, in questo spazio."
     },
     "personalOnly": "Come editor puoi collegare fonti personali: le gestisci con le tue credenziali.",
-    "instanceFallback": "{{workspace}} è il suo spazio di riserva: finché non scrivi le regole, e ogni volta che nessuna prende un elemento, gli elementi aspettano lì, da smistare, per i suoi proprietari e admin. Non entrano in memoria finché qualcuno non li mette in un progetto. Puoi cambiarlo, con il suo progetto predefinito, dal routing della fonte.",
+    "instanceFallback": "{{workspace}} è il suo spazio di riserva: finché non scrivi le regole, e ogni volta che nessuna prende un elemento, gli elementi aspettano lì, da smistare, per i suoi proprietari e admin. Non entrano in memoria finché qualcuno non li smista in un progetto. Puoi cambiarlo, con il suo progetto predefinito, dal routing della fonte.",
     "sensitive": "Le riunioni contengono spesso più di quanto qualcuno scriverebbe, quindi ti suggeriamo un livello più alto.",
     "draftNote": "Salvata come bozza: puoi uscire e riprendere più tardi."
   },
@@ -907,25 +907,25 @@
       "anyRule": "Una regola",
       "default": "Nessuna regola",
       "parent": "Con l'elemento a cui appartiene",
-      "manual": "Messo a mano",
+      "manual": "Smistato a mano",
       "removed": "Una regola tolta nel frattempo"
     }
   },
   "unrouted": {
     "title": "Da smistare",
     "empty": "Niente da smistare.",
-    "leadConnection": "Elementi che nessuna regola ha ancora potuto mettere. Non sono in memoria, nella ricerca né per gli agenti finché qualcuno non li mette in un progetto; dopo 30 giorni senza notizie dalla fonte si dimenticano.",
-    "leadWorkspace": "Elementi che le fonti hanno mandato qui e nessuna regola ha potuto mettere. Non sono in memoria, nella ricerca né per gli agenti finché qualcuno non li mette in un progetto.",
+    "leadConnection": "Elementi che nessuna regola ha ancora potuto mettere. Non sono in memoria, nella ricerca né per gli agenti finché qualcuno non li smista in un progetto; dopo 30 giorni senza notizie dalla fonte si dimenticano.",
+    "leadWorkspace": "Elementi che le fonti hanno mandato qui e nessuna regola ha potuto mettere. Non sono in memoria, nella ricerca né per gli agenti finché qualcuno non li smista in un progetto.",
     "reason": {
       "parent": "aspetta l'elemento a cui appartiene",
       "restricted": "riservato nella fonte",
       "rule": "la sua regola non è attiva",
       "none": "nessuna regola lo prende"
     },
-    "project": "Progetto in cui metterlo",
-    "file": "Metti",
-    "filed": "Messo in {{project}}",
-    "failed": "Impossibile mettere l'elemento",
+    "project": "Progetto in cui smistarlo",
+    "file": "Smista",
+    "filed": "Smistato in {{project}}",
+    "failed": "Impossibile smistare l'elemento",
     "makeRule": "Crea regola da questo",
     "personalSource": "Fonte personale",
     "count_one": "{{formatted}} da smistare",
@@ -977,6 +977,6 @@
     "why_other": "come gli altri {{count}} di {{value}}",
     "none": "Nessun suggerimento: non è ancora stato smistato niente di simile.",
     "noneField": "Nessun suggerimento: da questo {{field}} non è ancora stato smistato niente.",
-    "put": "Metti lì"
+    "put": "Smista lì"
   }
 }

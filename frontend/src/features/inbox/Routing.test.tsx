@@ -141,7 +141,7 @@ it('puts an item where it is suggested, at the suggested level, with the reason 
     'href',
     '/w/acme/sources/github?tab=routing&from=w1',
   )
-  await user.click(screen.getByRole('button', { name: 'Put it there' }))
+  await user.click(screen.getByRole('button', { name: 'Sort it there' }))
 
   await waitFor(() => expect(done).toHaveBeenCalled())
   const request = fetch.mock.calls.map(([call]) => call).find((call) => call.method === 'POST')!
@@ -202,7 +202,7 @@ it('never puts an item below the level its project has now', async () => {
   const { user, fetch, done } = await setup(0, { items: [item], rules: [], next_cursor: null })
 
   expect(screen.getByText('Restricted')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Put it there' }))
+  await user.click(screen.getByRole('button', { name: 'Sort it there' }))
 
   await waitFor(() => expect(done).toHaveBeenCalled())
   const request = fetch.mock.calls.map(([call]) => call).find((call) => call.method === 'POST')!

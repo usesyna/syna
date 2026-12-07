@@ -217,7 +217,7 @@
       "instanceHelp": "Only instance admins manage it. Its routing rules send each item to a workspace and project; what none takes waits in this workspace to be sorted."
     },
     "personalOnly": "As an editor you connect personal sources: you manage them with your own credentials.",
-    "instanceFallback": "{{workspace}} is its fallback workspace: until you write the rules, and whenever none takes an item, items wait there to be sorted by its owners and admins. They are not in the memory until someone files them. You can change it, and its default project, from the routing of the source.",
+    "instanceFallback": "{{workspace}} is its fallback workspace: until you write the rules, and whenever none takes an item, items wait there to be sorted by its owners and admins. They are not in the memory until someone sorts them into a project. You can change it, and its default project, from the routing of the source.",
     "sensitive": "Meetings often hold more than anyone would write down, so a higher level is suggested.",
     "draftNote": "Saved as a draft: you can leave and come back."
   },
@@ -907,25 +907,25 @@
       "anyRule": "A rule",
       "default": "No rule",
       "parent": "With the item it belongs to",
-      "manual": "Filed by hand",
+      "manual": "Sorted by hand",
       "removed": "A rule removed since"
     }
   },
   "unrouted": {
     "title": "To sort",
     "empty": "Nothing waits to be sorted.",
-    "leadConnection": "Items no rule could file yet. They are not in the memory, in search or for agents until someone files them; after 30 days without news from the source they are forgotten.",
-    "leadWorkspace": "Items sources sent here that no rule could file. They are not in the memory, in search or for agents until someone files them.",
+    "leadConnection": "Items no rule could file yet. They are not in the memory, in search or for agents until someone sorts them into a project; after 30 days without news from the source they are forgotten.",
+    "leadWorkspace": "Items sources sent here that no rule could file. They are not in the memory, in search or for agents until someone sorts them into a project.",
     "reason": {
       "parent": "waiting for the item it belongs to",
       "restricted": "restricted at the source",
       "rule": "its rule is not active",
       "none": "no rule takes it"
     },
-    "project": "Project to file it in",
-    "file": "File",
-    "filed": "Filed in {{project}}",
-    "failed": "Couldn't file the item",
+    "project": "Project to sort it into",
+    "file": "Sort",
+    "filed": "Sorted into {{project}}",
+    "failed": "Couldn't sort the item",
     "makeRule": "Make a rule from this",
     "personalSource": "Personal source",
     "count_one": "{{formatted}} to sort",
@@ -977,6 +977,6 @@
     "why_other": "like the other {{count}} from {{value}}",
     "none": "No suggestion: nothing like it has been sorted yet.",
     "noneField": "No suggestion: nothing from this {{field}} has been sorted yet.",
-    "put": "Put it there"
+    "put": "Sort it there"
   }
 }

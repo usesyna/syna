@@ -19,7 +19,7 @@
     "review": "Fatti da rivedere",
     "approval": "Bozze da approvare",
     "task": "Attività in scadenza",
-    "file": "Catture e da archiviare"
+    "file": "Catture da archiviare"
   },
   "actions": {
     "approve": "Approva",
@@ -106,7 +106,7 @@
     "refused": "Regola rifiutata e tolta",
     "changed": "Questa regola è cambiata da quando l’hai aperta: eccola com’è ora.",
     "itemHeading": "Da smistare",
-    "itemLead": "Nessuna regola lo ha potuto mettere. Non è in memoria, nella ricerca, in Chiedi a Syna né per gli agenti finché qualcuno non lo mette in un progetto.",
+    "itemLead": "Nessuna regola lo ha potuto mettere. Non è in memoria, nella ricerca, in Chiedi a Syna né per gli agenti finché qualcuno non lo smista in un progetto.",
     "itemNote": "Il suggerimento dice solo dove metterlo e perché: non mette niente da solo e non sceglie mai un livello più basso di quello del progetto.",
     "error": "Impossibile caricare gli elementi da smistare.",
     "countsError": "Impossibile contare gli elementi da smistare.",

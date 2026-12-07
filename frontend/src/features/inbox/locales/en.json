@@ -19,7 +19,7 @@
     "review": "Facts to review",
     "approval": "Drafts to approve",
     "task": "Tasks due",
-    "file": "Captures and items to file"
+    "file": "Captures to file"
   },
   "actions": {
     "approve": "Approve",
@@ -106,7 +106,7 @@
     "refused": "Rule refused and removed",
     "changed": "This rule changed since you opened it: here it is as it is now.",
     "itemHeading": "To sort",
-    "itemLead": "No rule could file it. It is not in the memory, in search, in chat or for agents until someone puts it in a project.",
+    "itemLead": "No rule could file it. It is not in the memory, in search, in chat or for agents until someone sorts it into a project.",
     "itemNote": "A suggestion only says where and why: it files nothing by itself and never picks a level below the project’s.",
     "error": "Items to sort couldn’t load.",
     "countsError": "Items to sort couldn’t be counted.",
