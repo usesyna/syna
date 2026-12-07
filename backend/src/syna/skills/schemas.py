@@ -4,7 +4,13 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
-from syna.skills.content import MAX_FILE_BYTES, MAX_NAME_LENGTH, MAX_PATH_LENGTH, MAX_SLUG_LENGTH
+from syna.skills.content import (
+    MAX_DRAFT_DESCRIPTION_LENGTH,
+    MAX_FILE_BYTES,
+    MAX_NAME_LENGTH,
+    MAX_PATH_LENGTH,
+    MAX_SLUG_LENGTH,
+)
 from syna.skills.models import SkillClient, SkillVersionState
 from syna.workspaces.models import Role
 from syna.workspaces.schemas import ContentMoveChange
@@ -23,7 +29,7 @@ Name = Annotated[
 ]
 Slug = Annotated[str, StringConstraints(max_length=MAX_SLUG_LENGTH), WithoutNul]
 # Drafts accept a longer description: the 1024 limit is checked when it is proposed.
-Description = Annotated[str, StringConstraints(max_length=4096), WithoutNul]
+Description = Annotated[str, StringConstraints(max_length=MAX_DRAFT_DESCRIPTION_LENGTH), WithoutNul]
 Body = Annotated[str, StringConstraints(max_length=MAX_FILE_BYTES), WithoutNul]
 Path = Annotated[str, StringConstraints(min_length=1, max_length=MAX_PATH_LENGTH), WithoutNul]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000), WithoutNul]

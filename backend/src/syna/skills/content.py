@@ -24,6 +24,8 @@ MAX_PATH_LENGTH = 255
 MAX_NAME_LENGTH = 120
 MAX_SLUG_LENGTH = 64
 MAX_DESCRIPTION_LENGTH = 1024
+# A draft keeps a longer description: the limit above is checked when it is proposed.
+MAX_DRAFT_DESCRIPTION_LENGTH = 4096
 
 SKILL_FILE = "SKILL.md"
 # SKILL.md is generated. Older sync helpers used .syna.json for installation state.
@@ -239,31 +241,53 @@ def check_file(path: str, content: str) -> None:
         )
 
 
-def check_tree(paths: Iterable[str]) -> None:
-    """Paths that can all be written in one folder, also where case does not count: no two
-    paths that differ only by case, no file where another one needs a folder."""
+def tree_problems(paths: Iterable[str]) -> list[ContentError]:
+    """Paths that cannot all be written in one folder, also where case does not count: two
+    paths that differ only by case, a file where another one needs a folder. Each conflict."""
+    found: list[ContentError] = []
     seen: dict[str, str] = {}
     for path in sorted(paths):
         lowered = path.lower()
         if lowered in seen:
-            raise ContentError(
-                "skill.file_path_conflict",
-                "Two files have the same path, letter case aside",
-                path=path,
-                other=seen[lowered],
+            found.append(
+                ContentError(
+                    "skill.file_path_conflict",
+                    "Two files have the same path, letter case aside",
+                    path=path,
+                    other=seen[lowered],
+                )
             )
+            continue
         seen[lowered] = path
     for lowered, path in seen.items():
         parts = lowered.split("/")
         for depth in range(1, len(parts)):
             folder = "/".join(parts[:depth])
             if folder in seen:
-                raise ContentError(
-                    "skill.file_path_conflict",
-                    "A file has the path of a folder another file is in",
-                    path=path,
-                    other=seen[folder],
+                found.append(
+                    ContentError(
+                        "skill.file_path_conflict",
+                        "A file has the path of a folder another file is in",
+                        path=path,
+                        other=seen[folder],
+                    )
                 )
+                break
+    return found
+
+
+def check_tree(paths: Iterable[str]) -> None:
+    """Paths that can all be written in one folder (:func:`tree_problems`)."""
+    if found := tree_problems(paths):
+        raise found[0]
+
+
+def _valid_path(path: str) -> bool:
+    try:
+        check_path(path)
+    except ContentError:
+        return False
+    return True
 
 
 def problems(snapshot: Snapshot) -> list[ContentError]:
@@ -280,10 +304,8 @@ def problems(snapshot: Snapshot) -> list[ContentError]:
             check_file(path, text)
         except ContentError as error:
             found.append(error)
-    try:
-        check_tree(snapshot.files)
-    except ContentError as error:
-        found.append(error)
+    # Only paths that are valid, so bounded in length, are compared with each other.
+    found.extend(tree_problems(path for path in snapshot.files if _valid_path(path)))
     files = all_files(snapshot)
     if size_of(files[SKILL_FILE]) > MAX_FILE_BYTES:
         found.append(

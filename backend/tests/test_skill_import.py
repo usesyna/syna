@@ -451,3 +451,24 @@ def test_reading_never_decompresses_past_the_limits() -> None:
         DESCRIPTION,
         BODY,
     )
+
+
+def test_every_tree_conflict_is_listed_and_invalid_paths_are_not_compared() -> None:
+    data = make_zip(
+        skill_zip(
+            **{
+                "notes": "a",
+                "notes/a.md": "b",
+                "refs": "c",
+                "refs/b.md": "d",
+                # Far too deep: refused for its length, never split into thousands of folders.
+                "/".join(["d"] * 20000) + "/x.md": "e",
+            }
+        )
+    )
+    with pytest.raises(importing.ArchiveError) as raised:
+        importing.read_archive(data, new_skill=True)
+    found = [(p.code, p.path) for p in raised.value.problems]
+    assert found.count(("skill.file_path_conflict", "notes/a.md")) == 1
+    assert found.count(("skill.file_path_conflict", "refs/b.md")) == 1
+    assert [code for code, _ in found].count("skill.file_path_invalid") == 1
