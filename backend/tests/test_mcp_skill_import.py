@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from syna.audit.models import AuditEvent
 from syna.db import SessionLocal
+from syna.mcp import files as mcp_files
 from syna.mcp.router import ImportedSkill
 
 from .conftest import Api, World
@@ -68,6 +69,15 @@ async def test_an_agent_imports_a_zip_only_as_a_draft(api: Api, world: World) ->
     assert (refused.status_code, refused.json()["code"]) == (403, "skill.author_cannot_approve")
     await see_all(world.owner, version)
     assert (await approve(world.owner, version)).status_code == 200
+
+    # Nor propose an approved version again.
+    async with http_client(admin_token) as http:
+        rolled = await http.post(
+            f"/api/v1/skills/{skill['id']}/rollback", json={"version_id": version["id"]}
+        )
+    assert (rolled.status_code, rolled.json()["code"]) == (403, "auth.session_required")
+    after = (await world.admin.client.get(f"/skills/{skill['id']}")).json()
+    assert after["open_proposal"] is None
 
 
 async def test_a_zip_replaces_the_draft_of_a_skill_an_agent_can_edit(
@@ -216,3 +226,46 @@ async def test_an_upload_link_keeps_the_draft_and_level_it_was_made_for(
     assert imported["level_rank"] == 10
     hidden = await world.viewer.client.get(f"/skills/{imported['id']}")
     assert hidden.status_code == 404
+
+
+async def test_a_skill_link_without_its_draft_or_level_is_refused(
+    api: Api, world: World, anonymous: AsyncClient
+) -> None:
+    # Links signed before they named the draft revision or the level: asked for again.
+    skill = await create(world.editor, world.general)
+    principal_token = await token(api, world.editor)
+    async with connect(principal_token) as client:
+        links = [
+            await ok(client, "create_upload_link", skill_id=skill["id"], filename="a.zip"),
+            await ok(
+                client, "create_upload_link", new_skill_project_id=world.general, filename="b.zip"
+            ),
+        ]
+    for link, claim in zip(links, ("r", "l"), strict=True):
+        payload = mcp_files.read_link(_path(link.data["upload_url"]).rsplit("/", 1)[-1])
+        assert payload is not None
+        del payload[claim]
+        legacy = mcp_files.sign_link(payload)
+        refused = await anonymous.put(f"/mcp/uploads/{legacy}", content=make_zip(skill_zip()))
+        assert (refused.status_code, refused.json()["code"]) == (404, "upload_link.invalid")
+    listed = (await world.editor.client.get(f"/projects/{world.general}/skills")).json()
+    assert [s["id"] for s in listed] == [skill["id"]]
+    after = (await world.editor.client.get(f"/skills/{skill['id']}")).json()
+    assert after["draft_revision"] == skill["draft_revision"]
+
+
+async def test_a_new_skill_link_takes_a_default_level_raised_since(
+    api: Api, world: World, anonymous: AsyncClient
+) -> None:
+    async with connect(await token(api, world.owner)) as client:
+        link = await ok(
+            client, "create_upload_link", new_skill_project_id=world.general, filename="a.zip"
+        )
+    raised = await world.owner.client.patch(
+        f"/projects/{world.general}", json={"default_level_rank": 20}
+    )
+    assert raised.status_code == 200, raised.text
+    created = await anonymous.put(_path(link.data["upload_url"]), content=make_zip(skill_zip()))
+    assert created.status_code == 200, created.text
+    imported = (await world.owner.client.get(f"/skills/{created.json()['skill_id']}")).json()
+    assert imported["level_rank"] == 20

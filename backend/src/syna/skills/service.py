@@ -1267,15 +1267,24 @@ def _level_below_project() -> ApiError:
 
 
 async def create_skill(
-    session: AsyncSession, principal: Principal, access: ProjectAccess, payload: SkillCreate
+    session: AsyncSession,
+    principal: Principal,
+    access: ProjectAccess,
+    payload: SkillCreate,
+    *,
+    min_level_rank: int | None = None,
 ) -> Skill:
-    """A new skill with its draft, at the default level of the project unless told a higher one."""
+    """A new skill with its draft, at the default level of the project unless told a higher
+    one. ``min_level_rank`` raises the default level, as the project is once locked."""
     if not await _lock_projects(session, [access.project_id], write=True):
         raise ApiError(404, "project.not_found", "Project not found")
     await permissions.lock_membership(session, principal, access.workspace_id)
     access, project = await _project_access(session, principal, access.project_id)
     level_rank = payload.level_rank
-    if level_rank is None:
+    if level_rank is None and min_level_rank is not None:
+        level_rank = max(min_level_rank, project.default_level_rank)
+        await ensure_level_exists(session, access.workspace_id, level_rank)
+    elif level_rank is None:
         level_rank = project.default_level_rank
     else:
         if level_rank < project.default_level_rank:
@@ -1481,10 +1490,6 @@ async def import_skill(
     name of the front matter for whoever may choose one, else derived from it as usual. It
     is at the default level of the project, or at ``min_level_rank`` when that is higher."""
     imported = _read_archive(data, new_skill=True)
-    level_rank = None
-    if min_level_rank is not None:
-        project = await session.get_one(Project, access.project_id, populate_existing=True)
-        level_rank = max(min_level_rank, project.default_level_rank)
     try:
         payload = SkillCreate(
             name=_display_name(imported.name),
@@ -1492,12 +1497,13 @@ async def import_skill(
             description=imported.description,
             body=imported.body,
             files=_files_in(imported.files),
-            level_rank=level_rank,
         )
     except ValidationError as error:
         raise _refused_content(error) from error
     with _as_problems(imported):
-        return await create_skill(session, principal, access, payload)
+        return await create_skill(
+            session, principal, access, payload, min_level_rank=min_level_rank
+        )
 
 
 async def import_draft(

@@ -254,6 +254,9 @@ async def upload_through_link(link: str, request: Request) -> JSONResponse:
     if principal is None or str(principal.user_id) != payload["u"]:
         return _refusal(401, "auth.token_invalid", "The token behind this link no longer works")
     skill = payload.get("k") == "skill"
+    # A skill link names the draft revision it replaces or the level of the new skill.
+    if skill and ("r" not in payload if payload.get("s") is not None else "l" not in payload):
+        return _refusal(404, "upload_link.invalid", "This upload link is invalid or expired")
     limit = importing.MAX_ARCHIVE_BYTES if skill else storage.upload_limit_bytes()
     data = BytesIO()
     async for chunk in request.stream():
