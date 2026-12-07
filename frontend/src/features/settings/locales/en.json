@@ -857,6 +857,13 @@
         "title": "Whom to ask",
         "hint": "Who decides what, and whom to mention when something is unclear."
       }
+    },
+    "projects": {
+      "title": "Projects with their own guide",
+      "help": "Agents working in these projects also receive the project's guide, after this one. Only projects you can open are listed.",
+      "none": "No project you can open has its own guide yet.",
+      "changed": "changed {{when}}",
+      "open": "Open the guide of {{name}}"
     }
   }
 }

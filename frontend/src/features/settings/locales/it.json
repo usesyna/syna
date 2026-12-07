@@ -857,6 +857,13 @@
         "title": "A chi chiedere",
         "hint": "Chi decide cosa, e chi menzionare quando qualcosa non è chiaro."
       }
+    },
+    "projects": {
+      "title": "Progetti con una guida propria",
+      "help": "Gli agenti che lavorano in questi progetti ricevono anche la guida del progetto, dopo questa. Sono elencati solo i progetti che puoi aprire.",
+      "none": "Nessun progetto che puoi aprire ha ancora una guida propria.",
+      "changed": "modificata {{when}}",
+      "open": "Apri la guida di {{name}}"
     }
   }
 }
