@@ -476,6 +476,8 @@ export function useMovePage() {
       confirmWidening?: boolean
       /** Whether the person saw that the project's published site goes offline. */
       confirmSiteOffline?: boolean
+      /** What the toast offering Undo says: where the page went, else a generic line. */
+      toast?: string
     }) =>
       unwrap(
         api.POST('/api/v1/pages/{page_id}/move', {
@@ -494,7 +496,11 @@ export function useMovePage() {
       moveTreeNode(queryClient, pageId, target)
       return isCurrent
     },
-    onSuccess: ({ undo_token: token, move_change: change }, { pageId, target }, isCurrent) => {
+    onSuccess: (
+      { undo_token: token, move_change: change },
+      { pageId, target, toast },
+      isCurrent,
+    ) => {
       if (!isCurrent?.()) return
       invalidateMovedFiles(queryClient, change)
       invalidateProjectSites(queryClient)
@@ -527,7 +533,7 @@ export function useMovePage() {
             if (isCurrent()) void invalidatePages(queryClient)
           }
         }
-      if (token) offerUndo({ title: t('toast.itemMoved') }, replay(token))
+      if (token) offerUndo({ title: toast ?? t('toast.itemMoved') }, replay(token))
     },
     onSettled: (_data, _error, _variables, isCurrent) => {
       if (isCurrent?.()) return invalidatePages(queryClient)

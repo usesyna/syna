@@ -229,6 +229,8 @@ export function useMoveWhiteboard() {
       target: MoveTarget
       /** Sent only once the person saw who gains access. */
       confirmWidening?: boolean
+      /** What the toast offering Undo says: where the whiteboard went, else a generic line. */
+      toast?: string
     }) =>
       unwrap(
         api.POST('/api/v1/whiteboards/{whiteboard_id}/move', {
@@ -242,7 +244,7 @@ export function useMoveWhiteboard() {
       moveTreeNode(queryClient, whiteboardId, target)
       return isCurrent
     },
-    onSuccess: ({ undo_token: token }, { whiteboardId }, isCurrent) => {
+    onSuccess: ({ undo_token: token }, { whiteboardId, toast }, isCurrent) => {
       if (!isCurrent?.()) return
 
       const scope = sidebarUndoKey(queryClient)
@@ -268,7 +270,7 @@ export function useMoveWhiteboard() {
             if (isCurrent()) void invalidateBoth(queryClient)
           }
         }
-      if (token) offerUndo({ title: t('toast.itemMoved') }, replay(token))
+      if (token) offerUndo({ title: toast ?? t('toast.itemMoved') }, replay(token))
     },
     onSettled: (_data, _error, _variables, isCurrent) => {
       if (isCurrent?.()) return invalidateBoth(queryClient)

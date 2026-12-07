@@ -139,6 +139,16 @@ describe('MoveDialog', () => {
     )
   })
 
+  it('has the toast offering Undo say where the page went', async () => {
+    renderDialog()
+    await userEvent.click(screen.getByText('Top level of Lab'))
+    await userEvent.click(screen.getByRole('button', { name: 'Move here' }))
+    expect(movePage).toHaveBeenCalledWith(
+      expect.objectContaining({ toast: '“Plan” moved to Lab' }),
+      expect.anything(),
+    )
+  })
+
   it('warns that a page moving with its parent takes the start page of the site along', async () => {
     renderDialog({ id: 'parent', title: 'Parent', has_children: true })
     await userEvent.click(screen.getByText('Top level of Lab'))

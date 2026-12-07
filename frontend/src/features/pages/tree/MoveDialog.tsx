@@ -104,11 +104,14 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
     if (!choice || !target) return
     // The person read who gains access; a change since then asks again.
     const confirmWidening = Boolean(change?.widening)
-    const onSuccess = () => {
-      notify({ title: t('move.moved', { title, destination: choice.name }) })
+    // Said once: by the toast that offers Undo, or here when the move gave no way back.
+    const toast = t('move.moved', { title, destination: choice.name })
+    const onSuccess = ({ undo_token }: { undo_token?: string | null }) => {
+      if (!undo_token) notify({ title: toast })
       onClose()
     }
-    if (isBoard) moveBoard.mutate({ whiteboardId: page.id, target, confirmWidening }, { onSuccess })
+    if (isBoard)
+      moveBoard.mutate({ whiteboardId: page.id, target, confirmWidening, toast }, { onSuccess })
     else
       movePage.mutate(
         {
@@ -116,6 +119,7 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
           target,
           confirmWidening,
           confirmSiteOffline: Boolean(site),
+          toast,
         },
         { onSuccess },
       )
