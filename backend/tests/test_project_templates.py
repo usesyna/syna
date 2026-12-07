@@ -58,6 +58,7 @@ async def test_catalog_lists_the_parts_of_each_template_in_the_chosen_language(
                 "operator": "on_or_before",
                 "options": [],
                 "value": "today",
+                "end": None,
             },
         },
     ]
@@ -71,6 +72,7 @@ async def test_catalog_lists_the_parts_of_each_template_in_the_chosen_language(
         "operator": "is_any_of",
         "options": ["A rischio", "Fuori strada"],
         "value": None,
+        "end": None,
     }
 
 

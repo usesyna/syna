@@ -568,6 +568,7 @@ async def test_views_that_filter_on_rows_point_at_the_copies(
         "operator": "contains",
         "options": ["Rossi"],
         "value": None,
+        "end": None,
     }
     # A block that showed it is not left to show the database's first view instead.
     assert "databaseView" not in await content(world.admin, pages["Pipeline"])
@@ -1373,6 +1374,70 @@ async def test_text_filters_that_look_like_ids_are_kept_as_written(
     )
     assert view is not None
     assert view.config["filter"]["value"] == written
+
+
+async def test_the_plan_shows_every_condition_of_a_view_filter(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    due = await add_property(world.owner, parts["clients"], "Due", "date")
+    lead = next(
+        item["id"] for item in parts["stage"]["config"]["options"] if item["name"] == "Lead"
+    )
+    response = await world.owner.client.post(
+        f"/databases/{parts['clients']['id']}/views",
+        json={
+            "name": "Coming leads",
+            "layout": "table",
+            "config": {
+                "filter": {
+                    "and": [
+                        {
+                            "property": parts["stage"]["id"],
+                            "operator": "is_any_of",
+                            "value": [lead],
+                        },
+                        {
+                            "or": [
+                                {
+                                    "property": due["id"],
+                                    "operator": "between",
+                                    "value": ["today", "one_week_from_now"],
+                                },
+                                {"property": "title", "operator": "contains", "value": "Rossi"},
+                            ]
+                        },
+                    ]
+                }
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    template = await save(world.owner, project, "Studio kit")
+
+    offered = (await gallery(world.admin, world.acme))[template["id"]]
+    clients = next(item for item in offered["databases"] if item["title"] == "Clients")
+    [view] = [item for item in clients["views"] if item["name"] == "Coming leads"]
+    leaf = {"options": [], "value": None, "end": None}
+    assert view["filter"] == {
+        "join": "and",
+        "conditions": [
+            {**leaf, "field": "Stage", "operator": "is_any_of", "options": ["Lead"]},
+            {
+                "join": "or",
+                "conditions": [
+                    {
+                        **leaf,
+                        "field": "Due",
+                        "operator": "between",
+                        "value": "today",
+                        "end": "one_week_from_now",
+                    },
+                    {**leaf, "field": "Name", "operator": "contains", "value": "Rossi"},
+                ],
+            },
+        ],
+    }
 
 
 async def test_the_plan_counts_rows_built_from_other_content_as_an_estimate(

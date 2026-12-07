@@ -82,6 +82,15 @@ class ProjectTemplateFilterOut(BaseModel):
         description="A keyword the filter matches instead of options: `me` for the person "
         "viewing, or a relative date such as `today`."
     )
+    end: str | None = Field(
+        default=None,
+        description="The second bound of a range (`between`, `overlaps`), `value` the first.",
+    )
+
+
+class ProjectTemplateFilterGroupOut(BaseModel):
+    join: Literal["and", "or"] = Field(description="Whether rows meet every condition or any.")
+    conditions: list["ProjectTemplateFilterOut | ProjectTemplateFilterGroupOut"]
 
 
 class ProjectTemplateViewOut(BaseModel):
@@ -89,7 +98,9 @@ class ProjectTemplateViewOut(BaseModel):
     layout: DatabaseViewLayout
     group: str | None = Field(description="Name of the field the view groups by.")
     date: str | None = Field(description="Name of the date field the view places rows by.")
-    filter: ProjectTemplateFilterOut | None = Field(description="The condition rows must meet.")
+    filter: ProjectTemplateFilterOut | ProjectTemplateFilterGroupOut | None = Field(
+        description="The condition rows must meet."
+    )
 
 
 class ProjectTemplateDatabaseOut(BaseModel):
@@ -218,15 +229,23 @@ def _headings(content: dict[str, Any] | None) -> list[str]:
 
 
 def _saved_filter(
-    config: dict[str, Any], properties: dict[str, dict[str, Any]], titles: dict[str, str]
-) -> ProjectTemplateFilterOut | None:
-    """The first condition of a saved view's filter, as the plan names it: options by name and
-    rows or pages by title."""
-    node: Any = config.get("filter")
-    while isinstance(node, dict) and ("and" in node or "or" in node):
-        children = node.get("and", node.get("or")) or []
-        node = children[0] if children else None
-    if not isinstance(node, dict) or node.get("property") not in properties:
+    node: Any, properties: dict[str, dict[str, Any]], titles: dict[str, str]
+) -> ProjectTemplateFilterOut | ProjectTemplateFilterGroupOut | None:
+    """A saved view's filter as the plan names it, every condition with all its operands:
+    options by name, rows or pages by title, and the bounds of a range."""
+    if not isinstance(node, dict):
+        return None
+    for join in ("and", "or"):
+        if join in node:
+            conditions = [
+                found
+                for child in node.get(join) or []
+                if (found := _saved_filter(child, properties, titles)) is not None
+            ]
+            if len(conditions) < 2:
+                return conditions[0] if conditions else None
+            return ProjectTemplateFilterGroupOut(join=join, conditions=conditions)
+    if node.get("property") not in properties:
         return None
     prop = properties[node["property"]]
     options = {
@@ -234,24 +253,27 @@ def _saved_filter(
         for option in (prop.get("config") or {}).get("options", [])
         if isinstance(option, dict)
     }
+    # Only the operand of a relation or a page condition names a row or a page.
+    linked = prop.get("type") in (PropertyType.RELATION, PropertyType.PAGE)
     value = node.get("value")
     named: list[str] = []
-    keyword = None
+    keywords: list[str] = []
     for item in value if isinstance(value, list) else [value]:
         if isinstance(item, str) and item in options:
             named.append(options[item])
-        elif isinstance(item, str) and item.lower() in titles:
+        elif linked and isinstance(item, str) and item.lower() in titles:
             # A part whose title waits for the project to be made is not named.
             named.extend([titles[item.lower()]] if titles[item.lower()] else [])
         elif isinstance(item, bool):
-            keyword = str(item).lower()
+            keywords.append(str(item).lower())
         elif item is not None:
-            keyword = str(item)
+            keywords.append(str(item))
     return ProjectTemplateFilterOut(
         field=prop.get("name", ""),
         operator=str(node.get("operator", "")),
         options=named,
-        value=keyword,
+        value=keywords[0] if keywords else None,
+        end=keywords[1] if len(keywords) > 1 else None,
     )
 
 
@@ -282,7 +304,7 @@ def _saved_database(
                 layout=view["layout"],
                 group=names.get(view["config"].get("group_by") or ""),
                 date=names.get(view["config"].get("date_property") or ""),
-                filter=_saved_filter(view["config"], by_id, titles),
+                filter=_saved_filter(view["config"].get("filter"), by_id, titles),
             )
             for view in spec["views"]
         ]
@@ -323,8 +345,6 @@ def saved_plan(
         depths[node["id"]] = depth
         if "database" in node:
             databases.append(_saved_database(node, depth, position, titles))
-            # The pages under a row sit under its database.
-            depths.update((row["id"], depth + 1) for row in node["database"]["rows"])
             # The pages under a row sit under its database.
             depths.update((row["id"], depth + 1) for row in node["database"]["rows"])
         else:
