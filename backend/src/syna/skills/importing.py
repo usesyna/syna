@@ -276,6 +276,8 @@ def _bounds(archive: zipfile.ZipFile) -> dict[int, int]:
     """Where the data of each local header has to end: at the next header, or at the list
     of entries. Two entries on one header have no room: their data would be shared."""
     offsets = sorted(info.header_offset for info in archive.infolist())
+    if not offsets:
+        return {}
     ends = [*offsets[1:], archive.start_dir]
     bounds: dict[int, int] = {}
     for start, end in zip(offsets, ends, strict=True):

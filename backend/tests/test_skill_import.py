@@ -450,6 +450,7 @@ CASES: dict[str, tuple[Callable[[], bytes], list[str]]] = {
         lambda: make_zip({"SKILL.md": "---\nname: claude-notes\ndescription: d\n---\n"}),
         ["skill.slug_reserved"],
     ),
+    "empty zip": (lambda: make_zip({}), ["skill.archive_no_skill_md"]),
 }
 
 
