@@ -18,7 +18,7 @@ import type { SkillSummary } from './api'
 import { fetchSkillVersion, reportZipDownload, useSkills } from './api'
 import { saveBlob, useSkillError } from './parts'
 import { skillPaths } from './paths'
-import { zipFiles } from './zip'
+import { archiveRoot, portablePath, zipFiles } from './zip'
 
 type Client = 'code' | 'mcp' | 'zip'
 
@@ -38,15 +38,18 @@ export async function skillZip(skill: Pick<SkillSummary, 'id' | 'slug'>) {
   const version = await fetchSkillVersion(published.id)
   // Suspended between the two reads: nothing is published to package.
   if (!version.published) return null
-  const blob = zipFiles([
-    { path: `${version.slug}/SKILL.md`, content: version.skill_md },
-    ...version.files.map((file) => ({
-      path: `${version.slug}/${file.path}`,
-      content: file.content,
-    })),
-  ])
-  return { blob, version }
+  const root = archiveRoot(version.slug)
+  const entries = [
+    { path: `${root}/SKILL.md`, content: version.skill_md },
+    ...version.files.map((file) => ({ path: `${root}/${file.path}`, content: file.content })),
+  ]
+  // Every path, its folder included, unpacks the same on every system, or there is no zip.
+  if (!entries.every((entry) => portablePath(entry.path))) throw new UnportableSkill()
+  return { blob: zipFiles(entries), version, name: `${root}.zip` }
 }
+
+/** A skill with a path some systems cannot write: it is not packaged. */
+export class UnportableSkill extends Error {}
 
 /** `p/:project/skills/agents`: how the published skills of a project reach each kind of agent. */
 export function SkillAgentsPage() {
@@ -145,11 +148,14 @@ function ZipPanel() {
         void skills.refetch()
         return
       }
-      saveBlob(zip.blob, `${zip.version.slug}.zip`)
+      saveBlob(zip.blob, zip.name)
       // Only who downloaded which version is known: nothing says it is in use.
       await reportZipDownload(skill.id, zip.version.content_hash).catch(() => undefined)
     } catch (error) {
-      toast({ tone: 'error', title: skillError(error) })
+      toast({
+        tone: 'error',
+        title: error instanceof UnportableSkill ? t('agents.zipUnportable') : skillError(error),
+      })
     } finally {
       setBusy(null)
     }

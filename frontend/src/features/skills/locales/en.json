@@ -395,6 +395,7 @@
       "download": "Download zip"
     },
     "zipGone": "This skill has no published version any more.",
+    "zipUnportable": "A file of this skill has a name some computers cannot write, so it is not packaged. Rename it in the draft.",
     "compare": {
       "title": "What each one gets",
       "instructions": "Instructions",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { crc32, zipFiles } from './zip'
+import { archiveRoot, crc32, portablePath, zipFiles } from './zip'
 
 async function bytes(blob: Blob): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer())
@@ -34,5 +34,22 @@ describe('zipFiles', () => {
     // The central directory starts where the end record says it does.
     const directory = view.getUint32(end + 16, true)
     expect(view.getUint32(directory, true)).toBe(0x02014b50)
+  })
+})
+
+describe('portable archive paths', () => {
+  it('keeps a slug as the folder unless Windows reads it as a device', () => {
+    expect(archiveRoot('release-notes')).toBe('release-notes')
+    expect(archiveRoot('con')).toBe('con-skill')
+    expect(archiveRoot('lpt1')).toBe('lpt1-skill')
+    expect(archiveRoot('console')).toBe('console')
+  })
+
+  it('checks every folder of a path, the root included', () => {
+    expect(portablePath('release-notes/scripts/check.py')).toBe(true)
+    expect(portablePath('con/SKILL.md')).toBe(false)
+    expect(portablePath('notes/aux.md')).toBe(false)
+    expect(portablePath('notes/trailing.')).toBe(false)
+    expect(portablePath('notes//empty')).toBe(false)
   })
 })

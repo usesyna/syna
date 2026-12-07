@@ -282,6 +282,42 @@ describe('the agents page', () => {
     click.mockRestore()
   })
 
+  it('names the folder and the zip of a device-named skill so Windows can write them', async () => {
+    const created: Blob[] = []
+    const names: string[] = []
+    URL.createObjectURL = (blob: Blob) => {
+      created.push(blob)
+      return 'blob:zip'
+    }
+    URL.revokeObjectURL = () => {}
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download)
+    })
+    stubApi({
+      'GET /api/v1/projects/p1/skills': [summary({ slug: 'con' })],
+      'GET /api/v1/skills/s1/versions': [v4],
+      'GET /api/v1/skill-versions/v4': {
+        ...v4,
+        slug: 'con',
+        skill_md: '---\nname: "con"\n---\n',
+        files: [],
+      },
+      'POST /api/v1/skills/s1/usage': null,
+    })
+    renderAt('/w/lume/p/ops/skills/agents?client=zip', [
+      { path: '/w/:workspace/p/:project/skills/agents', Component: SkillAgentsPage },
+    ])
+    const list = await screen.findByRole('list', { name: 'Published skills' })
+    fireEvent.click(within(list).getByRole('button', { name: 'Download zip' }))
+    await waitFor(() => expect(names).toEqual(['con-skill.zip']))
+    const text = new TextDecoder().decode(await created[0]!.arrayBuffer())
+    expect(text).toContain('con-skill/SKILL.md')
+    expect(text).not.toContain('con/SKILL.md')
+    click.mockRestore()
+  })
+
   it('downloads nothing when the version was suspended in between', async () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const { sent } = stubApi({

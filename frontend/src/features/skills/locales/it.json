@@ -395,6 +395,7 @@
       "download": "Scarica lo ZIP"
     },
     "zipGone": "Questa skill non ha più una versione pubblicata.",
+    "zipUnportable": "Un file di questa skill ha un nome che alcuni computer non possono scrivere, quindi non viene impacchettato. Rinominalo nella bozza.",
     "compare": {
       "title": "Cosa riceve ognuno",
       "instructions": "Istruzioni",

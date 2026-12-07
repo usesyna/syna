@@ -8,6 +8,36 @@ const CRC_TABLE = (() => {
   return table
 })()
 
+// Names Windows maps to a device, with any extension (`con.md` is `CON`), as the server
+// checks the path of every file: a folder or a zip named so cannot be written there.
+const WINDOWS_DEVICES = new Set([
+  'con', 'prn', 'aux', 'nul', 'conin$', 'conout$',
+  ...['com', 'lpt'].flatMap((port) => Array.from({ length: 10 }, (_, n) => `${port}${n}`)),
+]) // prettier-ignore
+const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/
+
+/** A file or folder name every system writes as it is. */
+export function portableSegment(segment: string): boolean {
+  return (
+    SEGMENT.test(segment) &&
+    !segment.endsWith('.') &&
+    !WINDOWS_DEVICES.has(segment.split('.')[0]!.toLowerCase())
+  )
+}
+
+/** A path inside an archive whose every folder and file name is portable. */
+export function portablePath(path: string): boolean {
+  return path.split('/').every(portableSegment)
+}
+
+/**
+ * The folder a skill unpacks to, which also names its zip: the skill's slug, or the
+ * slug with `-skill` after it where the slug alone is a device name on Windows.
+ */
+export function archiveRoot(slug: string): string {
+  return portableSegment(slug) ? slug : `${slug}-skill`
+}
+
 export function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff
   for (const byte of bytes) crc = CRC_TABLE[(crc ^ byte) & 0xff]! ^ (crc >>> 8)
