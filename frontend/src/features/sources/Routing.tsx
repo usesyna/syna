@@ -1211,7 +1211,14 @@ export function WaitingActions({
           <Button
             size="sm"
             disabled={!project || file.isPending}
-            onClick={() => project && file.mutate({ projectId: project.id })}
+            onClick={() =>
+              project &&
+              file.mutate({
+                projectId: project.id,
+                // Filed where it is suggested: at the suggested level, as "Put it there" does.
+                levelRank: project.id === suggestion?.project_id ? suggestedLevel : undefined,
+              })
+            }
           >
             {t('unrouted.file')}
           </Button>

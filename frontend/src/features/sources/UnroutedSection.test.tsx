@@ -1,10 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import type { UnroutedItem } from './api'
 import { UnroutedSection } from './Routing'
+
+const filed = vi.hoisted(() => vi.fn())
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  fileUnrouted: filed,
+}))
 
 vi.mock('@/api/hooks', async (original) => ({
   ...(await original<typeof import('@/api/hooks')>()),
@@ -37,7 +43,7 @@ const waiting = (id: string, suggested: boolean) =>
       ? {
           workspace_id: 'acme',
           project_id: 'eng',
-          level_rank: 10,
+          level_rank: 20,
           count: 1,
           field: 'team',
           value: 'platform',
@@ -63,4 +69,11 @@ it('says once why items like these have no suggestion', () => {
 it('starts the project menu on the suggested project', () => {
   show([waiting('a', true)])
   expect(screen.getByRole('combobox', { name: 'Project to file it in' })).toHaveValue('eng')
+})
+
+it('files in the suggested project at the suggested level from the menu too', async () => {
+  filed.mockResolvedValue({})
+  show([waiting('a', true)])
+  fireEvent.click(screen.getByRole('button', { name: 'File' }))
+  await waitFor(() => expect(filed).toHaveBeenCalledWith('a', 'eng', 20, true))
 })
