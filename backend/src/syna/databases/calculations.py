@@ -164,7 +164,12 @@ def _empty(prop: Property, value: Any) -> bool:
 
 
 def _hashable(value: Any) -> Any:
-    return tuple(_hashable(item) for item in value) if isinstance(value, list) else value
+    """A key that tells values apart like formulas do: true is not 1, in lists too."""
+    if isinstance(value, list):
+        return ("list", tuple(_hashable(item) for item in value))
+    if isinstance(value, bool):
+        return ("boolean", value)
+    return value
 
 
 def _percent(part: int, total: int) -> float | None:

@@ -148,14 +148,20 @@ async def test_calculations_per_property(
 
 
 async def test_count_unique_reads_nested_formula_lists(world: World, shop: dict) -> None:
-    nested = await add_property(
-        world.editor, shop["database"], "Nested", "formula", expression="[[[1]], [[1]]]"
+    same = await add_property(
+        world.editor, shop["database"], "Same", "formula", expression="[[[1]], [[1]]]"
+    )
+    apart = await add_property(
+        world.editor, shop["database"], "Apart", "formula", expression="[[[true]], [[1]]]"
     )
     result = await calculate(
-        world.editor, shop["database"], calculations={nested["id"]: "count_unique"}
+        world.editor,
+        shop["database"],
+        calculations={same["id"]: "count_unique", apart["id"]: "count_unique"},
     )
-    [item] = result["results"]
-    assert (item["value"], item["error"]) == (1, None)
+    found = by_property(result)
+    assert (found[same["id"]]["value"], found[same["id"]]["error"]) == (1, None)
+    assert (found[apart["id"]]["value"], found[apart["id"]]["error"]) == (2, None)
 
 
 async def test_a_view_stores_its_calculations(world: World, shop: dict) -> None:
