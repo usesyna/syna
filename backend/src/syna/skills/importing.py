@@ -40,6 +40,7 @@ MAX_YAML_DEPTH = 16
 _DRIVE = re.compile(r"^[A-Za-z]:")
 _FRONT_MATTER = re.compile(r"\A---[ \t]*\r?\n(.*?\r?\n)?---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 _LOCAL_HEADER = struct.Struct("<4s5H3L2H")
+_CENTRAL_HEADER = struct.Struct("<4s6H3L5H2L")
 _OPENING_ERRORS = (
     zipfile.BadZipFile,
     zipfile.LargeZipFile,
@@ -244,19 +245,62 @@ def _too_many_entries() -> Problem:
     )
 
 
-def _read(data: bytes, info: zipfile.ZipInfo) -> bytes:
-    """The content of an entry, inflated here and never past the limit of a file: it must
-    be exactly the size and checksum the entry declares, or the archive is damaged."""
+def _central_records(data: bytes) -> int | None:
+    """How many records the list of entries holds, counted one by one where ``zipfile``
+    will read them, but at most one past the limit; None when the list is damaged."""
+    try:
+        end = zipfile._EndRecData(io.BytesIO(data))  # type: ignore[attr-defined]
+    except (OSError, struct.error, ValueError):
+        return None
+    if not end:
+        return None
+    size = end[zipfile._ECD_SIZE]  # type: ignore[attr-defined]
+    at = end[zipfile._ECD_LOCATION] - size  # type: ignore[attr-defined]
+    stop = at + size
+    if at < 0 or stop > len(data):
+        return None
+    count = 0
+    while at < stop and count <= MAX_ENTRIES:
+        if at + _CENTRAL_HEADER.size > stop:
+            return None
+        fields = _CENTRAL_HEADER.unpack_from(data, at)
+        if fields[0] != b"PK\x01\x02":
+            return None
+        # The lengths of the name, the extra field and the comment.
+        at += _CENTRAL_HEADER.size + fields[10] + fields[11] + fields[12]
+        count += 1
+    return count
+
+
+def _bounds(archive: zipfile.ZipFile) -> dict[int, int]:
+    """Where the data of each local header has to end: at the next header, or at the list
+    of entries. Two entries on one header have no room: their data would be shared."""
+    offsets = sorted(info.header_offset for info in archive.infolist())
+    ends = [*offsets[1:], archive.start_dir]
+    bounds: dict[int, int] = {}
+    for start, end in zip(offsets, ends, strict=True):
+        bounds[start] = start if start in bounds or start == end else end
+    return bounds
+
+
+def _read(data: bytes, info: zipfile.ZipInfo, bounds: dict[int, int]) -> bytes:
+    """The content of an entry, inflated here and never past the limit of a file: its local
+    header names it as the list does, its data stays before the next record, and it is
+    exactly the size and checksum the entry declares, or the archive is damaged."""
     at = info.header_offset
     if at < 0 or at + _LOCAL_HEADER.size > len(data):
         raise zipfile.BadZipFile("no local header")
     signature, *_, name_length, extra_length = _LOCAL_HEADER.unpack_from(data, at)
     if signature != b"PK\x03\x04":
         raise zipfile.BadZipFile("no local header")
+    name = data[at + _LOCAL_HEADER.size : at + _LOCAL_HEADER.size + name_length]
+    encoding = "utf-8" if info.flag_bits & 0x800 else "cp437"
+    if name.decode(encoding, errors="replace") != info.orig_filename:
+        raise zipfile.BadZipFile("local name differs")
     start = at + _LOCAL_HEADER.size + name_length + extra_length
     end = start + info.compress_size
-    if end > len(data):
-        raise zipfile.BadZipFile("truncated")
+    if end > bounds.get(at, at):
+        raise zipfile.BadZipFile("overlapping entries")
     raw = data[start:end]
     if info.compress_type == zipfile.ZIP_STORED:
         out = raw
@@ -304,7 +348,7 @@ def _front_matter(text: str, where: str) -> tuple[dict, str] | Problem:
             where,
         )
     try:
-        data = yaml.safe_load(block) if _vetted(block) else None
+        data = {} if not block.strip() else yaml.safe_load(block) if _vetted(block) else None
     except (yaml.YAMLError, RecursionError, ValueError):
         data = None
     if not isinstance(data, dict):
@@ -320,10 +364,12 @@ def _front_matter(text: str, where: str) -> tuple[dict, str] | Problem:
 
 
 def _encodable(value: object) -> bool:
-    """Whether a value of the front matter is text that can be stored: YAML escapes can
-    write a lone surrogate, which no encoding keeps."""
+    """Whether a string of the front matter is text that can be stored: YAML escapes can
+    write a lone surrogate, which no encoding keeps. Other values are checked as such."""
+    if not isinstance(value, str):
+        return True
     try:
-        str(value).encode()
+        value.encode()
     except UnicodeEncodeError:
         return False
     return True
@@ -343,11 +389,14 @@ def read_archive(data: bytes, *, new_skill: bool) -> Imported:
                 )
             ]
         )
-    # The number of entries, from the end record alone, before any of them is listed.
+    # The entries, counted in the end record and in the list itself, before any is listed.
     directory = zip_directory(io.BytesIO(data))
     if directory is None or directory[1] > len(data):
         raise ArchiveError([_invalid()])
-    if directory[0] > MAX_ENTRIES:
+    records = _central_records(data)
+    if records is None:
+        raise ArchiveError([_invalid()])
+    if max(directory[0], records) > MAX_ENTRIES:
         raise ArchiveError([_too_many_entries()])
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
@@ -355,10 +404,11 @@ def read_archive(data: bytes, *, new_skill: bool) -> Imported:
         raise ArchiveError([_invalid()]) from None
     with archive:
         infos, names, problems = _entries(archive)
+        bounds = _bounds(archive)
     texts: dict[str, str] = {}
     for info in infos:
         try:
-            raw = _read(data, info)
+            raw = _read(data, info, bounds)
         except (zipfile.BadZipFile, zlib.error, struct.error):
             problems.append(_invalid(info.filename))
             continue
@@ -464,10 +514,12 @@ def _root(names: list[str]) -> str | None:
 
 
 def _unique(problems: list[Problem]) -> list[Problem]:
-    seen: set[tuple[str, str | None]] = set()
+    seen: set[tuple[str, str | None, str | None]] = set()
     kept = []
     for problem in problems:
-        if (problem.code, problem.path) not in seen:
-            seen.add((problem.code, problem.path))
+        other = problem.params.get("other")
+        key = (problem.code, problem.path, str(other) if other is not None else None)
+        if key not in seen:
+            seen.add(key)
             kept.append(problem)
     return kept

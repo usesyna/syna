@@ -272,7 +272,6 @@ def tree_problems(paths: Iterable[str]) -> list[ContentError]:
                         other=seen[folder],
                     )
                 )
-                break
     return found
 
 

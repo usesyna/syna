@@ -582,3 +582,93 @@ async def test_the_agent_name_a_skill_gets_counts_toward_its_limits(world: World
     assert codes(refused) == ["skill.file_too_large"]
     assert refused.json()["params"]["errors"][0]["path"] == "release-notes/SKILL.md"
     assert (await import_new(world.owner, world.general, data)).status_code == 201
+
+
+def _local_record(name: str, text: bytes) -> bytes:
+    """The local header and data of a stored entry, as a zip writes it."""
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr(name, text)
+        archive.fp.flush()  # type: ignore[union-attr]
+        end = archive.start_dir
+    return output.getvalue()[:end]
+
+
+def _pointed_at(data: bytes, name: str, offset: int) -> bytes:
+    """The archive with the listed entry ``name`` pointing at another local header."""
+    buffer = bytearray(data)
+    at = zipfile.ZipFile(io.BytesIO(data)).start_dir
+    while buffer[at : at + 4] == b"PK\x01\x02":
+        name_length, extra_length, comment_length = struct.unpack_from("<3H", buffer, at + 28)
+        if buffer[at + 46 : at + 46 + name_length] == name.encode():
+            struct.pack_into("<L", buffer, at + 42, offset)
+        at += 46 + name_length + extra_length + comment_length
+    return bytes(buffer)
+
+
+def test_entries_are_read_as_their_local_headers_hold_them() -> None:
+    # The local header names another file than the list does.
+    renamed = make_zip(skill_zip(**{"references/a.md": "x"}))
+    renamed = renamed.replace(b"references/a.md", b"references/b.md", 1)
+    with pytest.raises(importing.ArchiveError) as raised:
+        importing.read_archive(renamed, new_skill=True)
+    assert [(p.code, p.path) for p in raised.value.problems] == [
+        ("skill.archive_invalid", "references/a.md")
+    ]
+
+    # One file holds the whole record of another, which the list points into: the data of
+    # the first runs over the header of the second.
+    inner = _local_record("b.md", b"hi")
+    data = make_zip(
+        {"SKILL.md": SKILL_MD, "a.md": inner, "b.md": "hi"}, compression=zipfile.ZIP_STORED
+    )
+    holder = zipfile.ZipFile(io.BytesIO(data)).getinfo("a.md")
+    overlapping = _pointed_at(data, "b.md", holder.header_offset + 30 + len("a.md"))
+    with pytest.raises(importing.ArchiveError) as raised:
+        importing.read_archive(overlapping, new_skill=True)
+    assert [(p.code, p.path) for p in raised.value.problems] == [("skill.archive_invalid", "a.md")]
+
+
+def test_entries_are_counted_in_the_list_not_only_in_its_end_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    understated = bytearray(_many_entries())
+    end = len(understated) - 22
+    struct.pack_into("<2H", understated, end + 8, 2, 2)
+
+    # Refused before the list is read into entries.
+    def listed(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the entries were listed")
+
+    monkeypatch.setattr(importing.zipfile, "ZipFile", listed)
+    with pytest.raises(importing.ArchiveError) as raised:
+        importing.read_archive(bytes(understated), new_skill=True)
+    assert [p.code for p in raised.value.problems] == ["skill.archive_too_many_entries"]
+
+
+def test_front_matter_values_that_are_not_text_are_named_as_such() -> None:
+    def problems(skill_md: str) -> list[str]:
+        with pytest.raises(importing.ArchiveError) as raised:
+            importing.read_archive(make_zip({"SKILL.md": skill_md}), new_skill=True)
+        return [p.code for p in raised.value.problems]
+
+    # A number too long to write in decimals is no name, not a failure.
+    huge = "0x" + "f" * 5000
+    assert problems(f"---\nname: {huge}\ndescription: d\n---\n") == ["skill.archive_name_missing"]
+    assert problems("---\n---\nBody.\n") == [
+        "skill.archive_name_missing",
+        "skill.archive_description_missing",
+    ]
+
+
+def test_a_file_under_files_conflicts_with_each_of_them() -> None:
+    with pytest.raises(importing.ArchiveError) as raised:
+        importing.read_archive(
+            make_zip(skill_zip(a="1", **{"a/b": "2", "a/b/c": "3"})), new_skill=True
+        )
+    conflicts = {
+        (p.path, p.params["other"])
+        for p in raised.value.problems
+        if p.code == "skill.file_path_conflict"
+    }
+    assert conflicts == {("a/b", "a"), ("a/b/c", "a"), ("a/b/c", "a/b")}
