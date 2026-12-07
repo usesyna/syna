@@ -262,15 +262,18 @@ function StaleRow({
             size="sm"
             loading={verify.isPending}
             onClick={() =>
-              verify.mutate(item.page_id, {
-                onSuccess: () => notify({ title: tPages('verification.renewed') }),
-                onError: (error) =>
-                  notify({
-                    tone: 'error',
-                    title: tPages('verification.failed'),
-                    description: errorMessage(error),
-                  }),
-              })
+              verify.mutate(
+                { pageId: item.page_id },
+                {
+                  onSuccess: () => notify({ title: tPages('verification.renewed') }),
+                  onError: (error) =>
+                    notify({
+                      tone: 'error',
+                      title: tPages('verification.failed'),
+                      description: errorMessage(error),
+                    }),
+                },
+              )
             }
           >
             {tPages('verification.renew')}

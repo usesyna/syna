@@ -754,15 +754,22 @@ export function useSetPageOwner(pageId: string) {
   })
 }
 
+/**
+ * Verifies a page. With the revision of the page as a summary the person was shown, it
+ * confirms that too; the server refuses it when the summary changed since.
+ */
 export function useVerifyPage() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (pageId: string) =>
+    mutationFn: ({ pageId, summaryRevision }: { pageId: string; summaryRevision?: string }) =>
       unwrap(
         api.POST('/api/v1/pages/{page_id}/verification', {
           params: { path: { page_id: pageId } },
+          body: { summary_revision: summaryRevision ?? null },
         }),
       ),
+    onSettled: (_, __, { pageId }) =>
+      queryClient.invalidateQueries({ queryKey: ['pages', 'summary', pageId] }),
     onSuccess: (page) => {
       queryClient.setQueryData(pageKeys.page(page.id), page)
       void queryClient.invalidateQueries({ queryKey: ['health', 'stale'] })

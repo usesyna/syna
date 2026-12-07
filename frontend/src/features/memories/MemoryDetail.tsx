@@ -183,12 +183,18 @@ function DetailBody({
   const failed = (error: unknown) =>
     notify({ tone: 'error', title: t('detail.failed'), description: errorMessage(error) })
 
+  // A fact as a summary: a redo asked of it, and what it is drawn from.
+  const factTarget = { kind: 'fact', id: item.id } as const
+  const summary = useSummary(factTarget, item.kind === 'fact').data
+  const summaryError = useSummaryError()
+  // Verifying the fact as it is shown confirms it as a summary too: a redo asked or a
+  // source changed since the person looked is refused, never cleared unseen.
   const verify = useMutation({
     mutationFn: (verified: boolean) =>
       unwrap(
         api.PUT('/api/v1/memory/items/{item_id}/verified', {
           params: { path: { item_id: item.id } },
-          body: { verified },
+          body: { verified, summary_revision: verified ? (summary?.revision ?? null) : null },
         }),
       ),
     onMutate: (verified) =>
@@ -199,17 +205,13 @@ function DetailBody({
       }),
     onError: (error, _, rollback) => {
       void rollback?.()
-      failed(error)
+      notify({ tone: 'error', title: t('detail.failed'), description: summaryError(error) })
     },
     onSuccess: (fact) => projectActivityEdited(fact.project_id),
     onSettled: () => invalidate(),
   })
-  // A fact as a summary: a redo asked of it, and what it is drawn from.
-  const factTarget = { kind: 'fact', id: item.id } as const
-  const summary = useSummary(factTarget, item.kind === 'fact').data
   // A person confirms the fact against its evidence as they were shown it: the flags go away.
   const confirm = useConfirmSummary(factTarget)
-  const summaryError = useSummaryError()
   const canConfirm = item.kind === 'fact' && canManage && !trashed && summary !== undefined
   const confirmButton = canConfirm ? (
     <Button

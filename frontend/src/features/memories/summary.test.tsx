@@ -139,7 +139,7 @@ describe('sources editor', () => {
     await waitFor(() => expect(sent).toEqual([{ source_ids: ['a'], revision: 'r1' }]))
     expect(
       await screen.findByText(
-        'It changed while you were looking at it: check it again before you save.',
+        'It changed while you were looking at it: check it again.',
       ),
     ).toBeVisible()
   })

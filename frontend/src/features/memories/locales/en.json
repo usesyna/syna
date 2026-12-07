@@ -405,6 +405,6 @@
       "factEdit": "Edit what it is drawn from",
       "loading": "Loading the sources…"
     },
-    "changed": "It changed while you were looking at it: check it again before you save."
+    "changed": "It changed while you were looking at it: check it again."
   }
 }

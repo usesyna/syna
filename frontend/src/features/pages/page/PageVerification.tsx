@@ -11,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover
 import { iconSm } from '@/components/ui/icon'
 import { formatDate } from '@/lib/format'
 import { useToast } from '@/lib/toast'
+import { useSummary, useSummaryError } from '@/features/memories/summary'
 import { usePageOwners, useSetPageOwner, useVerifyPage } from '../api'
 import type { PageOut } from '../api'
 import { VerificationMark } from '../VerificationMark'
@@ -33,6 +34,9 @@ export function PageVerification({
   const [open, setOpen] = useState(false)
   const [choosingOwner, setChoosingOwner] = useState(false)
   const verify = useVerifyPage()
+  // Verifying the page as it is shown confirms it as a summary of its sources too.
+  const summary = useSummary({ kind: 'page', id: page.id }, !closed).data
+  const summaryError = useSummaryError()
   const changeOwner = useSetPageOwner(page.id)
   const owners = usePageOwners(page.id, choosingOwner && open && canEdit && !closed)
   const verification = page.verification
@@ -53,24 +57,27 @@ export function PageVerification({
   const canAssign = canEdit && !closed
 
   function renew() {
-    verify.mutate(page.id, {
-      onSuccess: (updated) => {
-        setOpen(false)
-        const expiry = updated.verification?.expires_at
-        notify({
-          title: expiry
-            ? t('verification.renewedUntil', { date: formatDate(expiry, i18n.language) })
-            : t('verification.renewed'),
-        })
+    verify.mutate(
+      { pageId: page.id, summaryRevision: summary?.revision },
+      {
+        onSuccess: (updated) => {
+          setOpen(false)
+          const expiry = updated.verification?.expires_at
+          notify({
+            title: expiry
+              ? t('verification.renewedUntil', { date: formatDate(expiry, i18n.language) })
+              : t('verification.renewed'),
+          })
+        },
+        onError: (error) => {
+          notify({
+            tone: 'error',
+            title: t('verification.failed'),
+            description: summaryError(error),
+          })
+        },
       },
-      onError: (error) => {
-        notify({
-          tone: 'error',
-          title: t('verification.failed'),
-          description: errorMessage(error),
-        })
-      },
-    })
+    )
   }
 
   return (
