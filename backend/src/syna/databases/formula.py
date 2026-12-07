@@ -685,6 +685,9 @@ class Spent:
     steps: int = 0
     visits: int = 0
     mapped: int = 0
+    # Steps and list items read together, across evaluations, past which the evaluation is
+    # too large: what the caller still allows of its own budget.
+    ceiling: int | None = None
 
 
 class _Evaluator:
@@ -699,6 +702,7 @@ class _Evaluator:
         self.spent.steps += 1
         if self.spent.steps > MAX_STEPS:
             raise FormulaError("This formula takes too long to evaluate", code=TOO_LARGE)
+        self.charged()
         if isinstance(node, Literal):
             return node.value
         if isinstance(node, Prop):
@@ -742,6 +746,13 @@ class _Evaluator:
         self.spent.visits += sum(_count(value) for value in values if isinstance(value, list))
         if self.spent.visits > MAX_VISITS:
             raise FormulaError("This formula takes too long to evaluate", code=TOO_LARGE)
+        self.charged()
+
+    def charged(self) -> None:
+        """Stop once the work so far is past what the caller allows."""
+        spent = self.spent
+        if spent.ceiling is not None and spent.steps + spent.visits > spent.ceiling:
+            raise FormulaError("Too large to compute", code=TOO_LARGE)
 
     def member(self, node: Member) -> Value:
         row = self.eval(node.target)

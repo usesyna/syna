@@ -814,7 +814,10 @@ class Computer:
 
     def _produce(self, value: Any) -> None:
         """Charge what a rollup gathers or a formula returns, before anything reads it."""
-        self.output += output_size(value)
+        self._grow(output_size(value))
+
+    def _grow(self, size: int) -> None:
+        self.output += size
         if self.output > MAX_OUTPUT:
             raise _too_large()
 
@@ -905,17 +908,26 @@ class Computer:
                 )
         size = 1 + sum(len(value) for value in env.values() if isinstance(value, list))
         # Evaluated again once the values of related rows it asks for are read, within the
-        # limits of one evaluation.
+        # limits of one evaluation. Its steps, the list items it reads and what map() makes
+        # are taken from the budget and the output of this computer as it goes, failed
+        # attempts included.
         spent = formula.Spent()
         while True:
             self._spend(size)
+            work, mapped = spent.steps + spent.visits, spent.mapped
+            spent.ceiling = work + self.budget
+            missing = None
             try:
                 result = formula.evaluate(node, env, now=self.now, spent=spent)
-            except formula.Missing as missing:
-                await self._read_member(missing.group, missing.name, chain)
-                continue
-            self._produce(result)
-            return result
+            except formula.Missing as asked:
+                missing = asked
+            finally:
+                self._spend(spent.steps + spent.visits - work)
+                self._grow(spent.mapped - mapped)
+            if missing is None:
+                self._produce(result)
+                return result
+            await self._read_member(missing.group, missing.name, chain)
 
     async def _formula_rows(self, row: RowData, relation: Property) -> list[formula.Value]:
         """The readable related rows as a formula reads them: their titles, with the values

@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 import pytest
 
 from syna.databases import calculations as calculations_module
-from syna.databases import compute
+from syna.databases import compute, formula
 from syna.databases.compute import RowData
 from syna.databases.properties import Property, PropertyType
 
@@ -184,6 +184,27 @@ async def test_a_cell_past_the_formula_limits_is_never_left_out_of_a_calculation
     )
     for found in result["results"]:
         assert (found["value"], found["code"]) == (None, "too_large")
+
+
+async def test_the_work_of_every_formula_cell_is_charged_to_the_view(
+    world: World, shop: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    items = "[" + ",".join(["1"] * 25) + "]"
+    expression = f"{items}.map({items}.map(1)).length()"
+    spent = formula.Spent()
+    formula.evaluate(formula.parse(expression), {}, spent=spent)
+    work = spent.steps + spent.visits
+    prop = await add_property(
+        world.editor, shop["database"], "Work", "formula", expression=expression
+    )
+    body = {"calculations": {prop["id"]: "sum"}}
+    # Each of the four cells fits the budget, all of them do not.
+    monkeypatch.setattr(compute, "EVALUATION_BUDGET", 2 * work)
+    [found] = (await calculate(world.editor, shop["database"], **body))["results"]
+    assert (found["value"], found["code"]) == (None, "too_large")
+    monkeypatch.setattr(compute, "EVALUATION_BUDGET", 5 * work)
+    [found] = (await calculate(world.editor, shop["database"], **body))["results"]
+    assert (found["value"], found["code"]) == (100, None)
 
 
 async def test_a_view_stores_its_calculations(world: World, shop: dict) -> None:

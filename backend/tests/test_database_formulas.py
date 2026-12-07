@@ -493,6 +493,15 @@ def test_list_functions_are_budgeted() -> None:
         1000
     )
     assert fails(joined, **many) == "This formula takes too long to evaluate"
+    # What the caller still allows of its own budget stops an evaluation as it goes.
+    with pytest.raises(FormulaError) as raised:
+        formula.evaluate(
+            formula.parse('prop("Items").map(current * 2)'),
+            many,
+            now=NOW,
+            spent=formula.Spent(ceiling=100),
+        )
+    assert (raised.value.message, raised.value.code) == ("Too large to compute", "too_large")
     # Evaluating again, once related values are read, keeps counting.
     spent = formula.Spent(steps=formula.MAX_STEPS)
     with pytest.raises(FormulaError, match="too long"):
