@@ -88,6 +88,7 @@ _COLUMNS = (
     "redo_note",
     "stale_since",
     "written_at",
+    "content_changed_at",
 )
 
 # The pin of a link to a source that changed after the summary was written: it never equals
@@ -511,9 +512,8 @@ async def sources_removed(session: AsyncSession, source_ids: Collection[uuid.UUI
 
 
 def changed_at(item: type[MemoryItem] = MemoryItem) -> ColumnElement[datetime]:
-    """In SQL, when the content of ``item`` last changed. Before it was kept: its last
-    update of any kind, which may be later."""
-    return func.coalesce(item.written_at, item.updated_at)
+    """In SQL, when the content of ``item`` last changed (``content_changed_at``)."""
+    return func.coalesce(item.content_changed_at, item.updated_at)
 
 
 async def written_at(session: AsyncSession, item_id: uuid.UUID) -> datetime:

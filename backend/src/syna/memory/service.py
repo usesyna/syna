@@ -2214,6 +2214,7 @@ async def mirror_page(
             written_at=written_at or updated_at or func.now(),
         )
         mirror.content_hash = _item_hash(mirror)
+        mirror.content_changed_at = mirror.written_at
         session.add(mirror)
         await session.flush()
         await _emit(session, "create", mirror, item_type=mirror.item_type)
@@ -2246,6 +2247,8 @@ async def mirror_page(
         await _raise_derived_facts(session, mirror, writer)
     if rewritten:
         mirror.written_at = written_at or updated_at or func.now()
+        # The text changed when it was written, not when its mirror caught up.
+        mirror.content_changed_at = mirror.written_at
         await derivations.rewritten(session, mirror, written_at or updated_at)
     if changed:
         await _refresh_evidence_changed(session, [mirror.id], writer)

@@ -38,6 +38,7 @@ SUMMARY_COLUMNS = (
     "redo_note",
     "stale_since",
     "written_at",
+    "content_changed_at",
 )
 
 
@@ -1092,3 +1093,20 @@ async def test_a_stored_rewrite_refuses_sources_chosen_before_it(world: World) -
         json={"source_ids": [budget["id"]], "revision": revision},
     )
     assert response.status_code == 409, response.text
+
+
+async def test_a_source_renamed_after_the_summary_is_a_change(world: World) -> None:
+    source = await note(world.owner, world.general, "Event budget table")
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={"kind": "fact", "body": "Budget is 4000.", "evidence_ids": [source["id"]]},
+    )
+    assert fact.status_code == 201, fact.text
+    page = await summary_page(world)
+    renamed = await world.owner.client.patch(
+        f"/memory/items/{fact.json()['id']}", json={"title": "Budget of the spring fair"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    linked = await set_sources(world.owner.client, page["id"], fact.json()["id"])
+    assert linked.status_code == 200, linked.text
+    assert linked.json()["possibly_stale"] is True

@@ -1,8 +1,9 @@
 """Link summaries to what they were written from, and let them be flagged for a redo.
 
 A page can say which items it summarises (``memory_derivations``, from the mirror of the
-page): the hash of each source is pinned, so a source that changes after the summary was
-written (``written_at``) makes it possibly stale (also once its link is removed: ``stale_since``). A
+page): the hash of each source is pinned, so a source whose content changes
+(``content_changed_at``) after the summary was written (``written_at``) makes it possibly
+stale (also once its link is removed: ``stale_since``). A
 summary (a fact or the mirror of a page) can be flagged as needing a redo, by a person or
 an agent, until it is rewritten or a person confirms it.
 
@@ -34,6 +35,17 @@ def upgrade() -> None:
     op.add_column(
         "memory_items", sa.Column("written_at", sa.DateTime(timezone=True), nullable=True)
     )
+    op.add_column(
+        "memory_items",
+        sa.Column(
+            "content_changed_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=True,
+        ),
+    )
+    # What changed before it was kept: its last update is the latest its content can date from.
+    op.execute("UPDATE memory_items SET content_changed_at = updated_at")
     op.create_foreign_key(
         op.f("fk_memory_items_redo_requested_by_id_users"),
         "memory_items",
@@ -91,6 +103,7 @@ def downgrade() -> None:
     op.drop_constraint(
         op.f("fk_memory_items_redo_requested_by_id_users"), "memory_items", type_="foreignkey"
     )
+    op.drop_column("memory_items", "content_changed_at")
     op.drop_column("memory_items", "written_at")
     op.drop_column("memory_items", "stale_since")
     op.drop_column("memory_items", "redo_note")
