@@ -11,7 +11,7 @@ proposal compared with it is compared with nothing, and the files seen against i
 again.
 
 Revision ID: 3794a2104ddd
-Revises: 60655c6e1c90
+Revises: 5d2b8e41c7a3
 """
 
 from collections.abc import Sequence
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "3794a2104ddd"
-down_revision: str | Sequence[str] | None = "60655c6e1c90"
+down_revision: str | Sequence[str] | None = "5d2b8e41c7a3"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
