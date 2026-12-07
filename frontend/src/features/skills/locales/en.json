@@ -96,7 +96,7 @@
     "invalid": "The zip cannot be imported. Fix these and try again:",
     "problemsLabel": "Problems of the zip",
     "done": "“{{name}}” imported as a draft",
-    "doneVersion": "The draft now holds the zip: propose it when it is ready",
+    "doneVersion": "The draft now holds the zip: choose “Propose for review” when it is ready",
     "problems": {
       "skill_archive_invalid": "This is not a zip, or it is damaged.",
       "skill_archive_too_large": "The zip is larger than 1 MB.",

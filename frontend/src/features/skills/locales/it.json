@@ -96,7 +96,7 @@
     "invalid": "Lo ZIP non si può importare. Sistema questi punti e riprova:",
     "problemsLabel": "Problemi dello ZIP",
     "done": "«{{name}}» importata come bozza",
-    "doneVersion": "La bozza ora contiene lo ZIP: proponila quando è pronta",
+    "doneVersion": "La bozza ora contiene lo ZIP: scegli «Invia in revisione» quando è pronta",
     "problems": {
       "skill_archive_invalid": "Non è uno ZIP, oppure è danneggiato.",
       "skill_archive_too_large": "Lo ZIP supera 1 MB.",
