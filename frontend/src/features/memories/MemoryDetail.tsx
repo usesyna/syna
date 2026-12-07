@@ -533,15 +533,15 @@ function DetailBody({
                 </h3>
               ) : null}
               {/* The memory's own words are read on paper, even inside the glass panel. */}
-              <div className={cn(variant === 'panel' && 'paper rounded-lg px-4 py-3')}>
+              <div
+                className={cn('break-words', variant === 'panel' && 'paper rounded-lg px-4 py-3')}
+              >
                 {isMeeting && !trashed ? (
                   <MeetingBody item={item} />
                 ) : item.body_format === 'markdown' ? (
                   <Markdown>{item.body}</Markdown>
                 ) : (
-                  <p className="text-md leading-relaxed break-words whitespace-pre-wrap">
-                    {item.body}
-                  </p>
+                  <p className="text-md leading-relaxed whitespace-pre-wrap">{item.body}</p>
                 )}
               </div>
             </>
