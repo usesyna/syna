@@ -188,6 +188,14 @@ function VersionList({
               {version.note ? (
                 <p className="mt-1 text-sm whitespace-pre-wrap text-fg">{version.note}</p>
               ) : null}
+              {version.decision_note ? (
+                <blockquote className="mt-2 max-w-(--measure) border-l-2 border-border-strong pl-3 text-sm whitespace-pre-wrap text-fg">
+                  <span className="block text-xs text-fg-subtle">
+                    {t('versions.decisionNote', { name: name(version.decided_by) })}
+                  </span>
+                  {version.decision_note}
+                </blockquote>
+              ) : null}
               <p className="mt-1 text-xs text-fg-subtle">
                 {t('versions.proposed', {
                   name: name(version.proposed_by),

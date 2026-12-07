@@ -338,6 +338,7 @@
     "proposed": "Proposta da {{name}} il {{date}}",
     "approvedBy": "approvata da {{name}} il {{date}}",
     "suspendedBy": "sospesa da {{name}} il {{date}}",
+    "decisionNote": "Nota di {{name}}",
     "compareThis": "Confronta",
     "openReview": "Apri la revisione",
     "suspend": "Sospendi",

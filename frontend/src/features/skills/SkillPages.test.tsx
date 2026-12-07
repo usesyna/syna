@@ -155,6 +155,17 @@ describe('the versions of a skill', () => {
     await waitFor(() => expect(sent('POST', '/api/v1/skills/s1/suspend')).toEqual([null]))
   })
 
+  it('shows the note the reviewer wrote with their decision', async () => {
+    stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'GET /api/v1/skills/s1/versions': [{ ...v4, decision_note: 'Clear and short, thanks.' }, v3],
+    })
+    renderAt('/w/lume/p/ops/skills/s1/versions', routes)
+    const history = await screen.findByRole('list', { name: 'Version history' })
+    const note = within(history).getByText('Clear and short, thanks.')
+    expect(note).toHaveTextContent('Note from Davide Conti')
+  })
+
   it('brings an old version back only through a new proposal', async () => {
     const { sent } = stubApi({
       'GET /api/v1/skills/s1': skill(),
