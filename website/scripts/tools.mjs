@@ -3,7 +3,7 @@
 //
 // Each tool is registered in backend/src/syna/mcp/ with a decorator call:
 //   @tool("name", Arguments, target="...", writes=True, conversations=True, description=(...))
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MCP = ['backend', 'src', 'syna', 'mcp'];
@@ -26,6 +26,8 @@ export const AREAS = [
   { key: 'review', title: 'Review', file: 'review.py' },
   { key: 'sources', title: 'Sources', file: 'sources.py' },
   { key: 'conversations', title: 'Conversations', file: 'conversations.py' },
+  { key: 'summaries', title: 'Summaries', file: 'summaries.py' },
+  { key: 'skills', title: 'Skills', file: 'skills.py' },
 ];
 
 /** The text of the adjacent Python string literals in `source` (plain or f-strings). */
@@ -45,6 +47,13 @@ export function agentTools(repo) {
   const registry = readFileSync(join(repo, ...MCP, 'tools.py'), 'utf8');
   const [, sessionTools] = registry.match(/ASSISTANT_ONLY = frozenset\(\s*\{([^}]+)\}/);
   const sessionOnly = new Set([...sessionTools.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]));
+  // A module that registers tools and has no area would leave them out of the reference.
+  const listed = new Set(AREAS.map((area) => area.file));
+  for (const file of readdirSync(join(repo, ...MCP))) {
+    if (file.endsWith('.py') && !listed.has(file) && /\n@tool\(/.test(readFileSync(join(repo, ...MCP, file), 'utf8'))) {
+      throw new Error(`agent tools: ${file} registers tools but has no area`);
+    }
+  }
   return AREAS.map((area) => {
     const source = readFileSync(join(repo, ...MCP, area.file), 'utf8');
     const constants = Object.fromEntries([...source.matchAll(/^([A-Z_][A-Z0-9_]*) = (\d+)$/gm)].map((m) => [m[1], m[2]]));
@@ -85,8 +94,8 @@ export function agentToolsReference(repo) {
     const ordered = [...area.tools.filter((t) => !t.writes), ...area.tools.filter((t) => t.writes)];
     lines.push('', `### ${area.title}`, '', '| Tool | Token | What it does |', '| --- | --- | --- |');
     for (const tool of ordered) {
-      // A feedback tool is withheld from strict read-only credentials (a context-only Claude Code token).
-      const access = tool.writes ? 'read-write' : tool.feedback ? 'any, except context-only Claude Code tokens' : 'any';
+      // A feedback tool is withheld from strict read-only credentials (a read-only Claude Code token).
+      const access = tool.writes ? 'read-write' : tool.feedback ? 'any, except read-only Claude Code tokens' : 'any';
       const grants = [access, tool.conversations ? 'conversations option' : ''];
       const token = tool.sessionOnly ? 'Ask Syna (browser session)' : grants.filter(Boolean).join(', ');
       lines.push(`| \`${tool.name}\` | ${token} | ${cell(tool.description)} |`);

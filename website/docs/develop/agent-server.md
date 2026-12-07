@@ -105,7 +105,7 @@ What an agent writes is marked as such: notes and facts get the source `mcp` and
 
 ## Results and errors
 
-Each result has structured content and a short text for the model, prefaced as untrusted and flagged `untrusted_content`. Only the server's own descriptions are trusted.
+Each result has structured content and a short text for the model, prefaced as untrusted and flagged `untrusted_content`. Only the server's own descriptions are trusted. The one exception is a skill read with `get_skill`: its content is what an admin of its project approved, so it opens with who approved it and when instead of the untrusted preface, and its structured content is flagged `approved_skill_content`. The approval covers the skill alone: agent guides returned next to it are not part of it.
 
 A refusal is a tool error with a stable `code` and a sentence that says what to do, for example `page.version_conflict`, `database.conflict`, `whiteboard.element_not_found`, `whiteboard.element_locked` (the change would move or alter, even indirectly, an element a person locked), `whiteboard.widening_confirmation_required`, `permission.level_above_clearance`, `auth.token_revoked` or `server.busy`. Refusals are prefaced and flagged as untrusted like results.
 
