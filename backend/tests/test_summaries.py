@@ -990,3 +990,29 @@ async def test_renaming_a_row_is_no_rewrite_of_it(world: World) -> None:
     await update_row(world.owner, row, {notes["id"]: "Budget is 4000 euros."})
     await run_job(row["id"])
     assert (await summary(world.viewer.client, row["id"]))["needs_redo"] is False
+
+
+async def test_a_source_only_verified_after_the_summary_is_not_a_change(world: World) -> None:
+    source = await note(world.owner, world.general, "Event budget table")
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={"kind": "fact", "body": "Budget is 4000.", "evidence_ids": [source["id"]]},
+    )
+    assert fact.status_code == 201, fact.text
+    page = await summary_page(world)
+    verified = await world.owner.client.put(
+        f"/memory/items/{fact.json()['id']}/verified", json={"verified": True}
+    )
+    assert verified.status_code == 200, verified.text
+    linked = await set_sources(world.owner.client, page["id"], fact.json()["id"])
+    assert linked.status_code == 200, linked.text
+    assert linked.json()["possibly_stale"] is False
+    # Its text written again after a page was written is a change for that page.
+    other = await summary_page(world, "Monthly digest")
+    rewritten = await world.owner.client.patch(
+        f"/memory/items/{fact.json()['id']}", json={"body": "Budget is 5000."}
+    )
+    assert rewritten.status_code == 200, rewritten.text
+    relinked = await set_sources(world.owner.client, other["id"], fact.json()["id"])
+    assert relinked.status_code == 200, relinked.text
+    assert relinked.json()["possibly_stale"] is True

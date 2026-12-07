@@ -1440,8 +1440,20 @@ async def set_evidence(
             )
         )
     written = await derivations.written_at(session, fact.id)
+    later = (
+        set(
+            await session.scalars(
+                select(MemoryItem.id).where(
+                    MemoryItem.id.in_([item.id for item in added]),
+                    derivations.changed_at() > written,
+                )
+            )
+        )
+        if added
+        else set()
+    )
     for item in added:
-        changed = item.updated_at > written
+        changed = item.id in later
         session.add(
             FactEvidence(
                 project_id=fact.project_id,

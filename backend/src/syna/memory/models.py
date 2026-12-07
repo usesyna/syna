@@ -2,7 +2,7 @@
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any, NamedTuple
 
@@ -19,7 +19,9 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    event,
     func,
+    inspect,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -270,9 +272,9 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
     stale_since: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), deferred=True, deferred_group="summary"
     )
-    # When the text of a summary was last written (a fact's body, the text of a page): a
-    # source linked later that changed after it makes the summary possibly stale. Null on
-    # what was written before it was kept.
+    # When the text of a summary was last written (a fact's body, the text of a page), or the
+    # content of any other item last changed: a source linked later that changed after the
+    # summary was written makes it possibly stale. Null on what was written before it was kept.
     written_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), deferred=True, deferred_group="summary"
     )
@@ -286,6 +288,19 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
                 reviewed.append(evidence)
             return sha256(to_json(reviewed)).hexdigest()
         return None
+
+
+@event.listens_for(MemoryItem.content_hash, "set")
+def _content_changed(target: MemoryItem, value: object, oldvalue: object, _: object) -> None:
+    """Keep when the content of an item last changed (``written_at``): a summary linked to
+    it later is possibly stale only if it changed after the summary was written, whatever
+    else of it changed since (a verification, a label). A page mirror and a fact already
+    written keep theirs, which only their text sets (``syna.memory.service``)."""
+    if value == oldvalue or target.kind is MemoryKind.PAGE:
+        return
+    if target.kind is MemoryKind.FACT and not inspect(target).transient:
+        return
+    target.written_at = datetime.now(UTC)
 
 
 class MemoryItemInputs(Base):

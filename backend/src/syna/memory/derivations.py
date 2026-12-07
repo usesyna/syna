@@ -54,6 +54,7 @@ __all__ = [
     "MAX_SOURCES",
     "Shown",
     "Signals",
+    "changed_at",
     "clear_redo",
     "confirm",
     "ensure_revision",
@@ -425,18 +426,27 @@ async def set_sources(
             )
         )
     written = await written_at(session, item.id)
-    for source in ids:
-        if source not in current:
-            linked = wanted[source].item
-            session.add(
-                MemoryDerivation(
-                    item_id=item.id,
-                    source_id=source,
-                    content_hash=(CHANGED if linked.updated_at > written else linked.content_hash),
-                    created_by_id=principal.user_id,
-                    created_by_agent=agent,
-                )
+    added = [source for source in ids if source not in current]
+    changed = (
+        set(
+            await session.scalars(
+                select(MemoryItem.id).where(MemoryItem.id.in_(added), changed_at() > written)
             )
+        )
+        if added
+        else set()
+    )
+    for source in added:
+        linked = wanted[source].item
+        session.add(
+            MemoryDerivation(
+                item_id=item.id,
+                source_id=source,
+                content_hash=CHANGED if source in changed else linked.content_hash,
+                created_by_id=principal.user_id,
+                created_by_agent=agent,
+            )
+        )
     await session.flush()
 
 
@@ -458,6 +468,12 @@ async def sources_removed(session: AsyncSession, source_ids: Collection[uuid.UUI
         .values(stale_since=func.coalesce(MemoryItem.stale_since, func.now()))
         .execution_options(synchronize_session=False)
     )
+
+
+def changed_at(item: type[MemoryItem] = MemoryItem) -> ColumnElement[datetime]:
+    """In SQL, when the content of ``item`` last changed. Before it was kept: its last
+    update of any kind, which may be later."""
+    return func.coalesce(item.written_at, item.updated_at)
 
 
 async def written_at(session: AsyncSession, item_id: uuid.UUID) -> datetime:
@@ -498,7 +514,7 @@ async def _pin_sources(
         MemoryDerivation.item_id == item_id, MemoryDerivation.source_id == source.id
     )
     if written_at is not None:
-        stmt = stmt.where(source.updated_at <= written_at)
+        stmt = stmt.where(changed_at(source) <= written_at)
     await session.execute(
         stmt.values(content_hash=source.content_hash).execution_options(synchronize_session=False)
     )
