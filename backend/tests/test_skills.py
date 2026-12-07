@@ -1494,6 +1494,46 @@ async def test_skills_follow_their_project_when_it_is_merged_or_moved(
     assert usage["entries"] == []
 
 
+async def test_a_policy_that_hides_nothing_lets_an_owner_merge_skills(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = await api.create_project(world.owner, world.acme, "Studio")
+    moved = await create(world.owner, source["id"], "Studio notes")
+    monkeypatch.setattr(registry, "scope_policies", [lambda target: None])
+    merged = await world.owner.client.post(
+        f"/projects/{source['id']}/merge-into",
+        json={"target_project_id": world.general, "confirm_name": "Studio"},
+    )
+    assert merged.status_code == 200, merged.text
+    out = (await world.owner.client.get(f"/skills/{moved['id']}")).json()
+    assert out["project_id"] == world.general
+
+
+async def test_a_merge_tells_nothing_of_skills_a_policy_hides_from_the_mover(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    holding = await api.create_project(world.owner, world.acme, "Holding")
+    await create(world.owner, holding["id"], "Hidden notes")
+    empty = await api.create_project(world.owner, world.acme, "Empty")
+    hidden = {uuid.UUID(holding["id"]), uuid.UUID(empty["id"])}
+
+    def keep_owner_out_of_the_sources(target):
+        if target.principal.user_id != world.owner.id:
+            return None
+        return target.project_id.not_in(hidden)
+
+    monkeypatch.setattr(registry, "scope_policies", [keep_owner_out_of_the_sources])
+    answers = []
+    for source in (holding, empty):
+        preview = await world.owner.client.get(
+            f"/projects/{source['id']}/merge-into/preview",
+            params={"target_project_id": world.general},
+        )
+        answers.append((preview.status_code, preview.json().get("code")))
+    # The same answer whether the source holds a skill the owner cannot read or none.
+    assert answers == [(409, "project.merge_skills_clearance")] * 2
+
+
 async def test_a_skill_is_never_below_the_default_level_of_its_project(
     api: Api, world: World, db: AsyncSession
 ) -> None:

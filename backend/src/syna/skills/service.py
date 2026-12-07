@@ -28,6 +28,7 @@ from sqlalchemy import (
     cast,
     delete,
     func,
+    literal,
     select,
     true,
     update,
@@ -957,21 +958,41 @@ async def _ensure_slug_free(
         raise _slug_taken()
 
 
-async def reads_every_skill(session: AsyncSession, access: ProjectAccess) -> bool:
-    """Whether the caller reads any skill the project can hold, whatever it holds: a clearance
-    at the top level of the workspace, and no content policy that could hide one."""
-    if registry.scope_policies:
-        return False
-    top = await session.scalar(
-        select(func.max(ConfidentialityLevel.rank)).where(
-            ConfidentialityLevel.workspace_id == access.workspace_id
+async def reads_every_skill(
+    session: AsyncSession, principal: Principal, access: ProjectAccess
+) -> bool:
+    """Whether the caller reads any skill the project can hold, whatever it holds: one at
+    every level from the default level of the project up, under the content policies of
+    extensions too. Answered from levels and access only, never from the skills there."""
+    project = await session.get_one(Project, access.project_id)
+    ranks = {
+        project.default_level_rank,
+        *await session.scalars(
+            select(ConfidentialityLevel.rank).where(
+                ConfidentialityLevel.workspace_id == access.workspace_id,
+                ConfidentialityLevel.rank >= project.default_level_rank,
+            )
+        ),
+    }
+    if not registry.scope_policies:
+        return access.clearance_rank >= max(ranks)
+    # A policy is written against the scope of one principal: ask for each level.
+    scope = permissions.access_scope_cte(principal, project_id=access.project_id)
+    for rank in sorted(ranks):
+        visible = permissions.content_visible(
+            principal, scope, literal(access.project_id), literal(rank)
         )
-    )
-    return top is None or access.clearance_rank >= top
+        if await session.scalar(select(scope.c.project_id).where(visible)) is None:
+            return False
+    return True
 
 
 async def _agent_name(
-    session: AsyncSession, access: ProjectAccess, asked: str | None, derived: str
+    session: AsyncSession,
+    principal: Principal,
+    access: ProjectAccess,
+    asked: str | None,
+    derived: str,
 ) -> str:
     """The agent name of a new skill, unique in its project, trashed skills included.
 
@@ -979,7 +1000,7 @@ async def _agent_name(
     else it would tell about skills they cannot read. They cannot ask for a name, and the
     one derived for them carries a random suffix, whether or not the plain one is free.
     """
-    if await reads_every_skill(session, access):
+    if await reads_every_skill(session, principal, access):
         return asked if asked is not None else derived
     if asked is not None:
         raise _slug_not_choosable()
@@ -1090,7 +1111,7 @@ async def create_skill(
     for file in payload.files:
         files[file.path] = file.content
     snapshot = Snapshot(
-        await _agent_name(session, access, payload.slug, content.slugify(payload.name)),
+        await _agent_name(session, principal, access, payload.slug, content.slugify(payload.name)),
         payload.name,
         payload.description,
         payload.body,
@@ -1140,7 +1161,7 @@ async def update_draft(
                 "skill.slug_locked",
                 "The agent name is fixed once a version is approved, and while one is proposed",
             )
-        if not await reads_every_skill(session, found.access):
+        if not await reads_every_skill(session, found.principal, found.access):
             raise _slug_not_choosable()
         with _content_rules():
             content.check_slug(payload.slug)
@@ -2284,7 +2305,7 @@ async def duplicate(
     )
     source = await draft_snapshot(session, skill)
     snapshot = Snapshot(
-        await _agent_name(session, target_access, slug, skill.slug),
+        await _agent_name(session, principal, target_access, slug, skill.slug),
         source.name,
         source.description,
         source.body,
