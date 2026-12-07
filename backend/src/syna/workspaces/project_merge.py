@@ -158,6 +158,14 @@ def _skills_conflict() -> ApiError:
     )
 
 
+def _skills_clearance_conflict() -> ApiError:
+    return ApiError(
+        409,
+        "project.merge_skills_clearance",
+        "Someone who reads every level of the destination project must move its skills.",
+    )
+
+
 def _matching_receipt(target_id: uuid.UUID, receipt, ranks: dict[int, int] | None):
     rank = (
         project_transfer.mapped_rank(ClaudeCodeReceipt, ranks)
@@ -178,6 +186,7 @@ async def _check_conflicts(
     target: Project,
     user_id: uuid.UUID | None,
     *,
+    reader: permissions.ProjectAccess,
     ranks: dict[int, int] | None = None,
 ) -> PublicSite | None:
     personal = await session.scalar(
@@ -280,6 +289,12 @@ async def _check_conflicts(
         )
     ):
         raise _receipt_conflict()
+    # Whether an agent name is taken in the target is told only to who reads every skill it
+    # can hold: anyone else is refused whatever the names, or they could probe for them.
+    if not await skills.reads_every_skill(session, reader) and await session.scalar(
+        select(exists().where(Skill.project_id == source.id))
+    ):
+        raise _skills_clearance_conflict()
     skill = aliased(Skill)
     if (
         await session.scalar(
@@ -702,7 +717,7 @@ async def merge_project(
         (rank for _, rank in (*roots, *root_boards)), default=source.default_level_rank
     )
     await _move_tree(session, principal, target.id, roots, root_boards)
-    site = await _check_conflicts(session, source, target, principal.user_id)
+    site = await _check_conflicts(session, source, target, principal.user_id, reader=target_access)
     await _check_derived(session, principal, source, target)
     preview = await _preview(session, principal, source, target, container_level, site)
     if confirm_name is None:
@@ -808,7 +823,10 @@ async def _transfer(
         plan.blockers.append(project_transfer.Blocker(code="destination_clearance"))
     if target is not None:
         try:
-            await _check_conflicts(session, source, target, None, ranks=plan.ranks)
+            assert target_access is not None
+            await _check_conflicts(
+                session, source, target, None, reader=target_access, ranks=plan.ranks
+            )
         except ApiError as error:
             plan.blockers.append(project_transfer.Blocker(code=error.code))
     visible_site = (
@@ -848,6 +866,9 @@ async def _transfer(
             "project.merge_claude_database": "Integration database configurations conflict",
             "project.merge_claude_receipts": "The destination has conflicting integration receipts",
             "project.merge_skills": "Both projects have skills with the same agent name",
+            "project.merge_skills_clearance": (
+                "Someone who reads every level of the destination project must move its skills"
+            ),
         }
         detail = ". ".join(
             dict.fromkeys(reasons.get(block.code, block.code) for block in plan.blockers)

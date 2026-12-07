@@ -938,7 +938,7 @@ async def _ensure_slug_free(
         raise _slug_taken()
 
 
-async def _reads_every_skill(session: AsyncSession, access: ProjectAccess) -> bool:
+async def reads_every_skill(session: AsyncSession, access: ProjectAccess) -> bool:
     """Whether the caller reads any skill the project can hold, whatever it holds: a clearance
     at the top level of the workspace, and no content policy that could hide one."""
     if registry.scope_policies:
@@ -960,7 +960,7 @@ async def _agent_name(
     else it would tell about skills they cannot read. They cannot ask for a name, and the
     one derived for them carries a random suffix, whether or not the plain one is free.
     """
-    if await _reads_every_skill(session, access):
+    if await reads_every_skill(session, access):
         return asked if asked is not None else derived
     if asked is not None:
         raise _slug_not_choosable()
@@ -1121,7 +1121,7 @@ async def update_draft(
                 "skill.slug_locked",
                 "The agent name is fixed once a version is approved, and while one is proposed",
             )
-        if not await _reads_every_skill(session, found.access):
+        if not await reads_every_skill(session, found.access):
             raise _slug_not_choosable()
         with _content_rules():
             content.check_slug(payload.slug)

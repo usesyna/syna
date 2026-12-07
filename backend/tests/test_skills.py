@@ -1481,3 +1481,29 @@ async def test_a_merge_preview_counts_who_gains_a_skill(api: Api, world: World) 
     assert preview.status_code == 200, preview.text
     assert preview.json()["gained_total"] >= 1
     assert (await reader.client.get(f"/projects/{world.general}/skills")).json() == []
+
+
+async def test_a_move_preview_tells_nothing_of_skill_names_out_of_reach(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    # An admin of Other who does not read its top level, and an owner of Acme.
+    mover = await api.join(world.owner, world.other, "mover@example.com", role="admin")
+    await api.add(world.owner, world.acme, mover, role="admin")
+    await _demote(db, world.acme, mover, Role.OWNER)
+    await db.commit()
+    await create(world.owner, world.other_general, "Hidden", slug="hidden", level_rank=30)
+
+    blockers = []
+    for slug in ("hidden", "visible"):
+        source = await api.create_project(world.owner, world.acme, f"Studio {slug}")
+        await create(world.owner, source["id"], "Moving", slug=slug)
+        preview = await mover.client.get(
+            f"/projects/{source['id']}/merge-into/preview",
+            params={"target_project_id": world.other_general},
+        )
+        assert preview.status_code == 200, preview.text
+        blockers.append([b["code"] for b in preview.json()["blockers"]])
+    # The same answer whether the name is taken by a skill they cannot read or not.
+    assert blockers[0] == blockers[1]
+    assert "project.merge_skills_clearance" in blockers[0]
+    assert "project.merge_skills" not in blockers[0]
