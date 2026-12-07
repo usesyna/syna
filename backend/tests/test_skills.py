@@ -166,6 +166,32 @@ async def test_files_out_of_the_limits_are_refused(
     assert (saved.status_code, saved.json()["code"]) == (status, code)
 
 
+async def test_nul_characters_are_refused_as_invalid_input(world: World) -> None:
+    for field in ("name", "description", "body", "slug"):
+        response = await world.editor.client.post(
+            f"/projects/{world.general}/skills", json={"name": "Nul", field: "a\u0000b"}
+        )
+        assert response.status_code == 422, field
+    skill = await create(world.editor, world.general)
+    assert (await save(world.editor, skill, body="a\u0000b")).status_code == 422
+    assert (await save(world.editor, skill, delete_paths=["a\u0000b"])).status_code == 422
+    noted = await world.editor.client.post(
+        f"/skills/{skill['id']}/propose", json={"note": "a\u0000b"}
+    )
+    assert noted.status_code == 422
+    version = await propose(world.editor, skill)
+    comment = await world.admin.client.post(
+        f"/skill-versions/{version['id']}/comments",
+        json={"revision": 1, "path": "SKILL.md", "body": "a\u0000b"},
+    )
+    assert comment.status_code == 422
+    usage = await world.editor.client.post(
+        f"/skills/{skill['id']}/usage",
+        json={"client": "claude_code", "installation_id": "a\u0000b", "content_hash": "a" * 64},
+    )
+    assert usage.status_code == 422
+
+
 async def test_a_project_holds_at_most_a_hundred_skills(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

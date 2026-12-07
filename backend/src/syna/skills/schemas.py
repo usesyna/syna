@@ -2,20 +2,31 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
 from syna.skills.content import MAX_FILE_BYTES, MAX_NAME_LENGTH, MAX_PATH_LENGTH, MAX_SLUG_LENGTH
 from syna.skills.models import SkillClient, SkillVersionState
 from syna.workspaces.models import Role
 from syna.workspaces.schemas import ContentMoveChange
 
-Name = Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_NAME_LENGTH)]
-Slug = Annotated[str, StringConstraints(max_length=MAX_SLUG_LENGTH)]
+
+def _without_nul(value: str) -> str:
+    # PostgreSQL text cannot hold it: refused as invalid input rather than failing on write.
+    if "\x00" in value:
+        raise ValueError("NUL characters are not allowed")
+    return value
+
+
+WithoutNul = AfterValidator(_without_nul)
+Name = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=MAX_NAME_LENGTH), WithoutNul
+]
+Slug = Annotated[str, StringConstraints(max_length=MAX_SLUG_LENGTH), WithoutNul]
 # Drafts accept a longer description: the 1024 limit is checked when it is proposed.
-Description = Annotated[str, StringConstraints(max_length=4096)]
-Body = Annotated[str, StringConstraints(max_length=MAX_FILE_BYTES)]
-Path = Annotated[str, StringConstraints(min_length=1, max_length=MAX_PATH_LENGTH)]
-Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
+Description = Annotated[str, StringConstraints(max_length=4096), WithoutNul]
+Body = Annotated[str, StringConstraints(max_length=MAX_FILE_BYTES), WithoutNul]
+Path = Annotated[str, StringConstraints(min_length=1, max_length=MAX_PATH_LENGTH), WithoutNul]
+Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000), WithoutNul]
 Hash = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 
@@ -191,7 +202,9 @@ class SkillCommentIn(BaseModel):
     )
     path: Path
     line: int | None = Field(default=None, ge=1, description="A line of the proposed file.")
-    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    body: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000), WithoutNul
+    ]
 
 
 class SkillCommentOut(BaseModel):
@@ -281,7 +294,7 @@ class SkillDuplicated(BaseModel):
 
 class SkillUsageReport(BaseModel):
     client: SkillClient
-    installation_id: Annotated[str, StringConstraints(max_length=64)] = ""
+    installation_id: Annotated[str, StringConstraints(max_length=64), WithoutNul] = ""
     content_hash: Hash
 
 
