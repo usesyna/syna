@@ -14,11 +14,12 @@ from pydantic import TypeAdapter
 from sqlalchemy import select, update
 
 from syna.db import SessionLocal
+from syna.extensions import registry
 from syna.mcp import content
 from syna.mcp import skills as mcp_skills
 from syna.skills import service
 from syna.skills.models import Skill, SkillVersion, SkillVersionFile
-from syna.workspaces.models import WorkspaceMember
+from syna.workspaces.models import Project, WorkspaceMember
 
 from .conftest import Api, World
 from .mcp_support import call, connect, ok
@@ -273,6 +274,67 @@ async def test_a_reader_who_loses_access_during_a_read_is_not_sent_the_skill(
         with pytest.raises(MCPError) as refused:
             await client.read_resource(uri)
         assert refused.value.error.code == mcp_skills.NOT_AUTHENTICATED
+
+
+async def test_a_skill_a_policy_withdraws_during_a_read_is_not_sent(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skill = await published(world)
+    withheld = select(Project.id).where(Project.name == "Withheld")
+    # A policy that keeps everyone out of a project named so: membership, clearance and the
+    # publication of the skill stay as they were when the project is renamed.
+    monkeypatch.setattr(
+        registry, "scope_policies", [lambda target: target.project_id.not_in(withheld)]
+    )
+
+    async def withdraw() -> None:
+        async with SessionLocal() as other:
+            await other.execute(
+                update(Project)
+                .where(Project.id == uuid.UUID(world.general))
+                .values(name="Withheld")
+            )
+            await other.commit()
+
+    async def restore() -> None:
+        async with SessionLocal() as other:
+            await other.execute(
+                update(Project).where(Project.id == uuid.UUID(world.general)).values(name="General")
+            )
+            await other.commit()
+
+    original = service.published_version
+
+    async def withdrawn_meanwhile(session, found):
+        read = await original(session, found)
+        await withdraw()
+        return read
+
+    monkeypatch.setattr(service, "published_version", withdrawn_meanwhile)
+    uri = f"{root(world.general, skill)}/SKILL.md"
+    async with connect(await token(api, world.editor)) as client:
+        with pytest.raises(MCPError) as refused:
+            await client.read_resource(uri)
+        assert refused.value.error.code == -32602
+        await restore()
+        assert (await call(client, "get_skill", name=skill["slug"])).error[
+            "code"
+        ] == "skill.not_found"
+        await restore()
+        with pytest.raises(MCPError):
+            await client.get_prompt(f"{skill['slug']}.{world.general}")
+        await restore()
+        monkeypatch.setattr(service, "published_version", original)
+        listed = service.served_skills
+
+        async def listed_meanwhile(session, principal, **narrowed):
+            served = await listed(session, principal, **narrowed)
+            await withdraw()
+            return served
+
+        monkeypatch.setattr(service, "served_skills", listed_meanwhile)
+        with pytest.raises(MCPError):
+            await request(client, "skills/get", uri=uri)
 
 
 async def test_skills_are_listed_a_page_at_a_time_and_any_is_reached_by_its_uri(

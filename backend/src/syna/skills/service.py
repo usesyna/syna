@@ -505,30 +505,6 @@ def _latest_approved_row():
     )
 
 
-def publication(served: Collection[Served]) -> tuple[Select, list[tuple[Any, ...]]]:
-    """A statement that reads how the skills ``served`` are published now, and the rows it
-    reads while each is published as it was served: its version, the revision of its
-    content and the hash approved, neither suspended nor in the trash. A version suspended,
-    replaced by another approval or changed since reads otherwise."""
-    latest_rows = _latest_approved_row()
-    latest = aliased(SkillVersion, latest_rows)
-    stmt = (
-        select(Skill.id, latest.id, latest.revision, latest.approved_hash)
-        .join(latest_rows, true())
-        .where(
-            Skill.id.in_([item.found.skill.id for item in served]),
-            Skill.trashed_at.is_(None),
-            latest.suspended_at.is_(None),
-            latest.approved_hash == latest.content_hash,
-        )
-    )
-    rows = [
-        (item.found.skill.id, item.version.id, item.version.revision, item.version.approved_hash)
-        for item in served
-    ]
-    return stmt, rows
-
-
 def _published_rows(
     principal: Principal, *, project_id: uuid.UUID | None = None
 ) -> tuple[Select, Any]:
@@ -600,6 +576,25 @@ async def served_skills(
         first = ServedFile(content.SKILL_FILE, content.sha256(skill_md), content.size_of(skill_md))
         served.append(Served(item, version, (first, *stored)))
     return served
+
+
+def publication(
+    principal: Principal, served: Collection[Served]
+) -> tuple[Select, list[tuple[Any, ...]]]:
+    """A statement that reads how the skills ``served`` are published to the caller now, and
+    the rows it reads while each is published as it was served: its version, the revision
+    of its content and the hash approved. A version suspended, replaced by another approval
+    or changed since, or a skill the caller no longer reads (its project, its level or a
+    policy), reads otherwise."""
+    stmt, latest = _published_rows(principal)
+    stmt = stmt.with_only_columns(Skill.id, latest.id, latest.revision, latest.approved_hash).where(
+        Skill.id.in_([item.found.skill.id for item in served])
+    )
+    rows = [
+        (item.found.skill.id, item.version.id, item.version.revision, item.version.approved_hash)
+        for item in served
+    ]
+    return stmt, rows
 
 
 async def _people(

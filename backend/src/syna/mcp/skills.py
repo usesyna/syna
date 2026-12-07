@@ -203,7 +203,7 @@ def _watch(call: Call, served: list[Served]) -> list[Served]:
     served, with the final check of the request: a suspension or another approval that
     commits meanwhile changes their versions, which access alone does not follow."""
     if served:
-        call.authorization.recheck(*skills.publication(served))
+        call.authorization.recheck(*skills.publication(call.principal, served))
     return served
 
 
