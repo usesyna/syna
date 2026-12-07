@@ -436,6 +436,17 @@ async def add_favourite(
     limit, the favourites the caller can no longer open are deleted first to make
     room. A browser session only (403 `auth.session_required`).
     """
+    favourite, added = await add_pin(session, principal, access, payload)
+    if added:
+        await session.commit()
+    else:
+        response.status_code = status.HTTP_200_OK
+    return favourite
+
+
+async def add_pin(
+    session: AsyncSession, principal: Principal, access: WorkspaceAccess, payload: FavouriteTarget
+) -> tuple[FavouriteOut, bool]:
     permissions.ensure_browser_session(principal)
     await _lock(session, access, principal)
     await _lock_target(session, principal, payload.kind, payload.target_id)
@@ -449,9 +460,8 @@ async def add_favourite(
         select(Favourite.id).where(*_mine(access), column == payload.target_id)
     )
     if existing is not None:
-        response.status_code = status.HTTP_200_OK
         resolved[0].favourite_id = existing
-        return resolved[0]
+        return resolved[0], False
     count, last = await _count_and_last(session, access)
     if count >= FAVOURITES_MAX:
         await _let_go_of_stale(session, principal, access)
@@ -474,8 +484,7 @@ async def add_favourite(
         .on_conflict_do_nothing()
         .returning(Favourite.id)
     )
-    await session.commit()
-    return resolved[0]
+    return resolved[0], True
 
 
 @router.delete(
@@ -500,16 +509,41 @@ async def remove_favourite(
 
     A browser session only (403 `auth.session_required`).
     """
+    receipt = await remove_pin(
+        session,
+        principal,
+        access,
+        kind,
+        target_id,
+        remember=remember,
+        expected_favourite_id=expected_favourite_id,
+    )
+    if receipt is not None:
+        response.headers["X-Undo-Token"] = receipt
+    await session.commit()
+
+
+async def remove_pin(
+    session: AsyncSession,
+    principal: Principal,
+    access: WorkspaceAccess,
+    kind: FavouriteKind,
+    target_id: uuid.UUID,
+    *,
+    remember: bool = False,
+    expected_favourite_id: uuid.UUID | None = None,
+) -> str | None:
     permissions.ensure_browser_session(principal)
     await _lock(session, access, principal)
     row = await session.scalar(select(Favourite).where(*_mine(access), _COLUMN[kind] == target_id))
     if expected_favourite_id is not None and (row is None or row.id != expected_favourite_id):
         raise _order_changed()
+    receipt = None
     if row is not None:
         visible = (await _list(session, principal, access)).items if remember else []
         if row.id in (ids := [item.favourite_id for item in visible]):
             following = ids[ids.index(row.id) + 1 :]
-            response.headers["X-Undo-Token"] = encrypt(
+            receipt = encrypt(
                 RemovalReceipt(
                     actor=access.user_id,
                     workspace=access.workspace_id,
@@ -524,7 +558,7 @@ async def remove_favourite(
                 ).model_dump_json()
             )
         await session.delete(row)
-    await session.commit()
+    return receipt
 
 
 def _order_changed() -> ApiError:
@@ -601,6 +635,14 @@ async def reorder_favourites(
     that are not favourites of the caller are ignored. A browser session only
     (403 `auth.session_required`).
     """
+    result = await reorder_pins(session, principal, access, payload)
+    await session.commit()
+    return result
+
+
+async def reorder_pins(
+    session: AsyncSession, principal: Principal, access: WorkspaceAccess, payload: FavouriteOrder
+) -> FavouritesOut:
     permissions.ensure_browser_session(principal)
     await _lock(session, access, principal)
     rows = await _rows(session, access)
@@ -638,9 +680,7 @@ async def reorder_favourites(
         target_type="user",
         target_id=access.user_id,
     )
-    result = await _list(session, principal, access)
-    await session.commit()
-    return result
+    return await _list(session, principal, access)
 
 
 allow_guests(
