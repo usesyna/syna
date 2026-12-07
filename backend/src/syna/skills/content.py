@@ -266,31 +266,51 @@ def check_tree(paths: Iterable[str]) -> None:
                 )
 
 
-def check_snapshot(snapshot: Snapshot) -> None:
-    """The limits every draft and version keeps, whatever else it lacks."""
+def problems(snapshot: Snapshot) -> list[ContentError]:
+    """Every limit a draft or version breaks, in the order :func:`check_snapshot` checks them."""
+    found: list[ContentError] = []
     if len(snapshot.files) > MAX_FILES:
-        raise ContentError(
-            "skill.too_many_files", "A skill has at most 100 attached files", limit=MAX_FILES
+        found.append(
+            ContentError(
+                "skill.too_many_files", "A skill has at most 100 attached files", limit=MAX_FILES
+            )
         )
-    for path, content in snapshot.files.items():
-        check_file(path, content)
-    check_tree(snapshot.files)
+    for path, text in snapshot.files.items():
+        try:
+            check_file(path, text)
+        except ContentError as error:
+            found.append(error)
+    try:
+        check_tree(snapshot.files)
+    except ContentError as error:
+        found.append(error)
     files = all_files(snapshot)
     if size_of(files[SKILL_FILE]) > MAX_FILE_BYTES:
-        raise ContentError(
-            "skill.file_too_large",
-            "A file of a skill is at most 100 KB",
-            status=413,
-            path=SKILL_FILE,
-            limit=MAX_FILE_BYTES,
+        found.append(
+            ContentError(
+                "skill.file_too_large",
+                "A file of a skill is at most 100 KB",
+                status=413,
+                path=SKILL_FILE,
+                limit=MAX_FILE_BYTES,
+            )
         )
     if sum(size_of(text) for text in files.values()) > MAX_SKILL_BYTES:
-        raise ContentError(
-            "skill.too_large",
-            "A skill is at most 400 KB, its files together",
-            status=413,
-            limit=MAX_SKILL_BYTES,
+        found.append(
+            ContentError(
+                "skill.too_large",
+                "A skill is at most 400 KB, its files together",
+                status=413,
+                limit=MAX_SKILL_BYTES,
+            )
         )
+    return found
+
+
+def check_snapshot(snapshot: Snapshot) -> None:
+    """The limits every draft and version keeps, whatever else it lacks."""
+    if found := problems(snapshot):
+        raise found[0]
 
 
 def is_script(path: str, content: str) -> bool:
