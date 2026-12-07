@@ -1,5 +1,6 @@
 """Local Claude Code hook runner. Only explicit, bounded reports leave this process."""
 
+import ctypes
 import fcntl
 import hashlib
 import json
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import time
 from contextlib import ExitStack, contextmanager, suppress
+from functools import partial
 from http.client import HTTPException
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -21,7 +23,14 @@ from urllib.request import Request
 from uuid import UUID
 
 if __package__ or TYPE_CHECKING:
-    from .install_client import INSTALLATION_ENV, message, open_directory, read_file
+    from .install_client import (
+        INSTALLATION_ENV,
+        checkout_fingerprint,
+        installation_identity,
+        message,
+        open_directory,
+        read_file,
+    )
     from .transport_client import secure_opener, secure_url
 
 API_URL = ""
@@ -167,18 +176,8 @@ def check_manifest(files):
 
 
 def read_skill_bytes(directory, path):
-    parts = path.split("/")
-    with ExitStack() as stack:
-        for folder in parts[:-1]:
-            if stat.S_ISREG(os.lstat(folder, dir_fd=directory).st_mode):
-                return None  # An earlier version may have a file at this prefix.
-            directory = stack.enter_context(open_directory(folder, parent=directory))
-        mode = os.lstat(parts[-1], dir_fd=directory).st_mode
-        if stat.S_ISDIR(mode):
-            return None
-        if not stat.S_ISREG(mode):
-            raise ValueError("Invalid skill file")
-        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    with skill_directory(Path(path).parent, directory) as parent:
+        fd = os.open(Path(path).name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
         with os.fdopen(fd, "rb") as source:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise ValueError("Invalid skill file")
@@ -199,8 +198,8 @@ def write_skill_file(directory, path, data, mode):
                 os.unlink(temp, dir_fd=parent)
 
 
-def skill_state(directory):
-    raw = read_file(directory, SKILL_STATE)
+def skill_state(directory, filename=SKILL_STATE):
+    raw = read_file(directory, filename)
     if raw is None:
         return {}
     state = json.loads(raw)
@@ -225,26 +224,46 @@ def backup_directory(slug):
                 now += 1
 
 
-def prune_skill_files(directory, obsolete, disk):
-    folders = set()
-    for path in obsolete:
-        if path in disk:
-            with skill_directory(Path(path).parent, directory) as parent:
-                os.unlink(Path(path).name, dir_fd=parent)
-        folders.update(Path(path).parents)
-    for folder in sorted(folders - {Path(".")}, key=lambda p: len(p.parts), reverse=True):
-        with suppress(OSError), skill_directory(folder.parent, directory) as parent:
-            os.rmdir(folder.name, dir_fd=parent)
+def tree_entries(directory, prefix=""):
+    """Walk held directories and identify links and special files without opening them."""
+    for name in os.listdir(directory):
+        path = prefix + name
+        mode = os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode
+        if stat.S_ISDIR(mode):
+            with open_directory(name, parent=directory) as child:
+                yield from tree_entries(child, path + "/")
+        yield path, mode
 
 
-def skill_disk_files(directory, paths):
-    disk = {}
-    for path in paths:
-        with suppress(FileNotFoundError):
+def installed_tree_matches(directory, desired):
+    expected = desired["files"]
+    folders = {str(p) for path in expected for p in Path(path).parents}
+    seen = set()
+    for path, mode in tree_entries(directory):
+        if stat.S_ISDIR(mode) and path in folders:
+            continue
+        if not stat.S_ISREG(mode):
+            return False
+        if path == SKILL_STATE:
+            if (
+                stat.S_IMODE(mode) != 0o600
+                or read_skill_bytes(directory, path) != json.dumps(desired).encode()
+            ):
+                return False
+        elif path in expected:
             data = read_skill_bytes(directory, path)
-            if data is not None:
-                disk[path] = data
-    return disk
+            if hashlib.sha256(data).hexdigest() != expected[path] or stat.S_IMODE(
+                mode
+            ) != skill_mode(data):
+                return False
+        else:
+            return False
+        seen.add(path)
+    return seen == expected.keys() | {SKILL_STATE}
+
+
+def skill_mode(data):
+    return 0o700 if data.startswith(b"#!") else 0o600
 
 
 def skill_hashes(files):
@@ -258,11 +277,40 @@ def approved_state(skill):
     check_manifest(files)
     if "SKILL.md" not in files or len(files) != len(skill["files"]):
         raise ValueError("Invalid skill manifest")
-    return {"version": skill["version"], "content_hash": skill["content_hash"], "files": files}
+    canonical = json.dumps(
+        {"format": 1, "name": skill["name"], "files": sorted(files.items())},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    if hashlib.sha256(canonical.encode()).hexdigest() != skill["content_hash"]:
+        raise ValueError("Skill manifest differs from its approval hash")
+    return {
+        "version": skill["version"],
+        "version_id": str(UUID(skill["version_id"])),
+        "content_hash": skill["content_hash"],
+        "files": files,
+    }
+
+
+class InvalidSkillToken(Exception):
+    """The server has definitively withdrawn this binding's credential."""
+
+
+def skill_request(*args):
+    try:
+        return request(*args)
+    except HTTPError as error:
+        if error.code == 401:
+            body = json.load(error)
+            if isinstance(body, dict) and body.get("code") == "auth.invalid_token":
+                raise InvalidSkillToken from error
+        raise
 
 
 def fetch_skill_files(skill, approved):
-    payload = request(f"skills/{UUID(str(skill['id']))}/files?content_hash={skill['content_hash']}")
+    payload = skill_request(
+        f"skills/{UUID(str(skill['id']))}/files?content_hash={skill['content_hash']}"
+    )
     if not isinstance(payload, dict) or not isinstance(payload.get("files"), list):
         raise ValueError("Missing skill files")
     entries = payload["files"]
@@ -280,91 +328,163 @@ def fetch_skill_files(skill, approved):
     return files
 
 
-def write_skill_state(directory, state):
-    write_skill_file(directory, SKILL_STATE, json.dumps(state).encode(), 0o644)
+def write_skill_state(directory, state, filename=SKILL_STATE):
+    write_skill_file(directory, filename, json.dumps(state).encode(), 0o600)
 
 
-def replace_skill_files(directory, slug, state, desired, files):
-    previous, pending = state.get("files", {}), state.get("pending", {})
-    tracked = previous.keys() | pending.keys()
-    obsolete = tracked - files.keys()
-    disk = skill_disk_files(directory, tracked | files.keys())
-    edited = [
-        path
-        for path, digest in skill_hashes(disk).items()
-        if digest not in (previous.get(path), pending.get(path))
-    ]
+def tree_state(state, info):
+    # After an interrupted exchange either the live or the detached directory
+    # can be the new tree. Its inode is stable across the exchange.
+    if "staged" not in state:
+        return state
+    if info is not None and info.st_ino == state["staged"]["inode"]:
+        return {"files": state["staged"]["files"]}
+    return {k: v for k, v in state.items() if k != "staged"}
+
+
+def recover_tree(work, slot, slug, state):
+    """Recover regular-file edits from the detached tree. Never follow a displaced link."""
+    try:
+        info = os.stat(slot, dir_fd=work, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    # A stage still in its original slot was never published. A killed writer
+    # may have left temporary or incomplete files there, none of them local edits.
+    unpublished = slot == slug and info.st_ino == state.get("staged", {}).get("inode")
+    state = tree_state(state, info)
+    if not stat.S_ISDIR(info.st_mode):
+        os.unlink(slot, dir_fd=work)
+        return None
     backup = None
-    if edited:
-        backup = backup_directory(slug)
-        with skill_directory(backup) as dest:
-            for path in edited:
-                write_skill_file(dest, path, disk[path], 0o600)
-    prune_skill_files(directory, obsolete, disk)
-    if desired and state != desired:
-        # Keep new paths managed if the hook is interrupted between file replacements.
-        write_skill_state(
-            directory, {**(state or desired), "files": previous, "pending": desired["files"]}
-        )
-    for path, data in files.items():
-        if disk.get(path) != data or path not in tracked:
-            write_skill_file(directory, path, data, 0o755 if data.startswith(b"#!") else 0o644)
+    with open_directory(slot, parent=work) as directory:
+        for path, mode in tree_entries(directory):
+            with skill_directory(Path(path).parent, directory) as parent:
+                name = Path(path).name
+                if stat.S_ISDIR(mode):
+                    os.rmdir(name, dir_fd=parent)
+                    continue
+                if not unpublished and stat.S_ISREG(mode) and path != SKILL_STATE:
+                    data = read_skill_bytes(parent, name)
+                    digest = hashlib.sha256(data).hexdigest()
+                    if digest not in (
+                        state.get("files", {}).get(path),
+                        state.get("pending", {}).get(path),
+                    ):
+                        backup = backup or backup_directory(slug)
+                        with skill_directory(backup) as dest:
+                            write_skill_file(dest, path, data, 0o600)
+                os.unlink(name, dir_fd=parent)
+    os.rmdir(slot, dir_fd=work)
     return backup
 
 
-def sync_one_skill(target, slug, skill, notices):
-    with ExitStack() as stack:
-        directory = None
-        with suppress(FileNotFoundError):
-            directory = stack.enter_context(open_directory(slug, parent=target))
-        state = skill_state(directory) if directory is not None else {}
-        if skill is None:
-            if not state:
-                return False
-            replace_skill_files(directory, slug, state, {}, {})
-            os.unlink(SKILL_STATE, dir_fd=directory)
-            return True
+def publish_tree(work, target, slug, replacing):
+    if not replacing:
+        os.rename(slug, slug, src_dir_fd=work, dst_dir_fd=target)
+        return
+    # POSIX rename cannot replace a nonempty directory. Exchange the two directory
+    # entries in one filesystem operation on the platforms supported by the hook.
+    libc = ctypes.CDLL(None, use_errno=True)
+    name = os.fsencode(slug)
+    if sys.platform == "darwin":
+        exchange = getattr(libc, "renameatx_np", None)  # RENAME_SWAP
+    else:
+        exchange = getattr(libc, "renameat2", None)  # RENAME_EXCHANGE
+    if exchange is None:
+        raise OSError("Atomic directory exchange unavailable")
+    if exchange(work, name, target, name, 0x2):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
 
-        name, version = skill["name"], skill["version"]
-        desired = approved_state(skill)
-        approved = desired["files"]
-        if state == desired and skill_hashes(skill_disk_files(directory, approved)) == approved:
-            return True
-        files = fetch_skill_files(skill, approved)
-        if directory is None:
-            directory = stack.enter_context(open_directory(slug, parent=target, create=True))
-        backup = replace_skill_files(directory, slug, state, desired, files)
-        if backup is not None:
-            notices.append(
-                message(
-                    f'Local edits to skill "{name}" saved in {backup}.',
-                    f"Modifiche locali alla skill «{name}» salvate in {backup}.",
-                )
+
+def lost_skill_notice():
+    return message(
+        "A skill is no longer available to you.", "Una skill non è più disponibile per te."
+    )
+
+
+def sync_one_skill(target, work, inventory, slug, skill, notices, check_destination):
+    state = skill_state(inventory, slug)
+    info = None
+    with suppress(FileNotFoundError):
+        info = os.stat(slug, dir_fd=target, follow_symlinks=False)
+    if not state and info:
+        # Adopt the marker written by earlier helpers on their next successful sync.
+        with open_directory(slug, parent=target) as directory:
+            state = skill_state(directory)
+
+    live_state = tree_state(state, info)
+    if skill is None:
+        managed = bool(live_state.get("files") or live_state.get("pending"))
+        if info and managed:
+            os.rename(slug, slug + ".removed", src_dir_fd=target, dst_dir_fd=work)
+            if lost_skill_notice() not in notices:
+                notices.append(lost_skill_notice())
+        # Removal from discovery precedes opening any of the displaced files.
+        recover_tree(work, slug + ".removed", slug, state)
+        recover_tree(work, slug, slug, state)
+        with suppress(FileNotFoundError):
+            os.unlink(slug, dir_fd=inventory)
+        return
+
+    desired = approved_state(skill)
+    approved = desired["files"]
+    recover_tree(work, slug + ".removed", slug, state)
+    recover_tree(work, slug, slug, state)
+    if info:
+        with open_directory(slug, parent=target) as directory:
+            if installed_tree_matches(directory, desired):
+                if skill_state(inventory, slug) != desired:
+                    write_skill_state(inventory, desired, slug)
+                return
+    files = fetch_skill_files(skill, approved)
+    check_destination()
+    # Keep both manifests until the displaced files have been recovered. A new
+    # process can finish either publication or revocation after an interruption.
+    os.mkdir(slug, 0o700, dir_fd=work)
+    with open_directory(slug, parent=work) as staged:
+        journal = {
+            **live_state,
+            "files": live_state.get("files", {}),
+            "staged": {"inode": os.fstat(staged).st_ino, "files": approved},
+        }
+        write_skill_state(inventory, journal, slug)
+        for path, data in files.items():
+            write_skill_file(staged, path, data, skill_mode(data))
+        write_skill_state(staged, desired)
+        if not installed_tree_matches(staged, desired):
+            raise ValueError("Staged skill differs from the approved manifest")
+    check_destination()
+    publish_tree(work, target, slug, info is not None)
+    backup = recover_tree(work, slug, slug, live_state)
+    write_skill_state(inventory, desired, slug)
+    name, version = skill["name"], skill["version"]
+    if backup is not None:
+        notices.append(
+            message(
+                f'Local edits to skill "{name}" saved in {backup}.',
+                f"Modifiche locali alla skill «{name}» salvate in {backup}.",
             )
-        if skill_hashes(skill_disk_files(directory, approved)) != approved:
-            raise ValueError("Installed skill differs from the approved manifest")
-        write_skill_state(directory, desired)
-        if not state.get("files"):
-            notices.append(
-                message(
-                    f'Skill "{name}" added (v{version})', f"Skill «{name}» aggiunta (v{version})"
-                )
+        )
+    if not live_state.get("files"):
+        notices.append(
+            message(f'Skill "{name}" added (v{version})', f"Skill «{name}» aggiunta (v{version})")
+        )
+    elif (
+        live_state.get("version") != version
+        or live_state.get("content_hash") != desired["content_hash"]
+    ):
+        notices.append(
+            message(
+                f'Skill "{name}" updated to v{version}',
+                f"Skill «{name}» aggiornata alla v{version}",
             )
-        elif (
-            state.get("version") != version or state.get("content_hash") != desired["content_hash"]
-        ):
-            notices.append(
-                message(
-                    f'Skill "{name}" updated to v{version}',
-                    f"Skill «{name}» aggiornata alla v{version}",
-                )
-            )
-        return True
+        )
 
 
 def listed_skills():
     try:
-        skills = request("skills")
+        skills = skill_request("skills")
     except HTTPError as error:
         if error.code not in {403, 404}:
             raise
@@ -387,50 +507,149 @@ def listed_skills():
     return result
 
 
-def sync_skills(cwd):
-    notices = []
-    root = (
-        Path.home() if SCOPE == "global" else Path(git(cwd, "rev-parse", "--show-toplevel") or cwd)
-    )
+def repository_git(root, *args):
+    # The event's environment may point Git at a different checkout or index.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     try:
+        return subprocess.run(
+            ["git", "-C", root, *args], env=env, capture_output=True, timeout=5, check=True
+        ).stdout
+    except subprocess.SubprocessError as error:
+        raise ValueError("Cannot verify repository skill destination") from error
+
+
+def protect_repository_paths(root, paths):
+    tracked = repository_git(root, "ls-files", "-z", "--", ".claude").split(b"\0")
+    for path in paths:
+        parent = root / path
+        while not parent.is_dir():
+            parent = parent.parent
+        if os.fsdecode(repository_git(parent, "rev-parse", "--show-toplevel").rstrip(b"\n")) != str(
+            root
+        ):
+            raise ValueError("Skill destination belongs to another checkout")
+        name = os.fsencode(path)
+        if any(
+            p and (p == name or p.startswith(name + b"/") or name.startswith(p + b"/"))
+            for p in tracked
+        ):
+            raise ValueError("Skill destination is tracked")
+    exclude = Path(
+        os.fsdecode(
+            repository_git(
+                root, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"
+            ).rstrip(b"\n")
+        )
+    )
+    with skill_directory(exclude.parent, create=True) as parent:
+        fd = os.open(
+            exclude.name,
+            os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK,
+            0o600,
+            dir_fd=parent,
+        )
+        with os.fdopen(fd, "a+b") as output:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError("Invalid Git exclude file")
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            output.seek(0)
+            rules = set(output.read().splitlines())
+            missing = sorted({os.fsencode(f"/{path}/") for path in paths} - rules)
+            if missing:
+                output.write(b"\n" + b"\n".join(missing) + b"\n")
+    for path in paths:
+        repository_git(root, "check-ignore", "-q", "--", path + "/")
+
+
+def check_skill_destination(root, directories, paths):
+    for path, directory in directories:
+        with skill_directory(root / path) as current:
+            if not os.path.samestat(os.fstat(current), os.fstat(directory)):
+                raise ValueError("Skill destination moved")
+    if SCOPE == "repository":
+        protect_repository_paths(root, paths)
+
+
+def apply_skill_list(root, base, skills, notices):
+    stage_path = f".claude/.syna-skill-sync/{DATA.name}"
+    with (
+        skill_directory(".claude/skills", base, create=bool(skills)) as target,
+        skill_directory(DATA / "skills", create=True) as inventory,
+    ):
+        usage = []
+        known = set(os.listdir(inventory))
+        for slug in sorted(skills.keys() | set(os.listdir(target)) | known):
+            if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug) or len(slug) > 64:
+                continue
+            skill = skills.get(slug)
+            try:
+                if skill is None and slug not in known:
+                    with open_directory(slug, parent=target) as directory:
+                        if not skill_state(directory):
+                            continue
+                paths = [stage_path]
+                if skill is not None:
+                    paths.append(f".claude/skills/{slug}")
+                with skill_directory(stage_path, base, create=True) as work:
+                    check = partial(
+                        check_skill_destination,
+                        root,
+                        [
+                            (".", base),
+                            (".claude/skills", target),
+                            (stage_path, work),
+                        ],
+                        paths,
+                    )
+                    check()
+                    sync_one_skill(target, work, inventory, slug, skill, notices, check)
+                if skill is not None:
+                    usage.append(
+                        {
+                            "skill_id": skill["id"],
+                            "version_id": skill["version_id"],
+                            "content_hash": skill["content_hash"],
+                        }
+                    )
+            except SYNC_ERRORS:
+                sync_error()
+        if usage:
+            with suppress(*SYNC_ERRORS):
+                skill_request("skills/usage", {"skills": usage})
+
+
+def sync_skills(cwd, *, revoked=False):
+    notices = []
+    try:
+        root = (
+            Path.home()
+            if SCOPE == "global"
+            else Path(
+                os.fsdecode(repository_git(cwd, "rev-parse", "--show-toplevel").rstrip(b"\n"))
+            )
+        )
         with skill_directory(root.absolute()) as base:
             # Concurrent session starts must apply manifests in the order they fetch them.
             fcntl.flock(base, fcntl.LOCK_EX)
-            skills = listed_skills()
-            with skill_directory(".claude/skills", base, create=bool(skills)) as target:
-                usage = []
-                removed = False
-                for slug in sorted(skills.keys() | set(os.listdir(target))):
-                    if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug) or len(slug) > 64:
-                        continue
-                    skill = skills.get(slug)
-                    try:
-                        if skill is None and not stat.S_ISDIR(
-                            os.stat(slug, dir_fd=target, follow_symlinks=False).st_mode
-                        ):
-                            continue
-                        if not sync_one_skill(target, slug, skill, notices):
-                            continue
-                        if skill is None:
-                            removed = True
-                            with suppress(OSError):
-                                os.rmdir(slug, dir_fd=target)
-                        else:
-                            usage.append(
-                                {"skill_id": skill["id"], "content_hash": skill["content_hash"]}
-                            )
-                    except SYNC_ERRORS:
-                        sync_error()
-                if removed:
-                    notices.append(
-                        message(
-                            "A skill is no longer available to you.",
-                            "Una skill non è più disponibile per te.",
-                        )
-                    )
-                if usage:
-                    with suppress(*SYNC_ERRORS):
-                        request("skills/usage", {"skills": usage})
+            if SCOPE == "repository":
+                fingerprint = checkout_fingerprint(
+                    base, API_URL.rsplit("/", 1)[0] + "/install/confirm", SCOPE
+                )
+                with open_directory(DATA) as private, skill_directory(".claude", base) as claude:
+                    settings = json.loads(read_file(claude, "settings.local.json") or "{}")
+                    if (
+                        read_file(private, "checkout") != fingerprint
+                        or not isinstance(settings, dict)
+                        or not isinstance(settings.get("env"), dict)
+                        or installation_identity(settings, fingerprint)[1] != DATA.name
+                    ):
+                        return notices
+            try:
+                skills = {} if revoked else listed_skills()
+                apply_skill_list(root, base, skills, notices)
+            except InvalidSkillToken:
+                notices[:] = [notice for notice in notices if notice == lost_skill_notice()]
+                apply_skill_list(root, base, {}, notices)
     except FileNotFoundError:
         pass
     except SYNC_ERRORS:
@@ -440,18 +659,27 @@ def sync_skills(cwd):
 
 def context(cwd=None):
     notices = []
+    cwd = cwd or os.getcwd()
     if "context" in HOOKS:
         try:
-            notices = sync_skills(cwd or os.getcwd())
+            notices = sync_skills(cwd)
         except (HTTPException, OSError, ValueError):
             sync_error()
     try:
-        result = request("context")
+        result = skill_request("context")
+    except InvalidSkillToken:
+        if "context" in HOOKS:
+            removed = sync_skills(cwd, revoked=True)
+            if removed or lost_skill_notice() in notices:
+                print(json.dumps({"systemMessage": lost_skill_notice()}))
+        return
     except (HTTPException, OSError, ValueError):
         if notices:
             print(json.dumps({"systemMessage": " ".join(notices)}))
         raise
     if result is None:
+        if lost_skill_notice() in notices:
+            print(json.dumps({"systemMessage": lost_skill_notice()}))
         return
     heading, forms = message(
         (

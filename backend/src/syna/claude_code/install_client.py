@@ -171,6 +171,11 @@ def publish_configuration(files, originals, contents, staged, check_directories)
             raise
 
 
+def checkout_fingerprint(directory, confirm_url, scope):
+    info = os.fstat(directory)
+    return hashlib.sha256(f"{confirm_url} {scope} {info.st_dev} {info.st_ino}".encode()).hexdigest()
+
+
 def installation_identity(settings, fingerprint):
     value = settings.get("env", {}).get(INSTALLATION_ENV, "")
     if isinstance(value, str):
@@ -219,12 +224,11 @@ def save_configuration(
         info = os.fstat(checkout)
         # A checkout keeps its directory identity when renamed. A fresh clone or
         # a copied configuration cannot inherit that identity from the old path.
-        fingerprint = hashlib.sha256(
-            f"{confirm_url} {scope} {info.st_dev} {info.st_ino}".encode()
-        ).hexdigest()
+        fingerprint = checkout_fingerprint(checkout, confirm_url, scope)
         files = {
             "token": (private, "token"),
             "helper": (private, "syna-claude.py"),
+            "checkout": (private, "checkout"),
             "mcp": (checkout, Path(paths["mcp"]).name),
             "finalize": (private, PENDING_FINALIZATION),
             "settings": (claude, Path(paths["settings"]).name),
@@ -268,6 +272,7 @@ def save_configuration(
         contents = {
             "token": token,
             "helper": entries["helper"][1],
+            "checkout": fingerprint,
             "finalize": f"{fingerprint}:{checkout_id}",
             **{kind: json.dumps(config, indent=2) + "\n" for kind, config in existing.items()},
         }

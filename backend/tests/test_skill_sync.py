@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import io
 import json
+import shutil
 import stat
 import subprocess
 from email.message import Message
@@ -12,11 +13,13 @@ from uuid import UUID, uuid4
 from zipfile import ZipFile
 
 import pytest
-from sqlalchemy import update
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import text, update
 
-from syna.claude_code import hook_client
+from syna.claude_code import hook_client, install_client
 from syna.main import app
-from syna.skills.models import SkillVersionFile
+from syna.skills.models import SkillVersion, SkillVersionFile
 
 from .conftest import serve_app
 from .test_claude_code import PREFIX, credential, prepare, redeem_confirmed
@@ -56,6 +59,7 @@ async def test_hook_manifest_pins_access_and_usage(api, world):
             "slug": version["slug"],
             "name": version["name"],
             "version": 1,
+            "version_id": version["id"],
             "content_hash": pin,
             "approved_by": "Olivia Owner",
             "approved_at": version["decided_at"],
@@ -79,8 +83,19 @@ async def test_hook_manifest_pins_access_and_usage(api, world):
         assert (response.status_code, response.json()["code"]) == (404, "skill.not_found")
 
     report = {
-        "skills": [{"skill_id": s["id"], "content_hash": pin} for s in (other, restricted, skill)]
+        "skills": [
+            {"skill_id": s["id"], "version_id": version["id"], "content_hash": pin}
+            for s in (other, restricted, skill)
+        ]
     }
+    for version_id, content_hash in ((str(uuid4()), pin), (version["id"], "0" * 64)):
+        invalid = {
+            "skills": [
+                {"skill_id": skill["id"], "version_id": version_id, "content_hash": content_hash}
+            ]
+        }
+        assert (await client.post(HOOK + "/usage", json=invalid)).status_code == 204
+    assert (await world.owner.client.get(f"/skills/{skill['id']}/usage")).json()["entries"] == []
     assert (await client.post(HOOK + "/usage", json=report)).status_code == 204
     usage = (await world.owner.client.get(f"/skills/{skill['id']}/usage")).json()["entries"]
     assert len(usage) == 1
@@ -126,6 +141,8 @@ async def test_download_records_exact_approved_version_even_after_rollback(api, 
         with ZipFile(io.BytesIO(response.content)) as archive:
             prefix = skill["slug"] + "/"
             assert archive.namelist() == [prefix + "SKILL.md", prefix + "scripts/check.py"]
+            assert archive.getinfo(prefix + "SKILL.md").external_attr >> 16 & 0o777 == 0o600
+            assert archive.getinfo(prefix + "scripts/check.py").external_attr >> 16 & 0o777 == 0o700
             assert archive.read(prefix + "SKILL.md").decode() == version["skill_md"]
             assert archive.read(prefix + "scripts/check.py").decode() == SCRIPT
         entries = (await world.admin.client.get(f"/skills/{skill['id']}/usage")).json()["entries"]
@@ -133,6 +150,35 @@ async def test_download_records_exact_approved_version_even_after_rollback(api, 
             (u["user"]["user_id"], u["client"], u["installation_id"], u["version_number"])
             for u in entries
         ] == [(str(user.id), "claude_ai", "", version["number"])]
+
+    generic = await user.client.post(
+        f"/skills/{skill['id']}/usage",
+        json={"client": "claude_ai", "installation_id": "", "content_hash": second["content_hash"]},
+    )
+    assert generic.status_code == 204
+    events = await api.audit(world.owner, world.acme, action="skill.download")
+    assert [
+        (
+            e["actor"]["user_id"],
+            e["target_id"],
+            e["metadata"]["version_id"],
+            e["metadata"]["content_hash"],
+        )
+        for e in events
+    ] == [(str(user.id), skill["id"], v["id"], v["content_hash"]) for v in (first, second, third)]
+    token = credential(api, await context_token(api, world))
+    report = {
+        "skills": [
+            {
+                "skill_id": skill["id"],
+                "version_id": first["id"],
+                "content_hash": first["content_hash"],
+            }
+        ]
+    }
+    assert (await token.post(HOOK + "/usage", json=report)).status_code == 204
+    usage = (await world.admin.client.get(f"/skills/{skill['id']}/usage")).json()["entries"]
+    assert [entry["version_number"] for entry in usage if entry["client"] == "claude_code"] == [1]
 
     url = f"/skill-versions/{third['id']}/download"
     assert (await world.viewer.client.get(url)).json()["code"] == "skill.version_not_found"
@@ -143,6 +189,11 @@ async def test_download_records_exact_approved_version_even_after_rollback(api, 
     assert (await user.client.get(f"/skill-versions/{draft['id']}/download")).status_code == 404
     assert (await world.admin.client.post(f"/skills/{skill['id']}/suspend")).status_code == 200
     assert (await user.client.get(url)).json()["code"] == "skill.version_not_found"
+    assert (await user.client.get(f"/skill-versions/{first['id']}/download")).status_code == 404
+    await see_all(world.admin, draft)
+    assert (await approve(world.admin, draft)).status_code == 200
+    assert (await user.client.get(f"/skill-versions/{first['id']}/download")).status_code == 200
+    assert (await user.client.get(url)).status_code == 404
     assert (await user.client.post(f"/skills/{skill['id']}/trash")).status_code == 200
     assert (await user.client.get(f"/skill-versions/{first['id']}/download")).status_code == 404
 
@@ -170,7 +221,7 @@ async def test_corrupted_approved_content_is_withheld_from_both_channels(api, wo
 async def test_repository_sync_against_server(api, world, tmp_path, monkeypatch):
     skill = await create(world.editor, world.general)
     first = await publish(world.editor, world.admin, skill)
-    data = tmp_path / "private"
+    data = tmp_path / str(uuid4())
     data.mkdir()
     (data / "token").write_text(await context_token(api, world))
     repo = tmp_path / "repo"
@@ -188,18 +239,38 @@ async def test_repository_sync_against_server(api, world, tmp_path, monkeypatch)
             hook_client, "API_URL", url.replace("ws:", "http:") + "/api/v1" + PREFIX + "/hooks"
         )
 
+        bind_repository(repo, data, hook_client.API_URL)
+
         async def sync():
             return await asyncio.to_thread(hook_client.sync_skills, cwd)
 
         assert await sync() == ['Skill "Release notes" added (v1)']
         assert body.read_text() == first["skill_md"]
+        assert (
+            await asyncio.to_thread(
+                subprocess.check_output,
+                [
+                    "git",
+                    "-C",
+                    repo,
+                    "ls-files",
+                    "--others",
+                    "--exclude-standard",
+                    "--",
+                    ".claude/skills",
+                    ".claude/.syna-skill-sync",
+                ],
+            )
+            == b""
+        )
         assert script.read_text() == SCRIPT
         assert (stat.S_IMODE(body.stat().st_mode), stat.S_IMODE(script.stat().st_mode)) == (
-            0o644,
-            0o755,
+            0o600,
+            0o700,
         )
         assert json.loads(marker.read_text()) == {
             "version": 1,
+            "version_id": first["id"],
             "content_hash": first["content_hash"],
             "files": {"SKILL.md": digest(first["skill_md"]), "scripts/check.py": digest(SCRIPT)},
         }
@@ -226,6 +297,31 @@ async def test_repository_sync_against_server(api, world, tmp_path, monkeypatch)
         assert next((data / "edited").glob("*/*/scripts/check.py")).read_text() == "last edit"
 
 
+def bind_repository(repo, data, api_url):
+    with install_client.open_directory(repo) as directory:
+        fingerprint = install_client.checkout_fingerprint(
+            directory, api_url.rsplit("/", 1)[0] + "/install/confirm", "repository"
+        )
+    (data / "checkout").write_text(fingerprint)
+    config = repo / ".claude/settings.local.json"
+    config.parent.mkdir(exist_ok=True)
+    config.write_text(
+        json.dumps(
+            {"env": {install_client.INSTALLATION_ENV: f"{fingerprint}:{uuid4()}:{data.name}"}}
+        )
+    )
+
+
+def manifest_pin(name, files):
+    return digest(
+        json.dumps(
+            {"format": 1, "name": name, "files": sorted((p, digest(t)) for p, t in files.items())},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    )
+
+
 @pytest.fixture
 def local_skill(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -239,7 +335,8 @@ def local_skill(tmp_path, monkeypatch):
         "name": "One",
         "id": str(uuid4()),
         "version": 1,
-        "content_hash": "1" * 64,
+        "version_id": str(uuid4()),
+        "content_hash": manifest_pin("One", files),
         "files": [{"path": p, "sha256": digest(t), "size": len(t)} for p, t in files.items()],
     }
     calls = []
@@ -272,7 +369,7 @@ def test_local_edits_and_locale(local_skill, tmp_path, capsys):
     calls.clear()
     assert hook_client.sync_skills(tmp_path) == []
     assert [action for action, _ in calls] == ["skills", "skills/usage"]
-    manifest.update(version=2, content_hash="2" * 64)
+    manifest.update(version=2, version_id=str(uuid4()))
     assert hook_client.sync_skills(tmp_path) == ["Skill «One» aggiornata alla v2"]
     body.unlink()
     assert hook_client.sync_skills(tmp_path) == []
@@ -291,15 +388,15 @@ def test_unsafe_path_is_refused(local_skill, tmp_path, capsys, bad_path):
     assert [action for action, _ in calls] == ["skills"]
 
 
-@pytest.mark.parametrize("change", ["symlink", "digest", "missing", "extra", "slug"])
+@pytest.mark.parametrize("change", ["pin", "digest", "missing", "extra", "slug"])
 def test_invalid_update_preserves_installation(local_skill, tmp_path, capsys, change):
     target, manifest, files, calls = local_skill
     hook_client.sync_skills(tmp_path)
     marker = (target / ".syna.json").read_bytes()
-    manifest.update(version=2, content_hash="2" * 64)
-    if change == "symlink":
-        (target / "scripts").rename(tmp_path / "outside")
-        (target / "scripts").symlink_to(tmp_path / "outside")
+    manifest.update(version=2, version_id=str(uuid4()))
+    if change == "pin":
+        files["SKILL.md"] = "unapproved"
+        manifest["files"][0]["sha256"] = digest(files["SKILL.md"])
     elif change == "digest":
         files["scripts/check"] = "different"
     elif change == "missing":
@@ -319,6 +416,8 @@ def test_invalid_update_preserves_installation(local_skill, tmp_path, capsys, ch
 @pytest.mark.parametrize(
     ("status", "code", "removed"),
     [
+        (401, "auth.invalid_token", True),
+        (401, "auth.other_error", False),
         (403, "permission.denied", True),
         (404, "project.not_found", True),
         (403, "claude_code.access_changed", False),
@@ -354,7 +453,11 @@ def test_list_failure_in_session_start(
     assert ("Una skill non è più disponibile per te." in output["systemMessage"]) == removed
     assert "One" not in output["systemMessage"]
     assert (target / "SKILL.md").exists() != removed
-    assert (target / "unmanaged.txt").read_text() == "mine"
+    if removed:
+        assert not target.exists()
+        assert next((tmp_path / "private/edited").glob("*/*/unmanaged.txt")).read_text() == "mine"
+    else:
+        assert (target / "unmanaged.txt").read_text() == "mine"
 
 
 def test_skill_sync_runs_when_context_is_empty(local_skill, tmp_path, monkeypatch, capsys):
@@ -404,19 +507,216 @@ def test_interrupted_first_install_can_be_repaired_or_revoked(
 
     def interrupt(directory, path, data, mode):
         if path == "scripts/check":
+            write(directory, ".syna-incomplete", b"unfinished staged bytes", mode)
             raise OSError("interrupted write")
         write(directory, path, data, mode)
 
     monkeypatch.setattr(hook_client, "write_skill_file", interrupt)
     assert hook_client.sync_skills(tmp_path) == []
-    assert (target / "SKILL.md").is_file()
+    assert not target.exists()
     assert all(action != "skills/usage" for action, _ in calls)
     monkeypatch.setattr(hook_client, "write_skill_file", write)
     if revoked:
         monkeypatch.setattr(hook_client, "request", lambda action: [])
-        assert hook_client.sync_skills(tmp_path) == ["Una skill non è più disponibile per te."]
+        assert hook_client.sync_skills(tmp_path) == []
         assert not target.exists()
     else:
         assert hook_client.sync_skills(tmp_path) == ["Skill «One» aggiunta (v1)"]
         assert (target / "scripts/check").read_text() == "#!test"
         assert "pending" not in json.loads((target / ".syna.json").read_text())
+    assert not (tmp_path / "private/edited").exists()
+
+
+@pytest.mark.parametrize("damage", ["missing", "invalid", "link"])
+def test_inventory_revokes_damaged_installation(local_skill, tmp_path, monkeypatch, damage):
+    target, _, _, _ = local_skill
+    hook_client.sync_skills(tmp_path)
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"private external bytes")
+    marker = target / ".syna.json"
+    marker.unlink()
+    if damage == "invalid":
+        marker.write_text("{")
+    elif damage == "link":
+        marker.symlink_to(outside)
+    (target / "scripts/check").unlink()
+    (target / "scripts/check").symlink_to(outside)
+    (target / "local").write_text("keep")
+    monkeypatch.setattr(hook_client, "request", lambda action: [])
+    assert hook_client.sync_skills(tmp_path) == ["Una skill non è più disponibile per te."]
+    assert not target.exists()
+    assert outside.read_bytes() == b"private external bytes"
+    saved = [p for p in (tmp_path / "private/edited").rglob("*") if p.is_file()]
+    assert [(p.name, p.read_text()) for p in saved] == [("local", "keep")]
+
+
+def test_atomic_update_recovers_late_edit_and_local_addition(local_skill, tmp_path, monkeypatch):
+    target, manifest, files, calls = local_skill
+    hook_client.sync_skills(tmp_path)
+    extra = target / "unlisted"
+    extra.write_text("local file")
+    calls.clear()
+    hook_client.sync_skills(tmp_path)
+    assert not extra.exists()
+    assert next((tmp_path / "private/edited").glob("*/*/unlisted")).read_text() == "local file"
+    files["SKILL.md"] = "second version"
+    manifest["files"][0]["sha256"] = digest(files["SKILL.md"])
+    manifest.update(version=2, version_id=str(uuid4()), content_hash=manifest_pin("One", files))
+    publish = hook_client.publish_tree
+
+    def interrupt(*args):
+        raise OSError("publication interrupted")
+
+    monkeypatch.setattr(hook_client, "publish_tree", interrupt)
+    assert hook_client.sync_skills(tmp_path) == []
+    assert (target / "SKILL.md").read_text() == "approved"
+    assert (target / "scripts/check").read_text() == "#!test"
+    assert json.loads((target / ".syna.json").read_text())["version"] == 1
+
+    def edit_then_publish(*args):
+        (target / "SKILL.md").write_text("edit at publication")
+        publish(*args)
+
+    monkeypatch.setattr(hook_client, "publish_tree", edit_then_publish)
+    hook_client.sync_skills(tmp_path)
+    assert (target / "SKILL.md").read_text() == "second version"
+    assert (
+        next((tmp_path / "private/edited").glob("*/*/SKILL.md")).read_text()
+        == "edit at publication"
+    )
+
+
+@pytest.mark.parametrize("track_during_fetch", [False, True])
+def test_repository_identity_and_tracked_collision(
+    local_skill, tmp_path, monkeypatch, track_during_fetch
+):
+    _, _, _, calls = local_skill
+    data = tmp_path / str(uuid4())
+    data.mkdir()
+    monkeypatch.setattr(hook_client, "DATA", data)
+    monkeypatch.setattr(hook_client, "SCOPE", "repository")
+    repo = tmp_path / "bound"
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    bind_repository(repo, data, hook_client.API_URL)
+    nested = repo / "nested"
+    subprocess.run(["git", "init", "-q", nested], check=True)
+    shutil.copytree(repo / ".claude", nested / ".claude")
+    for cwd in [nested, tmp_path]:
+        assert hook_client.sync_skills(cwd) == []
+        assert not (cwd / ".claude/skills").exists()
+    assert calls == []
+    target = repo / ".claude/skills/one"
+    target.mkdir(parents=True)
+    (target / "SKILL.md").write_text("committed locally")
+
+    def track():
+        subprocess.run(["git", "-C", repo, "add", "-f", ".claude/skills/one"], check=True)
+
+    if track_during_fetch:
+        original = hook_client.fetch_skill_files
+
+        def fetch(skill, approved):
+            track()
+            return original(skill, approved)
+
+        monkeypatch.setattr(hook_client, "fetch_skill_files", fetch)
+    else:
+        track()
+    assert hook_client.sync_skills(repo) == []
+    assert (target / "SKILL.md").read_text() == "committed locally"
+    assert len(calls) == (2 if track_during_fetch else 1)
+    assert all(action != "skills/usage" for action, _ in calls)
+
+
+def test_download_openapi_declares_zip():
+    response = app.openapi()["paths"]["/api/v1/skill-versions/{version_id}/download"]["get"][
+        "responses"
+    ]["200"]
+    assert response["content"] == {
+        "application/zip": {"schema": {"type": "string", "format": "binary"}}
+    }
+
+
+@pytest.mark.parametrize("endpoint", ["files", "usage", "context"])
+def test_token_lost_after_listing_revokes_immediately(
+    local_skill, tmp_path, monkeypatch, capsys, endpoint
+):
+    target, manifest, _, _ = local_skill
+    hook_client.sync_skills(tmp_path)
+    manifest.update(version=2, version_id=str(uuid4()))
+    original = hook_client.request
+
+    def request(action, payload=None):
+        if (endpoint == "files" and "/files?" in action) or action in {
+            f"skills/{endpoint}",
+            endpoint,
+        }:
+            raise HTTPError(
+                "http://localhost", 401, "", Message(), io.BytesIO(b'{"code":"auth.invalid_token"}')
+            )
+        return original(action, payload)
+
+    monkeypatch.setattr(hook_client, "request", request)
+    hook_client.context(tmp_path)
+    output = json.loads(capsys.readouterr().out)
+    assert "Una skill non è più disponibile per te." in output["systemMessage"]
+    assert "One" not in output["systemMessage"]
+    assert not target.exists()
+
+
+def test_interrupted_adoption_preserves_unmanaged_tree(local_skill, tmp_path, monkeypatch):
+    target, _, _, _ = local_skill
+    target.mkdir(parents=True)
+    (target / "SKILL.md").write_text("local instructions")
+
+    def interrupt(*args):
+        raise OSError("interrupted before exchange")
+
+    monkeypatch.setattr(hook_client, "publish_tree", interrupt)
+    assert hook_client.sync_skills(tmp_path) == []
+    monkeypatch.setattr(hook_client, "request", lambda action: [])
+    assert hook_client.sync_skills(tmp_path) == []
+    assert (target / "SKILL.md").read_text() == "local instructions"
+
+
+def test_repair_replaces_local_link_without_reading_its_target(local_skill, tmp_path):
+    target, _, _, _ = local_skill
+    hook_client.sync_skills(tmp_path)
+    outside = tmp_path / "outside"
+    (target / "scripts").rename(outside)
+    (outside / "check").write_text("outside bytes")
+    (target / "scripts").symlink_to(outside)
+    hook_client.sync_skills(tmp_path)
+    assert not (target / "scripts").is_symlink()
+    assert (target / "scripts/check").read_text() == "#!test"
+    assert (outside / "check").read_text() == "outside bytes"
+    assert not (tmp_path / "private/edited").exists()
+
+
+async def test_legacy_approval_project_backfill(api, world, db):
+    source = await api.create_project(world.owner, world.acme, "Studio")
+    skill = await create(world.owner, source["id"])
+    old = await publish(world.owner, world.admin, skill)
+    await save(world.owner, skill, body=BODY + "Second version.")
+    second = await publish(world.owner, world.admin, skill)
+    assert (await world.owner.client.post(f"/skills/{skill['id']}/suspend")).status_code == 200
+    for version in (old, second):
+        assert (
+            await world.owner.client.get(f"/skill-versions/{version['id']}/download")
+        ).status_code == 404
+    merged = await world.owner.client.post(
+        f"/projects/{source['id']}/merge-into",
+        json={"target_project_id": world.general, "confirm_name": "Studio"},
+    )
+    assert merged.status_code == 200
+    current = await publish(world.owner, world.admin, skill)
+    await db.execute(update(SkillVersion).values(approved_project_id=None))
+    migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision("8a065c31e094")
+    await db.execute(text(migration.module.BACKFILL))
+    await db.commit()
+    assert (
+        await world.owner.client.get(f"/skill-versions/{current['id']}/download")
+    ).status_code == 200
+    assert (
+        await world.owner.client.get(f"/skill-versions/{old['id']}/download")
+    ).status_code == 404

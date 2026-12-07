@@ -98,6 +98,7 @@ class SyncedSkillFile(BaseModel):
 
 class SyncedSkill(BaseModel):
     id: uuid.UUID
+    version_id: uuid.UUID
     slug: str
     name: str
     version: int
@@ -119,6 +120,7 @@ class SyncedSkillFiles(BaseModel):
 
 class InstalledSkill(BaseModel):
     skill_id: uuid.UUID
+    version_id: uuid.UUID
     content_hash: Hash
 
 

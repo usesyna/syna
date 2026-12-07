@@ -266,14 +266,20 @@ async def test_install_link_is_single_use_scoped_and_revocable(api: Api, world: 
     assert (await client.get(f"{PREFIX}/hooks/context")).status_code == 401
 
 
+@pytest.mark.parametrize(
+    ("hook", "endpoint", "report"),
+    [
+        ("save", "finish", {"session_id": "one", "summary": "Finished the work"}),
+        ("context", "skills/usage", {"skills": []}),
+    ],
+)
 async def test_hook_write_is_retryable_when_the_token_lock_times_out(
-    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, hook, endpoint, report
 ) -> None:
     actor = world.editor
-    token = await redeem_confirmed(api, actor, await prepare(actor, world.general, ["save"]))
+    token = await redeem_confirmed(api, actor, await prepare(actor, world.general, [hook]))
     client = credential(api, token.text)
-    path = f"{PREFIX}/hooks/finish"
-    report = {"session_id": "one", "summary": "Finished the work"}
+    path = f"{PREFIX}/hooks/{endpoint}"
     lock_timeout = token_locks.lock_timeout
     monkeypatch.setattr(
         token_locks, "lock_timeout", lambda session, _: lock_timeout(session, "50ms")

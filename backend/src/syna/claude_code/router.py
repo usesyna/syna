@@ -643,19 +643,24 @@ async def claude_code_skill_files(
     return result
 
 
-@router.post("/hooks/skills/usage", status_code=204, responses=responses(403, 404))
+@router.post("/hooks/skills/usage", status_code=204, responses=responses(403, 404, 503))
 async def report_synced_skills(
     report: SyncedSkillUsage, principal: PrincipalDep, session: SessionDep
 ) -> None:
     binding, _, _, authorization = await _hook_access(session, principal, {"context"}, writes=False)
+    await service.check_authorization(session, principal, authorization, lock=True)
     for entry in sorted(report.skills, key=lambda skill: skill.skill_id):
         try:
-            found = await skill_service.get_skill(session, principal, entry.skill_id)
-            await skill_service.report_usage(
+            found = await skill_service.get_skill(session, principal, entry.skill_id, lock=True)
+            version = await distribution.distributable_version(session, found, entry.version_id)
+            if version is None or version.approved_hash != entry.content_hash:
+                continue
+            await skill_service.upsert_usage(
                 session,
                 found,
                 client=SkillClient.CLAUDE_CODE,
                 installation_id=str(binding.installation_id or ""),
+                version_id=version.id,
                 content_hash=entry.content_hash,
             )
         except ApiError as error:
