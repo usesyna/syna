@@ -42,13 +42,14 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from sqlalchemy import Select, and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions
+from syna import events, permissions, weblinks
 from syna.automations import envelope
 from syna.automations.models import AutomationRule
 from syna.automations.schemas import RuleDefinition
@@ -85,7 +86,13 @@ from syna.storage.backend import BlobNotFound, get_storage
 from syna.storage.models import Attachment, AttachmentPurpose
 from syna.templates import project_catalog
 from syna.templates.models import SavedProjectTemplate
-from syna.workspaces.models import ConfidentialityLevel, Project, ProjectVisibility, Role
+from syna.workspaces.models import (
+    ConfidentialityLevel,
+    Project,
+    ProjectVisibility,
+    Role,
+    Workspace,
+)
 
 type Json = dict[str, Any]
 
@@ -207,6 +214,49 @@ def _elsewhere(kind: Any, attrs: Json) -> bool:
     return isinstance(url, str) and bool(url.strip()) and not document.ATTACHMENT_URL.search(url)
 
 
+def _link_hrefs(content: Any) -> Iterable[str]:
+    """The addresses of the links of a document (marks on its text)."""
+    for node in document.nodes(content):
+        for mark in node.get("marks") or []:
+            if not isinstance(mark, dict) or mark.get("type") != "link":
+                continue
+            attrs = mark.get("attrs")
+            if isinstance(attrs, dict) and isinstance(href := attrs.get("href"), str):
+                yield href
+
+
+def _linked_page(href: str) -> str | None:
+    """The page a link to the web app opens (see :mod:`syna.weblinks`), wherever it is
+    served from."""
+    try:
+        path = urlsplit(href.strip()).path
+    except ValueError:
+        return None
+    found = weblinks.reference(path)
+    return str(found[1]) if found is not None and found[0] == "page" else None
+
+
+def _links(node: Json, link: Callable[[str], str | None]) -> Json:
+    """``node`` with each of its links pointing where ``link`` says; one it gives no address
+    for keeps only its text."""
+    marks = node.get("marks")
+    if not isinstance(marks, list):
+        return node
+    kept = []
+    for mark in marks:
+        if isinstance(mark, dict) and mark.get("type") == "link":
+            attrs = mark.get("attrs") if isinstance(mark.get("attrs"), dict) else {}
+            href = attrs.get("href")
+            target = link(href) if isinstance(href, str) else None
+            if target is None:
+                continue
+            mark = {**mark, "attrs": {**attrs, "href": target}}
+        kept.append(mark)
+    if kept:
+        return {**node, "marks": kept}
+    return {key: value for key, value in node.items() if key != "marks"}
+
+
 def _walk(node: Json, visit: Callable[[Json], Json | None]) -> Json | None:
     """Rebuild a node depth first; ``visit`` returns the node to keep, a replacement or None."""
     result = visit(node)
@@ -231,9 +281,20 @@ def _detach(
     files: set[str],
     titles: dict[str, tuple[str, int]],
 ) -> Json:
-    """Cut what a saved page points at outside the template (see the module notes)."""
+    """Cut what a saved page points at outside the template (see the module notes). A link
+    to a page of the template or to a file it keeps stays; any other keeps only its text."""
+
+    def link(href: str) -> str | None:
+        shown = {match.lower() for match in document.ATTACHMENT_URL.findall(href)}
+        if shown:
+            return href if len(shown) == 1 and shown <= files else None
+        return href if _linked_page(href) in parts else None
 
     def visit(node: Json) -> Json | None:
+        kept = cut(node)
+        return _links(kept, link) if kept is not None else None
+
+    def cut(node: Json) -> Json | None:
         kind = node.get("type")
         attrs = node.get("attrs") or {}
         if kind in (document.USER_MENTION, document.MEMORY_CITATION):
@@ -258,11 +319,17 @@ def _detach(
 
 
 def _relink(
-    content: Json, *, ids: dict[str, str], views: dict[str, str], files: dict[str, str]
+    content: Json,
+    *,
+    ids: dict[str, str],
+    views: dict[str, str],
+    files: dict[str, str],
+    page_path: Callable[[str], str],
 ) -> Json:
     """Point the references a template page keeps at their copies in the new project; drop
     those whose target the reader does not receive. A file is shown by the plain path of its
-    copy, whatever host or query its address had."""
+    copy, whatever host or query its address had, and a link to a page opens its copy at
+    ``page_path``; any other link keeps only its text."""
 
     def relinked(value: Any) -> Any:
         if not isinstance(value, str) or not document.ATTACHMENT_URL.search(value):
@@ -270,7 +337,18 @@ def _relink(
         [shown] = {match.lower() for match in document.ATTACHMENT_URL.findall(value)}
         return f"/api/v1/attachments/{files[shown]}/content"
 
+    def link(href: str) -> str | None:
+        shown = {match.lower() for match in document.ATTACHMENT_URL.findall(href)}
+        if shown:
+            return relinked(href) if len(shown) == 1 and shown <= files.keys() else None
+        target = ids.get(_linked_page(href) or "")
+        return page_path(target) if target is not None else None
+
     def visit(node: Json) -> Json | None:
+        kept = relink(node)
+        return _links(kept, link) if kept is not None else None
+
+    def relink(node: Json) -> Json | None:
         kind = node.get("type")
         attrs = node.get("attrs") or {}
         if _elsewhere(kind, attrs):
@@ -558,6 +636,13 @@ async def _snapshot(
     wanted: set[uuid.UUID] = set()
     for snapshot in contents.values():
         wanted |= document.attachment_ids(snapshot)
+        # The files its links open.
+        for href in _link_hrefs(snapshot):
+            for match in document.ATTACHMENT_URL.findall(href):
+                try:
+                    wanted.add(uuid.UUID(match))
+                except ValueError:
+                    continue
     if include_content:
         # The image of a cover, which its page owns.
         wanted.update(
@@ -935,6 +1020,8 @@ def _file_targets(content: Json | None) -> set[str]:
     found: set[str] = set()
     for node in document.nodes(content):
         found |= _attachment_targets(node.get("attrs") or {})
+    for href in _link_hrefs(content):
+        found.update(match.lower() for match in document.ATTACHMENT_URL.findall(href))
     return found
 
 
@@ -1811,6 +1898,13 @@ async def apply_saved_template(
         )
     await session.flush()
 
+    workspace_slug = await session.scalar(
+        select(Workspace.slug).where(Workspace.id == access.workspace_id)
+    )
+
+    def page_path(page_id: str) -> str:
+        return weblinks.page(str(workspace_slug), project.slug, uuid.UUID(page_id))
+
     # The views the blocks of a page show, then the text of every page.
     for page_id, node in written:
         for view in node.get("views", []):
@@ -1839,7 +1933,9 @@ async def apply_saved_template(
             continue
         await copy_files(sorted(_file_targets(content)))
         doc = document.load(None)
-        document.replace_content(doc, _relink(content, ids=ids, views=views, files=files))
+        document.replace_content(
+            doc, _relink(content, ids=ids, views=views, files=files, page_path=page_path)
+        )
         text, derived = document.derive(doc)
         await pages.store_content(
             session,

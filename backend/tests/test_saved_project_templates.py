@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.automations.models import AutomationRule
 from syna.databases.models import Database, DatabaseForm, DatabaseRow, DatabaseView
 from syna.db import engine
-from syna.pages import dependencies
+from syna.pages import dependencies, document
 from syna.pages.models import ContentDependency, Page
 from syna.storage.models import Attachment, AttachmentPurpose
 from syna.workspaces import trash
@@ -928,6 +928,52 @@ async def test_media_point_at_their_copies_and_never_at_other_hosts(
         assert left not in body
     [copied] = {piece.split("/")[0] for piece in body.split('"/api/v1/attachments/')[1:]}
     assert f'"/api/v1/attachments/{copied}/content"' in body
+
+
+async def test_links_open_the_copies_and_never_other_addresses(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    upload = await world.owner.client.post(
+        f"/projects/{project}/attachments",
+        files={"file": ("terms.pdf", b"terms", "application/pdf")},
+        data={"level_rank": "0"},
+    )
+    assert upload.status_code == 201, upload.text
+    handbook = await create(world.owner, world.general, "General handbook", level_rank=0)
+
+    def linked(text: str, href: str) -> dict:
+        return t(text, {"type": "link", "attrs": {"href": href}})
+
+    await store(
+        parts["notes"]["id"],
+        paragraph(
+            linked(
+                "the brief", f"https://syna.example/w/acme/p/studio/pages/{parts['brief']['id']}"
+            ),
+            linked(" the handbook", f"/w/acme/p/general/pages/{handbook['id']}"),
+            linked(" the terms", f"https://syna.example{attachment_url(upload.json()['id'])}"),
+            linked(" the tracker", "https://tracker.example/?ref=studio"),
+        ),
+    )
+    template = await save(world.owner, project, "Studio full", include_content=True)
+
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    body = json.loads(await content(world.admin, pages["Notes"]))
+    texts = {
+        node["text"]: node.get("marks", [])
+        for node in document.nodes(body["content"])
+        if node.get("type") == "text"
+    }
+    # Every label stays; only the links to what the copy has keep opening it.
+    assert set(texts) == {"the brief", " the handbook", " the terms", " the tracker"}
+    [brief] = texts["the brief"]
+    assert brief["attrs"]["href"].endswith(f"/pages/{pages['Brief'].id}")
+    [terms] = texts[" the terms"]
+    copied = terms["attrs"]["href"].split("/")[-2]
+    assert terms["attrs"]["href"] == attachment_url(copied)
+    assert (await db.get_one(Attachment, uuid.UUID(copied))).project_id == pages["Notes"].project_id
+    assert texts[" the handbook"] == texts[" the tracker"] == []
 
 
 async def test_rows_sent_through_a_public_form_stay_anonymous_and_untrusted(
