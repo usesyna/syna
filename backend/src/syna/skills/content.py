@@ -103,7 +103,11 @@ def _render_scalar(value: str) -> str:
 def render_skill_md(slug: str, description: str, body: str) -> str:
     """The ``SKILL.md`` of the Agent Skills format."""
     text = body if body.endswith("\n") or not body else body + "\n"
-    return f"---\nname: {slug}\ndescription: {_render_scalar(description)}\n---\n\n{text}"
+    # Both quoted: a name such as ``true``, ``null`` or ``123`` stays a string.
+    return (
+        f"---\nname: {_render_scalar(slug)}\ndescription: {_render_scalar(description)}"
+        f"\n---\n\n{text}"
+    )
 
 
 def all_files(snapshot: Snapshot) -> dict[str, str]:

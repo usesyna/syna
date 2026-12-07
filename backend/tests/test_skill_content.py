@@ -85,4 +85,7 @@ def test_the_hash_covers_every_file_and_the_name() -> None:
     ):
         assert content.content_hash(changed) != content.content_hash(base)
     rendered = content.render_skill_md("notes", 'Say "hi"', "Body")
-    assert rendered == '---\nname: notes\ndescription: "Say \\"hi\\""\n---\n\nBody\n'
+    assert rendered == '---\nname: "notes"\ndescription: "Say \\"hi\\""\n---\n\nBody\n'
+    # A name YAML would read as a boolean, a null or a number stays a string.
+    for slug in ("true", "null", "123"):
+        assert content.render_skill_md(slug, "d", "").startswith(f'---\nname: "{slug}"\n')

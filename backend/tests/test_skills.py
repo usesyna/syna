@@ -267,7 +267,7 @@ async def test_four_eyes_approval_bound_to_the_seen_content(api: Api, world: Wor
     )
     assert (version["number"], version["state"], version["revision"]) == (1, "in_review", 1)
     assert version["reviewer"]["user_id"] == str(world.admin.id)
-    assert version["skill_md"].startswith("---\nname: release-notes\n")
+    assert version["skill_md"].startswith('---\nname: "release-notes"\n')
     again = await world.editor.client.post(f"/skills/{skill['id']}/propose", json={})
     assert (again.status_code, again.json()["code"]) == (409, "skill.no_changes")
 
