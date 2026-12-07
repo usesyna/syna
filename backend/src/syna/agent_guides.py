@@ -62,6 +62,27 @@ class AgentGuideOut(BaseModel):
     )
 
 
+class AgentGuideText(BaseModel):
+    """A guide that is not kept as it is shown: the base guide, or a draft converted."""
+
+    markdown: str = Field(description="The text as agents read it.")
+    content: dict[str, Any] = Field(description="The same text as ProseMirror JSON.")
+    length: int = Field(description="The characters of the Markdown.")
+
+
+class AgentGuideProject(BaseModel):
+    """A project with a guide of its own."""
+
+    project_id: uuid.UUID
+    project_name: str
+    project_slug: str
+    workspace_id: uuid.UUID
+    workspace_name: str
+    workspace_slug: str
+    length: int = Field(description="The characters of its guide.")
+    edited_at: datetime | None
+
+
 class AgentGuideUpdate(BaseModel):
     """The new guide: exactly one of ``content`` and ``markdown``; empty clears it."""
 
@@ -87,6 +108,12 @@ def guide_out(
         content=markdown_to_page_content(markdown),
         edited_at=edited_at,
         edited_by=edited_by,
+    )
+
+
+def text_out(markdown: str) -> AgentGuideText:
+    return AgentGuideText(
+        markdown=markdown, content=markdown_to_page_content(markdown), length=len(markdown)
     )
 
 
@@ -199,8 +226,8 @@ def check_content(content: Any) -> int:
     return written
 
 
-def markdown_of(update: AgentGuideUpdate) -> str:
-    """The Markdown to keep for ``update``, checked against :data:`MAX_LENGTH`."""
+def converted(update: AgentGuideUpdate) -> str:
+    """The Markdown ``update`` reads as, whatever its length: what a preview shows."""
     if update.markdown is not None:
         if len(update.markdown) > MAX_INPUT_LENGTH:
             raise _too_long(len(update.markdown))
@@ -217,6 +244,12 @@ def markdown_of(update: AgentGuideUpdate) -> str:
     if written and not markdown:
         # Text that reads as nothing: a document the conversion does not understand.
         raise _invalid()
+    return markdown
+
+
+def markdown_of(update: AgentGuideUpdate) -> str:
+    """The Markdown to keep for ``update``, checked against :data:`MAX_LENGTH`."""
+    markdown = converted(update)
     if len(markdown) > MAX_LENGTH:
         raise _too_long(len(markdown))
     return markdown

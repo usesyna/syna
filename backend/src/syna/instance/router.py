@@ -7,10 +7,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import agent_guides, domains, events, permissions
-from syna.agent_guides import AgentGuideOut, AgentGuideUpdate
+from syna.agent_guides import AgentGuideOut, AgentGuideProject, AgentGuideText, AgentGuideUpdate
 from syna.auth import service as auth_service
 from syna.auth import sso, two_step
 from syna.auth.principal import OptionalPrincipalDep, PrincipalDep
@@ -30,6 +31,7 @@ from syna.instance.settings import FontPair, InstanceSettings, Palette
 from syna.mcp.server import mcp_url
 from syna.notifications import channels
 from syna.permissions import Principal, require_instance_admin
+from syna.workspaces.models import Project, Workspace
 
 router = APIRouter(prefix="/instance", tags=["instance"])
 
@@ -199,6 +201,67 @@ async def update_instance_agent_guide(
         )
     await session.commit()
     return await _instance_guide_out(session, markdown, admin=True)
+
+
+@router.get("/agent-guide/base")
+async def get_base_agent_guide(_: PrincipalDep) -> AgentGuideText:
+    """The base guide, the same on every instance: agents get it before the guide of the
+    instance. It ships with Syna and is not changed here."""
+    return agent_guides.text_out(agent_guides.base_guide())
+
+
+@router.post("/agent-guide/preview", responses=responses(422))
+async def preview_agent_guide(payload: AgentGuideUpdate, _: PrincipalDep) -> AgentGuideText:
+    """A guide as agents would read it, without keeping it: the Markdown of a draft of the
+    editor and its length, or the document of some Markdown. Its length is not checked."""
+    return agent_guides.text_out(agent_guides.converted(payload))
+
+
+@router.get("/agent-guide/projects")
+async def list_project_agent_guides(
+    principal: InstanceAdmin, session: SessionDep
+) -> list[AgentGuideProject]:
+    """The projects with a guide of their own, among those the admin reaches."""
+    reachable = permissions.access_scope(principal).subquery()
+    rows = await session.execute(
+        select(
+            Project.id,
+            Project.name,
+            Project.slug,
+            Workspace.id,
+            Workspace.name,
+            Workspace.slug,
+            func.length(Project.agent_guide),
+            Project.agent_guide_edited_at,
+        )
+        .join(reachable, reachable.c.project_id == Project.id)
+        .join(Workspace, Workspace.id == Project.workspace_id)
+        .where(Project.agent_guide != "")
+        .distinct()
+        .order_by(Workspace.name, Project.name, Project.id)
+    )
+    return [
+        AgentGuideProject(
+            project_id=project_id,
+            project_name=project_name,
+            project_slug=project_slug,
+            workspace_id=workspace_id,
+            workspace_name=workspace_name,
+            workspace_slug=workspace_slug,
+            length=length,
+            edited_at=edited_at,
+        )
+        for (
+            project_id,
+            project_name,
+            project_slug,
+            workspace_id,
+            workspace_name,
+            workspace_slug,
+            length,
+            edited_at,
+        ) in rows
+    ]
 
 
 @router.get("/users")

@@ -596,6 +596,14 @@ async def test_the_instructions_send_an_agent_to_the_base_guide_before_the_insta
     assert instructions.index("base guide") < instructions.index(INSTANCE_GUIDE)
 
 
+async def test_settings_show_the_base_guide(world: World) -> None:
+    base = await world.viewer.client.get("/instance/agent-guide/base")
+    assert base.status_code == 200, base.text
+    assert base.json()["markdown"] == agent_guides.base_guide()
+    assert base.json()["length"] == len(agent_guides.base_guide())
+    assert base.json()["content"]["type"] == "doc"
+
+
 async def test_who_changed_a_guide_last_is_kept_and_shown_to_who_may_change_it(
     world: World,
 ) -> None:
@@ -630,3 +638,58 @@ async def test_who_changed_a_guide_last_is_kept_and_shown_to_who_may_change_it(
     by_viewer = (await world.viewer.client.get(url)).json()
     assert by_viewer["edited_at"] == project["edited_at"]
     assert by_viewer["edited_by"] is None
+
+
+async def test_a_preview_converts_a_draft_without_keeping_it(world: World) -> None:
+    preview = await world.editor.client.post(
+        "/instance/agent-guide/preview", json={"markdown": "## Where things live\n\nKitchen."}
+    )
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["markdown"] == "## Where things live\n\nKitchen."
+    assert body["length"] == len(body["markdown"])
+    again = await world.editor.client.post(
+        "/instance/agent-guide/preview", json={"content": body["content"]}
+    )
+    assert again.json()["markdown"] == body["markdown"]
+
+    # Longer than a guide may be: the preview tells how long, the save refuses it.
+    long = "word " * (MAX_LENGTH // 4)
+    counted = await world.owner.client.post(
+        "/instance/agent-guide/preview", json={"markdown": long}
+    )
+    assert counted.status_code == 200
+    assert counted.json()["length"] > MAX_LENGTH
+    broken = await world.owner.client.post(
+        "/instance/agent-guide/preview", json={"content": {"type": "doc", "content": [1]}}
+    )
+    assert broken.status_code == 422
+    assert (await world.owner.client.get("/instance/agent-guide")).json()["markdown"] == ""
+
+
+async def test_the_admin_lists_the_project_guides_of_the_projects_they_reach(
+    api: Api, world: World
+) -> None:
+    await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+    await set_project_guide(world, world.other_general, markdown="Short.")
+    # A workspace the instance admin is no member of.
+    elsewhere = (await api.create_workspace(world.outsider, "Elsewhere"))["id"]
+    hidden = (await api.default_project(world.outsider, elsewhere))["id"]
+    written = await world.outsider.client.put(
+        f"/projects/{hidden}/agent-guide", json={"markdown": "Hidden guide."}
+    )
+    assert written.status_code == 200, written.text
+
+    listed = await world.owner.client.get("/instance/agent-guide/projects")
+    assert listed.status_code == 200, listed.text
+    rows = listed.json()
+    assert [row["project_id"] for row in rows] == [world.general, world.other_general]
+    assert rows[0]["workspace_name"] == "Acme"
+    assert rows[0]["project_slug"]
+    assert rows[0]["workspace_slug"]
+    assert rows[0]["length"] == len(PROJECT_GUIDE)
+    assert rows[0]["edited_at"] is not None
+
+    # Only an instance admin lists them.
+    refused = await world.outsider.client.get("/instance/agent-guide/projects")
+    assert refused.status_code == 403
