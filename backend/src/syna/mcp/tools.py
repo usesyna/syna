@@ -479,6 +479,28 @@ def _derived_sources(
     ]
 
 
+def _recheck_sources(
+    call: Call,
+    summaries: Iterable[derivations.Shown | None],
+    max_level_rank: int | None = None,
+) -> None:
+    """The sources an answer names next to a summary are read again before it leaves, as
+    its hits are: access to them may change without their own row changing."""
+    _recheck_items(
+        call,
+        [item.id for summary in summaries for item in _derived_sources(summary, max_level_rank)],
+        max_level_rank,
+    )
+
+
+async def _shown_summaries(
+    call: Call, item_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, derivations.Shown]:
+    summaries = await derivations.shown(call.session, call.principal, item_ids)
+    _recheck_sources(call, summaries.values())
+    return summaries
+
+
 def _summary_data(summary: derivations.Shown | None, max_level_rank: int | None = None) -> Json:
     """A fact or a page as a summary: a redo asked, a source changed, what it was derived from
     (only sources the caller reads)."""
@@ -1237,6 +1259,7 @@ async def search(call: Call, args: Search) -> Outcome:
         [entry.pair_id for hit in results.hits for entry in hit.disagreements if entry.pair_id],
         args.max_level,
     )
+    _recheck_sources(call, (hit.summary for hit in results.hits), args.max_level)
     for hit in results.hits:
         call.authorization.see(
             MemoryItem,
@@ -1557,7 +1580,7 @@ async def read_memory_item(
         fact.id: disagreed.told(fact.id, derived_ids, asked) for fact in related if key == "facts"
     }
     used_in = await _pages_using_file(call, item)
-    signals = (await derivations.shown(call.session, call.principal, [item.id])).get(item.id)
+    signals = (await _shown_summaries(call, [item.id])).get(item.id)
     data = {
         "item": {
             **summary,
@@ -2031,11 +2054,7 @@ async def read_page(call: Call, page_id: uuid.UUID, *, block_ids: bool = False) 
         markdown = mark_inserted_answer(markdown)
     summary = await _readable_summary(call, page, names)
     mirror_id = (await derivations.mirror_ids(call.session, [page.id])).get(page.id)
-    signals = (
-        (await derivations.shown(call.session, call.principal, [mirror_id])).get(mirror_id)
-        if mirror_id
-        else None
-    )
+    signals = (await _shown_summaries(call, [mirror_id])).get(mirror_id) if mirror_id else None
     data = {
         "page": {
             **summary,
@@ -2806,9 +2825,7 @@ async def ask(call: Call, args: Ask) -> Outcome:
         call.principal,
         {source.passage.item_id for source in shown if source.passage.page_id},
     )
-    summaries = await derivations.shown(
-        call.session, call.principal, [source.passage.item_id for source in shown]
-    )
+    summaries = await _shown_summaries(call, [source.passage.item_id for source in shown])
     sources, lines = [], []
     for source in shown:
         item = depended[source.passage.item_id]
