@@ -1395,19 +1395,31 @@ async def set_evidence(
     evidence removed from it, also when what it still names changes audience
     (:func:`set_audience`). Returns the fact.
 
-    The evidence wanted is locked before the fact, as a change of a source locks it before
-    the facts derived from it: neither waits for the other while holding what it needs.
+    The project of the fact is locked first, as trashing a page locks it before its mirror,
+    then the evidence wanted before the fact, as a change of a source locks it before the
+    facts derived from it: none waits for another while holding what it needs.
     """
     ids = list(dict.fromkeys(evidence_ids))
     if fact_id in ids:
         raise RuleViolation("A fact cannot be its own evidence")
     if len(ids) > derivations.MAX_SOURCES:
         raise RuleViolation(f"A fact can have at most {derivations.MAX_SOURCES} items as evidence")
+    scope = permissions.access_scope_cte(principal)
+    project_id = await session.scalar(
+        select(MemoryItem.project_id)
+        .join(scope, reachable(principal, scope))
+        .where(MemoryItem.id == fact_id)
+    )
+    if project_id is None:
+        raise ItemNotFound()
+    access = await _project_for_write(session, principal, project_id)
     evidence = await _load_evidence(session, principal, ids)
+    # Read again under the locks: the access it was checked with may have changed meanwhile.
     fact, _ = await get_manageable(session, principal, fact_id)
+    if fact.project_id != project_id:
+        raise Conflict("The fact was moved in the meantime: try again")
     if fact.kind is not MemoryKind.FACT:
         raise RuleViolation("Only a fact has evidence")
-    access = await _project_for_write(session, principal, fact.project_id)
     if any(item.project_id != fact.project_id for item in evidence):
         raise RuleViolation("The evidence of a fact must belong to its project")
     if any(item.audience_id not in (None, fact.audience_id) for item in evidence):

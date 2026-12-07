@@ -1670,3 +1670,34 @@ async def test_only_a_person_approves_a_fact_whose_evidence_changed(api: Api, wo
         json={"decision": "approve", "review_revision": waiting["review_revision"]},
     )
     assert response.status_code == 200, response.text
+
+
+async def test_adding_a_page_as_evidence_never_deadlocks_with_its_trash(world: World) -> None:
+    budget = await note(world.owner, world.general, "Event budget table")
+    page = await summary_page(world, "Budget page")
+    page_item = (await summary(world.owner.client, page["id"]))["item_id"]
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={"kind": "fact", "body": "Budget is 4000.", "evidence_ids": [budget["id"]]},
+    )
+    assert fact.status_code == 201, fact.text
+    fact_id = fact.json()["id"]
+    async with SessionLocal() as trashing:
+        # Trashing the page holds its project, then takes its mirror out of the memory.
+        await trashing.execute(
+            text("SELECT id FROM projects WHERE id = :i FOR NO KEY UPDATE"), {"i": world.general}
+        )
+        correcting = asyncio.create_task(
+            world.owner.client.put(
+                f"/memory/items/{fact_id}/summary/sources",
+                json={"source_ids": [budget["id"], page_item]},
+            )
+        )
+        await wait_until_blocked(correcting)
+        await trashing.execute(text("SET LOCAL lock_timeout = '3s'"))
+        await trashing.execute(
+            text("SELECT id FROM memory_items WHERE id = :i FOR UPDATE"), {"i": page_item}
+        )
+        await trashing.commit()
+    response = await correcting
+    assert response.status_code == 200, response.text
