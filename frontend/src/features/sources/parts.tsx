@@ -247,13 +247,15 @@ export function ProblemNote({
   )
 }
 
-/** Where a connection imports: the project and the level. */
+/** Where a connection imports: the project and the level, or its rules for a source of the
+ * whole instance, which has no project of its own. */
 export function TargetLine({
   connection,
   projects,
   levels,
 }: {
-  connection: Pick<Connection, 'project_id' | 'level_rank' | 'private'>
+  connection: Pick<Connection, 'project_id' | 'level_rank' | 'private'> &
+    Partial<Pick<Connection, 'scope'>>
   projects: Project[]
   levels: Level[]
 }) {
@@ -262,7 +264,10 @@ export function TargetLine({
   const level = levels.find((item) => item.rank === connection.level_rank)
   return (
     <span className="inline-flex min-w-0 items-center gap-2">
-      <span className="truncate">{project?.name ?? t('target.unknownProject')}</span>
+      <span className="truncate">
+        {project?.name ??
+          (connection.scope === 'instance' ? t('target.byRules') : t('target.unknownProject'))}
+      </span>
       {level ? <LevelTag level={level} /> : null}
       {connection.private ? (
         <span className="text-xs whitespace-nowrap text-fg-subtle">{t('target.onlyYou')}</span>
