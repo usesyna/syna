@@ -157,12 +157,24 @@ NOTHING = Signals()
 
 
 async def signals(
-    session: AsyncSession, item_ids: Collection[uuid.UUID]
+    session: AsyncSession,
+    item_ids: Collection[uuid.UUID],
+    *,
+    readable_by: Principal | None = None,
+    max_level_rank: int | None = None,
 ) -> dict[uuid.UUID, Signals]:
-    """The signals of the items that have any. The caller must be allowed to read the items."""
-    ids = list(set(item_ids))
+    """The signals of the items that have any. The caller must be allowed to read the items;
+    with ``readable_by``, only those that principal reads (at or below ``max_level_rank``)
+    as each statement here runs: what was checked before may have changed since."""
+    ids: Any = list(set(item_ids))
     if not ids:
         return {}
+    if readable_by is not None:
+        visible = access.readable_items(readable_by).where(MemoryItem.id.in_(ids))
+        if max_level_rank is not None:
+            visible = visible.where(MemoryItem.level_rank <= max_level_rank)
+        # Its own statement within each read below: never correlated with their items.
+        ids = visible.with_only_columns(MemoryItem.id).correlate(None)
     rows = (
         await session.execute(
             select(
@@ -246,13 +258,20 @@ async def shown(
     item_ids: Collection[uuid.UUID],
     *,
     max_level_rank: int | None = None,
+    recheck: bool = False,
 ) -> dict[uuid.UUID, Shown]:
     """The signals of items the caller reads, with only the sources the caller reads too,
-    and with ``max_level_rank`` only those at or below it.
+    and with ``max_level_rank`` only those at or below it. With ``recheck``, the signals of
+    an item the caller no longer reads as they are read are left out too.
 
     Only those sources are loaded: an agent's call must not hold a row it cannot read, nor
     one above the level it limited itself to."""
-    found = await signals(session, item_ids)
+    found = await signals(
+        session,
+        item_ids,
+        readable_by=principal if recheck else None,
+        max_level_rank=max_level_rank if recheck else None,
+    )
     wanted = {source for entry in found.values() for source in entry.source_ids}
     query = access.readable_items(principal).where(MemoryItem.id.in_(wanted))
     if max_level_rank is not None:

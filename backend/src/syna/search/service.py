@@ -1112,8 +1112,13 @@ async def search(
             )
             for hit in newer_first(hits, lambda hit: hit.item_id, final)
         ]
+    # The flags are read after the hits: only those of a hit the caller still reads.
     summaries = await derivations.shown(
-        session, principal, [hit.item_id for hit in hits], max_level_rank=filters.max_level_rank
+        session,
+        principal,
+        [hit.item_id for hit in hits],
+        max_level_rank=filters.max_level_rank,
+        recheck=True,
     )
     hits = [dataclasses.replace(hit, summary=summaries.get(hit.item_id)) for hit in hits]
     return SearchResults(hits, mode, notice, next_cursor, facets)

@@ -1755,3 +1755,40 @@ async def test_a_flagged_summary_and_its_source_stay_together_at_the_cutoff(
     first, second, third = await titles(3)
     assert (first, second) == ("Census sheet", "Heron digest")
     assert third in ("North paths", "South paths", "East paths")
+
+
+async def test_flags_read_again_are_given_only_for_a_summary_still_read(
+    world: World, db: AsyncSession
+) -> None:
+    source = await note(world.owner, world.general, "Heron census")
+    created = await world.owner.client.post(
+        "/memory/items",
+        json={
+            "project_id": world.general,
+            "kind": "fact",
+            "body": "Forty herons nest in the west marsh.",
+            "level_rank": 0,
+            "evidence_ids": [source["id"]],
+        },
+    )
+    assert created.status_code == 201, created.text
+    fact_id = uuid.UUID(created.json()["id"])
+    asked = await world.editor.client.post(f"/memory/items/{fact_id}/redo", json={})
+    assert asked.status_code == 200, asked.text
+
+    seen = await derivations.shown(db, world.viewer.principal, [fact_id], recheck=True)
+    assert seen[fact_id].needs_redo is True
+    # Above the level the caller limited itself to, the flags are not read.
+    capped = await derivations.shown(
+        db, world.viewer.principal, [fact_id], max_level_rank=-1, recheck=True
+    )
+    assert capped == {}
+
+    # Raised above the reader after a search checked it: its flags are no longer theirs.
+    await db.execute(
+        text("UPDATE memory_items SET level_rank = 20 WHERE id = :id"), {"id": fact_id}
+    )
+    await db.commit()
+    assert await derivations.shown(db, world.viewer.principal, [fact_id], recheck=True) == {}
+    owner = await derivations.shown(db, world.owner.principal, [fact_id], recheck=True)
+    assert owner[fact_id].needs_redo is True
