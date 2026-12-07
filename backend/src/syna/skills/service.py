@@ -21,10 +21,20 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import ColumnElement, Select, Text, cast, delete, func, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    Text,
+    cast,
+    delete,
+    func,
+    select,
+    true,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import defer, undefer
+from sqlalchemy.orm import aliased, defer, undefer
 
 from syna import events, permissions
 from syna.audit import router as audit
@@ -629,35 +639,44 @@ async def list_skills(
         stmt = stmt.where(
             Skill.name.ilike(pattern) | Skill.description.ilike(pattern) | Skill.body.ilike(pattern)
         )
-    found = [_found(principal, row) for row in await session.execute(stmt)]
+    # Only what a summary shows, read in the same statement as the skills, so from one
+    # snapshot of the database where the caller reads them: the last approved version of
+    # each skill, whose content is checked against its approval, and the open proposal,
+    # without its content. Every other version stays unread, however long the history.
+    latest_rows = (
+        select(SkillVersion)
+        .where(SkillVersion.skill_id == Skill.id, SkillVersion.state == SkillVersionState.APPROVED)
+        .order_by(SkillVersion.number.desc())
+        .limit(1)
+        .lateral("latest")
+    )
+    proposal_rows = (
+        select(SkillVersion)
+        .where(SkillVersion.skill_id == Skill.id, SkillVersion.state.in_(OPEN_STATES))
+        .limit(1)
+        .lateral("proposal")
+    )
+    latest = aliased(SkillVersion, latest_rows)
+    proposal = aliased(SkillVersion, proposal_rows)
+    stmt = (
+        stmt.add_columns(latest, proposal)
+        .outerjoin(latest_rows, true())
+        .outerjoin(proposal_rows, true())
+        .options(defer(proposal.description), defer(proposal.body))
+        .execution_options(populate_existing=True)
+    )
+    found: list[SkillAccess] = []
+    versions: dict[uuid.UUID, list[SkillVersion]] = {}
+    for row in await session.execute(stmt):
+        item = _found(principal, row)
+        found.append(item)
+        versions[item.skill.id] = sorted(
+            (version for version in row[3:] if version is not None),
+            key=lambda version: version.number,
+            reverse=True,
+        )
     if not found:
         return []
-    # Only what a summary shows: the last approved version of each skill, whose content is
-    # checked against its approval, and the open proposal, without its content. Every other
-    # version stays unread, however long the history. Each statement checks access again as
-    # it is then: a skill moved or raised out of reach since it was listed shows none.
-    ids = (
-        visible_skills(principal, project_id=project_id)
-        .where(Skill.id.in_([item.skill.id for item in found]))
-        .with_only_columns(Skill.id)
-    )
-    latest = (
-        select(SkillVersion)
-        .where(SkillVersion.skill_id.in_(ids), SkillVersion.state == SkillVersionState.APPROVED)
-        .distinct(SkillVersion.skill_id)
-        .order_by(SkillVersion.skill_id, SkillVersion.number.desc())
-    )
-    proposals = (
-        select(SkillVersion)
-        .where(SkillVersion.skill_id.in_(ids), SkillVersion.state.in_(OPEN_STATES))
-        .options(defer(SkillVersion.description), defer(SkillVersion.body))
-    )
-    versions: dict[uuid.UUID, list[SkillVersion]] = {item.skill.id: [] for item in found}
-    for statement in (latest, proposals):
-        for version in await session.scalars(statement):
-            versions[version.skill_id].append(version)
-    for item in versions.values():
-        item.sort(key=lambda version: version.number, reverse=True)
     named = {
         version_id
         for item in versions.values()

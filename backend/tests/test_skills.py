@@ -1071,33 +1071,41 @@ async def test_the_list_summarises_each_skill_from_two_versions_at_most(
         1,
         2,
     )
-    # No statement reads every version of the skills with their content.
+    # No statement reads every version of the skills with their content: one version of
+    # each kind per skill, in the statement that lists the skills.
     version_reads = [
         statement
         for statement in statements
         if "FROM skill_versions" in statement and "skill_versions.body" in statement
     ]
-    assert version_reads
-    assert all("DISTINCT ON" in statement for statement in version_reads)
+    (listing,) = version_reads
+    assert "lower(skills.name)" in listing
+    assert listing.count("LATERAL") == 2
+    assert listing.count("LIMIT") == 2
 
 
-async def test_the_list_shows_nothing_of_a_skill_moved_out_of_reach_while_read(
+async def test_the_list_shows_a_skill_as_it_was_where_the_caller_read_it(
     world: World, db: AsyncSession
 ) -> None:
     skill = await create(world.editor, world.general)
-    await propose(world.editor, skill, note="Ready.")
+    proposed = await propose(world.editor, skill, note="Ready.")
     skill_id = uuid.UUID(skill["id"])
     other = create_engine(db.bind.url, poolclass=NullPool)
     moved = []
 
     def move(conn, cursor, statement, parameters, context, executemany) -> None:
-        # Right after the skills are listed: moved out of reach, its proposal written there.
+        # Right after the skills are listed: moved out of reach, written there.
         if moved or "lower(skills.name)" not in statement:
             return
         moved.append(statement)
         with other.begin() as writer:
             writer.execute(
                 update(Skill).where(Skill.id == skill_id).values(project_id=uuid.UUID(world.secret))
+            )
+            writer.execute(
+                update(Skill)
+                .where(Skill.id == skill_id)
+                .values(name="Secret name", description="Secret description.")
             )
             writer.execute(
                 update(SkillVersion)
@@ -1113,7 +1121,14 @@ async def test_the_list_shows_nothing_of_a_skill_moved_out_of_reach_while_read(
         event.remove(engine.sync_engine, "after_cursor_execute", move)
         other.dispose()
     assert moved
-    assert [item["open_proposal"] for item in listed] == [None]
+    # One state of the skill, as it was while the caller read it: nothing written after the
+    # move, and its proposal, open all along.
+    (item,) = listed
+    assert (item["name"], item["description"]) == (skill["name"], skill["description"])
+    assert (item["open_proposal"]["id"], item["open_proposal"]["note"]) == (
+        proposed["id"],
+        "Ready.",
+    )
 
     # What clients are served is read again under the skill: an access checked earlier is stale.
     await db.execute(
