@@ -224,6 +224,16 @@ export function storeConnection(queryClient: QueryClient, connection: Connection
     if (index === -1) return [...list, connection]
     return list.map((item) => (item.id === connection.id ? connection : item))
   })
+  if (connection.scope === 'instance') {
+    // The list of the whole instance shows it too; read again when next shown.
+    queryClient.setQueryData<Connection[]>(sourceKeys.instance, (list) => {
+      if (!list) return list
+      const index = list.findIndex((item) => item.id === connection.id)
+      if (index === -1) return [...list, connection]
+      return list.map((item) => (item.id === connection.id ? connection : item))
+    })
+    void queryClient.invalidateQueries({ queryKey: sourceKeys.instance, refetchType: 'none' })
+  }
 }
 
 export function forgetConnection(queryClient: QueryClient, connection: Connection) {
@@ -231,6 +241,12 @@ export function forgetConnection(queryClient: QueryClient, connection: Connectio
     list?.filter((item) => item.id !== connection.id),
   )
   queryClient.removeQueries({ queryKey: sourceKeys.one(connection.id) })
+  if (connection.scope === 'instance') {
+    queryClient.setQueryData<Connection[]>(sourceKeys.instance, (list) =>
+      list?.filter((item) => item.id !== connection.id),
+    )
+    void queryClient.invalidateQueries({ queryKey: sourceKeys.instance })
+  }
 }
 
 export function useInvalidateConnections() {
@@ -239,6 +255,7 @@ export function useInvalidateConnections() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: sourceKeys.list(workspaceId) }),
       queryClient.invalidateQueries({ queryKey: sourceKeys.overview(workspaceId) }),
+      queryClient.invalidateQueries({ queryKey: sourceKeys.instance }),
     ])
 }
 
