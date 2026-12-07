@@ -513,9 +513,9 @@ def _published_rows(
 ) -> tuple[Select, Any]:
     """``SELECT Skill, role, clearance_rank, latest`` for the skills the caller reads whose
     last approved version (``latest``) is published as far as its row tells: the skill not
-    in the trash, the version not suspended, with the content that was approved and who
-    approved it recorded, under the agent name of the skill. Whether its stored files still
-    have that content is checked apart (:func:`_has_approved_content`)."""
+    in the trash, the version not suspended, with the content that was approved in its
+    current project and who approved it recorded, under the agent name of the skill. Whether
+    its stored files still have that content is checked apart (:func:`_has_approved_content`)."""
     latest_rows = _latest_approved_row()
     latest = aliased(SkillVersion, latest_rows)
     stmt = (
@@ -526,6 +526,7 @@ def _published_rows(
             Skill.trashed_at.is_(None),
             latest.suspended_at.is_(None),
             latest.approved_by_id.is_not(None),
+            latest.approved_project_id == Skill.project_id,
             latest.approved_hash == latest.content_hash,
             latest.slug == Skill.slug,
         )
