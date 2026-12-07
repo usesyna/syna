@@ -1044,6 +1044,13 @@ async def test_webhook_connector_happy_path(db: AsyncSession, world: World, anon
     # Its last import is the delivery: a source that sends its items has no runs.
     await db.refresh(connection)
     assert connection.last_success_at is not None
+    # Noted again when the worker stopped between applying it and noting it.
+    connection.last_success_at = None
+    await db.commit()
+    await engine.apply_delivery(delivery)
+    await db.refresh(connection)
+    assert connection.last_success_at is not None
+    assert len(await items_of(db, connection_id)) == 1
 
 
 @pytest.mark.parametrize("fail_first", [False, True])

@@ -1794,6 +1794,9 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
             .with_for_update(skip_locked=True)
         )
         if delivery is None:
+            # Applied already (or by another worker): its import may still have to be noted,
+            # when the worker stopped between the two.
+            await _note_delivered(session, delivery_id)
             return
         # A share lock: a change of its target or of its rules waits until what this
         # delivery writes with the current ones is committed, or this waits for it.
@@ -1840,9 +1843,7 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
             await session.commit()
             return
         counts = writer.counts
-        processed = _now()
-        connection_id = connection.id
-        delivery.processed_at = processed
+        delivery.processed_at = _now()
         delivery.status = DeliveryStatus.PROCESSED
         delivery.events = None
         delivery.reach = counts.reach()
@@ -1851,15 +1852,36 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
         delivery.message_code = done.code
         delivery.message_params = dict(done.params)
         await session.commit()
-        # A source that sends its items has no runs: its last import is its last delivery.
-        # Written apart, once the share lock above is released: two deliveries never wait
-        # for each other to write it.
-        await session.execute(
-            update(Connection)
-            .where(Connection.id == connection_id)
-            .values(last_success_at=func.greatest(Connection.last_success_at, processed))
+        await _note_delivered(session, delivery_id)
+
+
+async def _note_delivered(session: AsyncSession, delivery_id: uuid.UUID) -> None:
+    """A source that sends its items has no runs: its last import is its last delivery
+    applied. Written apart, once the share lock of the delivery is released, so that two
+    deliveries never wait for each other; from what the delivery keeps, so that it can be
+    written again."""
+    processed = (
+        select(WebhookDelivery.processed_at)
+        .where(
+            WebhookDelivery.id == delivery_id,
+            WebhookDelivery.connection_id == Connection.id,
+            WebhookDelivery.status == DeliveryStatus.PROCESSED,
         )
-        await session.commit()
+        .scalar_subquery()
+    )
+    await session.execute(
+        update(Connection)
+        .where(
+            Connection.id
+            == select(WebhookDelivery.connection_id)
+            .where(WebhookDelivery.id == delivery_id)
+            .scalar_subquery(),
+            processed.is_not(None),
+        )
+        .values(last_success_at=func.greatest(Connection.last_success_at, processed))
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
 
 
 async def pending_deliveries(session: AsyncSession, older_than: timedelta) -> list[uuid.UUID]:
