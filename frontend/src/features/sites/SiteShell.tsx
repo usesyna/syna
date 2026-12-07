@@ -450,6 +450,11 @@ function SiteRowDialog({
     <RowDialog title={label(id) ?? ''} query={query} onClose={onClose}>
       {(item) => (
         <>
+          <PublicOutdated
+            needsRedo={item.needs_redo}
+            possiblyStale={item.possibly_stale}
+            className="mb-4"
+          />
           <Item
             item={item}
             slug={slug}

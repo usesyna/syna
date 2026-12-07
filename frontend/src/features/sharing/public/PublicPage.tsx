@@ -296,6 +296,11 @@ function SharedRowDialog({ token, id, title }: { token: string; id: string; titl
         const subpages = data.pages.filter((page) => page.parent_id === data.id)
         return (
           <>
+            <PublicOutdated
+              needsRedo={data.needs_redo}
+              possiblyStale={data.possibly_stale}
+              className="mb-4"
+            />
             {data.row ? <SiteRowProperties detail={data.row} itemHref={itemHref} /> : null}
             {data.content ? (
               <PublicDocument

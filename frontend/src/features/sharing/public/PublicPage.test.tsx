@@ -294,6 +294,15 @@ describe('the public page', () => {
       expect(screen.getByTestId('location')).toHaveTextContent(/^\/share\/tok$/)
     })
 
+    it('says in the dialog that a row may be outdated', async () => {
+      servedViews.set(rowPath, { ...bugPage, needs_redo: true })
+      await open(tickets)
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('link', { name: 'Login bug' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Login bug' })
+      expect(await within(dialog).findByText('This page may be outdated.')).toBeVisible()
+    })
+
     it('opens the row of the address when the table is opened', async () => {
       servedViews.set(rowPath, bugPage)
       await open(tickets, '/share/tok?row=bug')

@@ -450,6 +450,8 @@ it('uses the public document endpoint for a published HTML page and its embed', 
 })
 
 interface RowSiteOptions {
+  /** Someone asked for the row to be written again. */
+  needsRedo?: boolean
   /** The table sits in a page, as an embed. */
   embedded?: boolean
   /** The table has a second view that opens rows over it, after one that opens pages. */
@@ -529,6 +531,7 @@ function rowSite(rowOpen: string, rowStatus = 200, options: RowSiteOptions = {})
   }
   const row = {
     id: 'bug',
+    needs_redo: options.needsRedo ?? false,
     views: null,
     board: null,
     row: {
@@ -618,6 +621,13 @@ it('opens a row over its table, keeps it in the address and closes it', async ()
   // The row was opened here: closing it goes back, so it adds no step to the history.
   expect(screen.getByTestId('location')).toHaveAttribute('data-type', 'POP')
   expect(link).toHaveFocus()
+})
+
+it('says in the dialog that a row may be outdated', async () => {
+  rowSite('center', 200, { needsRedo: true })
+  await renderRows('/s/field-guide?row=bug')
+  const dialog = await screen.findByRole('dialog', { name: 'Login bug' })
+  expect(await within(dialog).findByText('This page may be outdated.')).toBeVisible()
 })
 
 it('closes a row that came with the address by replacing it, and returns focus to its link', async () => {
