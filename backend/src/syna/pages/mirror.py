@@ -242,13 +242,13 @@ async def _on_structure_change(session: AsyncSession, event: events.Event) -> No
 async def mark_for_sync(session: AsyncSession, page_ids: Collection[uuid.UUID]) -> None:
     """Mark pages whose mirror is out of date; the sweeper syncs them within minutes.
 
-    Each mark is its own (the clock, not the start of the transaction): a mirror refreshed
-    in between took in the marks before it only (``MemoryItem.synced_mark_at``)."""
+    Each statement marks at its own time, not the start of the transaction: a mirror
+    refreshed in between took in the marks before it only (``MemoryItem.synced_mark_at``)."""
     if page_ids:
         await session.execute(
             update(Page)
             .where(Page.id.in_(page_ids))
-            .values(memory_sync_requested_at=func.clock_timestamp())
+            .values(memory_sync_requested_at=func.statement_timestamp())
             .execution_options(synchronize_session=False)
         )
 

@@ -1275,3 +1275,21 @@ async def test_an_edit_after_a_refresh_in_one_transaction_is_pending(world: Worl
         await page_mirror.mark_for_sync(session, [page_id])
         assert (await derivations.contents(session, [source_item]))[source_item][1] is not None
         await session.rollback()
+
+
+async def test_pages_marked_together_share_their_mark(world: World) -> None:
+    first = await create(world.owner, world.general, "Budget page", level_rank=0)
+    second = await create(world.owner, world.general, "Venue page", level_rank=0)
+    ids = [uuid.UUID(first["id"]), uuid.UUID(second["id"])]
+    async with SessionLocal() as session:
+        await page_mirror.mark_for_sync(session, ids)
+        marks = set(
+            (
+                await session.execute(
+                    text("SELECT memory_sync_requested_at FROM pages WHERE id = ANY(:ids)"),
+                    {"ids": ids},
+                )
+            ).scalars()
+        )
+        await session.rollback()
+    assert len(marks) == 1
