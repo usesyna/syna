@@ -325,8 +325,14 @@ async def test_four_eyes_approval_bound_to_the_seen_content(api: Api, world: Wor
     assert seen["can_approve"] is True
     assert seen["unseen"] == []
 
-    # A token never approves, and the approval names the content it was shown.
+    # A token never approves, nor marks a file as seen for the person, and the approval
+    # names the content it was shown.
     token, _ = await api.token(world.admin)
+    marked = await token.put(
+        f"/skill-versions/{version['id']}/seen",
+        json={"path": "SKILL.md", "sha256": seen["files"][1]["sha256"]},
+    )
+    assert (marked.status_code, marked.json()["code"]) == (403, "auth.session_required")
     by_token = await token.post(
         f"/skill-versions/{version['id']}/approve", json={"content_hash": version["content_hash"]}
     )

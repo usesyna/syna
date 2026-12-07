@@ -1603,8 +1603,14 @@ async def mark_seen(
     sha256: str | None,
     seen: bool,
 ) -> tuple[SkillAccess, SkillVersion]:
-    """Mark a changed file as seen by the caller, as it is now (or take the mark back)."""
+    """Mark a changed file as seen by the caller, as it is now (or take the mark back).
+
+    Only a person at a browser: a mark counts toward an approval, which an agent acting
+    with their token never gives.
+    """
     found, version = await _open_version(session, principal, version_id, lock=True)
+    if not _at_browser(principal):
+        raise ApiError(403, "auth.session_required", "This endpoint requires a browser session")
     change = next((c for c in await _changes(session, version) if c.path == path), None)
     if change is None:
         raise ApiError(404, "skill.file_not_found", "This version does not change that file")
