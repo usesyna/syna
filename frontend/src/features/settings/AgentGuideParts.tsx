@@ -176,7 +176,31 @@ const OUTLINE = ['places', 'naming', 'untouchable', 'people'] as const
 /** The Markdown of the outline, in the language of the person writing the guide. */
 export function useOutline(): string {
   const { t } = useTranslation('settings')
-  return OUTLINE.map((section) => `## ${t(`agentGuide.outline.${section}.title`)}`).join('\n\n')
+  return OUTLINE.map((section) => `### ${t(`agentGuide.outline.${section}.title`)}`).join('\n\n')
+}
+
+type Node = Record<string, unknown> & { content?: Node[] }
+
+/** The outline's document with an empty paragraph under each heading, so that what is typed
+ * below a heading is a paragraph and not part of the heading. */
+export function withParagraphs(content: Node): Node {
+  const below = (container: Node): Node[] =>
+    container.type === 'blockContainer' && container.content?.[0]?.type === 'heading'
+      ? [
+          container,
+          {
+            type: 'blockContainer',
+            attrs: { id: crypto.randomUUID() },
+            content: [{ type: 'paragraph' }],
+          },
+        ]
+      : [container]
+  return {
+    ...content,
+    content: content.content?.map((group) =>
+      group.type === 'blockGroup' ? { ...group, content: group.content?.flatMap(below) } : group,
+    ),
+  }
 }
 
 /** What a guide usually covers, and a way to start from it when the guide is empty. */

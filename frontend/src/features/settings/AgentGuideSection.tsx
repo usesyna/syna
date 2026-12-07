@@ -21,6 +21,7 @@ import {
   GuideStatus,
   useBaseGuide,
   useOutline,
+  withParagraphs,
 } from './AgentGuideParts'
 import type { PreviewPart } from './AgentGuideParts'
 
@@ -165,8 +166,9 @@ export function AgentGuideSection({
   const start = useMutation({
     mutationFn: () => previewGuide({ markdown: outline }),
     onSuccess: (text) => {
-      setSeed(text.content)
-      setDraft(text.content)
+      const content = withParagraphs(text.content)
+      setSeed(content)
+      setDraft(content)
       setEditorKey((key) => key + 1)
     },
   })

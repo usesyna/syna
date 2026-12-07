@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
+import { withParagraphs } from './AgentGuideParts'
 import { AgentGuideSection } from './AgentGuideSection'
 import type { GuideScope } from './AgentGuideSection'
 
@@ -320,7 +321,7 @@ describe('AgentGuideSection', () => {
     const [preview] = sent(send, 'POST', '/api/v1/instance/agent-guide/preview')
     expect(JSON.parse(await preview!.text())).toEqual({
       markdown:
-        '## Where things live\n\n## Naming conventions\n\n## What not to touch\n\n## Whom to ask',
+        '### Where things live\n\n### Naming conventions\n\n### What not to touch\n\n### Whom to ask',
     })
     expect(sent(send, 'PUT', '/api/v1/instance/agent-guide')).toHaveLength(0)
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
@@ -358,5 +359,25 @@ describe('AgentGuideSection', () => {
     expect(within(parts[2]!).getByText('22 characters')).toBeInTheDocument()
     // 19 + 13 + 22.
     expect(within(preview).getByText('54 characters')).toBeInTheDocument()
+  })
+})
+
+describe('withParagraphs', () => {
+  it('puts an empty paragraph under each heading of the outline', () => {
+    const heading = (id: string) => ({
+      type: 'blockContainer',
+      attrs: { id },
+      content: [{ type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: id }] }],
+    })
+    const doc = withParagraphs({
+      type: 'doc',
+      content: [{ type: 'blockGroup', content: [heading('a'), heading('b')] }],
+    }) as { content: { content: { content: { type: string }[] }[] }[] }
+    expect(doc.content[0]!.content.map((block) => block.content[0]!.type)).toEqual([
+      'heading',
+      'paragraph',
+      'heading',
+      'paragraph',
+    ])
   })
 })
