@@ -98,7 +98,7 @@ async def list_skills(
 @router.post(
     "/projects/{project_id}/skills",
     status_code=status.HTTP_201_CREATED,
-    responses=responses(404, 409, 413, 422),
+    responses=responses(403, 404, 409, 413, 422),
 )
 async def create_skill(
     payload: SkillCreate, access: AsProjectEditor, principal: PrincipalDep, session: SessionDep
@@ -226,7 +226,7 @@ async def purge_skill(found: Purgeable, session: SessionDep) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/skills/{skill_id}/duplicate", responses=responses(404, 409, 422))
+@router.post("/skills/{skill_id}/duplicate", responses=responses(403, 404, 409, 422))
 async def duplicate_skill(
     payload: SkillDuplicate, found: Editable, principal: PrincipalDep, session: SessionDep
 ) -> SkillDuplicated:

@@ -1033,6 +1033,17 @@ async def _new_skill(
     return skill
 
 
+async def _ensure_readable(session: AsyncSession, principal: Principal, skill: Skill) -> None:
+    """A new skill its maker would not read, under the content policies of extensions, is
+    not made: once committed they could neither see it nor take it away."""
+    if await find_skill(session, principal, skill.id) is None:
+        raise ApiError(
+            403,
+            "skill.not_readable",
+            "A content policy keeps you from reading a skill there",
+        )
+
+
 def _level_below_project() -> ApiError:
     return _conflict(
         "skill.level_below_project",
@@ -1067,6 +1078,7 @@ async def create_skill(
         files,
     )
     skill = await _new_skill(session, access, project, snapshot, level_rank)
+    await _ensure_readable(session, principal, skill)
     await events.emit(
         session,
         "skill.create",
@@ -2250,6 +2262,7 @@ async def duplicate(
     copy = await _new_skill(
         session, target_access, project, snapshot, level_rank, skill.id, editors
     )
+    await _ensure_readable(session, principal, copy)
     await events.emit(
         session,
         "skill.duplicate",

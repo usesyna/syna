@@ -1183,6 +1183,30 @@ async def test_reviewers_are_counted_as_they_read_with_two_step_verification(
     assert world.admin.id in await service.eligible_reviewers(db, stored, [world.owner.id])
 
 
+async def test_a_skill_a_policy_would_hide_from_its_maker_is_not_made(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    studio = await api.create_project(world.owner, world.acme, "Studio")
+    skill = await create(world.editor, world.general)
+    hidden = uuid.UUID(studio["id"])
+
+    def keep_editor_out_of_studio(target):
+        if target.principal.user_id != world.editor.id:
+            return None
+        return target.project_id != hidden
+
+    monkeypatch.setattr(registry, "scope_policies", [keep_editor_out_of_studio])
+    for response in (
+        await world.editor.client.post(f"/projects/{studio['id']}/skills", json={"name": "Lost"}),
+        await world.editor.client.post(
+            f"/skills/{skill['id']}/duplicate",
+            json={"project_id": studio["id"], "confirm_widening": True},
+        ),
+    ):
+        assert (response.status_code, response.json()["code"]) == (403, "skill.not_readable")
+    assert await db.scalar(select(Skill.id).where(Skill.project_id == hidden)) is None
+
+
 async def test_usage_and_who_is_behind(world: World) -> None:
     skill = await create(world.editor, world.general)
     first = await publish(world.editor, world.admin, skill)
