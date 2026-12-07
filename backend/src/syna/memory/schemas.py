@@ -123,7 +123,9 @@ class MemoryItemOut(BaseModel):
     provenance: ProvenanceOut
     origin: FactOrigin | None = Field(description="Facts only: auto-extracted or written by hand.")
     review_status: ReviewStatus | None = Field(description="Facts only.")
-    review_revision: str | None = Field(description="The revision of the fact's title and body.")
+    review_revision: str | None = Field(
+        description="The revision of the fact's title, body and a change of its evidence."
+    )
     verified: bool = Field(description="Confirmed by a human.")
     verified_by_id: uuid.UUID | None
     verified_at: datetime | None

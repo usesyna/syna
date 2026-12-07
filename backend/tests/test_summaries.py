@@ -715,3 +715,49 @@ async def test_a_published_site_shows_the_flags_and_nothing_behind_them(
     assert "Ask Board" not in response.text
     assert source["id"] not in response.text
     assert "Board minutes" not in response.text
+
+
+async def test_an_agent_never_approves_a_fact_after_changing_its_evidence(
+    api: Api, world: World
+) -> None:
+    queue = await api.create_project(
+        world.owner, world.acme, "Queue", fact_review_mode="queue", level_rank=0
+    )
+    budget = await note(world.owner, queue["id"], "Event budget table")
+    venue = await note(world.owner, queue["id"], "Venue table")
+    created = await world.owner.client.post(
+        "/memory/items",
+        json={
+            "kind": "fact",
+            "project_id": queue["id"],
+            "body": "Budget is 4000.",
+            "evidence_ids": [budget["id"]],
+        },
+    )
+    assert created.status_code == 201, created.text
+    fact_id = created.json()["id"]
+    assert created.json()["review_status"] == "approved"
+    before = (await fact_summary(world.owner.client, fact_id))["revision"]
+    assert before
+
+    _, token = await api.token(world.editor, read_only=False)
+    async with connect(token["token"]) as mcp:
+        await ok(mcp, "set_derived_from", fact_id=fact_id, source_ids=[venue["id"]])
+        listed = await ok(mcp, "list_review_items", project_id=queue["id"])
+        [waiting] = [item for item in listed.data["items"] if item["id"] == fact_id]
+        own = await call(
+            mcp, "approve_fact", id=fact_id, review_revision=waiting["review_revision"]
+        )
+    assert own.error["code"] == "fact.self_review"
+    # A revision listed before the change does not approve the fact as it is now.
+    old = created.json()["review_revision"]
+    assert old != waiting["review_revision"]
+    response = await world.owner.client.post(
+        f"/memory/items/{fact_id}/review", json={"decision": "approve", "review_revision": old}
+    )
+    assert response.status_code == 409, response.text
+    response = await world.owner.client.post(
+        f"/memory/items/{fact_id}/review",
+        json={"decision": "approve", "review_revision": waiting["review_revision"]},
+    )
+    assert response.status_code == 200, response.text

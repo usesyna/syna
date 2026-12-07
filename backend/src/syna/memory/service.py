@@ -1464,6 +1464,12 @@ async def set_evidence(
             )
     if fact.verified:
         _unverify(fact)
+    # Who changed the evidence, and when: as for the text, a token never approves the fact
+    # after its own change, and a review revision listed before it no longer approves it.
+    author = {"user_id": str(principal.user_id), "at": datetime.now(UTC).isoformat()}
+    if principal.token_id is not None:
+        author["token_id"] = str(principal.token_id)
+    fact.fact_text_authors = fact.fact_text_authors | {"evidence": author}
     project = await _project(session, access.project_id)
     if (
         principal.token_id is not None

@@ -232,7 +232,8 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
 
     # Facts only.
     origin: Mapped[FactOrigin | None] = mapped_column(string_enum(FactOrigin, "origin"))
-    # Title and body edits record their writer separately from the original creator.
+    # Title and body edits record their writer separately from the original creator, and so
+    # does a change of the evidence (``evidence``, with when it was made).
     fact_text_authors: Mapped[dict[str, dict[str, str]]] = mapped_column(
         JSONB, server_default=text("'{}'::jsonb")
     )
@@ -279,7 +280,11 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
     @property
     def review_revision(self) -> str | None:
         if self.kind is MemoryKind.FACT:
-            return sha256(to_json([self.title, self.body])).hexdigest()
+            reviewed: list[object] = [self.title, self.body]
+            if evidence := (self.fact_text_authors or {}).get("evidence"):
+                # A change of its evidence is a new version of the fact to review.
+                reviewed.append(evidence)
+            return sha256(to_json(reviewed)).hexdigest()
         return None
 
 
