@@ -73,6 +73,7 @@ _COLUMNS = (
     Page.title,
     Page.created_by_id,
     Page.updated_at,
+    Page.memory_sync_requested_at,
     Page.trashed_at,
     Page.content_text,
     Page.content_json,
@@ -103,6 +104,9 @@ async def _mirror(session: AsyncSession, page: Any, writer: Provenance = UNKNOWN
         author_user_id=page.created_by_id,
         writer=writer,
         updated_at=page.updated_at,
+        # The mark is set with every stored change of the text, a rename never sets it: the
+        # text is as old as the mark, while the page is waiting for this refresh.
+        written_at=page.memory_sync_requested_at or page.updated_at,
     )
 
     inputs = list(

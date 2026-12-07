@@ -2008,6 +2008,7 @@ async def mirror_page(
     url: str | None = None,
     author_user_id: uuid.UUID | None = None,
     updated_at: datetime | None = None,
+    written_at: datetime | None = None,
     source_type: str = PAGE_SOURCE_TYPE,
     item_type: str = "page",
     writer: Provenance = UNKNOWN_WRITER,
@@ -2017,6 +2018,8 @@ async def mirror_page(
 
     Other content objects with their own id (a whiteboard) are mirrored the same
     way, with their own ``source_type`` and ``item_type``, which apply on creation.
+    ``written_at`` is when the text was written (``updated_at`` when not given): a redo
+    asked after it is not done by it.
 
     The page decides everything: the mirror takes its project, level and plain
     text as given, and the pages domain is the one that audits a level or
@@ -2080,7 +2083,7 @@ async def mirror_page(
     if raised:
         await _raise_derived_facts(session, mirror, writer)
     if rewritten:
-        await derivations.rewritten(session, mirror, updated_at)
+        await derivations.rewritten(session, mirror, written_at or updated_at)
     if changed:
         await _refresh_evidence_changed(session, [mirror.id], writer)
         await _emit(session, "update", mirror, changed=changed)

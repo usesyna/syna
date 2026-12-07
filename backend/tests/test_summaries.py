@@ -327,3 +327,20 @@ async def test_rewriting_a_fact_takes_its_evidence_as_it_is_now(world: World) ->
     # A change of the evidence after the rewrite flags it again.
     await edit(world.owner.client, source["id"], "Budget for the event is 6000 euros.")
     assert (await fact_summary(world.viewer.client, fact_id))["possibly_stale"] is True
+
+
+async def test_a_rename_after_a_redo_does_not_do_it(world: World) -> None:
+    page = await summary_page(world)
+    # The text is stored, a redo is asked, the page is renamed: the rename brings the stored
+    # text into the memory, written before the redo was asked.
+    await store(page["id"], ["Budget for the event is 4500 euros."])
+    flagged = await world.editor.client.post(f"/pages/{page['id']}/summary/redo", json={})
+    assert flagged.status_code == 200, flagged.text
+    renamed = await world.owner.client.patch(f"/pages/{page['id']}", json={"title": "Digest"})
+    assert renamed.status_code == 200, renamed.text
+    assert (await summary(world.viewer.client, page["id"]))["needs_redo"] is True
+    await run_job(page["id"])
+    assert (await summary(world.viewer.client, page["id"]))["needs_redo"] is True
+
+    await settle(page["id"], ["Budget for the event is 4600 euros."])
+    assert (await summary(world.viewer.client, page["id"]))["needs_redo"] is False
