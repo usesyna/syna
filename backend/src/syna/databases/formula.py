@@ -39,6 +39,7 @@ import statistics
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from fractions import Fraction
 from typing import Any
 
 MAX_SOURCE = 2000
@@ -1274,8 +1275,14 @@ def _flat(_: _Evaluator, value: Value) -> Value:
 
 
 def _sum(_: _Evaluator, *args: Value) -> Value:
+    numbers = _numbers(args, "sum")
     try:
-        return math.fsum(_numbers(args, "sum"))
+        return math.fsum(numbers)
+    except OverflowError:
+        pass
+    # A partial sum went past the largest number: added up exactly, only the total has to fit.
+    try:
+        return float(sum(map(Fraction, numbers), Fraction(0)))
     except OverflowError as error:
         raise FormulaError("The result is not a valid number") from error
 

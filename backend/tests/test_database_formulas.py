@@ -455,6 +455,9 @@ def test_related_rows_of_a_group_ask_for_their_values() -> None:
         ("2.e3", 2000),
         ("[9007199254740992, 0, 1].average()", 3002399751580331),
         ("2.empty()", False),
+        ("[1e308, 1e308, -1e308].sum()", 1e308),
+        ("[1e308, -1e308, 1e308].sum()", 1e308),
+        ("sum(1e308, 1e308, -1e308, -1e308, 5e-324)", 5e-324),
     ],
 )
 def test_list_edge_cases(source: str, expected: formula.Value) -> None:
