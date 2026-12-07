@@ -399,6 +399,18 @@ def test_list_references_and_renaming() -> None:
     assert renamed == 'prop("Time") + prop("Tasks").map(current.prop("Hours")).sum()'
 
 
+def test_related_rows_of_a_group_ask_for_their_values() -> None:
+    group = object()
+    rows = [formula.Row("A", "1", {}, group)]
+    with pytest.raises(formula.Missing) as raised:
+        run('prop("R").map(current.prop("Hours"))', R=rows)
+    assert (raised.value.group, raised.value.name) == (group, "Hours")
+    rows[0].values["Hours"] = 4.0
+    assert run('prop("R").map(current.prop("Hours"))', R=rows) == [4]
+    # A branch that is not taken asks for nothing.
+    assert run('if(true, 1, prop("R").first().prop("Other"))', R=rows) == 1
+
+
 @pytest.mark.parametrize(
     ("source", "expected"),
     [

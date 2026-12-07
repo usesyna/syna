@@ -381,6 +381,14 @@ class Used:
             self.rows[row.id] = (row.project_id, row.level_rank)
 
 
+@dataclass(slots=True, eq=False)
+class _RowGroup:
+    """The related rows one relation cell gives a formula, with the rows they were read from."""
+
+    relation: Property
+    rows: list[tuple[formula.Row, RowData]]
+
+
 class Computer:
     """Rows, names and computed values for one reader, cached for one request."""
 
@@ -862,7 +870,7 @@ class Computer:
                 continue
             try:
                 if ref.type is T.RELATION:
-                    env[name] = await self._formula_rows(row, ref, node, chain)
+                    env[name] = await self._formula_rows(row, ref)
                 else:
                     env[name] = await self.value(row, schema, ref, chain)
             except FormulaError as error:
@@ -872,45 +880,57 @@ class Computer:
                 env[name] = Failed(
                     message if message.startswith(name) else f"{name}: {message}", error.code
                 )
-        self._spend(1 + sum(len(value) for value in env.values() if isinstance(value, list)))
-        result = formula.evaluate(node, env, now=self.now)
-        self._produce(result)
-        return result
+        size = 1 + sum(len(value) for value in env.values() if isinstance(value, list))
+        while True:
+            # Evaluated again once the values of related rows it asks for are read.
+            self._spend(size)
+            try:
+                result = formula.evaluate(node, env, now=self.now)
+            except formula.Missing as missing:
+                await self._read_member(missing.group, missing.name, chain)
+                continue
+            self._produce(result)
+            return result
 
-    async def _formula_rows(
-        self,
-        row: RowData,
-        relation: Property,
-        node: formula.Node,
-        chain: tuple[tuple[uuid.UUID, str], ...],
-    ) -> list[formula.Value]:
-        """The readable related rows as a formula reads them: titles carrying the values the
-        formula reads with ``.prop("Name")``, each computed for this reader like a rollup's."""
+    async def _formula_rows(self, row: RowData, relation: Property) -> list[formula.Value]:
+        """The readable related rows as a formula reads them: their titles, with the values
+        ``.prop("Name")`` asks for read on demand (:meth:`_read_member`)."""
         related = await self.related(row, relation)
-        names = formula.row_references(node)
-        if not names or not related:
-            return [formula.Row(item.title, str(item.id), {}) for item in related]
-        target = await self.schema(uuid.UUID(str(relation.config.get("database_id"))))
-        self._spend(len(related) * len(names))
+        group = _RowGroup(relation, [])
         rows: list[formula.Value] = []
         for item in related:
-            values: dict[str, formula.Value | Failed] = {}
-            for name in names:
-                prop = target.by_name(name)
-                if prop is None:
-                    values[name] = Failed(f"Unknown property {name!r} of a related row")
-                    continue
-                try:
-                    value = await self.value(item, target, prop, chain)
-                except FormulaError as error:
-                    if error.code == TOO_LARGE:
-                        raise
-                    values[name] = Failed(f"{name}: {error.message}", error.code)
-                    continue
-                self._produce(value)
-                values[name] = value
-            rows.append(formula.Row(item.title, str(item.id), values))
+            read = formula.Row(item.title, str(item.id), {}, group)
+            group.rows.append((read, item))
+            rows.append(read)
         return rows
+
+    async def _read_member(
+        self, group: "_RowGroup", name: str, chain: tuple[tuple[uuid.UUID, str], ...]
+    ) -> None:
+        """Read the property ``name`` of every row of ``group``, each for this reader like a
+        rollup reads it: a relation as its readable rows, errors as the value of one row."""
+        target = await self.schema(uuid.UUID(str(group.relation.config.get("database_id"))))
+        prop = target.by_name(name)
+        self._spend(len(group.rows))
+        for read, item in group.rows:
+            if prop is None:
+                read.values[name] = Failed(f"Unknown property {name!r} of a related row")
+                continue
+            try:
+                if prop.type is T.RELATION:
+                    value = await self._formula_rows(item, prop)
+                else:
+                    value = await self.value(item, target, prop, chain)
+            except FormulaError as error:
+                if error.code == TOO_LARGE:
+                    raise
+                message = error.message
+                read.values[name] = Failed(
+                    message if message.startswith(name) else f"{name}: {message}", error.code
+                )
+                continue
+            self._produce(value)
+            read.values[name] = value
 
     async def passes_filter(
         self,

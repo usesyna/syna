@@ -1162,6 +1162,53 @@ async def test_formulas_read_related_rows_with_list_functions(
     assert cells["Loop"]["code"] == "circular_reference"
 
 
+async def test_formulas_read_related_rows_on_demand_and_across_relations(
+    world: World, rollup_setup: dict
+) -> None:
+    tasks, projects = rollup_setup["tasks"], rollup_setup["projects"]
+    owner = await add_property(world.editor, projects, "Owner", "text")
+    alpha = rollup_setup["alpha"]
+    await update_row(world.editor, alpha, {owner["id"]: "Ada"})
+    # Two hops: from a task to its project, then back to the project's tasks.
+    hops = await add_property(
+        world.editor,
+        tasks,
+        "Siblings",
+        "formula",
+        expression='prop("Project").first().prop("Tasks").map(current.prop("Hours")).sum()',
+    )
+    lead = await add_property(
+        world.editor,
+        tasks,
+        "Lead",
+        "formula",
+        expression='prop("Project").map(current.prop("Owner")).join("")',
+    )
+    # Only the branch taken reads related values: no false circular reference.
+    first = await add_property(
+        world.editor,
+        projects,
+        "First",
+        "formula",
+        expression='if(true, 1, prop("Tasks").first().prop("Second"))',
+    )
+    second = await add_property(
+        world.editor,
+        tasks,
+        "Second",
+        "formula",
+        expression='prop("Project").first().prop("First")',
+    )
+
+    for row in (await run_query(world.editor, tasks))["rows"]:
+        values = (await get_row(world.editor, row))["values"]
+        assert values[hops["id"]] == {"type": "number", "value": 5}
+        assert values[lead["id"]] == {"type": "text", "value": "Ada"}
+        assert values[second["id"]] == {"type": "number", "value": 1}
+    values = (await get_row(world.editor, alpha))["values"]
+    assert values[first["id"]] == {"type": "number", "value": 1}
+
+
 async def _roll(world: World, setup: dict, expression: str, function: str) -> dict:
     mixed = await add_property(
         world.editor, setup["tasks"], "Mixed", "formula", expression=expression

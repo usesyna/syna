@@ -62,16 +62,34 @@ class Failed:
 
 
 class Row(str):
-    """A related row: reads as its title, and ``.prop("Name")`` reads its ``values``."""
+    """A related row: reads as its title, and ``.prop("Name")`` reads its ``values``.
+
+    A row of a ``group`` has its values read on demand: reading one that is not
+    there yet raises :class:`Missing`, for the caller to read that property for
+    every row of the group and evaluate again.
+    """
 
     id: str
-    values: Mapping[str, "Value | Failed"]
+    values: dict[str, "Value | Failed"]
+    group: Any
 
-    def __new__(cls, title: str, id: str, values: Mapping[str, "Value | Failed"]) -> "Row":
+    def __new__(
+        cls, title: str, id: str, values: dict[str, "Value | Failed"], group: Any = None
+    ) -> "Row":
         row = super().__new__(cls, title)
         row.id = id
         row.values = values
+        row.group = group
         return row
+
+
+class Missing(Exception):
+    """The property ``name`` of the related rows of ``group`` is to be read first."""
+
+    def __init__(self, group: Any, name: str) -> None:
+        super().__init__(name)
+        self.group = group
+        self.name = name
 
 
 class FormulaError(Exception):
@@ -678,6 +696,8 @@ class _Evaluator:
                 node.position,
             )
         if node.name not in row.values:
+            if row.group is not None:
+                raise Missing(row.group, node.name)
             raise FormulaError(f"Unknown property {node.name!r} of a related row", node.position)
         value = row.values[node.name]
         if isinstance(value, Failed):
