@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Workspace } from '@/api/hooks'
@@ -114,4 +115,51 @@ it('warns that a page opened from the memory may be outdated', async () => {
   expect(screen.getByText(/An agent asked for it to be redone/)).toBeVisible()
   expect(screen.getByText('A source changed after it was written.')).toBeVisible()
   expect(requested).not.toContain('/api/v1/memory/items/mirror/summary')
+})
+
+it('opens Ask for a redo of a fact in its note, and gives the focus back to the menu', async () => {
+  const fact = { ...mirror, id: 'fact', kind: 'fact', external_id: null, source_type: null }
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const url = new URL(request.url)
+    if (url.pathname === '/api/v1/memory/items/fact') return Response.json(fact)
+    if (url.pathname === '/api/v1/workspaces/workspace/projects') {
+      return Response.json([{ id: 'project', slug: 'ops', name: 'Operations', role: 'admin' }])
+    }
+    return Response.json({ detail: 'not stubbed' }, { status: 404 })
+  })
+  const workspace = { id: 'workspace', slug: 'acme', kind: 'company' } as Workspace
+  const user = userEvent.setup()
+  render(
+    <MemoryRouter>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <ShellPageContext.Provider
+          value={{
+            workspace,
+            setTitle: () => {},
+            topBarSlots: { level: null, presence: null, actions: null },
+          }}
+        >
+          <TooltipProvider>
+            <MemoryDetail itemId="fact" variant="page" hrefFor={() => '/'} />
+          </TooltipProvider>
+        </ShellPageContext.Provider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+
+  const trigger = await screen.findByRole('button', { name: 'More actions' })
+  trigger.focus()
+  await user.keyboard('{Enter}')
+  ;(await screen.findByRole('menuitem', { name: 'Ask for a redo' })).focus()
+  await user.keyboard('{Enter}')
+  const dialog = await screen.findByRole('dialog', { name: 'Ask for a redo' })
+  await waitFor(() => expect(screen.getByLabelText(/What needs to change/)).toHaveFocus())
+  // The closing menu does not take the focus back once the dialog is open.
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(screen.getByLabelText(/What needs to change/)).toHaveFocus()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  await waitFor(() => expect(trigger).toHaveFocus())
 })

@@ -33,6 +33,8 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  MenuReturnFocus,
+  useOpenAfterMenu,
 } from '@/components/ui/DropdownMenu'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { FileBlock, isFileItem } from '@/features/files/FileBlock'
@@ -163,6 +165,9 @@ function DetailBody({
   const [reporting, setReporting] = useState(false)
   const [askingRedo, setAskingRedo] = useState(false)
   const [editingSources, setEditingSources] = useState(false)
+  // Dialogs chosen in the menu open once it gave the focus back to its button, and give it
+  // back there when they close.
+  const { trigger: menuTrigger, ...afterMenu } = useOpenAfterMenu()
   const reasons = useOutdatedReasons()
 
   const isNote = item.kind === 'source' && item.source_type === 'manual'
@@ -284,312 +289,320 @@ function DetailBody({
   const TitleTag = variant === 'page' ? 'h1' : 'h2'
 
   return (
-    <article aria-labelledby="memory-title" className="flex min-h-full flex-col">
-      <header className={cn(variant === 'panel' ? 'px-4' : 'pt-0')}>
-        <div
-          className={cn(
-            'flex items-center gap-1.5 text-xs text-fg-subtle',
-            variant === 'panel' ? '-mr-2 h-(--topbar-height)' : 'h-9',
-          )}
-        >
-          <span
-            className={cn(sourceVars(item.source_type), 'inline-flex min-w-0 items-center gap-1.5')}
+    <MenuReturnFocus value={afterMenu.returnFocus}>
+      <article aria-labelledby="memory-title" className="flex min-h-full flex-col">
+        <header className={cn(variant === 'panel' ? 'px-4' : 'pt-0')}>
+          <div
+            className={cn(
+              'flex items-center gap-1.5 text-xs text-fg-subtle',
+              variant === 'panel' ? '-mr-2 h-(--topbar-height)' : 'h-9',
+            )}
           >
-            <ItemIcon item={item} className={iconSm} />
-            <span className="truncate">
-              {metaParts([typeName(item), sourceLabel, project?.name]).join(' · ')}
-            </span>
-          </span>
-          {variant === 'panel' ? (
-            <span className="ml-auto flex shrink-0 items-center">
-              <Tooltip content={t('detail.openPage')}>
-                <Link
-                  to={paths.memory(workspace.slug, item.id)}
-                  aria-label={t('detail.openPage')}
-                  className={buttonVariants({ variant: 'ghost', size: 'sm', iconOnly: true })}
-                >
-                  <Maximize2 aria-hidden />
-                </Link>
-              </Tooltip>
-              {onClose ? (
-                <IconButton
-                  label={t('detail.close')}
-                  shortcut="Esc"
-                  icon={<X aria-hidden />}
-                  onClick={onClose}
-                />
-              ) : null}
-            </span>
-          ) : null}
-        </div>
-        <TitleTag
-          id="memory-title"
-          className={cn(
-            'font-display font-semibold tracking-heading text-balance',
-            variant === 'page' ? 'mt-1 text-3xl leading-tight' : 'text-xl leading-tight',
-            !item.title && 'text-fg-muted',
-          )}
-        >
-          {label || t('list.untitled')}
-        </TitleTag>
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          {isPersonal ? null : canRelevel && !trashed ? (
-            <Tooltip content={t('detail.changeLevel')} shortcut="L">
-              <button
-                type="button"
-                aria-haspopup="dialog"
-                aria-label={t('detail.changeLevel')}
-                onClick={() => setLeveling(true)}
-                className="group/level inline-flex cursor-pointer rounded-xs focus-visible:shadow-focus focus-visible:outline-none"
-              >
-                <ItemLevel rank={item.level_rank} chevron />
-              </button>
-            </Tooltip>
-          ) : (
-            <ItemLevel rank={item.level_rank} />
-          )}
-          {followsConversation && !isPersonal ? (
-            <span className="text-xs text-fg-subtle">{t('detail.followsConversation')}</span>
-          ) : null}
-          <TrustMark item={item} />
-          {item.kind === 'fact' && item.review_status !== 'approved' ? (
-            <span className="text-xs font-semibold text-warning-text">
-              {t(`review.${item.review_status ?? 'pending'}`)}
-            </span>
-          ) : null}
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          {trashed ? (
-            can.restore ? (
-              <Button
-                size="sm"
-                variant="primary"
-                loading={restore.isPending}
-                onClick={() => restore.mutate()}
-              >
-                <RotateCcw aria-hidden />
-                {t('detail.restore')}
-              </Button>
-            ) : null
-          ) : (
-            <>
-              {canEdit && isNote ? (
-                <Tooltip content={t('detail.edit')} shortcut="E">
-                  <Button size="sm" onClick={() => setEditing(true)}>
-                    <Pencil aria-hidden />
-                    {t('detail.edit')}
-                  </Button>
-                </Tooltip>
-              ) : null}
-              {canVerify ? (
-                <Tooltip
-                  content={item.verified ? t('detail.unverify') : t('detail.verify')}
-                  shortcut="V"
-                >
-                  <Button
-                    size="sm"
-                    variant={item.verified ? 'secondary' : 'primary'}
-                    onClick={() => verify.mutate(!item.verified)}
-                  >
-                    <BadgeCheck aria-hidden />
-                    {item.verified ? t('detail.unverify') : t('detail.verify')}
-                  </Button>
-                </Tooltip>
-              ) : null}
-              <OpenConversationButton item={item} />
-              {item.url ? (
-                <Tooltip content={t('detail.openSourceHint')} shortcut="O">
-                  <Button asChild size="sm" variant="ghost">
-                    <a href={item.url} target="_blank" rel="noopener noreferrer nofollow">
-                      {source.brand
-                        ? t('detail.openIn', { source: source.brand })
-                        : t('detail.openSource')}
-                      <ArrowUpRight aria-hidden />
-                    </a>
-                  </Button>
-                </Tooltip>
-              ) : null}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <IconButton label={t('detail.more')} icon={<Ellipsis aria-hidden />} />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {item.kind === 'page' && item.external_id ? (
-                    <ShowInGraphItem type="page" id={item.external_id} />
-                  ) : (
-                    <ShowInGraphItem type="item" id={item.id} />
-                  )}
-                  <DropdownMenuItem icon={<Flag aria-hidden />} onSelect={() => setReporting(true)}>
-                    {t('detail.report')}
-                  </DropdownMenuItem>
-                  {item.kind === 'fact' && canManage ? (
-                    <DropdownMenuItem
-                      icon={<RotateCw aria-hidden />}
-                      onSelect={() => setAskingRedo(true)}
-                    >
-                      {t('summary.askRedo')}
-                    </DropdownMenuItem>
-                  ) : null}
-                  {can.trash ? (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        danger
-                        icon={<Trash2 aria-hidden />}
-                        onSelect={() => trash.mutate()}
-                      >
-                        {t('detail.trash')}
-                      </DropdownMenuItem>
-                    </>
-                  ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
-          )}
-        </div>
-      </header>
-
-      <div className={cn('grid gap-5 pb-8', variant === 'panel' ? 'px-4 pt-4' : 'pt-6')}>
-        {trashed && item.purge_at ? (
-          <Notice icon={<Trash2 aria-hidden />}>
-            {t('detail.inTrash', { date: formatDate(item.purge_at, i18n.language) })}
-          </Notice>
-        ) : null}
-        {item.kind === 'fact' && item.review_status === 'pending' && canManage ? (
-          <Notice icon={<Inbox aria-hidden />}>
-            {t('detail.pending')}{' '}
-            <Link
-              to={paths.review(workspace.slug)}
-              className="font-semibold text-secondary-text hover:underline"
+            <span
+              className={cn(
+                sourceVars(item.source_type),
+                'inline-flex min-w-0 items-center gap-1.5',
+              )}
             >
-              {t('detail.goReview')}
-            </Link>
-          </Notice>
-        ) : null}
-        {item.kind === 'fact' && !trashed ? <FactContradictions itemId={item.id} /> : null}
-        {summary?.needs_redo && !trashed ? (
-          <Notice warning icon={<History aria-hidden />}>
-            {reasons({
-              needs_redo: true,
-              redo_requested_by_agent: summary.redo_requested_by_agent,
-            })}
-            {summary.redo_note ? (
-              <span className="mt-1 block border-l-2 border-current pl-2 break-words">
-                {summary.redo_note}
+              <ItemIcon item={item} className={iconSm} />
+              <span className="truncate">
+                {metaParts([typeName(item), sourceLabel, project?.name]).join(' · ')}
+              </span>
+            </span>
+            {variant === 'panel' ? (
+              <span className="ml-auto flex shrink-0 items-center">
+                <Tooltip content={t('detail.openPage')}>
+                  <Link
+                    to={paths.memory(workspace.slug, item.id)}
+                    aria-label={t('detail.openPage')}
+                    className={buttonVariants({ variant: 'ghost', size: 'sm', iconOnly: true })}
+                  >
+                    <Maximize2 aria-hidden />
+                  </Link>
+                </Tooltip>
+                {onClose ? (
+                  <IconButton
+                    label={t('detail.close')}
+                    shortcut="Esc"
+                    icon={<X aria-hidden />}
+                    onClick={onClose}
+                  />
+                ) : null}
               </span>
             ) : null}
-            {confirmButton ? <span className="block">{confirmButton}</span> : null}
-          </Notice>
-        ) : null}
-        {item.evidence_lost ? (
-          <Notice warning icon={<TriangleAlert aria-hidden />}>
-            {t('detail.evidenceLost')}
-          </Notice>
-        ) : item.kind === 'page' ? (
-          summary?.possibly_stale && !trashed ? (
-            <Notice warning icon={<History aria-hidden />}>
-              {reasons({ possibly_stale: true })}
-            </Notice>
-          ) : null
-        ) : item.evidence_changed || summary?.possibly_stale ? (
-          <Notice warning icon={<TriangleAlert aria-hidden />}>
-            {t('detail.evidenceChanged')}
-            {confirmButton && !summary?.needs_redo ? (
-              <span className="block">{confirmButton}</span>
-            ) : null}
-          </Notice>
-        ) : null}
-
-        {isFile ? <FileBlock itemId={item.id} canManage={can.edit} /> : null}
-
-        <ItemResults workspace={workspace} item={item} />
-        {isCalendarEvent(item) && !trashed ? (
-          <MeetingPrep itemId={item.id} hrefFor={hrefFor} />
-        ) : null}
-        {item.body.trim() ? (
-          <>
-            {isFile ? (
-              <h3 className="-mb-3 text-xs font-semibold text-fg-subtle">
-                {tFiles('detail.text')}
-              </h3>
-            ) : null}
-            {/* The memory's own words are read on paper, even inside the glass panel. */}
-            <div className={cn(variant === 'panel' && 'paper rounded-lg px-4 py-3')}>
-              {isMeeting && !trashed ? (
-                <MeetingBody item={item} />
-              ) : item.body_format === 'markdown' ? (
-                <Markdown>{item.body}</Markdown>
-              ) : (
-                <p className="text-md leading-relaxed whitespace-pre-wrap">{item.body}</p>
-              )}
-            </div>
-          </>
-        ) : isFile ? null : (
-          <p className="text-fg-subtle">{t('detail.noText')}</p>
-        )}
-
-        <Provenance item={item} />
-        {isPersonal ? null : (
-          <WhoCanRead item={item} canSeeAudience={can.change_level} projectName={project?.name} />
-        )}
-        {item.kind === 'fact' ? (
-          <Section
-            title={t('detail.evidence')}
-            action={
-              canManage && !trashed ? (
+          </div>
+          <TitleTag
+            id="memory-title"
+            className={cn(
+              'font-display font-semibold tracking-heading text-balance',
+              variant === 'page' ? 'mt-1 text-3xl leading-tight' : 'text-xl leading-tight',
+              !item.title && 'text-fg-muted',
+            )}
+          >
+            {label || t('list.untitled')}
+          </TitleTag>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            {isPersonal ? null : canRelevel && !trashed ? (
+              <Tooltip content={t('detail.changeLevel')} shortcut="L">
                 <button
                   type="button"
-                  onClick={() => setEditingSources(true)}
-                  aria-label={t('summary.sources.factEdit')}
-                  title={t('summary.sources.factEdit')}
-                  className="grid size-(--control-xs) cursor-pointer place-items-center rounded-xs text-fg-subtle hover:bg-muted hover:text-fg focus-visible:shadow-focus focus-visible:outline-none"
+                  aria-haspopup="dialog"
+                  aria-label={t('detail.changeLevel')}
+                  onClick={() => setLeveling(true)}
+                  className="group/level inline-flex cursor-pointer rounded-xs focus-visible:shadow-focus focus-visible:outline-none"
                 >
-                  <Pencil aria-hidden className={iconXs} />
+                  <ItemLevel rank={item.level_rank} chevron />
                 </button>
-              ) : null
-            }
-          >
-            <RelatedList items={item.evidence} hrefFor={hrefFor} empty={t('detail.noEvidence')} />
-          </Section>
-        ) : item.kind !== 'page' ? (
-          <Section title={t('detail.facts')}>
-            <RelatedList items={item.facts} hrefFor={hrefFor} empty={t('detail.noFacts')} />
-          </Section>
-        ) : null}
-        {item.kind === 'fact' && item.review_status !== 'approved' ? null : (
-          <Backlinks itemId={item.id} />
-        )}
-        <p className="text-xs text-fg-subtle">
-          {t('detail.added', {
-            date: formatDateTime(item.created_at, i18n.language),
-          })}
-          {item.updated_at !== item.created_at
-            ? ` · ${t('detail.changed', { time: formatRelative(item.updated_at, i18n.language) })}`
-            : ''}
-        </p>
-      </div>
+              </Tooltip>
+            ) : (
+              <ItemLevel rank={item.level_rank} />
+            )}
+            {followsConversation && !isPersonal ? (
+              <span className="text-xs text-fg-subtle">{t('detail.followsConversation')}</span>
+            ) : null}
+            <TrustMark item={item} />
+            {item.kind === 'fact' && item.review_status !== 'approved' ? (
+              <span className="text-xs font-semibold text-warning-text">
+                {t(`review.${item.review_status ?? 'pending'}`)}
+              </span>
+            ) : null}
+          </div>
 
-      {isNote ? <NoteDialog open={editing} onOpenChange={setEditing} note={item} /> : null}
-      <LevelDialog item={item} open={leveling} onOpenChange={setLeveling} />
-      <ReportDialog itemId={item.id} open={reporting} onOpenChange={setReporting} />
-      {item.kind === 'fact' && canManage ? (
-        <SourcesDialog
-          target={factTarget}
-          workspaceId={item.workspace_id}
-          summary={summary}
-          open={editingSources}
-          onOpenChange={setEditingSources}
-        />
-      ) : null}
-      {item.kind === 'fact' && canManage ? (
-        <RedoDialog
-          target={{ kind: 'fact', id: item.id }}
-          open={askingRedo}
-          onOpenChange={setAskingRedo}
-        />
-      ) : null}
-    </article>
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            {trashed ? (
+              can.restore ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  loading={restore.isPending}
+                  onClick={() => restore.mutate()}
+                >
+                  <RotateCcw aria-hidden />
+                  {t('detail.restore')}
+                </Button>
+              ) : null
+            ) : (
+              <>
+                {canEdit && isNote ? (
+                  <Tooltip content={t('detail.edit')} shortcut="E">
+                    <Button size="sm" onClick={() => setEditing(true)}>
+                      <Pencil aria-hidden />
+                      {t('detail.edit')}
+                    </Button>
+                  </Tooltip>
+                ) : null}
+                {canVerify ? (
+                  <Tooltip
+                    content={item.verified ? t('detail.unverify') : t('detail.verify')}
+                    shortcut="V"
+                  >
+                    <Button
+                      size="sm"
+                      variant={item.verified ? 'secondary' : 'primary'}
+                      onClick={() => verify.mutate(!item.verified)}
+                    >
+                      <BadgeCheck aria-hidden />
+                      {item.verified ? t('detail.unverify') : t('detail.verify')}
+                    </Button>
+                  </Tooltip>
+                ) : null}
+                <OpenConversationButton item={item} />
+                {item.url ? (
+                  <Tooltip content={t('detail.openSourceHint')} shortcut="O">
+                    <Button asChild size="sm" variant="ghost">
+                      <a href={item.url} target="_blank" rel="noopener noreferrer nofollow">
+                        {source.brand
+                          ? t('detail.openIn', { source: source.brand })
+                          : t('detail.openSource')}
+                        <ArrowUpRight aria-hidden />
+                      </a>
+                    </Button>
+                  </Tooltip>
+                ) : null}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild ref={menuTrigger}>
+                    <IconButton label={t('detail.more')} icon={<Ellipsis aria-hidden />} />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" onCloseAutoFocus={afterMenu.onCloseAutoFocus}>
+                    {item.kind === 'page' && item.external_id ? (
+                      <ShowInGraphItem type="page" id={item.external_id} />
+                    ) : (
+                      <ShowInGraphItem type="item" id={item.id} />
+                    )}
+                    <DropdownMenuItem
+                      icon={<Flag aria-hidden />}
+                      onSelect={() => afterMenu.later(() => setReporting(true))}
+                    >
+                      {t('detail.report')}
+                    </DropdownMenuItem>
+                    {item.kind === 'fact' && canManage ? (
+                      <DropdownMenuItem
+                        icon={<RotateCw aria-hidden />}
+                        onSelect={() => afterMenu.later(() => setAskingRedo(true))}
+                      >
+                        {t('summary.askRedo')}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {can.trash ? (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          danger
+                          icon={<Trash2 aria-hidden />}
+                          onSelect={() => trash.mutate()}
+                        >
+                          {t('detail.trash')}
+                        </DropdownMenuItem>
+                      </>
+                    ) : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>
+            )}
+          </div>
+        </header>
+
+        <div className={cn('grid gap-5 pb-8', variant === 'panel' ? 'px-4 pt-4' : 'pt-6')}>
+          {trashed && item.purge_at ? (
+            <Notice icon={<Trash2 aria-hidden />}>
+              {t('detail.inTrash', { date: formatDate(item.purge_at, i18n.language) })}
+            </Notice>
+          ) : null}
+          {item.kind === 'fact' && item.review_status === 'pending' && canManage ? (
+            <Notice icon={<Inbox aria-hidden />}>
+              {t('detail.pending')}{' '}
+              <Link
+                to={paths.review(workspace.slug)}
+                className="font-semibold text-secondary-text hover:underline"
+              >
+                {t('detail.goReview')}
+              </Link>
+            </Notice>
+          ) : null}
+          {item.kind === 'fact' && !trashed ? <FactContradictions itemId={item.id} /> : null}
+          {summary?.needs_redo && !trashed ? (
+            <Notice warning icon={<History aria-hidden />}>
+              {reasons({
+                needs_redo: true,
+                redo_requested_by_agent: summary.redo_requested_by_agent,
+              })}
+              {summary.redo_note ? (
+                <span className="mt-1 block border-l-2 border-current pl-2 break-words">
+                  {summary.redo_note}
+                </span>
+              ) : null}
+              {confirmButton ? <span className="block">{confirmButton}</span> : null}
+            </Notice>
+          ) : null}
+          {item.evidence_lost ? (
+            <Notice warning icon={<TriangleAlert aria-hidden />}>
+              {t('detail.evidenceLost')}
+            </Notice>
+          ) : item.kind === 'page' ? (
+            summary?.possibly_stale && !trashed ? (
+              <Notice warning icon={<History aria-hidden />}>
+                {reasons({ possibly_stale: true })}
+              </Notice>
+            ) : null
+          ) : item.evidence_changed || summary?.possibly_stale ? (
+            <Notice warning icon={<TriangleAlert aria-hidden />}>
+              {t('detail.evidenceChanged')}
+              {confirmButton && !summary?.needs_redo ? (
+                <span className="block">{confirmButton}</span>
+              ) : null}
+            </Notice>
+          ) : null}
+
+          {isFile ? <FileBlock itemId={item.id} canManage={can.edit} /> : null}
+
+          <ItemResults workspace={workspace} item={item} />
+          {isCalendarEvent(item) && !trashed ? (
+            <MeetingPrep itemId={item.id} hrefFor={hrefFor} />
+          ) : null}
+          {item.body.trim() ? (
+            <>
+              {isFile ? (
+                <h3 className="-mb-3 text-xs font-semibold text-fg-subtle">
+                  {tFiles('detail.text')}
+                </h3>
+              ) : null}
+              {/* The memory's own words are read on paper, even inside the glass panel. */}
+              <div className={cn(variant === 'panel' && 'paper rounded-lg px-4 py-3')}>
+                {isMeeting && !trashed ? (
+                  <MeetingBody item={item} />
+                ) : item.body_format === 'markdown' ? (
+                  <Markdown>{item.body}</Markdown>
+                ) : (
+                  <p className="text-md leading-relaxed whitespace-pre-wrap">{item.body}</p>
+                )}
+              </div>
+            </>
+          ) : isFile ? null : (
+            <p className="text-fg-subtle">{t('detail.noText')}</p>
+          )}
+
+          <Provenance item={item} />
+          {isPersonal ? null : (
+            <WhoCanRead item={item} canSeeAudience={can.change_level} projectName={project?.name} />
+          )}
+          {item.kind === 'fact' ? (
+            <Section
+              title={t('detail.evidence')}
+              action={
+                canManage && !trashed ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditingSources(true)}
+                    aria-label={t('summary.sources.factEdit')}
+                    title={t('summary.sources.factEdit')}
+                    className="grid size-(--control-xs) cursor-pointer place-items-center rounded-xs text-fg-subtle hover:bg-muted hover:text-fg focus-visible:shadow-focus focus-visible:outline-none"
+                  >
+                    <Pencil aria-hidden className={iconXs} />
+                  </button>
+                ) : null
+              }
+            >
+              <RelatedList items={item.evidence} hrefFor={hrefFor} empty={t('detail.noEvidence')} />
+            </Section>
+          ) : item.kind !== 'page' ? (
+            <Section title={t('detail.facts')}>
+              <RelatedList items={item.facts} hrefFor={hrefFor} empty={t('detail.noFacts')} />
+            </Section>
+          ) : null}
+          {item.kind === 'fact' && item.review_status !== 'approved' ? null : (
+            <Backlinks itemId={item.id} />
+          )}
+          <p className="text-xs text-fg-subtle">
+            {t('detail.added', {
+              date: formatDateTime(item.created_at, i18n.language),
+            })}
+            {item.updated_at !== item.created_at
+              ? ` · ${t('detail.changed', { time: formatRelative(item.updated_at, i18n.language) })}`
+              : ''}
+          </p>
+        </div>
+
+        {isNote ? <NoteDialog open={editing} onOpenChange={setEditing} note={item} /> : null}
+        <LevelDialog item={item} open={leveling} onOpenChange={setLeveling} />
+        <ReportDialog itemId={item.id} open={reporting} onOpenChange={setReporting} />
+        {item.kind === 'fact' && canManage ? (
+          <SourcesDialog
+            target={factTarget}
+            workspaceId={item.workspace_id}
+            summary={summary}
+            open={editingSources}
+            onOpenChange={setEditingSources}
+          />
+        ) : null}
+        {item.kind === 'fact' && canManage ? (
+          <RedoDialog
+            target={{ kind: 'fact', id: item.id }}
+            open={askingRedo}
+            onOpenChange={setAskingRedo}
+          />
+        ) : null}
+      </article>
+    </MenuReturnFocus>
   )
 }
 
