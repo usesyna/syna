@@ -688,6 +688,48 @@ async def test_originals_stay_as_read_until_the_project_is_made(
     assert (await tree(db, created))["Brief"].level_rank == 0
 
 
+async def test_a_withdrawal_and_the_project_take_their_locks_in_one_order(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, _ = await source_project(api, world)
+    handbook = await create(world.owner, world.general, "Handbook", level_rank=0)
+    summary = await create(world.owner, project, "Handbook in short", level_rank=0)
+    original = await db.get_one(Page, uuid.UUID(handbook["id"]))
+    await dependencies.inherit(db, original, uuid.UUID(summary["id"]))
+    await db.commit()
+    template = await save(world.owner, project, "Studio kit")
+    address = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+    # A withdrawal as it takes its locks: the record of the inputs, then the page built
+    # from them. It has the record before the project is started.
+    withdrawal = psycopg.connect(address)
+    withdrawal.execute("SET lock_timeout = '300ms'")
+    withdrawal.execute("DELETE FROM content_dependencies WHERE target_id = %s", (summary["id"],))
+    tried: list[str] = []
+
+    def meanwhile(_conn, _cursor, statement: str, *_args: object) -> None:
+        # Right before the project waits for the record, the withdrawal asks for the page.
+        if tried or "FROM content_dependencies" not in statement or "FOR SHARE" not in statement:
+            return
+        try:
+            withdrawal.execute("SELECT id FROM pages WHERE id = %s FOR UPDATE", (summary["id"],))
+            tried.append("locked")
+            withdrawal.commit()
+        except psycopg.errors.LockNotAvailable:
+            # The project held the page: the two would wait for each other.
+            tried.append("waited")
+            withdrawal.rollback()
+
+    event.listen(engine.sync_engine, "before_cursor_execute", meanwhile)
+    try:
+        created = await start(world.owner, world.acme, template["id"])
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", meanwhile)
+        withdrawal.close()
+    assert tried == ["locked"]
+    # The withdrawal came first: the text built from the handbook stays behind.
+    assert "Handbook in short" not in await tree(db, created)
+
+
 async def test_the_caller_access_stays_as_read_until_the_project_is_made(
     world: World, api: Api, db: AsyncSession
 ) -> None:

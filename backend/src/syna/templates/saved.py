@@ -811,12 +811,14 @@ def _row_order(row: DatabaseRow | None, row_id: uuid.UUID) -> tuple[bool, float,
 @dataclass(frozen=True, slots=True)
 class _Now:
     """What the originals of a template are now: their levels, those made private, those in a
-    private project (their text and rows stay there), and the levels of the files."""
+    private project (their text and rows stay there), the levels of the files, and the inputs
+    of the originals whose content was built from other content."""
 
     levels: dict[str, int]
     private: set[str]
     held: set[str]
     files: dict[str, int]
+    inputs: dict[str, set[str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -840,26 +842,54 @@ def _part_ids(snapshot: Json) -> list[uuid.UUID]:
 async def _now(
     session: AsyncSession, template: SavedProjectTemplate, *, hold: bool = False
 ) -> _Now:
-    """With ``hold``, the originals, their projects and files stay as they are read until the
-    caller commits: a level raised or a page made private meanwhile waits for it."""
+    """With ``hold``, the originals, their projects, inputs and files stay as they are read
+    until the caller commits: a level raised, a page made private or an input withdrawn
+    meanwhile waits for it.
+
+    They are held in the order a withdrawal takes them: the originals with content of their
+    own, which may be the inputs withdrawn, then the records of the inputs of the others, then
+    those others. A withdrawal and the project wait for each other, never each for the other.
+    """
     snapshot = template.snapshot
     levels: dict[str, int] = {}
     private: set[str] = set()
     held: set[str] = set()
-    originals = (
-        select(Page.id, Page.level_rank, Page.audience_id, Project.visibility)
-        .join(Project, Project.id == Page.project_id)
-        .where(Page.id.in_(_part_ids(snapshot)), Page.workspace_id == template.workspace_id)
-        .order_by(Page.id)
-    )
-    for page_id, rank, audience_id, visibility in await session.execute(
-        originals.with_for_update(read=True) if hold else originals
-    ):
-        levels[str(page_id)] = rank
-        if audience_id is not None:
-            private.add(str(page_id))
-        if visibility == ProjectVisibility.PRIVATE:
-            held.add(str(page_id))
+    parts = [
+        part
+        for node in snapshot.get("pages", [])
+        for part in [node, *node.get("database", {}).get("rows", [])]
+    ]
+    built = [uuid.UUID(part["id"]) for part in parts if part.get("restricted")]
+
+    async def read(ids: list[uuid.UUID]) -> None:
+        originals = (
+            select(Page.id, Page.level_rank, Page.audience_id, Project.visibility)
+            .join(Project, Project.id == Page.project_id)
+            .where(Page.id.in_(ids), Page.workspace_id == template.workspace_id)
+            .order_by(Page.id)
+        )
+        for page_id, rank, audience_id, visibility in await session.execute(
+            originals.with_for_update(read=True) if hold else originals
+        ):
+            levels[str(page_id)] = rank
+            if audience_id is not None:
+                private.add(str(page_id))
+            if visibility == ProjectVisibility.PRIVATE:
+                held.add(str(page_id))
+
+    await read([uuid.UUID(part["id"]) for part in parts if not part.get("restricted")])
+    inputs: dict[str, set[str]] = {}
+    if built:
+        records = (
+            select(ContentDependency.target_id, ContentDependency.source_ids)
+            .where(ContentDependency.target_id.in_(built))
+            .order_by(ContentDependency.id)
+        )
+        for target_id, source_ids in await session.execute(
+            records.with_for_update(read=True) if hold else records
+        ):
+            inputs.setdefault(str(target_id), set()).update(str(item) for item in source_ids)
+        await read(built)
     attachments = (
         select(Attachment.id, Attachment.level_rank)
         .where(
@@ -875,7 +905,7 @@ async def _now(
             attachments.with_for_update(read=True) if hold else attachments
         )
     }
-    return _Now(levels, private, held, files)
+    return _Now(levels, private, held, files, inputs)
 
 
 async def _reader(
@@ -1550,18 +1580,9 @@ async def apply_saved_template(
         if original is None or "inputs" not in part:
             return False
         # An input withdrawn since the save took its text out of the original: the saved
-        # copy of that text stays behind with it.
-        now = {
-            str(item)
-            for source_ids in await session.scalars(
-                # Held until the project is made: a withdrawal waits for it, or comes first.
-                select(ContentDependency.source_ids)
-                .where(ContentDependency.target_id == original.id)
-                .with_for_update(read=True)
-            )
-            for item in source_ids
-        }
-        if not set(part.get("inputs", ())) <= now:
+        # copy of that text stays behind with it. The inputs are held until the project is
+        # made (see :func:`_now`): a withdrawal waits for it, or comes first.
+        if not set(part.get("inputs", ())) <= reader.now.inputs.get(part["id"], set()):
             return False
         probe = uuid.uuid4()
         try:
