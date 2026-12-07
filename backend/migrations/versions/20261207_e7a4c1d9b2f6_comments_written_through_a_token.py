@@ -1,4 +1,7 @@
-"""Comments written by an agent through the API with an access token, apart from MCP."""
+"""Comments written by an agent through the API with an access token, apart from MCP.
+
+Nothing to backfill: the column comes with the previous revision, released together with this
+one, so no comment written through a token was recorded as ``mcp`` before."""
 
 from alembic import op
 
