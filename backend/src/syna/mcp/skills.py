@@ -10,7 +10,8 @@ gets the same answer as for one that does not exist.
   size of each file, and each file is a resource
   ``skill://<project id>/<agent name>/<path>`` read with ``resources/read``. The project is
   named by its id, which no rename changes. At most :data:`MAX_LISTED` skills are listed,
-  the limit of Claude Code; ``skills/get`` and a read reach any other one by its URI.
+  the most a client takes from one server; ``skills/get`` and a read reach any other one by
+  its URI.
 * A prompt per skill, its instructions as text, for clients without the extension.
 * The ``get_skill`` tool, for clients with tools only: ``SKILL.md`` or another file.
 
@@ -48,7 +49,7 @@ from syna.skills.service import Served
 
 EXTENSION = "io.modelcontextprotocol/skills"
 SCHEME = "skill://"
-# The most skills Claude Code takes from a server.
+# The most skills a client takes from one server.
 MAX_LISTED = 100
 # How long a listing or an entry may be taken as current: a suspension reaches the reads at
 # once, and the listings within this.
