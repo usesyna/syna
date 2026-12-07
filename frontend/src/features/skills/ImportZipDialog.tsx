@@ -77,6 +77,9 @@ export function ImportZipDialog({
   const { t } = useTranslation('skills')
   const navigate = useNavigate()
   const toast = useToast()
+  const notifySkipped = (skipped: string[]) => {
+    if (skipped.length) toast({ title: t('import.skipped', { paths: skipped.join(', ') }) })
+  }
   const skillError = useSkillError()
   const problemText = useProblemText()
   const picker = useRef<HTMLInputElement>(null)
@@ -127,11 +130,12 @@ export function ImportZipDialog({
       replace.mutate(
         { file, expectedRevision: skill.draft_revision },
         {
-          onSuccess: () => {
+          onSuccess: (imported) => {
             onOpenChange(false)
             setFile(null)
             replace.reset()
             toast({ title: t('import.doneVersion') })
+            notifySkipped(imported.skipped)
           },
           onError,
           onSettled,
@@ -144,6 +148,7 @@ export function ImportZipDialog({
           setFile(null)
           create.reset()
           toast({ title: t('import.done', { name: created.name }) })
+          notifySkipped(created.skipped)
           navigate(skillPaths.skill(workspace.slug, project.slug, created.id))
         },
         onError,

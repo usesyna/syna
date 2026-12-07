@@ -92,10 +92,12 @@ export function FileDiff({
             </span>
           ) : null}
         </button>
-        <span className="text-xs tabular-nums">
-          <span className="text-success-text">+{change.added}</span>{' '}
-          <span className="text-danger-text">−{change.removed}</span>
-        </span>
+        {change.binary ? null : (
+          <span className="text-xs tabular-nums">
+            <span className="text-success-text">+{change.added}</span>{' '}
+            <span className="text-danger-text">−{change.removed}</span>
+          </span>
+        )}
         {aside}
       </header>
       {open ? (
@@ -109,102 +111,112 @@ export function FileDiff({
               onWrite={(on) => setWriting(on ? null : undefined)}
             />
           ) : null}
-          <table className="w-full border-collapse font-mono text-[0.8125rem] leading-[1.6]">
-            <tbody>
-              {rows.map((row, index) => {
-                if (row.kind === 'gap') {
-                  return (
-                    <tr key={`gap-${index}`} className="bg-subtle text-fg-subtle">
-                      <td colSpan={4} className="px-3 py-1 font-sans text-xs">
-                        {t('file.unchanged', { count: row.lines })}
-                      </td>
-                    </tr>
-                  )
-                }
-                // A removed file has only its old lines: comments are placed on those.
-                const line = oldSide ? row.old : row.new
-                const comments = line !== null ? (byLine.get(line) ?? []) : []
-                const canComment = Boolean(commenting?.onComment) && line !== null
-                const number = (side: number | null, commentable: boolean) => (
-                  <td className="w-10 px-2 text-right align-top text-fg-subtle tabular-nums select-none max-sm:w-8">
-                    {commentable && canComment ? (
-                      <button
-                        type="button"
-                        onClick={() => setWriting(line)}
-                        aria-label={t('review.commentLine', { line })}
-                        className={cn(
-                          'w-full text-right hover:text-fg focus-visible:shadow-focus focus-visible:outline-none',
-                          line !== null && hintLines.has(line) && 'font-semibold text-accent-text',
-                        )}
-                      >
-                        {side}
-                      </button>
-                    ) : (
-                      <span
-                        className={cn(
-                          commentable &&
-                            line !== null &&
-                            hintLines.has(line) &&
-                            'font-semibold text-accent-text',
-                        )}
-                      >
-                        {side ?? ''}
-                      </span>
-                    )}
-                  </td>
-                )
-                return (
-                  <Fragment key={index}>
-                    <tr
-                      className={cn(
-                        row.kind === 'add' && 'bg-success-soft',
-                        row.kind === 'del' && 'bg-danger-soft',
-                      )}
-                    >
-                      {number(row.old, oldSide)}
-                      {number(row.new, !oldSide)}
-                      <td
-                        aria-hidden
-                        className={cn(
-                          'w-4 align-top select-none',
-                          row.kind === 'add' && 'text-success-text',
-                          row.kind === 'del' && 'text-danger-text',
-                        )}
-                      >
-                        {row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ''}
-                      </td>
-                      <td className="pr-3 align-top whitespace-pre-wrap wrap-anywhere">
-                        <span className="sr-only">
-                          {row.kind === 'add'
-                            ? t('file.added')
-                            : row.kind === 'del'
-                              ? t('file.removed')
-                              : ''}
-                        </span>
-                        {row.text || ' '}
-                      </td>
-                    </tr>
-                    {commenting && line !== null && (comments.length > 0 || writing === line) ? (
-                      <tr>
-                        <td
-                          colSpan={4}
-                          className="border-y border-border bg-surface px-3 py-2 font-sans"
-                        >
-                          <CommentThread
-                            comments={comments}
-                            commenting={commenting}
-                            composing={writing === line}
-                            onCompose={(on) => setWriting(on ? line : undefined)}
-                            line={line}
-                          />
+          {change.binary ? (
+            <p className="px-3 py-2 text-sm text-fg-muted">
+              {t('file.image', {
+                kb: Math.max(1, Math.round((change.size ?? change.old_size ?? 0) / 1024)),
+              })}
+            </p>
+          ) : (
+            <table className="w-full border-collapse font-mono text-[0.8125rem] leading-[1.6]">
+              <tbody>
+                {rows.map((row, index) => {
+                  if (row.kind === 'gap') {
+                    return (
+                      <tr key={`gap-${index}`} className="bg-subtle text-fg-subtle">
+                        <td colSpan={4} className="px-3 py-1 font-sans text-xs">
+                          {t('file.unchanged', { count: row.lines })}
                         </td>
                       </tr>
-                    ) : null}
-                  </Fragment>
-                )
-              })}
-            </tbody>
-          </table>
+                    )
+                  }
+                  // A removed file has only its old lines: comments are placed on those.
+                  const line = oldSide ? row.old : row.new
+                  const comments = line !== null ? (byLine.get(line) ?? []) : []
+                  const canComment = Boolean(commenting?.onComment) && line !== null
+                  const number = (side: number | null, commentable: boolean) => (
+                    <td className="w-10 px-2 text-right align-top text-fg-subtle tabular-nums select-none max-sm:w-8">
+                      {commentable && canComment ? (
+                        <button
+                          type="button"
+                          onClick={() => setWriting(line)}
+                          aria-label={t('review.commentLine', { line })}
+                          className={cn(
+                            'w-full text-right hover:text-fg focus-visible:shadow-focus focus-visible:outline-none',
+                            line !== null &&
+                              hintLines.has(line) &&
+                              'font-semibold text-accent-text',
+                          )}
+                        >
+                          {side}
+                        </button>
+                      ) : (
+                        <span
+                          className={cn(
+                            commentable &&
+                              line !== null &&
+                              hintLines.has(line) &&
+                              'font-semibold text-accent-text',
+                          )}
+                        >
+                          {side ?? ''}
+                        </span>
+                      )}
+                    </td>
+                  )
+                  return (
+                    <Fragment key={index}>
+                      <tr
+                        className={cn(
+                          row.kind === 'add' && 'bg-success-soft',
+                          row.kind === 'del' && 'bg-danger-soft',
+                        )}
+                      >
+                        {number(row.old, oldSide)}
+                        {number(row.new, !oldSide)}
+                        <td
+                          aria-hidden
+                          className={cn(
+                            'w-4 align-top select-none',
+                            row.kind === 'add' && 'text-success-text',
+                            row.kind === 'del' && 'text-danger-text',
+                          )}
+                        >
+                          {row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ''}
+                        </td>
+                        <td className="pr-3 align-top whitespace-pre-wrap wrap-anywhere">
+                          <span className="sr-only">
+                            {row.kind === 'add'
+                              ? t('file.added')
+                              : row.kind === 'del'
+                                ? t('file.removed')
+                                : ''}
+                          </span>
+                          {row.text || ' '}
+                        </td>
+                      </tr>
+                      {commenting && line !== null && (comments.length > 0 || writing === line) ? (
+                        <tr>
+                          <td
+                            colSpan={4}
+                            className="border-y border-border bg-surface px-3 py-2 font-sans"
+                          >
+                            <CommentThread
+                              comments={comments}
+                              commenting={commenting}
+                              composing={writing === line}
+                              onCompose={(on) => setWriting(on ? line : undefined)}
+                              line={line}
+                            />
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
         </>
       ) : null}
     </section>

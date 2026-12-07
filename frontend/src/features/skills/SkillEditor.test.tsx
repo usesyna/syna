@@ -419,6 +419,10 @@ describe('the skill editor', () => {
       status: 'removed' as const,
       sha256: null,
       old_sha256: 'c'.repeat(64),
+      binary: false,
+      mime_type: 'text/plain',
+      size: null,
+      old_size: null,
       script: true,
       added: 0,
       removed: 1,
@@ -471,5 +475,29 @@ describe('the skill editor', () => {
     expect(await within(dialog).findByText('tone.md')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Choose another file' })).toBeInTheDocument()
     expect(within(dialog).getByPlaceholderText('scripts/check.py')).toHaveValue('tone.md')
+  })
+
+  it('shows an image file as a preview, not a text field', async () => {
+    const uri = 'data:image/png;base64,iVBORw0KGgo='
+    stubApi({
+      'GET /api/v1/skills/s1': skill({
+        files: [
+          {
+            path: 'assets/logo.png',
+            content: uri,
+            sha256: 'f'.repeat(64),
+            size: 2048,
+            script: false,
+            binary: true,
+            mime_type: 'image/png',
+          },
+        ],
+      }),
+    })
+    renderAt('/w/lume/p/ops/skills/s1', routes)
+    fireEvent.click(await screen.findByRole('button', { name: /logo\.png/ }))
+    expect(await screen.findByRole('img', { name: 'assets/logo.png' })).toHaveAttribute('src', uri)
+    expect(screen.getByText('Image, 1 KB')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Content of assets/logo.png')).toBeNull()
   })
 })

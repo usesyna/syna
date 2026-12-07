@@ -56,7 +56,10 @@ describe('importing a skill from a zip', () => {
   it('turns a zip into a new draft from the empty list', async () => {
     const { sent } = stubApi({
       [`GET ${listPath}`]: [],
-      [`POST ${importPath}`]: skill({ id: 's9', name: 'Release notes' }),
+      [`POST ${importPath}`]: {
+        ...skill({ id: 's9', name: 'Release notes' }),
+        skipped: ['__pycache__/a.pyc'],
+      },
     })
     const { router } = renderAt('/w/lume/p/ops/skills', [
       { path: '/w/:workspace/p/:project/skills', Component: SkillsPage },
@@ -77,6 +80,7 @@ describe('importing a skill from a zip', () => {
     expect(await screen.findByText('opened')).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/w/lume/p/ops/skills/s9')
     expect(screen.getByText('“Release notes” imported as a draft')).toBeInTheDocument()
+    expect(screen.getByText('Left out of the import: __pycache__/a.pyc')).toBeInTheDocument()
     const [form] = sent('POST', importPath) as string[]
     // The test environment drops the name and bytes of a file in a form: the part is there.
     expect(form).toMatch(/name="file"; filename="[^"]+"\r\nContent-Type: application\/zip/)
@@ -98,7 +102,7 @@ describe('importing a skill from a zip', () => {
       .map((item) => item.textContent)
     expect(items).toEqual([
       '../escape.shIl percorso esce dalla cartella della skill: è assoluto, risale con .. o usa una barra rovesciata.',
-      'release-notes/references/big.mdUn file supera i 100 KB.',
+      'release-notes/references/big.mdUn file è troppo grande: 100 KB per il testo, 512 KB per un’immagine.',
       // A rule this page does not know yet: the server's own sentence.
       'A rule this page does not know',
     ])
@@ -120,7 +124,7 @@ describe('importing a skill from a zip', () => {
     const { sent } = stubApi({
       'GET /api/v1/skills/s1': skill(),
       'GET /api/v1/skills/s1/versions': [],
-      'POST /api/v1/skills/s1/import': skill({ draft_revision: 4 }),
+      'POST /api/v1/skills/s1/import': { ...skill({ draft_revision: 4 }), skipped: [] },
     })
     renderAt('/w/lume/p/ops/skills/s1', [
       {
@@ -169,7 +173,7 @@ describe('importing a skill from a zip', () => {
     fireEvent.click(submit)
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
     expect(screen.getByRole('dialog')).toBeInTheDocument()
-    answer(Response.json(skill({ id: 's9' })))
+    answer(Response.json({ ...skill({ id: 's9' }), skipped: [] }))
     expect(await screen.findByText('opened')).toBeInTheDocument()
     expect(calls.filter((request) => request.method === 'POST')).toHaveLength(1)
   })

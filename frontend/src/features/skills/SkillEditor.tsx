@@ -737,6 +737,7 @@ function FileForm({
 }) {
   const { t } = useTranslation('skills')
   const [confirming, setConfirming] = useState(false)
+  const isImage = content.startsWith('data:image/')
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -786,18 +787,50 @@ function FileForm({
           ) : null}
         </div>
       ) : null}
-      <Textarea
-        id="skill-file"
-        aria-label={t('editor.fileContent', { path })}
-        rows={22}
-        spellCheck={false}
-        value={content}
-        readOnly={!editable}
-        className="font-mono text-[0.8125rem] leading-relaxed"
-        onChange={(event) => onChange(event.target.value)}
-      />
+      {isImage ? (
+        <div className="flex items-center gap-3">
+          <img
+            src={content}
+            alt={path}
+            className="max-h-40 max-w-40 rounded-xs border border-border bg-subtle object-contain"
+          />
+          <span className="text-sm text-fg-muted">
+            {t('file.image', { kb: Math.max(1, Math.round(imageBytes(content) / 1024)) })}
+          </span>
+        </div>
+      ) : (
+        <Textarea
+          id="skill-file"
+          aria-label={t('editor.fileContent', { path })}
+          rows={22}
+          spellCheck={false}
+          value={content}
+          readOnly={!editable}
+          className="font-mono text-[0.8125rem] leading-relaxed"
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
     </div>
   )
+}
+
+const IMAGE_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+}
+
+/** The mime type of an image by its extension, which the server checks the data URI against. */
+function imageMime(name: string): string | null {
+  return IMAGE_MIME[name.split('.').pop()?.toLowerCase() ?? ''] ?? null
+}
+
+/** The decoded size of a base64 data URI. */
+function imageBytes(uri: string): number {
+  const data = uri.slice(uri.indexOf(',') + 1)
+  return Math.floor((data.length * 3) / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0)
 }
 
 function AddFileDialog({
@@ -855,7 +888,19 @@ function AddFileDialog({
                   onChange={(event) => {
                     const file = event.target.files?.[0]
                     if (!file) return
-                    void file.text().then((text) => {
+                    const mime = imageMime(file.name)
+                    const read = mime
+                      ? new Promise<string>((resolve, reject) => {
+                          const reader = new FileReader()
+                          reader.onload = () =>
+                            resolve(
+                              `data:${mime};base64,${String(reader.result).slice(String(reader.result).indexOf(',') + 1)}`,
+                            )
+                          reader.onerror = () => reject(reader.error)
+                          reader.readAsDataURL(file)
+                        })
+                      : file.text()
+                    void read.then((text) => {
                       setContent(text)
                       setPicked(file.name)
                       if (!path.trim()) setPath(file.name)

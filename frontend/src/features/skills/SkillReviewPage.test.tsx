@@ -77,6 +77,10 @@ describe('the review of a skill version', () => {
             status: 'removed',
             sha256: null,
             old_sha256: 'e'.repeat(64),
+            binary: false,
+            mime_type: 'text/plain',
+            size: null,
+            old_size: null,
             script: true,
             added: 0,
             removed: 1,
@@ -105,6 +109,10 @@ describe('the review of a skill version', () => {
           status: 'removed',
           sha256: null,
           old_sha256: 'e'.repeat(64),
+          binary: false,
+          mime_type: 'text/plain',
+          size: null,
+          old_size: null,
           script: false,
           added: 0,
           removed: 2,
@@ -391,6 +399,10 @@ describe('the review of a skill version', () => {
           status: 'added' as const,
           sha256: 'e'.repeat(64),
           old_sha256: null,
+          binary: false,
+          mime_type: 'text/plain',
+          size: null,
+          old_size: null,
           script: false,
           added: 1,
           removed: 0,
@@ -536,5 +548,34 @@ describe('the review of a skill version', () => {
     expect(within(loose).getByText('scripts/dropped.py')).toBeInTheDocument()
     expect(within(loose).getByText('Why is this here?')).toBeInTheDocument()
     expect(within(loose).getByText('line 3 of revision 1')).toBeInTheDocument()
+  })
+
+  it('shows an image as its size, without a diff', async () => {
+    show(
+      review({
+        files: [
+          {
+            path: 'assets/logo.png',
+            status: 'added' as const,
+            sha256: 'e'.repeat(64),
+            old_sha256: null,
+            binary: true,
+            mime_type: 'image/png',
+            size: 3072,
+            old_size: null,
+            script: false,
+            added: 0,
+            removed: 0,
+            diff: '',
+            hints: [],
+            seen: false,
+          },
+        ],
+        unseen: ['assets/logo.png'],
+      }),
+    )
+    const file = await screen.findByRole('region', { name: 'assets/logo.png' })
+    expect(within(file).getByText('Image, 3 KB')).toBeInTheDocument()
+    expect(within(file).queryByRole('table')).toBeNull()
   })
 })
