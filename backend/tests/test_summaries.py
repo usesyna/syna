@@ -493,6 +493,29 @@ async def test_a_source_that_changed_before_it_was_linked_makes_the_page_stale(
     assert response.json()["possibly_stale"] is False
 
 
+async def test_a_page_written_before_the_upgrade_is_not_rewritten_by_a_rename(
+    world: World, db: AsyncSession
+) -> None:
+    source = await note(world.owner, world.general, "Event budget table")
+    page = await summary_page(world)
+    mirror_id = (await summary(world.owner.client, page["id"]))["item_id"]
+    # As before the upgrade: nothing says when the text was written, until it backfills it.
+    await db.execute(
+        text("UPDATE memory_items SET written_at = NULL WHERE id = :i"), {"i": mirror_id}
+    )
+    migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision("5d2b8e41c7a3")
+    await db.execute(text(migration.module.WRITTEN_BEFORE))
+    await db.commit()
+
+    # The source changes, then the page is renamed before the source is linked.
+    await edit(world.owner.client, source["id"], "Budget for the event is 5000 euros.")
+    renamed = await world.owner.client.patch(f"/pages/{page['id']}", json={"title": "Digest"})
+    assert renamed.status_code == 200, renamed.text
+    linked = await set_sources(world.owner.client, page["id"], source["id"])
+    assert linked.status_code == 200, linked.text
+    assert linked.json()["possibly_stale"] is True
+
+
 async def test_an_agent_search_under_a_level_loads_no_source_above_it(
     world: World, agent: ScriptedAgent
 ) -> None:

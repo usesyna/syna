@@ -21,6 +21,13 @@ down_revision: str | Sequence[str] | None = "a14b27f50979"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+# What was written before it was kept dates from its last change then, once: a later rename of
+# its page moves ``source_updated_at`` on, never when its text was written.
+WRITTEN_BEFORE = (
+    "UPDATE memory_items SET written_at = coalesce(source_updated_at, created_at)"
+    " WHERE written_at IS NULL AND kind IN ('fact', 'page')"
+)
+
 
 def upgrade() -> None:
     op.add_column(
@@ -35,6 +42,7 @@ def upgrade() -> None:
     op.add_column(
         "memory_items", sa.Column("written_at", sa.DateTime(timezone=True), nullable=True)
     )
+    op.execute(WRITTEN_BEFORE)
     op.add_column(
         "memory_items",
         sa.Column(
