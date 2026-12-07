@@ -437,7 +437,9 @@ async def _published(
 async def published_version(
     session: AsyncSession, found: SkillAccess
 ) -> tuple[SkillVersion, Snapshot] | None:
-    """The published version of the skill with its content, for the clients."""
+    """The published version of the skill with its content, for the clients, read with the
+    skill held and access checked again (:func:`_hold`)."""
+    found = await _hold(session, found)
     published = await _published(session, found.skill, await _versions(session, found.skill.id))
     if published is None:
         return None
@@ -632,8 +634,13 @@ async def list_skills(
         return []
     # Only what a summary shows: the last approved version of each skill, whose content is
     # checked against its approval, and the open proposal, without its content. Every other
-    # version stays unread, however long the history.
-    ids = [item.skill.id for item in found]
+    # version stays unread, however long the history. Each statement checks access again as
+    # it is then: a skill moved or raised out of reach since it was listed shows none.
+    ids = (
+        visible_skills(principal, project_id=project_id)
+        .where(Skill.id.in_([item.skill.id for item in found]))
+        .with_only_columns(Skill.id)
+    )
     latest = (
         select(SkillVersion)
         .where(SkillVersion.skill_id.in_(ids), SkillVersion.state == SkillVersionState.APPROVED)
@@ -645,7 +652,7 @@ async def list_skills(
         .where(SkillVersion.skill_id.in_(ids), SkillVersion.state.in_(OPEN_STATES))
         .options(defer(SkillVersion.description), defer(SkillVersion.body))
     )
-    versions: dict[uuid.UUID, list[SkillVersion]] = {skill_id: [] for skill_id in ids}
+    versions: dict[uuid.UUID, list[SkillVersion]] = {item.skill.id: [] for item in found}
     for statement in (latest, proposals):
         for version in await session.scalars(statement):
             versions[version.skill_id].append(version)

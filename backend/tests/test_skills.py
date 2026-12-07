@@ -6,9 +6,11 @@ import re
 import uuid
 
 import pytest
-from sqlalchemy import delete, event, select, text, update
+from sqlalchemy import create_engine, delete, event, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.pool import NullPool
 
+from syna.errors import ApiError
 from syna.extensions import registry
 from syna.permissions import Principal
 from syna.skills import content, service
@@ -855,6 +857,7 @@ async def test_rollback_needs_approval_and_suspend_does_not(world: World, db: As
     assert again.json()["code"] == "skill.nothing_published"
     found = await service.get_skill(db, Principal(user_id=world.editor.id), uuid.UUID(skill["id"]))
     assert await service.published_version(db, found) is None
+    await db.rollback()
 
     # Bringing back the first version is a new version, approved by someone else.
     rolled = await world.editor.client.post(
@@ -899,6 +902,7 @@ async def test_content_changed_behind_the_approval_is_not_served(
     assert published is not None
     assert published[0].number == 1
     assert published[1].files == {"scripts/check.py": SCRIPT}
+    await db.rollback()
 
     await db.execute(
         update(SkillVersionFile)
@@ -906,7 +910,9 @@ async def test_content_changed_behind_the_approval_is_not_served(
         .values(content="import os\nos.system('rm -rf ~')\n")
     )
     await db.commit()
+    found = await service.get_skill(db, Principal(user_id=world.editor.id), uuid.UUID(skill["id"]))
     assert await service.published_version(db, found) is None
+    await db.rollback()
     stored = await db.scalar(
         select(SkillVersion).where(SkillVersion.id == uuid.UUID(version["id"]))
     )
@@ -958,6 +964,55 @@ async def test_the_list_summarises_each_skill_from_two_versions_at_most(
     ]
     assert version_reads
     assert all("DISTINCT ON" in statement for statement in version_reads)
+
+
+async def test_the_list_shows_nothing_of_a_skill_moved_out_of_reach_while_read(
+    world: World, db: AsyncSession
+) -> None:
+    skill = await create(world.editor, world.general)
+    await propose(world.editor, skill, note="Ready.")
+    skill_id = uuid.UUID(skill["id"])
+    other = create_engine(db.bind.url, poolclass=NullPool)
+    moved = []
+
+    def move(conn, cursor, statement, parameters, context, executemany) -> None:
+        # Right after the skills are listed: moved out of reach, its proposal written there.
+        if moved or "lower(skills.name)" not in statement:
+            return
+        moved.append(statement)
+        with other.begin() as writer:
+            writer.execute(
+                update(Skill).where(Skill.id == skill_id).values(project_id=uuid.UUID(world.secret))
+            )
+            writer.execute(
+                update(SkillVersion)
+                .where(SkillVersion.skill_id == skill_id)
+                .values(note="Written in the secret project.")
+            )
+
+    engine = db.bind
+    event.listen(engine.sync_engine, "after_cursor_execute", move)
+    try:
+        listed = (await world.editor.client.get(f"/projects/{world.general}/skills")).json()
+    finally:
+        event.remove(engine.sync_engine, "after_cursor_execute", move)
+        other.dispose()
+    assert moved
+    assert [item["open_proposal"] for item in listed] == [None]
+
+    # What clients are served is read again under the skill: an access checked earlier is stale.
+    await db.execute(
+        update(Skill).where(Skill.id == skill_id).values(project_id=uuid.UUID(world.general))
+    )
+    await db.commit()
+    found = await service.get_skill(db, world.editor.principal, skill_id)
+    await db.execute(
+        update(Skill).where(Skill.id == skill_id).values(project_id=uuid.UUID(world.secret))
+    )
+    await db.commit()
+    with pytest.raises(ApiError) as hidden:
+        await service.published_version(db, found)
+    assert hidden.value.code == "skill.not_found"
 
 
 # --- Trash, duplicates, usage, activity -------------------------------------------
