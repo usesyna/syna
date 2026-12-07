@@ -184,13 +184,16 @@ type Node = Record<string, unknown> & { content?: Node[] }
 /** The outline's document with an empty paragraph under each heading, so that what is typed
  * below a heading is a paragraph and not part of the heading. */
 export function withParagraphs(content: Node): Node {
-  const below = (container: Node): Node[] =>
+  // Its id from the heading's: unique too, and made without a secure context.
+  const below = (container: Node, index: number): Node[] =>
     container.type === 'blockContainer' && container.content?.[0]?.type === 'heading'
       ? [
           container,
           {
             type: 'blockContainer',
-            attrs: { id: crypto.randomUUID() },
+            attrs: {
+              id: `${String((container.attrs as { id?: unknown } | undefined)?.id ?? index)}-text`,
+            },
             content: [{ type: 'paragraph' }],
           },
         ]

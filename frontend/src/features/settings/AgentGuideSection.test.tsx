@@ -387,12 +387,21 @@ describe('withParagraphs', () => {
     const doc = withParagraphs({
       type: 'doc',
       content: [{ type: 'blockGroup', content: [heading('a'), heading('b')] }],
-    }) as { content: { content: { content: { type: string }[] }[] }[] }
+    }) as {
+      content: { content: { attrs: { id: string }; content: { type: string }[] }[] }[]
+    }
     expect(doc.content[0]!.content.map((block) => block.content[0]!.type)).toEqual([
       'heading',
       'paragraph',
       'heading',
       'paragraph',
+    ])
+    // Ids of their own, from their headings: no secure context needed.
+    expect(doc.content[0]!.content.map((block) => block.attrs.id)).toEqual([
+      'a',
+      'a-text',
+      'b',
+      'b-text',
     ])
   })
 })
