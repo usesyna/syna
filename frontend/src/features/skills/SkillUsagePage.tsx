@@ -91,7 +91,16 @@ function UsageBody({ usage, admin }: { usage: SkillUsage; admin: boolean }) {
           {t('usage.zip')}
         </h2>
         <p className="max-w-(--measure) text-fg-muted">
-          {zips.length ? t('usage.zipSentence', { count: zips.length }) : t('usage.noZips')}
+          {/* One row per person: a new download replaces their last one. */}
+          {zips.length === 0
+            ? admin
+              ? t('usage.noZips')
+              : t('usage.noZipsMine')
+            : admin
+              ? t('usage.zipSentence', {
+                  count: new Set(zips.map((entry) => entry.user.user_id)).size,
+                })
+              : t('usage.zipSentenceMine')}
         </p>
         {zips.length ? <UsageRows entries={zips} kind="zip" /> : null}
       </section>

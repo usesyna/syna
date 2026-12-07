@@ -7,10 +7,11 @@ import { SkillLayout } from './SkillLayout'
 import { SkillUsagePage } from './SkillUsagePage'
 import { SkillVersionsPage } from './SkillVersionsPage'
 
+let role = 'admin'
 vi.mock('@/api/hooks', async (original) => ({
   ...(await original<typeof import('@/api/hooks')>()),
   useLevels: () => ({ data: [] }),
-  useProjects: () => ({ data: [project], isPending: false }),
+  useProjects: () => ({ data: [{ ...project, role }], isPending: false }),
   useInstance: () => ({ data: { capabilities: ['mcp'] } }),
 }))
 
@@ -46,6 +47,7 @@ const v3 = proposal({
 
 afterEach(async () => {
   cleanup()
+  role = 'admin'
   await i18n.changeLanguage('en')
 })
 
@@ -235,9 +237,23 @@ describe('the usage of a skill', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Behind')).toBeInTheDocument()
     expect(
-      screen.getByText('1 zip downloaded from Syna. We do not know whether it is in use.'),
+      screen.getByText(
+        '1 person downloaded a zip from Syna; the row shows their latest download. We do not know whether it is in use.',
+      ),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'What this page cannot see' })).toBeInTheDocument()
+  })
+  it('tells a member only about their own latest zip download', async () => {
+    role = 'editor'
+    stubApi({
+      'GET /api/v1/skills/s1': skill({ role: 'editor' }),
+      'GET /api/v1/skills/s1/usage': { published_number: 4, entries: [] },
+    })
+    renderAt('/w/lume/p/ops/skills/s1/usage', routes)
+    expect(
+      await screen.findByText('You have not downloaded a zip of this skill.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Nobody has downloaded a zip of this skill.')).not.toBeInTheDocument()
   })
 })
 
