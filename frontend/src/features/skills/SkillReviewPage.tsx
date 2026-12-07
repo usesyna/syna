@@ -149,8 +149,8 @@ function ReviewBody({ review }: { review: SkillReview }) {
 
   // Once decided the proposal closes and this page goes with it: follow up on the promise,
   // which settles after the skill was read again.
-  const send = (decision: Decision): Promise<boolean> =>
-    decide.mutateAsync({ decision, contentHash: version.content_hash, note: note.trim() }).then(
+  const send = (decision: Decision, text = note): Promise<boolean> =>
+    decide.mutateAsync({ decision, contentHash: version.content_hash, note: text.trim() }).then(
       () => {
         if (decision === 'approve') {
           toast({
@@ -319,12 +319,10 @@ function ReviewBody({ review }: { review: SkillReview }) {
             {asking ? (
               <ChangesDialog
                 number={version.number}
-                note={note}
-                onNote={setNote}
                 pending={decide.isPending}
                 error={decide.error ? skillError(decide.error) : null}
-                onSend={() =>
-                  void send('request-changes').then((sent) => {
+                onSend={(text) =>
+                  void send('request-changes', text).then((sent) => {
                     if (sent) setAsking(false)
                   })
                 }
@@ -567,25 +565,25 @@ function Decision({
   )
 }
 
-/** What the authors have to change, required before a change request goes. */
+/**
+ * What the authors have to change, required before a change request goes. Written here
+ * and sent from here only: a cancelled note is gone, never sent by a later tap.
+ */
 function ChangesDialog({
   number,
-  note,
-  onNote,
   pending,
   error,
   onSend,
   onClose,
 }: {
   number: number
-  note: string
-  onNote: (note: string) => void
   pending: boolean
   error: string | null
-  onSend: () => void
+  onSend: (note: string) => void
   onClose: () => void
 }) {
   const { t } = useTranslation('skills')
+  const [note, setNote] = useState('')
   const [missing, setMissing] = useState(false)
   return (
     <Dialog open onOpenChange={(open) => (open || pending ? undefined : onClose())}>
@@ -597,7 +595,7 @@ function ChangesDialog({
               setMissing(true)
               return
             }
-            onSend()
+            onSend(note)
           }}
         >
           <DialogHeader title={t('review.changes.title')} />
@@ -615,7 +613,7 @@ function ChangesDialog({
                 maxLength={4000}
                 placeholder={t('review.changes.placeholder')}
                 onChange={(event) => {
-                  onNote(event.target.value)
+                  setNote(event.target.value)
                   setMissing(false)
                 }}
               />

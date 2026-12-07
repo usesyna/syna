@@ -193,6 +193,21 @@ describe('the review of a skill version', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  it('drops a change request note whose dialog was cancelled', async () => {
+    const { sent } = show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask for changes' }))
+    let dialog = await screen.findByRole('dialog', { name: 'Ask for changes' })
+    fireEvent.change(within(dialog).getByLabelText('What needs to change'), {
+      target: { value: 'Not this after all.' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Ask for changes' }))
+    dialog = await screen.findByRole('dialog', { name: 'Ask for changes' })
+    expect(within(dialog).getByLabelText('What needs to change')).toHaveValue('')
+    expect(sent('POST', '/api/v1/skill-versions/v5/request-changes')).toEqual([])
+  })
+
   it('sends a change request at once with the note written beside the decision', async () => {
     const { sent } = show()
     fireEvent.change(await screen.findByRole('textbox', { name: 'Note for the authors' }), {
