@@ -6,7 +6,7 @@ import re
 import uuid
 
 import pytest
-from sqlalchemy import select, text, update
+from sqlalchemy import event, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.extensions import registry
@@ -845,6 +845,45 @@ async def test_content_changed_behind_the_approval_is_not_served(
     assert out["published_number"] is None
     listed = (await world.editor.client.get(f"/projects/{world.general}/skills")).json()
     assert listed[0]["published_number"] is None
+
+
+async def test_the_list_summarises_each_skill_from_two_versions_at_most(
+    world: World, db: AsyncSession
+) -> None:
+    skill = await create(world.editor, world.general)
+    first = await publish(world.editor, world.admin, skill)
+    await save(world.editor, skill, body=BODY + "Two.\n")
+    await publish(world.editor, world.admin, skill)
+    await world.editor.client.post(
+        f"/skills/{skill['id']}/rollback", json={"version_id": first["id"]}
+    )
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, parameters, context, executemany) -> None:
+        statements.append(statement)
+
+    engine = db.bind
+    event.listen(engine.sync_engine, "before_cursor_execute", record)
+    try:
+        listed = (await world.editor.client.get(f"/projects/{world.general}/skills")).json()
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", record)
+    (item,) = listed
+    assert (item["published_number"], item["suspended"]) == (2, False)
+    proposal = item["open_proposal"]
+    assert (proposal["number"], proposal["rollback_of_number"], proposal["base_number"]) == (
+        3,
+        1,
+        2,
+    )
+    # No statement reads every version of the skills with their content.
+    version_reads = [
+        statement
+        for statement in statements
+        if "FROM skill_versions" in statement and "skill_versions.body" in statement
+    ]
+    assert version_reads
+    assert all("DISTINCT ON" in statement for statement in version_reads)
 
 
 # --- Trash, duplicates, usage, activity -------------------------------------------

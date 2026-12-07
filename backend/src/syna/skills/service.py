@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 from sqlalchemy import ColumnElement, Select, Text, cast, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import undefer
+from sqlalchemy.orm import defer, undefer
 
 from syna import events, permissions
 from syna.audit import router as audit
@@ -541,9 +541,12 @@ def _summary_fields(
     versions: list[SkillVersion],
     people: dict[uuid.UUID, str | None],
     published: SkillVersion | None,
+    numbers: dict[uuid.UUID, int] | None = None,
 ) -> dict:
+    """``versions`` holds at least the last approved version and the open proposal, newest
+    first; ``numbers`` those of the versions the proposal names, when not among them."""
     skill = found.skill
-    numbers = {version.id: version.number for version in versions}
+    numbers = {**(numbers or {}), **{version.id: version.number for version in versions}}
     latest = _latest_approved(versions)
     proposal = _open(versions)
     reference = proposal or latest
@@ -624,13 +627,44 @@ async def list_skills(
     found = [_found(principal, row) for row in await session.execute(stmt)]
     if not found:
         return []
-    versions: dict[uuid.UUID, list[SkillVersion]] = {item.skill.id: [] for item in found}
-    for version in await session.scalars(
+    # Only what a summary shows: the last approved version of each skill, whose content is
+    # checked against its approval, and the open proposal, without its content. Every other
+    # version stays unread, however long the history.
+    ids = [item.skill.id for item in found]
+    latest = (
         select(SkillVersion)
-        .where(SkillVersion.skill_id.in_(versions))
-        .order_by(SkillVersion.number.desc())
-    ):
-        versions[version.skill_id].append(version)
+        .where(SkillVersion.skill_id.in_(ids), SkillVersion.state == SkillVersionState.APPROVED)
+        .distinct(SkillVersion.skill_id)
+        .order_by(SkillVersion.skill_id, SkillVersion.number.desc())
+    )
+    proposals = (
+        select(SkillVersion)
+        .where(SkillVersion.skill_id.in_(ids), SkillVersion.state.in_(OPEN_STATES))
+        .options(defer(SkillVersion.description), defer(SkillVersion.body))
+    )
+    versions: dict[uuid.UUID, list[SkillVersion]] = {skill_id: [] for skill_id in ids}
+    for statement in (latest, proposals):
+        for version in await session.scalars(statement):
+            versions[version.skill_id].append(version)
+    for item in versions.values():
+        item.sort(key=lambda version: version.number, reverse=True)
+    named = {
+        version_id
+        for item in versions.values()
+        for version in item
+        if version.state in OPEN_STATES
+        for version_id in (version.base_version_id, version.rollback_of_id)
+        if version_id is not None
+    }
+    numbers = dict(
+        (
+            await session.execute(
+                select(SkillVersion.id, SkillVersion.number).where(SkillVersion.id.in_(named))
+            )
+        ).all()
+        if named
+        else []
+    )
     people = await _people(
         session,
         [
@@ -656,6 +690,7 @@ async def list_skills(
                 published
                 if (published := candidates.get(item.skill.id)) and published.id in intact
                 else None,
+                numbers,
             )
         )
         for item in found
