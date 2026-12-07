@@ -16,7 +16,7 @@ import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import type { SkillSummary } from './api'
 import { fetchSkillVersion, reportZipDownload, useSkills } from './api'
-import { saveBlob, useSkillError } from './parts'
+import { ProjectSkillsRefused, refused, saveBlob, useSkillError } from './parts'
 import { skillPaths } from './paths'
 import { archiveRoot, portablePath, zipFiles } from './zip'
 
@@ -136,6 +136,7 @@ function ZipPanel() {
   const toast = useToast()
   const skillError = useSkillError()
   const [busy, setBusy] = useState<string | null>(null)
+  if (refused(skills.error)) return <ProjectSkillsRefused />
   const published = (skills.data ?? []).filter(
     (skill) => skill.published_number && !skill.suspended,
   )

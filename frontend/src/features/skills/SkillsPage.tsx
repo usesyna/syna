@@ -37,7 +37,7 @@ import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useToast } from '@/lib/toast'
 import type { SkillSummary } from './api'
 import { useCreateSkill, useDuplicateSkill, useSkills, useTrashSkill } from './api'
-import { StateMark, useProgress, useSkillError } from './parts'
+import { ProjectSkillsRefused, refused, StateMark, useProgress, useSkillError } from './parts'
 import { skillPaths } from './paths'
 
 type Filter = 'all' | 'review' | 'drafts'
@@ -81,6 +81,7 @@ export function SkillsPage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [editor])
 
+  if (refused(skills.error)) return <ProjectSkillsRefused />
   const all = skills.data ?? []
   const shown = all.filter((skill) => matches(skill, filter))
   const searching = query.trim() !== ''

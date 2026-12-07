@@ -14,6 +14,12 @@ import { paths } from '@/lib/paths'
  */
 export const ProjectScopeContext = createContext<Project | null>(null)
 
+/**
+ * Set by the project's layout: a tool whose read of the project's content is refused calls
+ * it, and the project, its header, tabs and actions included, gives way to not found.
+ */
+export const ProjectRefusal = createContext<(() => void) | null>(null)
+
 /** The project the current tool is fixed to, or null for the whole workspace. */
 export function useProjectScope(): Project | null {
   return useContext(ProjectScopeContext)

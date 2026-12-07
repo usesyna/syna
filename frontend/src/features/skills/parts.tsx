@@ -9,6 +9,7 @@ import { LoadError } from '@/components/LoadError'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { iconSm } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
+import { ProjectRefusal } from '@/features/projects/scope'
 import type { SkillPerson, SkillSummary } from './api'
 import { skillKeys } from './api'
 
@@ -182,4 +183,21 @@ export function SkillLoadError({
   }, [gone, queryClient, refuse, skillId])
   if (gone) return refuse ? null : <NotFoundPage />
   return <LoadError error={error} onRetry={onRetry} className={className} />
+}
+
+/** Whether a read was refused, or names something that is not there: both read as not found. */
+export function refused(error: unknown): boolean {
+  return isApiError(error, 404) || isApiError(error, 403)
+}
+
+/**
+ * The skills of a project refused to the reader: the project gives way to not found as a
+ * whole, before its header, counts or actions show, as for a project that does not exist.
+ */
+export function ProjectSkillsRefused() {
+  const refuse = useContext(ProjectRefusal)
+  useLayoutEffect(() => {
+    refuse?.()
+  }, [refuse])
+  return refuse ? null : <NotFoundPage />
 }

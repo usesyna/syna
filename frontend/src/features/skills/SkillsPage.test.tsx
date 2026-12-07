@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
+import { ProjectRefusal } from '@/features/projects/scope'
 import { project, proposal, renderAt, stubApi, summary } from './fixtures'
 import { SkillsPage } from './SkillsPage'
 
@@ -95,6 +96,42 @@ describe('the skills of a project', () => {
     expect(await screen.findByText('Loading skills')).toBeInTheDocument()
     await act(async () => answer(Response.json([summary()])))
     await waitFor(() => expect(screen.queryByText('Loading skills')).not.toBeInTheDocument())
+  })
+
+  it('answers not found as a whole when the list is refused, cached rows and counts included', async () => {
+    let refused = false
+    stubApi({
+      [`GET ${listPath}`]: () =>
+        refused
+          ? Response.json({ detail: 'Not found', code: 'project.not_found' }, { status: 404 })
+          : [summary({ open_proposal: proposal() })],
+    })
+    const { client } = show()
+    await screen.findByRole('list', { name: 'Skills' })
+    refused = true
+    await act(() => client.refetchQueries())
+    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: /In review/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Use them in your agents/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('Release notes')).not.toBeInTheDocument()
+  })
+
+  it('lets the project layout drop its header when the list is refused', async () => {
+    const refuse = vi.fn()
+    stubApi({
+      [`GET ${listPath}`]: Response.json(
+        { detail: 'Not found', code: 'project.not_found' },
+        { status: 403 },
+      ),
+    })
+    renderAt(
+      '/w/lume/p/ops/skills',
+      [{ path: '/w/:workspace/p/:project/skills', Component: SkillsPage }],
+      (tree) => <ProjectRefusal.Provider value={refuse}>{tree}</ProjectRefusal.Provider>,
+    )
+    await waitFor(() => expect(refuse).toHaveBeenCalled())
+    expect(screen.queryByText("This couldn't be loaded")).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Skills' })).not.toBeInTheDocument()
   })
 
   it('creates a draft and opens it', async () => {

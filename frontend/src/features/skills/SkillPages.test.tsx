@@ -410,6 +410,20 @@ describe('the agents page', () => {
     click.mockRestore()
   })
 
+  it('answers not found when the published skills of the project are refused', async () => {
+    stubApi({
+      'GET /api/v1/projects/p1/skills': Response.json(
+        { detail: 'Not found', code: 'project.not_found' },
+        { status: 403 },
+      ),
+    })
+    renderAt('/w/lume/p/ops/skills/agents?client=zip', [
+      { path: '/w/:workspace/p/:project/skills/agents', Component: SkillAgentsPage },
+    ])
+    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Try again/ })).not.toBeInTheDocument()
+  })
+
   it('downloads nothing when the version was suspended in between', async () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const { sent } = stubApi({

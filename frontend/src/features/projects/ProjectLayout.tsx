@@ -17,7 +17,7 @@ import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useSourcesTab } from '@/features/sources/scope'
 import { paths } from '@/lib/paths'
-import { ProjectScopeContext } from './scope'
+import { ProjectRefusal, ProjectScopeContext, useRefusal } from './scope'
 import { ScopeFrame } from './ScopeFrame'
 import { projectTabs } from './tabs'
 import { useProjectSite } from '@/features/sites/api'
@@ -35,12 +35,15 @@ export function ProjectLayout() {
   const project = projects.data?.find((item) => item.slug === slug)
   const sources = useSourcesTab(workspace, project)
   const site = useProjectSite(canEdit(project?.role) ? project?.id : undefined)
+  // A tool's read refused: the project is not found until it is read again.
+  const { refused, refuse } = useRefusal(projects)
   // Settings lists the projects used last first.
   useEffect(() => {
     if (project) rememberRecentProject(workspace.slug, project.slug)
   }, [project, workspace.slug])
 
   if (projects.isPending) return <HeaderSkeleton />
+  if (refused) return <NotFoundPage />
   if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />
   if (!project) return <NotFoundPage />
 
@@ -106,7 +109,9 @@ export function ProjectLayout() {
         project={project}
         fill={onGraph}
       >
-        <Outlet />
+        <ProjectRefusal.Provider value={refuse}>
+          <Outlet />
+        </ProjectRefusal.Provider>
       </ScopeFrame>
     </ProjectScopeContext.Provider>
   )
