@@ -5512,7 +5512,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "description": "A zip in the Agent Skills format: SKILL.md with `name` and `description` front matter, at the root or in one folder, and the files beside it. At most 1 MB.",
+            "description": "A zip in the Agent Skills format: SKILL.md with `name` and `description` front matter, at the root or in one folder, and the files beside it. At most 4 MB.",
             "title": "File",
             "type": "string"
           }
@@ -5539,7 +5539,7 @@
           },
           "file": {
             "contentMediaType": "application/octet-stream",
-            "description": "A zip in the Agent Skills format: SKILL.md with `name` and `description` front matter, at the root or in one folder, and the files beside it. At most 1 MB.",
+            "description": "A zip in the Agent Skills format: SKILL.md with `name` and `description` front matter, at the root or in one folder, and the files beside it. At most 4 MB.",
             "title": "File",
             "type": "string"
           }
@@ -39485,8 +39485,14 @@
             "title": "Added",
             "type": "integer"
           },
+          "binary": {
+            "default": false,
+            "description": "An image on either side: no diff.",
+            "title": "Binary",
+            "type": "boolean"
+          },
           "diff": {
-            "description": "Unified diff; empty when unchanged.",
+            "description": "Unified diff; empty when unchanged and for an image.",
             "title": "Diff",
             "type": "string"
           },
@@ -39498,6 +39504,11 @@
             "title": "Hints",
             "type": "array"
           },
+          "mime_type": {
+            "default": "text/plain",
+            "title": "Mime Type",
+            "type": "string"
+          },
           "old_sha256": {
             "anyOf": [
               {
@@ -39508,6 +39519,17 @@
               }
             ],
             "title": "Old Sha256"
+          },
+          "old_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Size"
           },
           "path": {
             "title": "Path",
@@ -39533,6 +39555,18 @@
             "description": "Of the new content; null once removed.",
             "title": "Sha256"
           },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes of the new content.",
+            "title": "Size"
+          },
           "status": {
             "enum": [
               "added",
@@ -39553,6 +39587,10 @@
           "added",
           "removed",
           "diff",
+          "binary",
+          "mime_type",
+          "size",
+          "old_size",
           "hints"
         ],
         "title": "SkillFileChange",
@@ -39561,8 +39599,8 @@
       "SkillFileIn": {
         "properties": {
           "content": {
-            "description": "UTF-8 text, at most 100 KB once encoded.",
-            "maxLength": 102400,
+            "description": "UTF-8 text, at most 100 KB once encoded; or an image (png, jpg, jpeg, gif, webp, matching the extension) as a data URI `data:<type>;base64,<bytes>` in standard base64, at most 512 KB decoded.",
+            "maxLength": 699116,
             "title": "Content",
             "type": "string"
           },
@@ -39583,8 +39621,20 @@
       },
       "SkillFileOut": {
         "properties": {
+          "binary": {
+            "default": false,
+            "description": "An image, carried as a data URI.",
+            "title": "Binary",
+            "type": "boolean"
+          },
           "content": {
+            "description": "The text, or for an image its data URI.",
             "title": "Content",
+            "type": "string"
+          },
+          "mime_type": {
+            "default": "text/plain",
+            "title": "Mime Type",
             "type": "string"
           },
           "path": {
@@ -39597,10 +39647,12 @@
             "type": "boolean"
           },
           "sha256": {
+            "description": "Of the bytes: the decoded image for an image.",
             "title": "Sha256",
             "type": "string"
           },
           "size": {
+            "description": "In bytes, decoded for an image.",
             "title": "Size",
             "type": "integer"
           }
@@ -39610,7 +39662,9 @@
           "content",
           "sha256",
           "size",
-          "script"
+          "script",
+          "binary",
+          "mime_type"
         ],
         "title": "SkillFileOut",
         "type": "object"
@@ -39641,6 +39695,214 @@
           "match"
         ],
         "title": "SkillHint",
+        "type": "object"
+      },
+      "SkillImported": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "draft_hash": {
+            "title": "Draft Hash",
+            "type": "string"
+          },
+          "draft_revision": {
+            "description": "Pass it as `expected_revision` to save the draft.",
+            "title": "Draft Revision",
+            "type": "integer"
+          },
+          "duplicated_from_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicated From Id"
+          },
+          "file_changes": {
+            "description": "The draft against the last approved version, scripts first, unchanged files included.",
+            "items": {
+              "$ref": "#/components/schemas/SkillFileChange"
+            },
+            "title": "File Changes",
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/SkillFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "has_unproposed_changes": {
+            "description": "The draft differs from the last version proposed or approved.",
+            "title": "Has Unproposed Changes",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "issues": {
+            "description": "What a proposal of the draft would check.",
+            "items": {
+              "$ref": "#/components/schemas/SkillIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "open_proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillVersionSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The proposal in review or with changes requested."
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "published_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version clients receive, if any.",
+            "title": "Published Number"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "Role of the caller in the project."
+          },
+          "skill_md": {
+            "title": "Skill Md",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "Paths in the zip left out on purpose: `__pycache__` folders, `.pyc` and `.pyo` files, `.DS_Store` and macOS resource forks.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "suspended": {
+            "description": "The last approved version is suspended.",
+            "title": "Suspended",
+            "type": "boolean"
+          },
+          "trashed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trashed At"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "project_id",
+          "level_rank",
+          "slug",
+          "name",
+          "description",
+          "published_number",
+          "published_at",
+          "suspended",
+          "open_proposal",
+          "has_unproposed_changes",
+          "updated_at",
+          "trashed_at",
+          "role",
+          "draft_revision",
+          "draft_hash",
+          "body",
+          "skill_md",
+          "files",
+          "issues",
+          "file_changes",
+          "created_by_id",
+          "created_at",
+          "duplicated_from_id",
+          "skipped"
+        ],
+        "title": "SkillImported",
         "type": "object"
       },
       "SkillIssue": {
@@ -39935,7 +40197,7 @@
                 "type": "null"
               }
             ],
-            "description": "An admin of the project, other than the authors, to ask.",
+            "description": "An admin of the project to ask, an author included.",
             "title": "Reviewer Id"
           }
         },
@@ -39957,7 +40219,7 @@
             "title": "Base Name"
           },
           "blockers": {
-            "description": "Why the caller cannot approve now: `not_open`, `not_admin`, `author`, `browser_session_required`, `unseen_files`.",
+            "description": "Why the caller cannot approve now: `not_open`, `not_admin`, `browser_session_required`, `unseen_files`.",
             "items": {
               "type": "string"
             },
@@ -39976,7 +40238,7 @@
             "type": "array"
           },
           "eligible_reviewers": {
-            "description": "Admins of the project who can approve it: not its authors.",
+            "description": "Admins of the project who can approve it, its authors included.",
             "items": {
               "$ref": "#/components/schemas/SkillPerson"
             },
@@ -39991,14 +40253,15 @@
             "title": "Files",
             "type": "array"
           },
+          "is_author": {
+            "default": false,
+            "description": "The caller wrote this version: they may withdraw it.",
+            "title": "Is Author",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
-          },
-          "needs_another_admin": {
-            "description": "No admin other than the authors can approve.",
-            "title": "Needs Another Admin",
-            "type": "boolean"
           },
           "skill_id": {
             "format": "uuid",
@@ -40035,8 +40298,8 @@
           "can_approve",
           "blockers",
           "unseen",
-          "eligible_reviewers",
-          "needs_another_admin"
+          "is_author",
+          "eligible_reviewers"
         ],
         "title": "SkillReview",
         "type": "object"
@@ -40047,8 +40310,14 @@
             "title": "Added",
             "type": "integer"
           },
+          "binary": {
+            "default": false,
+            "description": "An image on either side: no diff.",
+            "title": "Binary",
+            "type": "boolean"
+          },
           "diff": {
-            "description": "Unified diff; empty when unchanged.",
+            "description": "Unified diff; empty when unchanged and for an image.",
             "title": "Diff",
             "type": "string"
           },
@@ -40060,6 +40329,11 @@
             "title": "Hints",
             "type": "array"
           },
+          "mime_type": {
+            "default": "text/plain",
+            "title": "Mime Type",
+            "type": "string"
+          },
           "old_sha256": {
             "anyOf": [
               {
@@ -40070,6 +40344,17 @@
               }
             ],
             "title": "Old Sha256"
+          },
+          "old_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Size"
           },
           "path": {
             "title": "Path",
@@ -40100,6 +40385,18 @@
             "description": "Of the new content; null once removed.",
             "title": "Sha256"
           },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes of the new content.",
+            "title": "Size"
+          },
           "status": {
             "enum": [
               "added",
@@ -40120,6 +40417,10 @@
           "added",
           "removed",
           "diff",
+          "binary",
+          "mime_type",
+          "size",
+          "old_size",
           "hints",
           "seen"
         ],
@@ -42361,7 +42662,17 @@
       "SyncedFileContent": {
         "properties": {
           "content": {
+            "description": "The text, or the standard base64 of an image's bytes.",
             "title": "Content",
+            "type": "string"
+          },
+          "encoding": {
+            "default": "text",
+            "enum": [
+              "text",
+              "base64"
+            ],
+            "title": "Encoding",
             "type": "string"
           },
           "path": {
@@ -42377,6 +42688,7 @@
         "required": [
           "path",
           "content",
+          "encoding",
           "sha256"
         ],
         "title": "SyncedFileContent",
@@ -90382,7 +90694,7 @@
         ]
       },
       "post": {
-        "description": "Create a skill with its draft. Clients receive nothing until a version is approved.\n\nLimits: 100 skills per project (409 ``skill.limit_reached``), 100 KB per file and\n400 KB per skill (413 ``skill.file_too_large``, ``skill.too_large``), text only\nwithout archives (422 ``skill.file_type_not_allowed``). The agent name is unique\nin the project (409 ``skill.slug_taken``).",
+        "description": "Create a skill with its draft. Clients receive nothing until a version is approved.\n\nLimits: 100 skills per project (409 ``skill.limit_reached``), 100 KB per text file,\n512 KB per image and 2 MB per skill (413 ``skill.file_too_large``, ``skill.too_large``),\ntext or png, jpg, gif and webp images as data URIs checked by their bytes (422\n``skill.image_invalid``), no archives or other binaries (422\n``skill.file_type_not_allowed``). The agent name is unique\nin the project (409 ``skill.slug_taken``).",
         "operationId": "create_skill",
         "parameters": [
           {
@@ -90494,7 +90806,7 @@
     },
     "/api/v1/projects/{project_id}/skills/import": {
       "post": {
-        "description": "Create a skill from a zip, as a draft that goes through the usual review. Its agent\nname is the `name` of the front matter for whoever may choose one (as on create).\n\nA zip that breaks a rule is 422 ``skill.import_invalid`` with every problem in\n``params.errors`` (``code``, ``detail``, ``path``): the limits of the editor (100 KB per\nfile, 400 KB per skill, text only), paths that stay inside the skill (no absolute path,\n``..``, backslash, link, or two paths equal but for case), and the archive itself (at most\n1 MB and 512 entries, sizes as declared, no encryption, stored or deflated).",
+        "description": "Create a skill from a zip, as a draft that goes through the usual review. Its agent\nname is the `name` of the front matter for whoever may choose one (as on create).\n\nA zip that breaks a rule is 422 ``skill.import_invalid`` with every problem in\n``params.errors`` (``code``, ``detail``, ``path``): the limits of the editor (100 KB per\ntext file, 512 KB per png, jpg, gif or webp image checked by its bytes, 2 MB per skill, no\nother binary), paths that stay inside the skill (no absolute path,\n``..``, backslash, link, or two paths equal but for case), and the archive itself (at most\n4 MB and 512 entries, sizes as declared, no encryption, stored or deflated).\n``__pycache__`` folders, ``.pyc`` and ``.pyo`` files and ``.DS_Store`` are left out and\nlisted in ``skipped``.",
         "operationId": "import_skill",
         "parameters": [
           {
@@ -90523,7 +90835,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SkillOut"
+                  "$ref": "#/components/schemas/SkillImported"
                 }
               }
             },
@@ -93028,7 +93340,7 @@
     },
     "/api/v1/skill-versions/{version_id}/approve": {
       "post": {
-        "description": "Approve a proposal: clients receive it from their next sync.\n\nOnly an admin of the project who did not write it, at a browser (403\n``skill.author_cannot_approve``, ``auth.session_required``), for the exact\n``content_hash`` shown (409 ``skill.content_changed``) and once every changed file\nis marked as seen (409 ``skill.unseen_files`` with ``params.paths``).",
+        "description": "Approve a proposal: clients receive it from their next sync.\n\nOnly an admin of the project, its authors included, at a browser (403\n``auth.session_required``), for the exact\n``content_hash`` shown (409 ``skill.content_changed``) and once every changed file\nis marked as seen (409 ``skill.unseen_files`` with ``params.paths``).",
         "operationId": "approve_skill_version",
         "parameters": [
           {
@@ -94389,7 +94701,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SkillOut"
+                  "$ref": "#/components/schemas/SkillImported"
                 }
               }
             },

@@ -8628,9 +8628,11 @@ export interface paths {
      * Create Skill
      * @description Create a skill with its draft. Clients receive nothing until a version is approved.
      *
-     *     Limits: 100 skills per project (409 ``skill.limit_reached``), 100 KB per file and
-     *     400 KB per skill (413 ``skill.file_too_large``, ``skill.too_large``), text only
-     *     without archives (422 ``skill.file_type_not_allowed``). The agent name is unique
+     *     Limits: 100 skills per project (409 ``skill.limit_reached``), 100 KB per text file,
+     *     512 KB per image and 2 MB per skill (413 ``skill.file_too_large``, ``skill.too_large``),
+     *     text or png, jpg, gif and webp images as data URIs checked by their bytes (422
+     *     ``skill.image_invalid``), no archives or other binaries (422
+     *     ``skill.file_type_not_allowed``). The agent name is unique
      *     in the project (409 ``skill.slug_taken``).
      */
     post: operations['create_skill']
@@ -8656,9 +8658,12 @@ export interface paths {
      *
      *     A zip that breaks a rule is 422 ``skill.import_invalid`` with every problem in
      *     ``params.errors`` (``code``, ``detail``, ``path``): the limits of the editor (100 KB per
-     *     file, 400 KB per skill, text only), paths that stay inside the skill (no absolute path,
+     *     text file, 512 KB per png, jpg, gif or webp image checked by its bytes, 2 MB per skill, no
+     *     other binary), paths that stay inside the skill (no absolute path,
      *     ``..``, backslash, link, or two paths equal but for case), and the archive itself (at most
-     *     1 MB and 512 entries, sizes as declared, no encryption, stored or deflated).
+     *     4 MB and 512 entries, sizes as declared, no encryption, stored or deflated).
+     *     ``__pycache__`` folders, ``.pyc`` and ``.pyo`` files and ``.DS_Store`` are left out and
+     *     listed in ``skipped``.
      */
     post: operations['import_skill']
     delete?: never
@@ -9161,8 +9166,8 @@ export interface paths {
      * Approve Skill Version
      * @description Approve a proposal: clients receive it from their next sync.
      *
-     *     Only an admin of the project who did not write it, at a browser (403
-     *     ``skill.author_cannot_approve``, ``auth.session_required``), for the exact
+     *     Only an admin of the project, its authors included, at a browser (403
+     *     ``auth.session_required``), for the exact
      *     ``content_hash`` shown (409 ``skill.content_changed``) and once every changed file
      *     is marked as seen (409 ``skill.unseen_files`` with ``params.paths``).
      */
@@ -13820,7 +13825,7 @@ export interface components {
     Body_import_skill: {
       /**
        * File
-       * @description A zip in the Agent Skills format: SKILL.md with `name` and `description` front matter, at the root or in one folder, and the files beside it. At most 1 MB.
+       * @description A zip in the Agent Skills format: SKILL.md with `name` and `description` front matter, at the root or in one folder, and the files beside it. At most 4 MB.
        */
       file: string
     }
@@ -13833,7 +13838,7 @@ export interface components {
       expected_revision?: number | null
       /**
        * File
-       * @description A zip in the Agent Skills format: SKILL.md with `name` and `description` front matter, at the root or in one folder, and the files beside it. At most 1 MB.
+       * @description A zip in the Agent Skills format: SKILL.md with `name` and `description` front matter, at the root or in one folder, and the files beside it. At most 4 MB.
        */
       file: string
     }
@@ -27953,8 +27958,14 @@ export interface components {
       /** Added */
       added: number
       /**
+       * Binary
+       * @description An image on either side: no diff.
+       * @default false
+       */
+      binary: boolean
+      /**
        * Diff
-       * @description Unified diff; empty when unchanged.
+       * @description Unified diff; empty when unchanged and for an image.
        */
       diff: string
       /**
@@ -27962,8 +27973,15 @@ export interface components {
        * @description For scripts: what it seems to touch, read from its text. A hint, not a guarantee.
        */
       hints: components['schemas']['SkillHint'][]
+      /**
+       * Mime Type
+       * @default text/plain
+       */
+      mime_type: string
       /** Old Sha256 */
       old_sha256: string | null
+      /** Old Size */
+      old_size: number | null
       /** Path */
       path: string
       /** Removed */
@@ -27976,6 +27994,11 @@ export interface components {
        */
       sha256: string | null
       /**
+       * Size
+       * @description Bytes of the new content.
+       */
+      size: number | null
+      /**
        * Status
        * @enum {string}
        */
@@ -27985,7 +28008,7 @@ export interface components {
     SkillFileIn: {
       /**
        * Content
-       * @description UTF-8 text, at most 100 KB once encoded.
+       * @description UTF-8 text, at most 100 KB once encoded; or an image (png, jpg, jpeg, gif, webp, matching the extension) as a data URI `data:<type>;base64,<bytes>` in standard base64, at most 512 KB decoded.
        */
       content: string
       /**
@@ -27996,8 +28019,22 @@ export interface components {
     }
     /** SkillFileOut */
     SkillFileOut: {
-      /** Content */
+      /**
+       * Binary
+       * @description An image, carried as a data URI.
+       * @default false
+       */
+      binary: boolean
+      /**
+       * Content
+       * @description The text, or for an image its data URI.
+       */
       content: string
+      /**
+       * Mime Type
+       * @default text/plain
+       */
+      mime_type: string
       /** Path */
       path: string
       /**
@@ -28005,9 +28042,15 @@ export interface components {
        * @description Code an agent can run.
        */
       script: boolean
-      /** Sha256 */
+      /**
+       * Sha256
+       * @description Of the bytes: the decoded image for an image.
+       */
       sha256: string
-      /** Size */
+      /**
+       * Size
+       * @description In bytes, decoded for an image.
+       */
       size: number
     }
     /** SkillHint */
@@ -28021,6 +28064,97 @@ export interface components {
       line: number
       /** Match */
       match: string
+    }
+    /** SkillImported */
+    SkillImported: {
+      /** Body */
+      body: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /** Description */
+      description: string
+      /** Draft Hash */
+      draft_hash: string
+      /**
+       * Draft Revision
+       * @description Pass it as `expected_revision` to save the draft.
+       */
+      draft_revision: number
+      /** Duplicated From Id */
+      duplicated_from_id: string | null
+      /**
+       * File Changes
+       * @description The draft against the last approved version, scripts first, unchanged files included.
+       */
+      file_changes: components['schemas']['SkillFileChange'][]
+      /** Files */
+      files: components['schemas']['SkillFileOut'][]
+      /**
+       * Has Unproposed Changes
+       * @description The draft differs from the last version proposed or approved.
+       */
+      has_unproposed_changes: boolean
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Issues
+       * @description What a proposal of the draft would check.
+       */
+      issues: components['schemas']['SkillIssue'][]
+      /** Level Rank */
+      level_rank: number
+      /** Name */
+      name: string
+      /** @description The proposal in review or with changes requested. */
+      open_proposal: components['schemas']['SkillVersionSummary'] | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Published At */
+      published_at: string | null
+      /**
+       * Published Number
+       * @description The version clients receive, if any.
+       */
+      published_number: number | null
+      /** @description Role of the caller in the project. */
+      role: components['schemas']['Role']
+      /** Skill Md */
+      skill_md: string
+      /**
+       * Skipped
+       * @description Paths in the zip left out on purpose: `__pycache__` folders, `.pyc` and `.pyo` files, `.DS_Store` and macOS resource forks.
+       */
+      skipped: string[]
+      /** Slug */
+      slug: string
+      /**
+       * Suspended
+       * @description The last approved version is suspended.
+       */
+      suspended: boolean
+      /** Trashed At */
+      trashed_at: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
     }
     /** SkillIssue */
     SkillIssue: {
@@ -28151,7 +28285,7 @@ export interface components {
       note?: string
       /**
        * Reviewer Id
-       * @description An admin of the project, other than the authors, to ask.
+       * @description An admin of the project to ask, an author included.
        */
       reviewer_id?: string | null
     }
@@ -28164,7 +28298,7 @@ export interface components {
       base_name: string | null
       /**
        * Blockers
-       * @description Why the caller cannot approve now: `not_open`, `not_admin`, `author`, `browser_session_required`, `unseen_files`.
+       * @description Why the caller cannot approve now: `not_open`, `not_admin`, `browser_session_required`, `unseen_files`.
        */
       blockers: string[]
       /** Can Approve */
@@ -28173,7 +28307,7 @@ export interface components {
       comments: components['schemas']['SkillCommentOut'][]
       /**
        * Eligible Reviewers
-       * @description Admins of the project who can approve it: not its authors.
+       * @description Admins of the project who can approve it, its authors included.
        */
       eligible_reviewers: components['schemas']['SkillPerson'][]
       /**
@@ -28181,13 +28315,14 @@ export interface components {
        * @description Changed files only, scripts first.
        */
       files: components['schemas']['SkillReviewFile'][]
+      /**
+       * Is Author
+       * @description The caller wrote this version: they may withdraw it.
+       * @default false
+       */
+      is_author: boolean
       /** Name */
       name: string
-      /**
-       * Needs Another Admin
-       * @description No admin other than the authors can approve.
-       */
-      needs_another_admin: boolean
       /**
        * Skill Id
        * Format: uuid
@@ -28207,8 +28342,14 @@ export interface components {
       /** Added */
       added: number
       /**
+       * Binary
+       * @description An image on either side: no diff.
+       * @default false
+       */
+      binary: boolean
+      /**
        * Diff
-       * @description Unified diff; empty when unchanged.
+       * @description Unified diff; empty when unchanged and for an image.
        */
       diff: string
       /**
@@ -28216,8 +28357,15 @@ export interface components {
        * @description For scripts: what it seems to touch, read from its text. A hint, not a guarantee.
        */
       hints: components['schemas']['SkillHint'][]
+      /**
+       * Mime Type
+       * @default text/plain
+       */
+      mime_type: string
       /** Old Sha256 */
       old_sha256: string | null
+      /** Old Size */
+      old_size: number | null
       /** Path */
       path: string
       /** Removed */
@@ -28234,6 +28382,11 @@ export interface components {
        * @description Of the new content; null once removed.
        */
       sha256: string | null
+      /**
+       * Size
+       * @description Bytes of the new content.
+       */
+      size: number | null
       /**
        * Status
        * @enum {string}
@@ -29161,8 +29314,17 @@ export interface components {
     }
     /** SyncedFileContent */
     SyncedFileContent: {
-      /** Content */
+      /**
+       * Content
+       * @description The text, or the standard base64 of an image's bytes.
+       */
       content: string
+      /**
+       * Encoding
+       * @default text
+       * @enum {string}
+       */
+      encoding: 'text' | 'base64'
       /** Path */
       path: string
       /** Sha256 */
@@ -59643,7 +59805,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['SkillOut']
+          'application/json': components['schemas']['SkillImported']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -62141,7 +62303,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['SkillOut']
+          'application/json': components['schemas']['SkillImported']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
