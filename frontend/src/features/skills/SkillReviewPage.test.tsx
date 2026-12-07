@@ -274,6 +274,39 @@ describe('the review of a skill version', () => {
     expect(screen.queryByRole('button', { name: 'Withdraw the proposal' })).not.toBeInTheDocument()
   })
 
+  it('says nothing stays in the history when no version is published yet', async () => {
+    stubApi({
+      'GET /api/v1/skills/s1': skill({
+        open_proposal: proposal({ number: 1, base_number: null }),
+        published_number: null,
+        published_at: null,
+      }),
+      'GET /api/v1/skill-versions/v5/review': review({
+        version: proposal({ number: 1, base_number: null }),
+        files: review().files.map((file) => ({ ...file, seen: true })),
+        can_approve: true,
+        blockers: [],
+        unseen: [],
+      }),
+    })
+    renderAt('/w/lume/p/ops/skills/s1/review', routes)
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve and publish v1' }))
+    let dialog = await screen.findByRole('dialog', { name: 'Approve and publish v1?' })
+    expect(
+      within(dialog).getByText('v1 becomes the version clients receive: none is published now.'),
+    ).toBeInTheDocument()
+    expect(within(dialog).queryByText(/stays in the history/)).not.toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Ask for changes' }))
+    dialog = await screen.findByRole('dialog', { name: 'Ask for changes' })
+    expect(
+      within(dialog).getByText(
+        'v1 goes back to its authors as a draft. Nothing is published in the meantime.',
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('leaves A and R to the text while typing a line comment', async () => {
     const { sent } = show(
       review({

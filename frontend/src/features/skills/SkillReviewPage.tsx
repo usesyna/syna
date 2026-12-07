@@ -423,6 +423,7 @@ function ReviewBody({ review }: { review: SkillReview }) {
         <DecisionDialog
           decision={deciding}
           number={version.number}
+          published={skill.published_number !== null}
           pending={decide.isPending}
           error={decide.error ? skillError(decide.error) : null}
           onSend={(text) =>
@@ -602,6 +603,7 @@ function DecisionBar({
 function DecisionDialog({
   decision,
   number,
+  published,
   pending,
   error,
   onSend,
@@ -609,6 +611,8 @@ function DecisionDialog({
 }: {
   decision: Decision
   number: number
+  /** Whether clients receive a version now. */
+  published: boolean
   pending: boolean
   error: string | null
   onSend: (note: string) => void
@@ -636,9 +640,16 @@ function DecisionDialog({
           />
           <DialogBody className="grid gap-4">
             <DialogDescription>
-              {approving
-                ? t('review.approving.lead', { number })
-                : t('review.changes.lead', { number })}
+              {t(
+                approving
+                  ? published
+                    ? 'review.approving.lead'
+                    : 'review.approving.leadNone'
+                  : published
+                    ? 'review.changes.lead'
+                    : 'review.changes.leadNone',
+                { number },
+              )}
             </DialogDescription>
             <FormField
               label={approving ? t('review.approving.label') : t('review.changes.label')}

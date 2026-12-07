@@ -281,11 +281,13 @@
     "approving": {
       "title": "Approve and publish v{{number}}?",
       "lead": "v{{number}} becomes the version clients receive. The version in use now stays in the history.",
+      "leadNone": "v{{number}} becomes the version clients receive: none is published now.",
       "label": "Note for the authors"
     },
     "changes": {
       "title": "Ask for changes",
       "lead": "v{{number}} goes back to its authors as a draft. What is published stays as it is.",
+      "leadNone": "v{{number}} goes back to its authors as a draft. Nothing is published in the meantime.",
       "label": "What needs to change",
       "placeholder": "For example: limit the requests check_links.py makes",
       "required": "Write what needs to change: the authors read it first.",

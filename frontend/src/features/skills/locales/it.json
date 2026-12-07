@@ -281,11 +281,13 @@
     "approving": {
       "title": "Approvi e pubblichi la v{{number}}?",
       "lead": "La v{{number}} diventa la versione che ricevono i client. Quella in uso adesso resta nella cronologia.",
+      "leadNone": "La v{{number}} diventa la versione che ricevono i client: adesso non ne è pubblicata nessuna.",
       "label": "Nota per chi l’ha scritta"
     },
     "changes": {
       "title": "Chiedi modifiche",
       "lead": "La v{{number}} torna come bozza a chi l’ha scritta. Quello che è pubblicato resta com’è.",
+      "leadNone": "La v{{number}} torna come bozza a chi l’ha scritta. Intanto non c’è nulla di pubblicato.",
       "label": "Cosa deve cambiare",
       "placeholder": "Per esempio: limita le richieste di check_links.py",
       "required": "Scrivi cosa deve cambiare: chi l’ha scritta lo legge come prima cosa.",
