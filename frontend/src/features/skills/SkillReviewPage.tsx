@@ -24,7 +24,7 @@ import {
   useWithdraw,
 } from './api'
 import { FileDiff, LooseComments } from './FileDiff'
-import { FileGlyph, SkillLoadError, usePersonName, useSkillError } from './parts'
+import { FileGlyph, runs, SkillLoadError, usePersonName, useSkillError } from './parts'
 import { skillPaths } from './paths'
 import { useSkillScope } from './SkillLayout'
 
@@ -91,7 +91,8 @@ function ReviewBody({ review }: { review: SkillReview }) {
   const decide = useDecide(version.id)
   const withdraw = useWithdraw(version.id)
   const open = version.state === 'in_review' || version.state === 'changes_requested'
-  const scripts = review.files.filter((file) => file.script)
+  // Scripts the approved version will run: a deleted one is read like any other change.
+  const scripts = review.files.filter(runs)
   const current = review.files.find((file) => file.path === selected) ?? review.files[0]
   const seenCount = review.files.filter((file) => file.seen).length
   const author = review.blockers.includes('author')
@@ -254,7 +255,7 @@ function ReviewBody({ review }: { review: SkillReview }) {
                         current?.path === file.path && 'bg-glass-active font-semibold',
                       )}
                     >
-                      <FileGlyph script={file.script} />
+                      <FileGlyph script={runs(file)} />
                       <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem]">
                         {file.path}
                       </span>

@@ -65,6 +65,35 @@ describe('the review of a skill version', () => {
     expect(within(file).getByText('runs on the team’s computers')).toBeInTheDocument()
   })
 
+  it('keeps a deleted script in the diff and the checklist, without saying it will run', async () => {
+    show(
+      review({
+        files: [
+          {
+            path: 'scripts/old.py',
+            status: 'removed',
+            sha256: null,
+            old_sha256: 'e'.repeat(64),
+            script: true,
+            added: 0,
+            removed: 1,
+            diff: '@@ -1 +0,0 @@\n-import os\n',
+            hints: [],
+            seen: false,
+          },
+        ],
+        unseen: ['scripts/old.py'],
+      }),
+    )
+    const file = await screen.findByRole('region', { name: 'scripts/old.py' })
+    expect(within(file).getByText('import os')).toBeInTheDocument()
+    expect(within(file).getByRole('checkbox', { name: 'Seen' })).toBeInTheDocument()
+    expect(within(file).queryByText('runs on the team’s computers')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('region', { name: 'Scripts in this version' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('keeps approval until every changed file is seen, then approves the exact content', async () => {
     const { sent } = show()
     const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })

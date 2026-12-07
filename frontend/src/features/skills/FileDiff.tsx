@@ -8,7 +8,7 @@ import { Textarea } from '@/components/ui/Input'
 import { cn } from '@/lib/cn'
 import type { SkillComment, SkillFileChange } from './api'
 import { parseDiff } from './diff'
-import { FileGlyph, usePersonName } from './parts'
+import { FileGlyph, runs, usePersonName } from './parts'
 
 interface Commenting {
   comments: SkillComment[]
@@ -52,6 +52,7 @@ export function FileDiff({
     return map
   }, [commenting?.comments, commenting?.revision])
   const hintLines = new Set(change.hints.map((hint) => hint.line))
+  const running = runs(change)
 
   return (
     <section
@@ -59,7 +60,7 @@ export function FileDiff({
       aria-label={change.path}
       className={cn(
         'overflow-hidden rounded-md border bg-surface',
-        change.script
+        running
           ? 'border-[color-mix(in_srgb,var(--color-accent)_45%,var(--color-border))]'
           : 'border-border',
       )}
@@ -79,12 +80,12 @@ export function FileDiff({
               !open && '-rotate-90',
             )}
           />
-          <FileGlyph script={change.script} />
+          <FileGlyph script={running} />
           <span className="min-w-0 truncate font-mono text-sm font-semibold">{change.path}</span>
           <span className="shrink-0 text-xs text-fg-subtle">
             {t(`file.status.${change.status}`)}
           </span>
-          {change.script ? (
+          {running ? (
             <span className="shrink-0 text-xs font-semibold text-accent-text">
               {t('file.runs')}
             </span>
@@ -98,7 +99,7 @@ export function FileDiff({
       </header>
       {open ? (
         <>
-          {change.script && change.status !== 'removed' ? <Hints change={change} /> : null}
+          {running ? <Hints change={change} /> : null}
           {commenting ? (
             <FileComments
               comments={byLine.get(null) ?? []}

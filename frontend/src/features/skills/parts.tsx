@@ -26,6 +26,14 @@ export function FileGlyph({ script, className }: { script: boolean; className?: 
   )
 }
 
+/**
+ * Whether a changed file is code the proposed version will run: a script it still has.
+ * A deleted script is a change to read, never one that runs.
+ */
+export function runs(change: { script: boolean; status: string }): boolean {
+  return change.script && change.status !== 'removed'
+}
+
 /** A name, or a quiet placeholder for an account that no longer exists. */
 export function usePersonName() {
   const { t } = useTranslation('skills')
