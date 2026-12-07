@@ -153,6 +153,8 @@
     "path": "Percorso",
     "pathHelp": "Relativo alla cartella della skill, per esempio references/tono.md o scripts/check.py.",
     "upload": "Oppure prendilo dal tuo computer",
+    "choose": "Scegli un file",
+    "chooseAnother": "Scegli un altro file",
     "script": "Sarà uno script: codice che gira dopo l’approvazione.",
     "invalid": "Usa un percorso relativo come scripts/check.py, senza .. né / iniziale.",
     "taken": "Nella skill c’è già un file con questo percorso.",

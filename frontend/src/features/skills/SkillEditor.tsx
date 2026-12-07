@@ -1,4 +1,4 @@
-import { CircleAlert, FilePlus, Send, Trash2, TriangleAlert } from 'lucide-react'
+import { CircleAlert, FilePlus, FileUp, Send, Trash2, TriangleAlert } from 'lucide-react'
 import { useIsMutating, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -813,6 +813,8 @@ function AddFileDialog({
   const [path, setPath] = useState('')
   const [content, setContent] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
+  const picker = useRef<HTMLInputElement>(null)
   const clean = path.trim()
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -842,18 +844,32 @@ function AddFileDialog({
               />
             </FormField>
             <FormField label={t('addFile.upload')} optional>
-              <input
-                type="file"
-                className="text-sm"
-                onChange={(event) => {
-                  const file = event.target.files?.[0]
-                  if (!file) return
-                  void file.text().then((text) => {
-                    setContent(text)
-                    if (!path.trim()) setPath(file.name)
-                  })
-                }}
-              />
+              <span className="flex min-w-0 items-center gap-3">
+                <input
+                  ref={picker}
+                  type="file"
+                  className="sr-only"
+                  aria-label={t('addFile.choose')}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (!file) return
+                    void file.text().then((text) => {
+                      setContent(text)
+                      setPicked(file.name)
+                      if (!path.trim()) setPath(file.name)
+                    })
+                  }}
+                />
+                <Button type="button" size="sm" onClick={() => picker.current?.click()}>
+                  <FileUp aria-hidden />
+                  {picked ? t('addFile.chooseAnother') : t('addFile.choose')}
+                </Button>
+                {picked ? (
+                  <span className="min-w-0 truncate font-mono text-sm text-fg-subtle">
+                    {picked}
+                  </span>
+                ) : null}
+              </span>
             </FormField>
             {looksLikeScript(clean, content) && clean ? (
               <p className="text-sm text-accent-text">{t('addFile.script')}</p>

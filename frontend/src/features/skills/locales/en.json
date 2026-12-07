@@ -153,6 +153,8 @@
     "path": "Path",
     "pathHelp": "Relative to the skill folder, for example references/tone.md or scripts/check.py.",
     "upload": "Or take it from your computer",
+    "choose": "Choose a file",
+    "chooseAnother": "Choose another file",
     "script": "This will be a script: code that runs once approved.",
     "invalid": "Use a relative path such as scripts/check.py, without .. or a leading /.",
     "taken": "A file with this path is already in the skill.",

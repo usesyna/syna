@@ -456,4 +456,18 @@ describe('the skill editor', () => {
       screen.getByText('scripts/check.py is a script that the instructions never mention.'),
     ).toBeInTheDocument()
   })
+
+  it('takes a file from the computer through a styled button and names it', async () => {
+    stubApi({ 'GET /api/v1/skills/s1': skill() })
+    renderAt('/w/lume/p/ops/skills/s1', routes)
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Add a file' }))[0]!)
+    const dialog = await screen.findByRole('dialog')
+    const upload = new File(['# Tone'], 'tone.md', { type: 'text/markdown' })
+    fireEvent.change(within(dialog).getByLabelText('Choose a file'), {
+      target: { files: [upload] },
+    })
+    expect(await within(dialog).findByText('tone.md')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Choose another file' })).toBeInTheDocument()
+    expect(within(dialog).getByPlaceholderText('scripts/check.py')).toHaveValue('tone.md')
+  })
 })
