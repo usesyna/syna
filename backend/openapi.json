@@ -5343,6 +5343,20 @@
         "title": "Body_create_import",
         "type": "object"
       },
+      "Body_raise_project_file_level": {
+        "properties": {
+          "level_rank": {
+            "minimum": 0.0,
+            "title": "Level Rank",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level_rank"
+        ],
+        "title": "Body_raise_project_file_level",
+        "type": "object"
+      },
       "Body_set_my_avatar": {
         "properties": {
           "image": {
@@ -86100,6 +86114,101 @@
           }
         ],
         "summary": "Insert Project File",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/files/{file_id}/level": {
+      "put": {
+        "description": "Raise a file's level within the editor's clearance.",
+        "operationId": "raise_project_file_level",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_raise_project_file_level"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Raise Project File Level",
         "tags": [
           "files"
         ]

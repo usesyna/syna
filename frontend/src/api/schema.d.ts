@@ -7968,6 +7968,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/projects/{project_id}/files/{file_id}/level': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Raise Project File Level
+     * @description Raise a file's level within the editor's clearance.
+     */
+    put: operations['raise_project_file_level']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}/health/stale-pages': {
     parameters: {
       query?: never
@@ -13336,6 +13356,11 @@ export interface components {
        * @description A doc page of the project; the root when left out.
        */
       parent_page_id?: string | null
+    }
+    /** Body_raise_project_file_level */
+    Body_raise_project_file_level: {
+      /** Level Rank */
+      level_rank: number
     }
     /** Body_set_my_avatar */
     Body_set_my_avatar: {
@@ -56385,6 +56410,67 @@ export interface operations {
       }
       /** @description The content is too large. */
       413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  raise_project_file_level: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        file_id: string
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['Body_raise_project_file_level']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
