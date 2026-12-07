@@ -179,23 +179,23 @@ async def signals(
 
 
 async def shown(
-    session: AsyncSession, principal: Principal, item_ids: Collection[uuid.UUID]
+    session: AsyncSession,
+    principal: Principal,
+    item_ids: Collection[uuid.UUID],
+    *,
+    max_level_rank: int | None = None,
 ) -> dict[uuid.UUID, Shown]:
-    """The signals of items the caller reads, with only the sources the caller reads too.
+    """The signals of items the caller reads, with only the sources the caller reads too,
+    and with ``max_level_rank`` only those at or below it.
 
-    Only readable sources are loaded: an agent's call must not hold a row it cannot read."""
+    Only those sources are loaded: an agent's call must not hold a row it cannot read, nor
+    one above the level it limited itself to."""
     found = await signals(session, item_ids)
     wanted = {source for entry in found.values() for source in entry.source_ids}
-    readable = (
-        {
-            item.id: item
-            for item in await session.scalars(
-                access.readable_items(principal).where(MemoryItem.id.in_(wanted))
-            )
-        }
-        if wanted
-        else {}
-    )
+    query = access.readable_items(principal).where(MemoryItem.id.in_(wanted))
+    if max_level_rank is not None:
+        query = query.where(MemoryItem.level_rank <= max_level_rank)
+    readable = {item.id: item for item in await session.scalars(query)} if wanted else {}
     return {
         item_id: Shown(
             needs_redo=entry.needs_redo,

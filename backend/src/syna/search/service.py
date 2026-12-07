@@ -1112,7 +1112,9 @@ async def search(
             )
             for hit in newer_first(hits, lambda hit: hit.item_id, final)
         ]
-    summaries = await derivations.shown(session, principal, [hit.item_id for hit in hits])
+    summaries = await derivations.shown(
+        session, principal, [hit.item_id for hit in hits], max_level_rank=filters.max_level_rank
+    )
     hits = [dataclasses.replace(hit, summary=summaries.get(hit.item_id)) for hit in hits]
     return SearchResults(hits, mode, notice, next_cursor, facets)
 

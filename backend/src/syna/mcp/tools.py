@@ -467,18 +467,6 @@ def _item_line(item: MemoryItem, names: Names) -> str:
     )
 
 
-def _derived_sources(
-    summary: derivations.Shown | None, max_level_rank: int | None = None
-) -> list[MemoryItem]:
-    if summary is None:
-        return []
-    return [
-        item
-        for item in summary.derived_from
-        if max_level_rank is None or item.level_rank <= max_level_rank
-    ]
-
-
 def _recheck_sources(
     call: Call,
     summaries: Iterable[derivations.Shown | None],
@@ -488,7 +476,7 @@ def _recheck_sources(
     its hits are: access to them may change without their own row changing."""
     _recheck_items(
         call,
-        [item.id for summary in summaries for item in _derived_sources(summary, max_level_rank)],
+        [item.id for summary in summaries if summary for item in summary.derived_from],
         max_level_rank,
     )
 
@@ -501,7 +489,7 @@ async def _shown_summaries(
     return summaries
 
 
-def _summary_data(summary: derivations.Shown | None, max_level_rank: int | None = None) -> Json:
+def _summary_data(summary: derivations.Shown | None) -> Json:
     """A fact or a page as a summary: a redo asked, a source changed, what it was derived from
     (only sources the caller reads)."""
     if summary is None:
@@ -511,8 +499,7 @@ def _summary_data(summary: derivations.Shown | None, max_level_rank: int | None 
         data["needs_redo"] = True
     if summary.possibly_stale:
         data["possibly_stale"] = True
-    sources = _derived_sources(summary, max_level_rank)
-    if sources:
+    if summary.derived_from:
         data["derived_from"] = [
             {
                 "id": item.id,
@@ -521,14 +508,13 @@ def _summary_data(summary: derivations.Shown | None, max_level_rank: int | None 
                 "kind": item.kind,
                 "page_id": mirrored(item).page_id,
             }
-            for item in sources
+            for item in summary.derived_from
         ]
     return data
 
 
 def _summary_lines(
     summary: derivations.Shown | None,
-    max_level_rank: int | None = None,
     *,
     sources: bool = True,
     flags: bool = True,
@@ -546,7 +532,7 @@ def _summary_lines(
             if flag
         ]
         lines.append(f"Unverified, may be outdated: {' and '.join(reasons)}.")
-    derived = _derived_sources(summary, max_level_rank) if sources else []
+    derived = summary.derived_from if sources else ()
     if derived:
         lines.append(
             "Derived from: "
@@ -1303,7 +1289,7 @@ async def search(call: Call, args: Search) -> Outcome:
                     if hit.disagreements
                     else {}
                 ),
-                **_summary_data(hit.summary, args.max_level),
+                **_summary_data(hit.summary),
             }
         )
         label = hit.kind.value if hit.kind is not MemoryKind.SOURCE else hit.item_type
@@ -1315,7 +1301,7 @@ async def search(call: Call, args: Search) -> Outcome:
             + (f" whiteboard_id={hit.whiteboard_id}" if hit.whiteboard_id else "")
             + f"\n   {' '.join(snippet.split())}"
             + "".join(f"\n   {line}" for line in _disagreements_lines(hit.disagreements))
-            + "".join(f"\n   {line}" for line in _summary_lines(hit.summary, args.max_level))
+            + "".join(f"\n   {line}" for line in _summary_lines(hit.summary))
         )
     footer = []
     if results.mode == "text":

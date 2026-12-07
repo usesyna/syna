@@ -10,11 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
 
-from .ask_support import ask, install_models
+from .ask_support import ask, ask_stream, install_models
 from .conftest import Api, World
 from .mcp_support import call, connect, ok
 from .search_support import run_jobs, search
+from .test_ask_agent import ScriptedAgent, agent, tool_results
 from .test_page_memory import create, note, run_job, settle, store
+
+__all__ = ["agent"]
 
 # Added to memory items after the data migrations that load them.
 SUMMARY_COLUMNS = (
@@ -399,3 +402,25 @@ async def test_a_source_that_changed_before_it_was_linked_makes_the_page_stale(
     response = await set_sources(world.editor.client, page["id"], source["id"], unchanged["id"])
     assert response.status_code == 200, response.text
     assert response.json()["possibly_stale"] is False
+
+
+async def test_an_agent_search_under_a_level_loads_no_source_above_it(
+    world: World, agent: ScriptedAgent
+) -> None:
+    source = await note(world.owner, world.general, "Board minutes", level_rank=20)
+    page = await create(world.owner, world.general, "Falcon digest", level_rank=0)
+    await settle(page["id"], ["Falcon count in the north tower is twelve."])
+    assert (await set_sources(world.owner.client, page["id"], source["id"])).is_success
+    await run_jobs()
+    results: list[str] = []
+
+    def answer(body: dict) -> str:
+        results.extend(tool_results(body))
+        return "Twelve falcons [1]."
+
+    agent.script = [("", [("search", {"query": "falcon north tower", "max_level": 0})]), answer]
+    await ask_stream(world.owner.client, "How many falcons?", workspace_id=world.acme)
+    [result] = results
+    assert "Falcon digest" in result
+    assert "Board minutes" not in result
+    assert source["id"] not in result
