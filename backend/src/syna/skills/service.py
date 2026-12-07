@@ -586,10 +586,11 @@ async def served_skills(
 
 
 def catalog_end(principal: Principal, size: int) -> Select:
-    """``SELECT slug, project_id`` of the ``size``-th published skill the caller reads, by
-    agent name then project: where what a client may take of them ends. No row when they
-    read fewer. A skill whose stored files lost the approved content still takes its place,
-    so the end is known without reading any file."""
+    """``SELECT slug, project_id`` of the ``size``-th skill the caller reads published as far
+    as its row tells, by agent name then project. No row when they read fewer: then every
+    one is served, known without reading any file. Otherwise where what a client may take
+    ends is found among the skills served (:func:`served_skills`), as a skill whose stored
+    files lost the approved content takes no place."""
     stmt, _ = _published_rows(principal)
     return (
         stmt.with_only_columns(Skill.slug, Skill.project_id)
@@ -597,6 +598,18 @@ def catalog_end(principal: Principal, size: int) -> Select:
         .offset(size - 1)
         .limit(1)
     )
+
+
+def catalog_places(principal: Principal, through: tuple[str, uuid.UUID] | None) -> Select:
+    """``SELECT id, version id, revision`` of the skills the caller reads published as far
+    as their rows tell, up to the (agent name, project) ``through`` or all: what the end of
+    what a client takes was found from. A skill that takes or leaves a place before it, or
+    whose served version changes, reads otherwise."""
+    stmt, latest = _published_rows(principal)
+    stmt = stmt.with_only_columns(Skill.id, latest.id, latest.revision)
+    if through is not None:
+        stmt = stmt.where(tuple_(Skill.slug, Skill.project_id) <= tuple_(*through))
+    return stmt
 
 
 def publication(

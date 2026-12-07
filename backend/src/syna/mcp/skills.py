@@ -200,13 +200,24 @@ async def _answer[T](
 
 
 async def _catalog(call: Call) -> tuple[str, uuid.UUID] | None:
-    """The (agent name, project) of the last skill served to the caller, None when they read
-    fewer than :data:`MAX_SKILLS`: what comes after it is served in no way. A skill that
-    takes or leaves a place before it meanwhile changes it, and the request with it."""
+    """The (agent name, project) of the last skill served to the caller, None when they are
+    served fewer than :data:`MAX_SKILLS`: what comes after it is served in no way. Only a
+    skill whose stored files still have the approved content takes a place, so a damaged
+    one never pushes another out. A skill that takes or leaves a place before it meanwhile
+    changes it, and the request with it."""
     query = skills.catalog_end(call.principal, MAX_SKILLS)
     rows = [tuple(row) for row in await call.session.execute(query)]
-    call.authorization.recheck(query, rows)
-    return (rows[0][0], rows[0][1]) if rows else None
+    if not rows:
+        call.authorization.recheck(query, rows)
+        return None
+    served = await skills.served_skills(call.session, call.principal, limit=MAX_SKILLS)
+    end = None
+    if len(served) == MAX_SKILLS:
+        end = (served[-1].found.skill.slug, served[-1].found.skill.project_id)
+    await call.authorization.fingerprint(
+        call.session, skills.catalog_places(call.principal, end), "changed"
+    )
+    return end
 
 
 def _watch(call: Call, served: list[Served]) -> list[Served]:

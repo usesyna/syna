@@ -427,6 +427,40 @@ async def test_no_way_serves_a_skill_past_the_most_a_client_takes(
         assert (await ok(client, "get_skill", name="gamma")).text
 
 
+async def test_a_skill_whose_files_lost_their_content_takes_no_place_among_those_served(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    alpha, beta, gamma = [await published(world, name) for name in ("Alpha", "Beta", "Gamma")]
+    async with SessionLocal() as session:
+        await session.execute(
+            update(SkillVersionFile)
+            .where(
+                SkillVersionFile.version_id.in_(
+                    select(SkillVersion.id).where(SkillVersion.skill_id == uuid.UUID(alpha["id"]))
+                )
+            )
+            .values(content="print('something else')\n")
+        )
+        await session.commit()
+    # Two skills stand for the hundred a client takes: Alpha is damaged, so Beta and Gamma
+    # are the two served, in every way.
+    monkeypatch.setattr(mcp_skills, "MAX_SKILLS", 2)
+    monkeypatch.setattr(mcp_skills, "MAX_LISTED", 1)
+    gamma_uri = f"{root(world.general, gamma)}/SKILL.md"
+    async with connect(await token(api, world.editor)) as client:
+        listing = await request(client, "skills/list")
+        assert [entry["frontmatter"]["name"] for entry in listing["skills"]] == [beta["slug"]]
+        listing = await request(client, "skills/list", cursor=listing["nextCursor"])
+        assert [entry["frontmatter"]["name"] for entry in listing["skills"]] == [gamma["slug"]]
+        assert "nextCursor" not in listing
+        assert (await request(client, "skills/get", uri=gamma_uri))["skill"]
+        assert (await client.read_resource(gamma_uri)).contents
+        assert (await client.get_prompt(f"{gamma['slug']}.{world.general}")).messages
+        assert (await ok(client, "get_skill", name=gamma["slug"])).text
+        with pytest.raises(MCPError):
+            await client.read_resource(f"{root(world.general, alpha)}/SKILL.md")
+
+
 async def test_a_prompt_carries_the_instructions_and_who_approved_them(
     api: Api, world: World
 ) -> None:
