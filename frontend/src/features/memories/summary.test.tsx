@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
-import { DerivedFrom, OutdatedMark, SourcesDialog } from './summary'
+import { DerivedFrom, OutdatedMark, RedoDialog, SourcesDialog } from './summary'
 import type { DerivedSource, RedoTarget, Summary } from './summary'
 
 afterEach(() => {
@@ -138,9 +138,7 @@ describe('sources editor', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save sources' }))
     await waitFor(() => expect(sent).toEqual([{ source_ids: ['a'], revision: 'r1' }]))
     expect(
-      await screen.findByText(
-        'It changed while you were looking at it: check it again.',
-      ),
+      await screen.findByText('It changed while you were looking at it: check it again.'),
     ).toBeVisible()
   })
   it('corrects what a fact is drawn from, searching only sources and pages', async () => {
@@ -165,5 +163,20 @@ describe('sources editor', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remove Budget table' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save sources' }))
     await waitFor(() => expect(requests).toContain('PUT /api/v1/memory/items/fact/summary/sources'))
+  })
+})
+
+describe('asking for a redo', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('starts in the note, not on the close button', async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RedoDialog target={{ kind: 'page', id: 'page' }} open onOpenChange={() => {}} />
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(screen.getByLabelText(/What needs to change/)).toHaveFocus())
   })
 })

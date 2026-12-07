@@ -301,6 +301,7 @@ function RedoForm({ target, onDone }: { target: RedoTarget; onDone: () => void }
         <DialogDescription>{t('summary.redo.lead')}</DialogDescription>
         <FormField label={t('summary.redo.note')} optional help={t('summary.redo.noteHelp')}>
           <Textarea
+            autoFocus
             rows={3}
             maxLength={500}
             value={note}
