@@ -139,8 +139,10 @@ def visible_skills(principal: Principal, *, project_id: uuid.UUID | None = None)
     Trashed skills are included: filter on ``Skill.trashed_at``.
     """
     scope = permissions.access_scope_cte(principal, project_id=project_id)
-    return select(Skill, scope.c.role, scope.c.clearance_rank).join(
-        scope, permissions.content_visible(principal, scope, Skill.project_id, Skill.level_rank)
+    return select(Skill, scope.c.role, scope.c.clearance_rank).join_from(
+        Skill,
+        scope,
+        permissions.content_visible(principal, scope, Skill.project_id, Skill.level_rank),
     )
 
 
