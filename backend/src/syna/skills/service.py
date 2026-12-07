@@ -1659,7 +1659,9 @@ async def propose(
     note: str,
     reviewer_id: uuid.UUID | None,
 ) -> SkillVersion:
-    """Propose the draft as a new version, or revise the open proposal with it."""
+    """Propose the draft as a new version, or revise the open proposal with it. At a
+    browser only: an agent writes drafts, a person puts them up for approval."""
+    permissions.ensure_browser_session(found.principal)
     found = await get_skill(
         session, found.principal, found.skill.id, Role.EDITOR, in_trash=False, lock=True
     )
@@ -1772,7 +1774,9 @@ async def rollback(
     note: str,
     reviewer_id: uuid.UUID | None,
 ) -> SkillVersion:
-    """Propose an approved version again, as a new version that needs an approval."""
+    """Propose an approved version again, as a new version that needs an approval. At a
+    browser only, as a proposal of the draft."""
+    permissions.ensure_browser_session(found.principal)
     found = await get_skill(
         session, found.principal, found.skill.id, Role.EDITOR, in_trash=False, lock=True
     )

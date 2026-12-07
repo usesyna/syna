@@ -78,8 +78,8 @@ async def test_a_zip_becomes_a_new_draft_reviewed_by_four_eyes(world: World) -> 
     assert skill["has_unproposed_changes"] is True
     assert skill["issues"] == []
 
-    # Always a draft: whoever imported it is its author and cannot approve it.
-    version = await propose(world.owner, skill)
+    # Always a draft: whoever imported it is its author, even when someone else proposes it.
+    version = await propose(world.editor, skill)
     await see_all(world.owner, version)
     refused = await approve(world.owner, version)
     assert (refused.status_code, refused.json()["code"]) == (403, "skill.author_cannot_approve")

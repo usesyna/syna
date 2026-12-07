@@ -216,14 +216,15 @@ async def get_skill_draft_revision(
     return await service.draft_revision_out(session, found, revision)
 
 
-@router.post("/skills/{skill_id}/propose", responses=responses(409, 422))
+@router.post("/skills/{skill_id}/propose", responses=responses(403, 409, 422))
 async def propose_skill_version(
     payload: SkillPropose, found: Editable, principal: PrincipalDep, session: SessionDep
 ) -> SkillVersionOut:
     """Propose the draft for approval, or revise the open proposal with it.
 
     A validation error is 422 ``skill.invalid`` with ``params.issues``. Any admin of the
-    project other than its authors can then approve it.
+    project other than its authors can then approve it. At a browser only (403
+    ``auth.session_required``): an agent writes drafts, a person proposes them.
     """
     version = await service.propose(
         session,
@@ -236,11 +237,12 @@ async def propose_skill_version(
     return await _version(session, principal, version.id)
 
 
-@router.post("/skills/{skill_id}/rollback", responses=responses(404, 409, 422))
+@router.post("/skills/{skill_id}/rollback", responses=responses(403, 404, 409, 422))
 async def rollback_skill(
     payload: SkillRollback, found: Editable, principal: PrincipalDep, session: SessionDep
 ) -> SkillVersionOut:
-    """Propose an approved version again, as a new version: a second admin approves it."""
+    """Propose an approved version again, as a new version: a second admin approves it. At a
+    browser only (403 ``auth.session_required``)."""
     version = await service.rollback(
         session,
         found,
