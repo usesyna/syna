@@ -420,6 +420,19 @@ def test_list_references_and_renaming() -> None:
         'if(false, prop("Parent"), prop("Other").map(current)).first().prop("Hours")'
         ' + prop("Parent").map(current).first().prop("Time")'
     )
+    # Through flat(), and through a relation of their rows to the same database.
+    hops = (
+        '[prop("Parent")].flat().first().prop("Hours")'
+        ' + prop("Parent").first().prop("Parent").first().prop("Hours")'
+        ' + prop("Parent").map(current.prop("Parent")).flat().first().prop("Hours")'
+        ' + prop("Other").first().prop("Parent").first().prop("Hours")'
+    )
+    assert formula.rename_references(hops, "Hours", "Time", ["Parent"]) == (
+        '[prop("Parent")].flat().first().prop("Time")'
+        ' + prop("Parent").first().prop("Parent").first().prop("Time")'
+        ' + prop("Parent").map(current.prop("Parent")).flat().first().prop("Time")'
+        ' + prop("Other").first().prop("Parent").first().prop("Hours")'
+    )
     # Rows that may come from elsewhere keep their name.
     unknown = 'concat(prop("Other").flat(), prop("Parent")).first().prop("Hours")'
     assert formula.rename_references(unknown, "Hours", "Time", ["Parent"]) == unknown

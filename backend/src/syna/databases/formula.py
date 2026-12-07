@@ -505,14 +505,31 @@ def references(node: Node) -> list[str]:
 
 _NONE: frozenset[str] = frozenset()
 _ELSEWHERE = frozenset(["\0"])
+# Rows of the database whose property is renamed, read through one of its relations to itself.
+_SAME = frozenset(["\1"])
 # Functions whose result holds rows of their first argument, and only those.
-_KEEPS_ROWS = ("filter", "sort", "slice", "reverse", "unique", "first", "last", "at", "find")
+_KEEPS_ROWS = (
+    "filter",
+    "sort",
+    "slice",
+    "reverse",
+    "unique",
+    "first",
+    "last",
+    "at",
+    "find",
+    "flat",
+)
 
 
-def _row_members(node: Node, name: str, relations: Collection[str]) -> set[int]:
+def _row_members(
+    node: Node, name: str, relations: Collection[str], hops: Collection[str]
+) -> set[int]:
     """Positions of the ``.prop("name")`` that only read rows of the relations ``relations``,
-    as far as the formula shows where its rows come from."""
+    as far as the formula shows where its rows come from. ``hops`` are the relations of
+    those rows to rows of their own database: ``.prop()`` of one of them gives such rows."""
     found: set[int] = set()
+    rows = {*relations, *_SAME}
 
     def sources(current: Node, scopes: tuple[frozenset[str], ...]) -> frozenset[str] | None:
         """The relations the rows of a value come from; None when it cannot hold rows."""
@@ -520,6 +537,11 @@ def _row_members(node: Node, name: str, relations: Collection[str]) -> set[int]:
             return frozenset([current.name])
         if isinstance(current, Variable):
             return scopes[-1] if current.name == "current" else None
+        if isinstance(current, Member):
+            origin = sources(current.target, scopes)
+            if origin and origin <= rows and current.name in hops:
+                return _SAME
+            return _ELSEWHERE
         if isinstance(current, Call) and current.name in _KEEPS_ROWS:
             return sources(current.args[0], scopes)
         if isinstance(current, Call) and current.name == "map":
@@ -541,7 +563,7 @@ def _row_members(node: Node, name: str, relations: Collection[str]) -> set[int]:
     def walk(current: Node, scopes: tuple[frozenset[str], ...]) -> None:
         if isinstance(current, Member):
             origin = sources(current.target, scopes)
-            if current.name == name and origin and origin <= set(relations):
+            if current.name == name and origin and origin <= rows:
                 found.add(current.position)
             walk(current.target, scopes)
         elif isinstance(current, Unary):
@@ -568,8 +590,9 @@ def rename_references(source: str, old: str, new: str, relations: Collection[str
 
     ``.prop("old")`` on related rows is rewritten too when those rows can only
     come from the relation properties named in ``relations`` (the relations of
-    a database to itself). Works on tokens, so text that merely contains the
-    name is left alone. A formula that does not tokenize is returned unchanged.
+    a database to itself), directly or through ``.prop()`` of one of those.
+    Works on tokens, so text that merely contains the name is left alone. A
+    formula that does not tokenize is returned unchanged.
     """
     try:
         tokens = tokenize(source)
@@ -578,7 +601,7 @@ def rename_references(source: str, old: str, new: str, relations: Collection[str
     members: set[int] = set()
     if relations:
         with contextlib.suppress(FormulaError):
-            members = _row_members(parse(source), old, relations)
+            members = _row_members(parse(source), old, relations, relations)
     quoted = '"' + new.replace("\\", "\\\\").replace('"', '\\"') + '"'
     result, last = [], 0
     for index, token in enumerate(tokens[:-3]):
