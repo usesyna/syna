@@ -5,7 +5,9 @@ import {
   FolderInput,
   History,
   ImagePlus,
+  Link2,
   LockKeyhole,
+  RotateCw,
   SmilePlus,
   Trash2,
 } from 'lucide-react'
@@ -69,6 +71,7 @@ import { LevelControl } from './LevelControl'
 import { NoAccessNotice, RefusedNotice, SignedOutNotice, TrashedNotice } from './PageNotices'
 import { PageSections } from './PageSections'
 import { PageBody } from './PageBody'
+import { PageSummary } from './PageSummary'
 import { PageVerification } from './PageVerification'
 import { SyncIndicator } from './SyncIndicator'
 import { hasPendingWork, isStopped } from './syncStatus'
@@ -183,6 +186,7 @@ function PageView({
 }) {
   const { t, i18n } = useTranslation('pages')
   const { t: tCommon } = useTranslation()
+  const { t: tMemories } = useTranslation('memories')
   const location = useLocation()
   const notify = useToast()
   const me = useMe().data!
@@ -218,6 +222,8 @@ function PageView({
   const iconFromMenu = useRef(false)
   // The same for the cover's picker.
   const [coverOpen, setCoverOpen] = useState(false)
+  const [editingSources, setEditingSources] = useState(false)
+  const [askingRedo, setAskingRedo] = useState(false)
   const coverFromMenu = useRef(false)
   // Uploads in flight, each with how far it got.
   const [uploads, setUploads] = useState<Map<number, number>>(() => new Map())
@@ -505,6 +511,22 @@ function PageView({
                       {t('templates.save')}
                     </DropdownMenuItem>
                   ) : null}
+                  {!closed && page.kind === 'doc' ? (
+                    <>
+                      <DropdownMenuItem
+                        icon={<Link2 aria-hidden />}
+                        onSelect={() => requestAnimationFrame(() => setEditingSources(true))}
+                      >
+                        {tMemories('summary.sources.add')}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        icon={<RotateCw aria-hidden />}
+                        onSelect={() => requestAnimationFrame(() => setAskingRedo(true))}
+                      >
+                        {tMemories('summary.askRedo')}
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
                   <DuplicateItems
                     page={page}
                     onDuplicate={(all) => actions.duplicatePage(page, all)}
@@ -633,6 +655,17 @@ function PageView({
           ) : (
             <div className="mt-3">{metadata}</div>
           ))}
+        {page.kind === 'doc' && !trashed ? (
+          <PageSummary
+            page={page}
+            workspace={workspace}
+            canEdit={canEdit && !closed}
+            editingSources={editingSources}
+            onEditingSourcesChange={setEditingSources}
+            askingRedo={askingRedo}
+            onAskingRedoChange={setAskingRedo}
+          />
+        ) : null}
 
         {isRow ? (
           <Suspense fallback={null}>

@@ -363,5 +363,43 @@
     "trackerGone": "Questo tracker non è più disponibile. Scegline un altro.",
     "noTrackerTitle": "Nessun tracker disponibile",
     "noTracker": "Per creare un'issue ti serve un tracker che puoi leggere e modificare e che può contenere il testo di questa riunione."
+  },
+  "summary": {
+    "outdated": "Potrebbe non essere aggiornato",
+    "unverifiedOutdated": "Non verificato, potrebbe non essere aggiornato",
+    "redoByAgent": "Un agente ha chiesto di rifarlo.",
+    "redoByPerson": "Qualcuno ha chiesto di rifarlo.",
+    "stale": "Una fonte è cambiata dopo che è stato scritto.",
+    "clears": "Anche riscriverlo toglie la segnalazione.",
+    "derivedFrom": "Derivato da",
+    "confirm": "Ancora valido",
+    "confirmHelp": "L'hai controllato con le sue fonti: la segnalazione sparisce per tutti.",
+    "confirmed": "Segnato come ancora valido",
+    "askRedo": "Chiedi di rifarlo",
+    "failed": "Non è stato possibile salvare la modifica",
+    "pageTitle": "Questa pagina potrebbe non essere aggiornata",
+    "factTitle": "Questo fatto potrebbe non essere aggiornato",
+    "redo": {
+      "title": "Chiedi di rifarlo",
+      "lead": "Chi lo legge vedrà che potrebbe non essere aggiornato, finché qualcuno non lo riscrive o lo conferma.",
+      "note": "Cosa va cambiato",
+      "noteHelp": "Visibile a chiunque lo legga.",
+      "submit": "Chiedi di rifarlo",
+      "sent": "Richiesta inviata"
+    },
+    "sources": {
+      "edit": "Modifica le fonti",
+      "add": "Fonti di questa pagina",
+      "title": "Fonti di questa pagina",
+      "lead": "Gli elementi da cui è stata scritta questa pagina. Chi legge vede quelli che può aprire, e la pagina viene segnalata quando uno di loro cambia.",
+      "find": "Cerca un elemento",
+      "none": "Ancora nessuna fonte.",
+      "remove": "Rimuovi {{title}}",
+      "save": "Salva le fonti",
+      "saved": "Fonti salvate",
+      "searching": "Ricerca…",
+      "nothing": "Nessun risultato",
+      "untitled": "Senza titolo"
+    }
   }
 }

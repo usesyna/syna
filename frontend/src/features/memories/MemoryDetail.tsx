@@ -5,9 +5,11 @@ import {
   Ellipsis,
   Inbox,
   Flag,
+  History,
   Maximize2,
   Pencil,
   RotateCcw,
+  RotateCw,
   ShieldOff,
   Trash2,
   TriangleAlert,
@@ -64,6 +66,7 @@ import { isCalendarEvent } from './prep'
 import { ItemIcon, ItemLevel, TrustMark, useSourceName, useTypeName } from './marks'
 import { NoteDialog } from './NoteDialog'
 import { ReportDialog } from './ReportDialog'
+import { RedoDialog, useOutdatedReasons } from './summary'
 
 interface MemoryDetailProps {
   itemId: string
@@ -139,6 +142,8 @@ function DetailBody({
   const [editing, setEditing] = useState(false)
   const [leveling, setLeveling] = useState(false)
   const [reporting, setReporting] = useState(false)
+  const [askingRedo, setAskingRedo] = useState(false)
+  const reasons = useOutdatedReasons()
 
   const isNote = item.kind === 'source' && item.source_type === 'manual'
   const isFile = isFileItem(item)
@@ -180,6 +185,30 @@ function DetailBody({
     onSuccess: (fact) => projectActivityEdited(fact.project_id),
     onSettled: () => invalidate(),
   })
+  // A person confirms the fact against its evidence as it is now: the flags go away.
+  const confirm = useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.POST('/api/v1/memory/items/{item_id}/confirm', {
+          params: { path: { item_id: item.id } },
+        }),
+      ),
+    onSuccess: () => notify({ title: t('summary.confirmed') }),
+    onError: failed,
+    onSettled: () => invalidate(),
+  })
+  const canConfirm = item.kind === 'fact' && canManage && !trashed
+  const confirmButton = canConfirm ? (
+    <Button
+      size="sm"
+      className="mt-1.5"
+      loading={confirm.isPending}
+      title={t('summary.confirmHelp')}
+      onClick={() => confirm.mutate()}
+    >
+      {t('summary.confirm')}
+    </Button>
+  ) : null
   const trash = useMutation({
     mutationFn: () =>
       unwrap(
@@ -369,6 +398,14 @@ function DetailBody({
                   <DropdownMenuItem icon={<Flag aria-hidden />} onSelect={() => setReporting(true)}>
                     {t('detail.report')}
                   </DropdownMenuItem>
+                  {item.kind === 'fact' && canManage ? (
+                    <DropdownMenuItem
+                      icon={<RotateCw aria-hidden />}
+                      onSelect={() => setAskingRedo(true)}
+                    >
+                      {t('summary.askRedo')}
+                    </DropdownMenuItem>
+                  ) : null}
                   {can.trash ? (
                     <>
                       <DropdownMenuSeparator />
@@ -406,6 +443,17 @@ function DetailBody({
           </Notice>
         ) : null}
         {item.kind === 'fact' && !trashed ? <FactContradictions itemId={item.id} /> : null}
+        {item.needs_redo && !trashed ? (
+          <Notice warning icon={<History aria-hidden />}>
+            {reasons({ needs_redo: true, redo_requested_by_agent: item.redo_requested_by_agent })}
+            {item.redo_note ? (
+              <span className="mt-1 block border-l-2 border-current pl-2 break-words">
+                {item.redo_note}
+              </span>
+            ) : null}
+            {confirmButton ? <span className="block">{confirmButton}</span> : null}
+          </Notice>
+        ) : null}
         {item.evidence_lost ? (
           <Notice warning icon={<TriangleAlert aria-hidden />}>
             {t('detail.evidenceLost')}
@@ -413,6 +461,9 @@ function DetailBody({
         ) : item.evidence_changed ? (
           <Notice warning icon={<TriangleAlert aria-hidden />}>
             {t('detail.evidenceChanged')}
+            {confirmButton && !item.needs_redo ? (
+              <span className="block">{confirmButton}</span>
+            ) : null}
           </Notice>
         ) : null}
 
@@ -473,6 +524,13 @@ function DetailBody({
       {isNote ? <NoteDialog open={editing} onOpenChange={setEditing} note={item} /> : null}
       <LevelDialog item={item} open={leveling} onOpenChange={setLeveling} />
       <ReportDialog itemId={item.id} open={reporting} onOpenChange={setReporting} />
+      {item.kind === 'fact' && canManage ? (
+        <RedoDialog
+          target={{ kind: 'fact', id: item.id }}
+          open={askingRedo}
+          onOpenChange={setAskingRedo}
+        />
+      ) : null}
     </article>
   )
 }

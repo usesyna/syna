@@ -363,5 +363,43 @@
     "trackerGone": "This tracker is no longer available. Choose another.",
     "noTrackerTitle": "No tracker available",
     "noTracker": "To create an issue you need a tracker you can read and edit, and that can hold the text of this meeting."
+  },
+  "summary": {
+    "outdated": "May be outdated",
+    "unverifiedOutdated": "Unverified, may be outdated",
+    "redoByAgent": "An agent asked for it to be redone.",
+    "redoByPerson": "Someone asked for it to be redone.",
+    "stale": "A source changed after it was written.",
+    "clears": "Rewriting it also clears this.",
+    "derivedFrom": "Derived from",
+    "confirm": "Still accurate",
+    "confirmHelp": "You checked it against its sources: the flag goes away for everyone.",
+    "confirmed": "Marked as still accurate",
+    "askRedo": "Ask for a redo",
+    "failed": "Could not save the change",
+    "pageTitle": "This page may be outdated",
+    "factTitle": "This fact may be outdated",
+    "redo": {
+      "title": "Ask for a redo",
+      "lead": "Everyone who reads it will see that it may be outdated, until it is rewritten or someone confirms it.",
+      "note": "What needs to change",
+      "noteHelp": "Shown to everyone who reads it.",
+      "submit": "Ask for a redo",
+      "sent": "Redo requested"
+    },
+    "sources": {
+      "edit": "Edit sources",
+      "add": "Sources of this page",
+      "title": "Sources of this page",
+      "lead": "The items this page was written from. Readers see the ones they can open, and the page is flagged when one of them changes.",
+      "find": "Find an item",
+      "none": "No sources yet.",
+      "remove": "Remove {{title}}",
+      "save": "Save sources",
+      "saved": "Sources saved",
+      "searching": "Searching…",
+      "nothing": "Nothing found",
+      "untitled": "Untitled"
+    }
   }
 }
