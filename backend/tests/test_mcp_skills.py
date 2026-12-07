@@ -564,3 +564,40 @@ async def test_a_skill_suspended_while_it_is_served_is_not_returned(
         calls.clear()
         hidden = await call(client, "get_skill", name=withdrawn["slug"])
         assert hidden.error["code"] == "skill.not_found"
+
+
+async def test_a_listing_reads_skills_in_batches_no_larger_than_its_page(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skills = [await published(world, name) for name in ("Alpha", "Beta", "Gamma", "Delta")]
+    # Beta's content is altered: it is left out and the next one is taken in its place.
+    async with SessionLocal() as session:
+        await session.execute(
+            update(SkillVersionFile)
+            .where(
+                SkillVersionFile.version_id.in_(
+                    select(SkillVersion.id).where(
+                        SkillVersion.skill_id == uuid.UUID(skills[1]["id"])
+                    )
+                )
+            )
+            .values(content="changed\n")
+        )
+        await session.commit()
+    original = service._stored_files
+    batches = []
+
+    async def counted(session, versions):
+        batches.append(len(versions))
+        return await original(session, versions)
+
+    monkeypatch.setattr(service, "_stored_files", counted)
+    monkeypatch.setattr(mcp_skills, "MAX_LISTED", 2)
+    async with connect(await token(api, world.editor)) as client:
+        listed = [
+            entry["frontmatter"]["name"]
+            for entry in (await request(client, "skills/list"))["skills"]
+        ]
+    assert listed == [skills[0]["slug"], skills[3]["slug"]]
+    # Alpha and Beta, then one more for the place Beta left: Delta, by agent name.
+    assert batches == [2, 1]

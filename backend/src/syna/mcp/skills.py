@@ -208,10 +208,6 @@ def _watch(call: Call, served: list[Served]) -> list[Served]:
     return served
 
 
-async def _listed(call: Call) -> list[Served]:
-    return _watch(call, await skills.served_skills(call.session, call.principal))
-
-
 async def _one(call: Call, project_id: uuid.UUID | None, slug: str) -> Served:
     """The skill with this agent name (in this project): one, or :class:`NotServed`."""
     found = await skills.served_skills(
@@ -232,21 +228,28 @@ async def _files(call: Call, served: Served) -> dict[str, str]:
     return content.all_files(published[1])
 
 
-async def _listing(principal: Principal, client_name: str | None, label: str) -> list[Served]:
-    """Every skill the caller is served. What the listing was made from may change while it
-    is made (a skill trashed, raised above the caller's clearance): it is made again once."""
+async def _listing(
+    principal: Principal, client_name: str | None, label: str, limit: int
+) -> list[Served]:
+    """The first ``limit`` skills the caller is served. What the listing was made from may
+    change while it is made (a skill trashed, raised above the caller's clearance,
+    suspended): it is made again once."""
+
+    async def listed(call: Call) -> list[Served]:
+        return _watch(call, await skills.served_skills(call.session, call.principal, limit=limit))
+
     for _ in range(2):
         try:
-            return await _answer(principal, client_name, label, _listed)
+            return await _answer(principal, client_name, label, listed)
         except NotServed:
             continue
     raise MCPError(INTERNAL_ERROR, "The skills changed while they were listed: list them again")
 
 
 async def list_skills(principal: Principal, client_name: str | None) -> Json:
-    served = await _listing(principal, client_name, "skills/list")
+    served = await _listing(principal, client_name, "skills/list", MAX_LISTED)
     return {
-        "skills": [entry(item) for item in served[:MAX_LISTED]],
+        "skills": [entry(item) for item in served],
         "ttlMs": TTL_MS,
         "cacheScope": "private",
     }
@@ -314,7 +317,7 @@ async def list_prompts(
 ) -> ListPromptsResult:
     """The prompts, :data:`MAX_LISTED` a page: unlike the skills, every one can be listed."""
     start = int(cursor) if cursor and cursor.isdigit() else 0
-    served = await _listing(principal, client_name, "prompts/list")
+    served = await _listing(principal, client_name, "prompts/list", start + MAX_LISTED + 1)
     page = served[start : start + MAX_LISTED]
     return ListPromptsResult(
         prompts=[

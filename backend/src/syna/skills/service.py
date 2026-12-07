@@ -32,6 +32,7 @@ from sqlalchemy import (
     literal,
     select,
     true,
+    tuple_,
     update,
 )
 from sqlalchemy.dialects.postgresql import insert
@@ -533,11 +534,15 @@ async def served_skills(
     *,
     project_id: uuid.UUID | None = None,
     slug: str | None = None,
+    after: tuple[str, uuid.UUID] | None = None,
+    limit: int | None = None,
 ) -> list[Served]:
     """The published skills the caller reads, by agent name then project, without their
-    content; ``project_id`` and ``slug`` narrow them. The digest and size of every file are
-    computed by the database from what it stores, in one statement, and a version whose files
-    no longer have the approved hash (or hold a path a skill never has) is left out."""
+    content; ``project_id`` and ``slug`` narrow them, ``after`` starts past an (agent name,
+    project) and ``limit`` stops at that many. The digest and size of every file are computed
+    by the database from what it stores, and a version whose files no longer have the
+    approved hash (or hold a path a skill never has) is left out. With ``limit`` skills are
+    taken in batches of at most that many, until enough are served or none are left."""
     latest_rows = _latest_approved_row()
     latest = aliased(SkillVersion, latest_rows)
     stmt = (
@@ -550,22 +555,34 @@ async def served_skills(
     )
     if slug is not None:
         stmt = stmt.where(Skill.slug == slug)
-    candidates: list[tuple[SkillAccess, SkillVersion]] = []
-    for row in await session.execute(stmt):
-        item = _found(principal, row)
-        candidate = _candidate(item.skill, [row[3]])
-        if candidate is not None and candidate.slug == item.skill.slug:
-            candidates.append((item, candidate))
-    files = await _stored_files(session, [version for _, version in candidates])
-    candidates = [
-        (item, version)
-        for item, version in candidates
-        if not any(file.path.lower() in content.RESERVED_PATHS for file in files[version.id])
-        and _has_approved_content(version, files[version.id])
-    ]
-    people = await _people(session, [version.decided_by_id for _, version in candidates])
+    kept: list[tuple[SkillAccess, SkillVersion, list[ServedFile]]] = []
+    while limit is None or len(kept) < limit:
+        batch = stmt
+        if after is not None:
+            batch = batch.where(tuple_(Skill.slug, Skill.project_id) > tuple_(*after))
+        wanted = None if limit is None else limit - len(kept)
+        if wanted is not None:
+            batch = batch.limit(wanted)
+        rows = list(await session.execute(batch))
+        candidates: list[tuple[SkillAccess, SkillVersion]] = []
+        for row in rows:
+            item = _found(principal, row)
+            candidate = _candidate(item.skill, [row[3]])
+            if candidate is not None and candidate.slug == item.skill.slug:
+                candidates.append((item, candidate))
+        files = await _stored_files(session, [version for _, version in candidates])
+        kept.extend(
+            (item, version, files[version.id])
+            for item, version in candidates
+            if not any(file.path.lower() in content.RESERVED_PATHS for file in files[version.id])
+            and _has_approved_content(version, files[version.id])
+        )
+        if wanted is None or len(rows) < wanted:
+            break
+        after = (rows[-1].Skill.slug, rows[-1].Skill.project_id)
+    people = await _people(session, [version.decided_by_id for _, version, _ in kept])
     served = []
-    for item, version in candidates:
+    for item, version, stored in kept:
         skill_md = content.render_skill_md(version.slug, version.description, version.body)
         first = ServedFile(content.SKILL_FILE, content.sha256(skill_md), content.size_of(skill_md))
         served.append(
@@ -573,7 +590,7 @@ async def served_skills(
                 item,
                 version,
                 people.get(version.decided_by_id) if version.decided_by_id else None,
-                (first, *files[version.id]),
+                (first, *stored),
             )
         )
     return served
