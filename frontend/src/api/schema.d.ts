@@ -27154,6 +27154,18 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /**
+       * Needs Redo
+       * @description Someone asked for the page to be written again: it may be outdated. Who asked and why are not shown here.
+       * @default false
+       */
+      needs_redo: boolean
+      /**
+       * Possibly Stale
+       * @description Something the page was written from changed since: it may be outdated. What it was written from is not shown here.
+       * @default false
+       */
+      possibly_stale: boolean
       row: components['schemas']['SiteRowDetail'] | null
       /** Views */
       views: components['schemas']['SiteView'][] | null

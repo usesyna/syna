@@ -37903,6 +37903,18 @@
             "title": "Id",
             "type": "string"
           },
+          "needs_redo": {
+            "default": false,
+            "description": "Someone asked for the page to be written again: it may be outdated. Who asked and why are not shown here.",
+            "title": "Needs Redo",
+            "type": "boolean"
+          },
+          "possibly_stale": {
+            "default": false,
+            "description": "Something the page was written from changed since: it may be outdated. What it was written from is not shown here.",
+            "title": "Possibly Stale",
+            "type": "boolean"
+          },
           "row": {
             "anyOf": [
               {
@@ -37930,6 +37942,8 @@
         },
         "required": [
           "id",
+          "needs_redo",
+          "possibly_stale",
           "full_width",
           "content",
           "views",
