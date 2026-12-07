@@ -440,6 +440,39 @@ async def test_ask_names_an_open_contradiction_and_a_supersession(
     assert first["id"]
 
 
+async def test_ask_warns_of_a_contradiction_whose_other_fact_was_left_out(
+    world: World, fake: FakeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from syna.ask import service as ask_service
+
+    monkeypatch.setattr(ask_service, "PASSAGES", 1)
+    await fact(world.owner, world.general, THIRTY, level_rank=0)
+    await run_jobs()
+    await fact(world.owner, world.general, SIXTY, level_rank=20)
+    await run_jobs()
+    assert len(await listed(world.owner)) == 1
+    disputed = "is contradicted or may be updated by another fact that is not among these sources"
+
+    # Who reads both is told that the one fact given is disputed, never by what.
+    await ask(world.owner.client, "At how many days does Farmacie Riunite pay?")
+    prompt = fake.prompts(CHAT_MODEL)[-1]
+    assert disputed in prompt
+    assert prompt.count("Farmacie Riunite pays its invoices") == 1
+
+    # Who cannot read the other fact is told nothing of it.
+    await ask(world.viewer.client, "At how many days does Farmacie Riunite pay?")
+    prompt = fake.prompts(CHAT_MODEL)[-1]
+    assert THIRTY in prompt
+    assert disputed not in prompt
+
+    # Nor is a fact above the processing ceiling told of.
+    await set_ceiling(world, 10)
+    await ask(world.owner.client, "At how many days does Farmacie Riunite pay?")
+    prompt = fake.prompts(CHAT_MODEL)[-1]
+    assert THIRTY in prompt
+    assert disputed not in prompt
+
+
 async def test_both_gives_ask_the_context_of_each_fact(world: World, fake: FakeChat) -> None:
     await pair(world, level_rank=0)
     [found] = await listed(world.owner)

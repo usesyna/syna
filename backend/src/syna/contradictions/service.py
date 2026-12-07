@@ -988,6 +988,37 @@ async def between(session: AsyncSession, item_ids: Collection[uuid.UUID]) -> lis
     ]
 
 
+async def open_partners(
+    session: AsyncSession, item_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """For each of ``item_ids`` with any, the other facts of its open contradictions and
+    updates, readable or not: the caller tells of one only once its readers read it."""
+    ids = list(item_ids)
+    if not ids:
+        return {}
+    first = aliased(MemoryItem)
+    second = aliased(MemoryItem)
+    rows = await session.execute(
+        select(FactContradiction.first_id, FactContradiction.second_id)
+        .join(first, first.id == FactContradiction.first_id)
+        .join(second, second.id == FactContradiction.second_id)
+        .where(
+            or_(FactContradiction.first_id.in_(ids), FactContradiction.second_id.in_(ids)),
+            FactContradiction.status == Status.OPEN,
+            FactContradiction.relation.in_([Relation.CONTRADICT, Relation.UPDATE]),
+            first.project_id == second.project_id,
+            _standing(first, second),
+        )
+    )
+    wanted = set(ids)
+    found: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for first_id, second_id in rows:
+        for fact_id, other_id in ((first_id, second_id), (second_id, first_id)):
+            if fact_id in wanted:
+                found.setdefault(fact_id, set()).add(other_id)
+    return found
+
+
 # --- Search and reads ------------------------------------------------------------
 
 # The most open contradictions told next to one fact; all of them rank.
