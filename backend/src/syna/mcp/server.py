@@ -24,7 +24,8 @@ Every request
    read the principal of the request and call ``syna.mcp.tools``.
 
 The instructions include the instance guide when it fits, or direct the reader to it.
-The skills approved in a project come through the Skills Extension (``syna.mcp.skills``).
+The skills approved in a project come through the Skills Extension and a prompt per skill
+(``syna.mcp.skills``).
 A result or resource read in a project brings its guide (``syna.mcp.guides``).
 
 Access is decided by the services the tools call, with the token's principal:
@@ -48,6 +49,9 @@ from mcp.shared.exceptions import MCPError
 from mcp.types import (
     CallToolRequestParams,
     CallToolResult,
+    GetPromptRequestParams,
+    GetPromptResult,
+    ListPromptsResult,
     ListResourcesResult,
     ListResourceTemplatesResult,
     ListToolsResult,
@@ -273,7 +277,7 @@ async def read_resource(
     )
 
 
-# --- Skills: the Skills Extension (``syna.mcp.skills``) ---------------------
+# --- Skills: the Skills Extension, and a prompt per skill (``syna.mcp.skills``) ---
 
 
 class GetSkillRequestParams(RequestParams):
@@ -288,6 +292,17 @@ async def get_skill(ctx: ServerRequestContext, params: GetSkillRequestParams) ->
     return await skills.get_skill_entry(_principal(ctx), _client_name(ctx), params.uri)
 
 
+async def list_prompts(
+    ctx: ServerRequestContext, params: PaginatedRequestParams | None
+) -> ListPromptsResult:
+    cursor = params.cursor if params is not None else None
+    return await skills.list_prompts(_principal(ctx), _client_name(ctx), cursor)
+
+
+async def get_prompt(ctx: ServerRequestContext, params: GetPromptRequestParams) -> GetPromptResult:
+    return await skills.get_prompt(_principal(ctx), _client_name(ctx), params.name)
+
+
 server: Server[Any] = Server(
     "syna",
     version=version("syna"),
@@ -298,6 +313,8 @@ server: Server[Any] = Server(
     on_list_resources=list_resources,
     on_list_resource_templates=list_resource_templates,
     on_read_resource=read_resource,
+    on_list_prompts=list_prompts,
+    on_get_prompt=get_prompt,
 )
 server.add_request_handler("skills/list", PaginatedRequestParams, list_skills)
 server.add_request_handler("skills/get", GetSkillRequestParams, get_skill)

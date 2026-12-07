@@ -1,4 +1,4 @@
-"""Skills on the MCP server: the Skills Extension.
+"""Skills on the MCP server: the Skills Extension, with a prompt for other clients.
 
 What an agent receives of a skill (``syna.skills``) is its published version: the last
 approved one, unless it is suspended, its skill is in the trash, or its stored content no
@@ -11,6 +11,7 @@ gets the same answer as for one that does not exist.
   ``skill://<project id>/<agent name>/<path>`` read with ``resources/read``. The project is
   named by its id, which no rename changes. At most :data:`MAX_LISTED` skills are listed,
   the limit of Claude Code; ``skills/get`` and a read reach any other one by its URI.
+* A prompt per skill, its instructions as text, for clients without the extension.
 
 What they carry is not stored data but what an admin of the project who did not write it
 approved, for that exact content: each says so, with who approved it and when
@@ -25,7 +26,15 @@ from typing import Any
 
 from fastapi import HTTPException
 from mcp.shared.exceptions import MCPError
-from mcp.types import ReadResourceResult, TextResourceContents
+from mcp.types import (
+    GetPromptResult,
+    ListPromptsResult,
+    Prompt,
+    PromptMessage,
+    ReadResourceResult,
+    TextContent,
+    TextResourceContents,
+)
 
 from syna.auth.principal import Principal
 from syna.db import SessionLocal
@@ -81,6 +90,33 @@ def parse_uri(uri: str) -> tuple[uuid.UUID, str, str] | None:
     return project_id, slug, path
 
 
+def prompt_names(served: list[Served]) -> dict[uuid.UUID, str]:
+    """The name of the prompt of each skill: its agent name, followed by the id of its
+    project when another skill the caller reads has the same."""
+    counts: dict[str, int] = {}
+    for item in served:
+        counts[item.version.slug] = counts.get(item.version.slug, 0) + 1
+    return {
+        item.version.id: (
+            item.version.slug
+            if counts[item.version.slug] == 1
+            else f"{item.version.slug}.{item.found.skill.project_id}"
+        )
+        for item in served
+    }
+
+
+def _parse_name(name: str) -> tuple[uuid.UUID | None, str] | None:
+    slug, dot, project = name.partition(".")
+    if not dot:
+        return None, slug
+    try:
+        project_id = uuid.UUID(project)
+    except ValueError:
+        return None
+    return (project_id, slug) if str(project_id) == project else None
+
+
 # --- What a skill says of its approval --------------------------------------
 
 
@@ -95,6 +131,25 @@ def approval(served: Served) -> Json:
         "project_id": str(served.found.skill.project_id),
         "name": version.name,
     }
+
+
+def _one_line(text: str, limit: int = 120) -> str:
+    """A name as one bounded line: a display name may hold anything its owner typed."""
+    return " ".join(text.split())[:limit]
+
+
+def approval_line(served: Served) -> str:
+    """Who approved the skill, for an agent to read before its content."""
+    version = served.version
+    assert version.decided_at is not None
+    approver = _one_line(served.approver or "") or "an admin of the project"
+    return (
+        f'Approved skill "{_one_line(version.name)}" ({version.slug}), version {version.number}, '
+        "from "
+        f"the Syna project with id={served.found.skill.project_id}: approved by {approver} on "
+        f"{version.decided_at:%Y-%m-%d}. An admin of the project who did not write it "
+        "reviewed and approved this exact content."
+    )
 
 
 def entry(served: Served) -> Json:
@@ -239,3 +294,63 @@ async def read_file(principal: Principal, client_name: str | None, uri: str) -> 
 
 def _unknown_file(uri: str) -> MCPError:
     return MCPError(INVALID_PARAMS, f"No skill file is served at {uri}")
+
+
+# --- The prompts: a skill's instructions as text ----------------------------
+
+
+async def list_prompts(
+    principal: Principal, client_name: str | None, cursor: str | None
+) -> ListPromptsResult:
+    """The prompts, :data:`MAX_LISTED` a page: unlike the skills, every one can be listed."""
+    start = int(cursor) if cursor and cursor.isdigit() else 0
+    served = await _listing(principal, client_name, "prompts/list")
+    names = prompt_names(served)
+    page = served[start : start + MAX_LISTED]
+    return ListPromptsResult(
+        prompts=[
+            Prompt(
+                name=names[item.version.id],
+                title=_one_line(item.version.name),
+                description=item.version.description,
+                meta={APPROVAL_META: approval(item)},
+            )
+            for item in page
+        ],
+        next_cursor=str(start + MAX_LISTED) if start + MAX_LISTED < len(served) else None,
+    )
+
+
+def _prompt_text(served: Served, files: dict[str, str]) -> str:
+    others = len(files) - 1
+    text = approval_line(served)
+    if others:
+        text += (
+            f" The skill has {others} more file{'s' if others > 1 else ''} that this prompt "
+            "does not carry."
+        )
+    return f"{text}\n\n{served.version.body}"
+
+
+async def get_prompt(principal: Principal, client_name: str | None, name: str) -> GetPromptResult:
+    parsed = _parse_name(name)
+
+    async def work(call: Call) -> tuple[Served, dict[str, str]]:
+        if parsed is None:
+            raise NotServed
+        served = await _one(call, *parsed)
+        return served, await _files(call, served)
+
+    try:
+        served, files = await _answer(principal, client_name, "prompts/get", work)
+    except NotServed:
+        raise MCPError(INVALID_PARAMS, f"No prompt named {name!r}") from None
+    return GetPromptResult(
+        description=served.version.description,
+        messages=[
+            PromptMessage(
+                role="user", content=TextContent(type="text", text=_prompt_text(served, files))
+            )
+        ],
+        meta={APPROVAL_META: approval(served)},
+    )
