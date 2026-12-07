@@ -135,7 +135,11 @@ class SkillOut(SkillSummary):
 class SkillCreate(BaseModel):
     name: Name = Field(min_length=1)
     slug: Slug | None = Field(
-        default=None, description="The name agents know it by. Derived from `name` when omitted."
+        default=None,
+        description="The name agents know it by, derived from `name` when omitted. Only "
+        "someone who reads every level of the workspace chooses it (403 "
+        "`skill.slug_choice_not_allowed`): for anyone else the derived one carries a random "
+        "suffix, so that taken or free tells nothing about skills they cannot read.",
     )
     description: Description = ""
     body: Body = ""
@@ -154,7 +158,11 @@ class SkillDraftUpdate(BaseModel):
         "when somebody saved in between."
     )
     name: Name | None = Field(default=None, min_length=1)
-    slug: Slug | None = Field(default=None, description="Fixed once a version is approved.")
+    slug: Slug | None = Field(
+        default=None,
+        description="Fixed once a version is approved. Changed only by someone who reads every "
+        "level of the workspace (403 `skill.slug_choice_not_allowed`).",
+    )
     description: Description | None = None
     body: Body | None = None
     put_files: list[SkillFileIn] = Field(
@@ -287,7 +295,11 @@ class SkillTrashed(BaseModel):
 
 class SkillDuplicate(BaseModel):
     project_id: uuid.UUID = Field(description="A project of the same workspace.")
-    slug: Slug | None = Field(default=None, description="Defaults to the slug of the skill.")
+    slug: Slug | None = Field(
+        default=None,
+        description="Defaults to the slug of the skill, with a random suffix unless the caller "
+        "reads every level of the workspace; only they choose one.",
+    )
     dry_run: bool = False
     confirm_widening: bool = False
 

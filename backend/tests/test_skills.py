@@ -2,6 +2,7 @@
 trash, duplicates, usage and the activity."""
 
 import asyncio
+import re
 import uuid
 
 import pytest
@@ -94,7 +95,8 @@ async def publish(author: Actor, approver: Actor, skill: dict) -> dict:
 
 async def test_create_and_autosave_a_draft(world: World) -> None:
     skill = await create(world.editor, world.general)
-    assert skill["slug"] == "release-notes"
+    # The editor does not read every level: the agent name carries a random suffix.
+    assert re.fullmatch(r"release-notes-[0-9a-f]{6}", skill["slug"])
     assert skill["level_rank"] == 10
     assert skill["published_number"] is None
     assert skill["has_unproposed_changes"] is True
@@ -137,10 +139,32 @@ async def test_create_and_autosave_a_draft(world: World) -> None:
         f"/skills/{skill['id']}", json={"expected_revision": 0, "body": "x"}
     )
     assert (hidden.status_code, hidden.json()["code"]) == (404, "skill.not_found")
-    taken = await world.editor.client.post(
+    plain = await create(world.owner, world.general)
+    assert plain["slug"] == "release-notes"
+    taken = await world.owner.client.post(
         f"/projects/{world.general}/skills", json={"name": "Release notes"}
     )
     assert (taken.status_code, taken.json()["code"]) == (409, "skill.slug_taken")
+
+
+async def test_taken_agent_names_tell_nothing_about_skills_out_of_reach(world: World) -> None:
+    # The owner reads every level: their names are plain, and a taken one is said to be.
+    hidden = await create(world.owner, world.general, "Merger plan", level_rank=30)
+    assert hidden["slug"] == "merger-plan"
+
+    # The admin reads up to level 20: the same name is no conflict for them, it is suffixed
+    # whatever the project holds, and they cannot ask for a name to probe the project.
+    mine = await create(world.admin, world.general, "Merger plan")
+    assert re.fullmatch(r"merger-plan-[0-9a-f]{6}", mine["slug"])
+    for payload in ({"name": "Probe", "slug": "merger-plan"}, {"name": "Probe", "slug": "free"}):
+        asked = await world.admin.client.post(f"/projects/{world.general}/skills", json=payload)
+        assert (asked.status_code, asked.json()["code"]) == (403, "skill.slug_choice_not_allowed")
+    renamed = await save(world.admin, mine, slug="merger-plan")
+    assert (renamed.status_code, renamed.json()["code"]) == (403, "skill.slug_choice_not_allowed")
+    copied = await world.admin.client.post(
+        f"/skills/{mine['id']}/duplicate", json={"project_id": world.general, "slug": "x"}
+    )
+    assert (copied.status_code, copied.json()["code"]) == (403, "skill.slug_choice_not_allowed")
 
 
 @pytest.mark.parametrize(
@@ -296,7 +320,7 @@ async def test_four_eyes_approval_bound_to_the_seen_content(api: Api, world: Wor
     )
     assert (version["number"], version["state"], version["revision"]) == (1, "in_review", 1)
     assert version["reviewer"]["user_id"] == str(world.admin.id)
-    assert version["skill_md"].startswith('---\nname: "release-notes"\n')
+    assert version["skill_md"].startswith('---\nname: "release-notes-')
     again = await world.editor.client.post(f"/skills/{skill['id']}/propose", json={})
     assert (again.status_code, again.json()["code"]) == (409, "skill.no_changes")
 
@@ -434,7 +458,7 @@ async def test_who_wrote_the_content_never_approves_it_back(world: World) -> Non
 
     # A copy keeps who wrote the original as authors too.
     copied = await world.editor.client.post(
-        f"/skills/{skill['id']}/duplicate", json={"project_id": world.general, "slug": "copy"}
+        f"/skills/{skill['id']}/duplicate", json={"project_id": world.general}
     )
     copy = copied.json()["skill"]
     proposal = await propose(world.editor, copy)
@@ -642,7 +666,7 @@ async def test_restore_and_duplicate_hold_the_project_before_the_skill(
     other = await create(world.editor, world.general, "Other")
     for url, payload in (
         (f"/skills/{skill['id']}/restore", None),
-        (f"/skills/{other['id']}/duplicate", {"project_id": world.general, "slug": "other-copy"}),
+        (f"/skills/{other['id']}/duplicate", {"project_id": world.general}),
     ):
         # As a merge does: the project first, then the skills in it.
         await db.execute(

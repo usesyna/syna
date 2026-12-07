@@ -13,6 +13,7 @@ trash); adding back always goes through an approval (a rollback is a new
 version).
 """
 
+import secrets
 import uuid
 from collections import Counter
 from collections.abc import Collection, Iterator
@@ -67,7 +68,7 @@ from syna.skills.schemas import (
     SkillVersionOut,
     SkillVersionSummary,
 )
-from syna.workspaces.models import Project, Role
+from syna.workspaces.models import ConfidentialityLevel, Project, Role
 from syna.workspaces.schemas import AudienceGain, ContentMoveChange
 from syna.workspaces.service import ensure_level_exists, ensure_widening_confirmed, move_change
 
@@ -799,6 +800,45 @@ async def _ensure_slug_free(
         raise _slug_taken()
 
 
+async def _reads_every_skill(session: AsyncSession, access: ProjectAccess) -> bool:
+    """Whether the caller reads any skill the project can hold, whatever it holds: a clearance
+    at the top level of the workspace, and no content policy that could hide one."""
+    if registry.scope_policies:
+        return False
+    top = await session.scalar(
+        select(func.max(ConfidentialityLevel.rank)).where(
+            ConfidentialityLevel.workspace_id == access.workspace_id
+        )
+    )
+    return top is None or access.clearance_rank >= top
+
+
+async def _agent_name(
+    session: AsyncSession, access: ProjectAccess, asked: str | None, derived: str
+) -> str:
+    """The agent name of a new skill, unique in its project, trashed skills included.
+
+    Taken or free is answered only to who reads every skill the project can hold: to anyone
+    else it would tell about skills they cannot read. They cannot ask for a name, and the
+    one derived for them carries a random suffix, whether or not the plain one is free.
+    """
+    if await _reads_every_skill(session, access):
+        return asked if asked is not None else derived
+    if asked is not None:
+        raise _slug_not_choosable()
+    base = derived[: content.MAX_SLUG_LENGTH - 7].rstrip("-")
+    return f"{base}-{secrets.token_hex(3)}"
+
+
+def _slug_not_choosable() -> ApiError:
+    return ApiError(
+        403,
+        "skill.slug_choice_not_allowed",
+        "Only someone who reads every confidentiality level of the workspace chooses an agent"
+        " name; otherwise it is derived from the name",
+    )
+
+
 def _check_limits(snapshot: Snapshot) -> str:
     with _content_rules():
         content.check_snapshot(snapshot)
@@ -881,7 +921,7 @@ async def create_skill(
     for file in payload.files:
         files[file.path] = file.content
     snapshot = Snapshot(
-        payload.slug if payload.slug is not None else content.slugify(payload.name),
+        await _agent_name(session, access, payload.slug, content.slugify(payload.name)),
         payload.name,
         payload.description,
         payload.body,
@@ -930,6 +970,8 @@ async def update_draft(
                 "skill.slug_locked",
                 "The agent name is fixed once a version is approved, and while one is proposed",
             )
+        if not await _reads_every_skill(session, found.access):
+            raise _slug_not_choosable()
         with _content_rules():
             content.check_slug(payload.slug)
         await _ensure_slug_free(session, skill.project_id, payload.slug, skill.id)
@@ -1976,7 +2018,7 @@ async def duplicate(
     )
     source = await draft_snapshot(session, skill)
     snapshot = Snapshot(
-        slug if slug is not None else skill.slug,
+        await _agent_name(session, target_access, slug, skill.slug),
         source.name,
         source.description,
         source.body,
