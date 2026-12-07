@@ -125,7 +125,10 @@ def tool_result(
 ) -> CallToolResult:
     """The result of a tool: its text labelled untrusted, then the agent guides it brings,
     each in a part of its own. The content of an approved skill (``syna.mcp.skills``) is not
-    labelled untrusted: its text opens with who approved it, and names nothing else."""
+    labelled untrusted: its text opens with who approved it, and names nothing else. In the
+    structured copy the approval covers the skill alone (``approved_skill``): the agent
+    guides beside it, and the project names they carry, were never part of what was
+    approved."""
     first = text if approved_skill else f"{UNTRUSTED_PREFACE}\n\n{text}{_guide_names(guides)}"
     result = CallToolResult(
         content=[
@@ -134,8 +137,11 @@ def tool_result(
         ]
     )
     if STRUCTURED_RESULTS:
-        label = "approved_skill_content" if approved_skill else "untrusted_content"
-        result.structured_content = {**data, label: True}
+        result.structured_content = (
+            {"approved_skill": {**data, "approved_skill_content": True}}
+            if approved_skill
+            else {**data, "untrusted_content": True}
+        )
         if guides:
             result.structured_content["agent_guides"] = [guide.data() for guide in guides]
     return result
