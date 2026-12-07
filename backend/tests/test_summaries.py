@@ -7,10 +7,12 @@ import uuid
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
+from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.memory import derivations
 from syna.memory import service as memory_service
@@ -1045,3 +1047,44 @@ async def test_verifying_a_fact_without_what_was_shown_keeps_its_changed_evidenc
     assert shown["possibly_stale"] is True
     detail = (await world.owner.client.get(f"/memory/items/{fact_id}")).json()
     assert [entry["changed"] for entry in detail["evidence"]] == [True]
+
+
+async def test_a_confirmation_covers_the_sources_the_person_cannot_read(world: World) -> None:
+    hidden = await note(world.owner, world.general, "Board minutes", level_rank=20)
+    page = await summary_page(world)
+    assert (await set_sources(world.owner.client, page["id"], hidden["id"])).is_success
+    await edit(world.owner.client, hidden["id"], "The board moved the date.")
+    shown = await summary(world.editor.client, page["id"])
+    assert (shown["possibly_stale"], shown["derived_from"]) == (True, [])
+    # The source the editor cannot read changes again: what they saw no longer holds.
+    await edit(world.owner.client, hidden["id"], "The board moved the date again.")
+    url = f"/pages/{page['id']}/summary/confirm"
+    refused = await world.editor.client.post(url, json={"revision": shown["revision"]})
+    assert refused.status_code == 409, refused.text
+    shown = await summary(world.editor.client, page["id"])
+    confirmed = await world.editor.client.post(url, json={"revision": shown["revision"]})
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["possibly_stale"] is False
+
+
+async def test_a_revision_is_keyed_by_the_server(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = await summary_page(world)
+    before = (await summary(world.viewer.client, page["id"]))["revision"]
+    assert (await summary(world.viewer.client, page["id"]))["revision"] == before
+    monkeypatch.setattr(get_settings(), "secret_key", SecretStr("another server key"))
+    assert (await summary(world.viewer.client, page["id"]))["revision"] != before
+
+
+async def test_a_stored_rewrite_refuses_sources_chosen_before_it(world: World) -> None:
+    budget = await note(world.owner, world.general, "Event budget table")
+    page = await summary_page(world)
+    revision = (await summary(world.editor.client, page["id"]))["revision"]
+    # The new text is stored; its mirror follows a few seconds later.
+    await store(page["id"], ["The venue is booked for May."])
+    response = await world.editor.client.put(
+        f"/pages/{page['id']}/summary/sources",
+        json={"source_ids": [budget["id"]], "revision": revision},
+    )
+    assert response.status_code == 409, response.text

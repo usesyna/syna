@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, WebSocket, status
 from pycrdt import Doc
+from sqlalchemy import select
 
 from syna import change_history, errors
 from syna.audiences.models import Audience
@@ -244,7 +245,11 @@ async def _summary(session: SessionDep, principal: Principal, page_id: uuid.UUID
 
 async def _mirror(session: SessionDep, principal: Principal, found: PageAccess) -> MemoryItem:
     """The page's mirror, locked; the caller's right to edit the page is checked again once
-    the lock is held, so that a change of access made while it waited is seen."""
+    the lock is held, so that a change of access made while it waited is seen. The page row
+    is held too: a text stored meanwhile is either seen or waits for the caller."""
+    await session.execute(
+        select(Page.id).where(Page.id == found.page.id).with_for_update(read=True)
+    )
     mirror = await derivations.page_mirror(session, found.page.id)
     if mirror is None:
         raise ApiError(
