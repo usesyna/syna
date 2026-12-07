@@ -17,6 +17,7 @@ from syna.memory import service as memory_service
 
 from .ask_support import ask, ask_stream, install_models
 from .conftest import Api, World
+from .database_support import add_property, create_database, create_row, update_row
 from .mcp_support import call, connect, ok
 from .search_support import run_jobs, search
 from .test_ask_agent import ScriptedAgent, agent, tool_results
@@ -970,3 +971,22 @@ async def test_purging_a_changed_source_leaves_its_summary_possibly_stale(
     shown = await summary(world.viewer.client, page["id"])
     assert shown["derived_from"] == []
     assert shown["possibly_stale"] is True
+
+
+async def test_renaming_a_row_is_no_rewrite_of_it(world: World) -> None:
+    database = await create_database(world.owner, world.general, "Events", level_rank=0)
+    notes = await add_property(world.owner, database, "Notes", "text")
+    row = await create_row(world.owner, database, "Spring fair")
+    await run_job(row["id"])
+    asked = await world.editor.client.post(
+        f"/pages/{row['id']}/summary/redo", json={"note": "Check the budget."}
+    )
+    assert asked.status_code == 200, asked.text
+
+    await update_row(world.owner, row, {}, title="Spring fair 2027")
+    await run_job(row["id"])
+    assert (await summary(world.viewer.client, row["id"]))["needs_redo"] is True
+
+    await update_row(world.owner, row, {notes["id"]: "Budget is 4000 euros."})
+    await run_job(row["id"])
+    assert (await summary(world.viewer.client, row["id"]))["needs_redo"] is False

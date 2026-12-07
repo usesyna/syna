@@ -2147,6 +2147,11 @@ async def _find_page_mirror(session: AsyncSession, page_id: uuid.UUID) -> Memory
     )
 
 
+def _written(body: str, title_line: bool) -> str:
+    """The text of a mirror as it was written: without the title the body may start with."""
+    return body.partition("\n")[2] if title_line else body
+
+
 async def mirror_page(
     session: AsyncSession,
     *,
@@ -2163,13 +2168,15 @@ async def mirror_page(
     item_type: str = "page",
     writer: Provenance = UNKNOWN_WRITER,
     audience_id: uuid.UUID | None = None,
+    title_line: bool = False,
 ) -> MemoryItem:
     """Create or refresh the memory item that mirrors a page (kind ``page``).
 
     Other content objects with their own id (a whiteboard) are mirrored the same
     way, with their own ``source_type`` and ``item_type``, which apply on creation.
     ``written_at`` is when the text was written (``updated_at`` when not given): a redo
-    asked after it is not done by it.
+    asked after it is not done by it. With ``title_line``, the first line of the body is
+    the title (a database row): a new title alone is not a new text.
 
     The page decides everything: the mirror takes its project, level and plain
     text as given, and the pages domain is the one that audits a level or
@@ -2221,7 +2228,7 @@ async def mirror_page(
     if mirror.level_rank != level_rank:
         mirror.level_rank = level_rank
         changed.append("level")
-    rewritten = mirror.body != body
+    rewritten = _written(mirror.body, title_line) != _written(body, title_line)
     if (mirror.title, mirror.body, mirror.url) != (title, body, url):
         mirror.title, mirror.body, mirror.url = title, body, url
         mirror.content_hash = _item_hash(mirror)

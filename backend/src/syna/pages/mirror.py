@@ -107,6 +107,8 @@ async def _mirror(session: AsyncSession, page: Any, writer: Provenance = UNKNOWN
         # The mark is set with every stored change of the text, a rename never sets it: the
         # text is as old as the mark, while the page is waiting for this refresh.
         written_at=page.memory_sync_requested_at or page.updated_at,
+        # A row's text starts with its title (``syna.databases.mirror``): a rename is no rewrite.
+        title_line=page.kind is PageKind.ROW,
     )
 
     inputs = list(
