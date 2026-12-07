@@ -1241,6 +1241,28 @@ async def test_a_source_page_edit_marked_out_of_order_is_still_pending(
     assert removed.status_code == 409, removed.text
 
 
+async def test_a_row_renamed_with_new_values_has_no_pending_change(world: World) -> None:
+    database = await create_database(world.owner, world.general, "Events", level_rank=0)
+    notes = await add_property(world.owner, database, "Notes", "text")
+    row = await create_row(world.owner, database, "Spring fair")
+    await run_job(row["id"])
+    source_item = (await summary(world.owner.client, row["id"]))["item_id"]
+    page = await summary_page(world)
+    assert (await set_sources(world.owner.client, page["id"], source_item)).is_success
+    await update_row(world.owner, row, {notes["id"]: "Budget is 5000 euros."}, title="Fair")
+    shown = await summary(world.owner.client, page["id"])
+    confirmed = await world.owner.client.post(
+        f"/pages/{page['id']}/summary/confirm", json={"revision": shown["revision"]}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    removed = await world.owner.client.put(
+        f"/pages/{page['id']}/summary/sources",
+        json={"source_ids": [], "revision": confirmed.json()["revision"]},
+    )
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["possibly_stale"] is False
+
+
 async def test_an_edit_after_a_refresh_in_one_transaction_is_pending(world: World) -> None:
     source = await create(world.owner, world.general, "Budget page", level_rank=0)
     await settle(source["id"], ["Budget for the event is 4000 euros."])
