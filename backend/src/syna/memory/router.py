@@ -151,8 +151,14 @@ async def _search_items(
     stmt = listing.search_items(principal, filters, [hit.item_id for hit in found.hits])
     by_id = {item.id: item for item in await session.scalars(stmt)}
     items = [by_id[hit.item_id] for hit in found.hits if hit.item_id in by_id]
+    # As the search found them: a verified summary flagged since is unverified there.
+    verified = {hit.item_id: hit.verified for hit in found.hits}
     return MemoryPage(
-        items=await _items_out(session, principal, items), next_cursor=found.next_cursor
+        items=[
+            out.model_copy(update={"verified": out.verified and verified[out.id]})
+            for out in await _items_out(session, principal, items)
+        ],
+        next_cursor=found.next_cursor,
     )
 
 

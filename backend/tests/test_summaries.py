@@ -1836,7 +1836,8 @@ async def test_search_shows_a_flagged_verified_fact_as_unverified(api: Api, worl
         "/memory/items", params={"q": "ospreys east cliff", "verified": False}
     )
     assert listed.status_code == 200, listed.text
-    assert fact_id in {item["id"] for item in listed.json()["items"]}
+    [item] = [item for item in listed.json()["items"] if item["id"] == fact_id]
+    assert item["verified"] is False
     _, token = await api.token(world.viewer, read_only=True)
     async with connect(token["token"]) as mcp:
         answered = await ok(mcp, "search", query="ospreys east cliff")
