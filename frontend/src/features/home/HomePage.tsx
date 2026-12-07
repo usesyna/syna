@@ -14,6 +14,7 @@ import {
 } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { useConnections } from '@/features/sources/api'
+import { SortNotice } from '@/features/sources/SortNotice'
 import { audienceOf } from './checklist'
 import { useChecklistDismissed } from './dismissal'
 import { FirstRun } from './FirstRun'
@@ -160,6 +161,7 @@ function Home() {
         {setup.role !== 'guest' && (
           <WorkspaceSetup key={setup.id} workspace={setup} userId={me.user.id} />
         )}
+        <SortNotice workspaceId={selected?.id} />
         <HomeFeed
           key={[me.user.id, selected?.id ?? 'all'].join('/')}
           spaces={spaces}

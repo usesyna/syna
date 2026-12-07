@@ -1005,5 +1005,8 @@
     "emptyTitle": "Ancora nessuna fonte per tutta l'istanza",
     "emptyBody": "Una fonte di tutta l'istanza mette quello che importa in qualsiasi spazio seguendo le sue regole; quello che nessuna regola prende aspetta, da smistare, in uno spazio che amministri.",
     "allLead": "Tutte le fonti che puoi vedere, in ogni spazio. Prima quelle di tutta l'istanza."
+  },
+  "toSort": {
+    "title": "Da smistare"
   }
 }

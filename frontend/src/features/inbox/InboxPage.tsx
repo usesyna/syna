@@ -41,6 +41,7 @@ import {
 } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { useInboxRouting, useRoutingCounts } from '@/features/sources/api'
+import { SortNotice } from '@/features/sources/SortNotice'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { formatDate, formatRelative } from '@/lib/format'
@@ -447,6 +448,11 @@ function Queue({
                 ) : undefined
               }
             />
+          )}
+          {routes.length > 0 && (
+            <div className="px-1 pt-3">
+              <SortNotice workspaceId={routeScope} />
+            </div>
           )}
           {routes.length > 0 && (
             <RoutingSection

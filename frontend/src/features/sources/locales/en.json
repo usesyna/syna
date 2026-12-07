@@ -1005,5 +1005,8 @@
     "emptyTitle": "No source serves the whole instance yet",
     "emptyBody": "A source of the whole instance files what it imports into any workspace by its rules; what no rule takes waits in a workspace you administer, to be sorted.",
     "allLead": "Every source you can see, in every workspace. Sources of the whole instance come first."
+  },
+  "toSort": {
+    "title": "Waiting to be sorted"
   }
 }
