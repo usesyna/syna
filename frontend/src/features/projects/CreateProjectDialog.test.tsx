@@ -69,6 +69,8 @@ const client: components['schemas']['ProjectTemplateOut'] = {
           options: [],
           value: 'today',
           end: null,
+          literal_value: false,
+          literal_end: false,
         },
       },
       {
@@ -82,6 +84,8 @@ const client: components['schemas']['ProjectTemplateOut'] = {
           options: ['Decided', 'Superseded'],
           value: null,
           end: null,
+          literal_value: false,
+          literal_end: false,
         },
       },
     ],
@@ -309,7 +313,7 @@ describe('the new project dialog', () => {
 
   it('shows every condition of a saved view filter, groups and ranges included', async () => {
     const user = userEvent.setup()
-    const leaf = { options: [], value: null, end: null }
+    const leaf = { options: [], value: null, end: null, literal_value: false, literal_end: false }
     const [clients] = studio.databases ?? []
     const filtered: Template = {
       ...studio,
@@ -334,9 +338,17 @@ describe('the new project dialog', () => {
                         field: 'Due',
                         operator: 'between',
                         value: 'today',
-                        end: 'one_week_from_now',
+                        end: '2026-12-31',
+                        literal_end: true,
                       },
-                      { ...leaf, field: 'Name', operator: 'contains', value: 'Rossi' },
+                      // Text that reads as a keyword is matched as it is written.
+                      {
+                        ...leaf,
+                        field: 'Name',
+                        operator: 'contains',
+                        value: 'today',
+                        literal_value: true,
+                      },
                     ],
                   },
                 ],
@@ -353,9 +365,12 @@ describe('the new project dialog', () => {
     expect(
       gallery.getByText(
         'Shows only the rows where Stage is any of “Lead” and (Due is between “Today” and ' +
-          '“One week from now” or Name contains “Rossi”).',
+          '“2026-12-31” or Name contains “today”).',
       ),
     ).toBeVisible()
+    // Only the keyword is translated: the text stays as the filter matches it.
+    await act(() => i18n.changeLanguage('it'))
+    expect(gallery.getByText(/«Oggi» e «2026-12-31» .* contiene «today»/)).toBeVisible()
   })
 
   it('creates the project once when Enter is pressed again while it is being created', async () => {

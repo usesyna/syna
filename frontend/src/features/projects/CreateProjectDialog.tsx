@@ -692,10 +692,13 @@ function PlanDetail({ item, withContent }: { item: PlanItem; withContent: boolea
   const { t } = useTranslation('projects')
   const { t: tDatabases } = useTranslation('databases')
   const list = (values: string[]) => values.join(', ')
-  const keyword = (value: string) =>
+  // A keyword (the person viewing, a relative date) in the reader's language; any other
+  // operand as it is written, since that is what the filter matches.
+  const operand = (value: string, literal: boolean) =>
     t('create.detail.value', {
-      value:
-        value === 'me'
+      value: literal
+        ? value
+        : value === 'me'
           ? tDatabases('filter.me')
           : tDatabases(`relative.${value}`, { defaultValue: value }),
     })
@@ -708,17 +711,20 @@ function PlanDetail({ item, withContent }: { item: PlanItem; withContent: boolea
         .join(` ${tDatabases(`filter.${filter.join}`)} `)
       return nested ? `(${joined})` : joined
     }
-    const operand =
+    const operands =
       filter.value && filter.end
-        ? t('create.detail.range', { start: keyword(filter.value), end: keyword(filter.end) })
+        ? t('create.detail.range', {
+            start: operand(filter.value, filter.literal_value),
+            end: operand(filter.end, filter.literal_end),
+          })
         : list([
             ...filter.options.map((value) => t('create.detail.value', { value })),
-            ...(filter.value ? [keyword(filter.value)] : []),
+            ...(filter.value ? [operand(filter.value, filter.literal_value)] : []),
           ])
     return [
       filter.field,
       tDatabases(`operators.${filter.operator}`, { defaultValue: filter.operator }),
-      operand,
+      operands,
     ]
       .filter(Boolean)
       .join(' ')
