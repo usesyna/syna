@@ -569,6 +569,8 @@ async def test_views_that_filter_on_rows_point_at_the_copies(
         "options": ["Rossi"],
         "value": None,
         "end": None,
+        "literal_value": False,
+        "literal_end": False,
     }
     # A block that showed it is not left to show the database's first view instead.
     assert "databaseView" not in await content(world.admin, pages["Pipeline"])
@@ -1677,9 +1679,10 @@ async def test_the_plan_shows_every_condition_of_a_view_filter(
                                 {
                                     "property": due["id"],
                                     "operator": "between",
-                                    "value": ["today", "one_week_from_now"],
+                                    "value": ["today", "2026-12-31"],
                                 },
-                                {"property": "title", "operator": "contains", "value": "Rossi"},
+                                # Text that reads as a keyword elsewhere is matched as written.
+                                {"property": "title", "operator": "contains", "value": "today"},
                             ]
                         },
                     ]
@@ -1693,7 +1696,7 @@ async def test_the_plan_shows_every_condition_of_a_view_filter(
     offered = (await gallery(world.admin, world.acme))[template["id"]]
     clients = next(item for item in offered["databases"] if item["title"] == "Clients")
     [view] = [item for item in clients["views"] if item["name"] == "Coming leads"]
-    leaf = {"options": [], "value": None, "end": None}
+    leaf = {"options": [], "value": None, "end": None, "literal_value": False, "literal_end": False}
     assert view["filter"] == {
         "join": "and",
         "conditions": [
@@ -1706,9 +1709,16 @@ async def test_the_plan_shows_every_condition_of_a_view_filter(
                         "field": "Due",
                         "operator": "between",
                         "value": "today",
-                        "end": "one_week_from_now",
+                        "end": "2026-12-31",
+                        "literal_end": True,
                     },
-                    {**leaf, "field": "Name", "operator": "contains", "value": "Rossi"},
+                    {
+                        **leaf,
+                        "field": "Name",
+                        "operator": "contains",
+                        "value": "today",
+                        "literal_value": True,
+                    },
                 ],
             },
         ],

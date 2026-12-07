@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from syna.databases.models import DatabaseViewLayout
 from syna.databases.preset_catalog import PRESETS, DatabasePreset, Filter, Preset
 from syna.databases.properties import PropertyType
+from syna.databases.query import RELATIVE_DATES
 from syna.pages import document
 from syna.pages.template_catalog import BUILT_INS, Language
 from syna.workspaces.schemas import ProjectTemplateId
@@ -85,6 +86,14 @@ class ProjectTemplateFilterOut(BaseModel):
     end: str | None = Field(
         default=None,
         description="The second bound of a range (`between`, `overlaps`), `value` the first.",
+    )
+    literal_value: bool = Field(
+        default=False,
+        description="`value` is matched as it is written (text, a number, a date), not as a "
+        "keyword.",
+    )
+    literal_end: bool = Field(
+        default=False, description="`end` is matched as it is written, not as a keyword."
     )
 
 
@@ -234,6 +243,10 @@ def _headings(content: dict[str, Any] | None) -> list[str]:
     return headings
 
 
+_DATES = frozenset({PropertyType.DATE, PropertyType.CREATED_TIME, PropertyType.LAST_EDITED_TIME})
+_PEOPLE = frozenset({PropertyType.PERSON, PropertyType.CREATED_BY, PropertyType.LAST_EDITED_BY})
+
+
 def _saved_filter(
     node: Any, properties: dict[str, dict[str, Any]], titles: dict[str, str]
 ) -> ProjectTemplateFilterOut | ProjectTemplateFilterGroupOut | None:
@@ -261,9 +274,17 @@ def _saved_filter(
     }
     # Only the operand of a relation or a page condition names a row or a page.
     linked = prop.get("type") in (PropertyType.RELATION, PropertyType.PAGE)
+    # Only a date condition reads a relative date, and a person condition `me`: any other
+    # operand is matched as it is written.
+    if prop.get("type") in _DATES:
+        keywords = set(RELATIVE_DATES)
+    elif prop.get("type") in _PEOPLE:
+        keywords = {"me"}
+    else:
+        keywords = set()
     value = node.get("value")
     named: list[str] = []
-    keywords: list[str] = []
+    operands: list[tuple[str | None, bool]] = []
     for item in value if isinstance(value, list) else [value]:
         if isinstance(item, str) and item in options:
             named.append(options[item])
@@ -271,15 +292,18 @@ def _saved_filter(
             # A part whose title waits for the project to be made is not named.
             named.extend([titles[item.lower()]] if titles[item.lower()] else [])
         elif isinstance(item, bool):
-            keywords.append(str(item).lower())
+            operands.append((str(item).lower(), True))
         elif item is not None:
-            keywords.append(str(item))
+            operands.append((str(item), item not in keywords))
+    [(start, literal_start), (end, literal_end)] = [*operands, (None, False), (None, False)][:2]
     return ProjectTemplateFilterOut(
         field=prop.get("name", ""),
         operator=str(node.get("operator", "")),
         options=named,
-        value=keywords[0] if keywords else None,
-        end=keywords[1] if len(keywords) > 1 else None,
+        value=start,
+        end=end,
+        literal_value=literal_start,
+        literal_end=literal_end,
     )
 
 

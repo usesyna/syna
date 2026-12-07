@@ -59,6 +59,8 @@ async def test_catalog_lists_the_parts_of_each_template_in_the_chosen_language(
                 "options": [],
                 "value": "today",
                 "end": None,
+                "literal_value": False,
+                "literal_end": False,
             },
         },
     ]
@@ -73,6 +75,8 @@ async def test_catalog_lists_the_parts_of_each_template_in_the_chosen_language(
         "options": ["A rischio", "Fuori strada"],
         "value": None,
         "end": None,
+        "literal_value": False,
+        "literal_end": False,
     }
 
 
