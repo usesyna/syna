@@ -132,6 +132,21 @@ class SkillOut(SkillSummary):
     duplicated_from_id: uuid.UUID | None
 
 
+class SkillDraftRevisionSummary(BaseModel):
+    revision: int = Field(description="The `draft_revision` the save made.")
+    editor: SkillPerson | None
+    saved_at: datetime
+
+
+class SkillDraftRevisionOut(SkillDraftRevisionSummary):
+    slug: str
+    name: str
+    description: str
+    body: str
+    skill_md: str
+    files: list[SkillFileOut]
+
+
 class SkillCreate(BaseModel):
     name: Name = Field(min_length=1)
     slug: Slug | None = Field(

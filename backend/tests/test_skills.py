@@ -167,6 +167,42 @@ async def test_taken_agent_names_tell_nothing_about_skills_out_of_reach(world: W
     assert (copied.status_code, copied.json()["code"]) == (403, "skill.slug_choice_not_allowed")
 
 
+async def test_every_save_of_the_draft_can_be_read_back(world: World) -> None:
+    skill = await create(world.editor, world.general)
+    await save(world.editor, skill, body="First save.")
+    await save(
+        world.admin,
+        skill,
+        body="Second save.",
+        put_files=[{"path": "references/tone.md", "content": "Friendly."}],
+        delete_paths=["scripts/check.py"],
+    )
+    url = f"/skills/{skill['id']}/draft-revisions"
+    listed = (await world.editor.client.get(url)).json()
+    assert [(item["revision"], item["editor"]["user_id"]) for item in listed] == [
+        (2, str(world.admin.id)),
+        (1, str(world.editor.id)),
+        (0, str(world.editor.id)),
+    ]
+    first = (await world.editor.client.get(f"{url}/1")).json()
+    assert (first["body"], [f["path"] for f in first["files"]]) == (
+        "First save.",
+        ["scripts/check.py"],
+    )
+    assert first["files"][0]["content"] == SCRIPT
+    created = (await world.editor.client.get(f"{url}/0")).json()
+    assert created["body"] == BODY
+    latest = (await world.editor.client.get(f"{url}/2")).json()
+    assert (latest["body"], [f["path"] for f in latest["files"]]) == (
+        "Second save.",
+        ["references/tone.md"],
+    )
+    missing = await world.editor.client.get(f"{url}/9")
+    assert (missing.status_code, missing.json()["code"]) == (404, "skill.draft_revision_not_found")
+    hidden = await world.viewer.client.get(f"{url}/1")
+    assert (hidden.status_code, hidden.json()["code"]) == (404, "skill.not_found")
+
+
 @pytest.mark.parametrize(
     ("files", "status", "code"),
     [

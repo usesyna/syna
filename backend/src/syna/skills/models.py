@@ -17,7 +17,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, string_enum
@@ -104,6 +104,27 @@ class SkillDraftFile(Base):
     content: Mapped[str] = mapped_column(Text)
     sha256: Mapped[str] = mapped_column(String(64))
     size: Mapped[int] = mapped_column(Integer)
+
+
+class SkillDraftRevision(Base):
+    """A save of the draft, kept so that what an earlier save held can be read back.
+
+    The fields are kept as saved; of the attached files only those the save changed
+    (``None`` for one it removed). The files of a revision are those of every save up to
+    it, the first one (revision 0, the skill as created) holding all of them.
+    """
+
+    __tablename__ = "skill_draft_revisions"
+    __table_args__ = (UniqueConstraint("skill_id", "revision"),)
+
+    skill_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("skills.id", ondelete="CASCADE"))
+    revision: Mapped[int] = mapped_column(Integer)
+    slug: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text, deferred=True)
+    files: Mapped[dict[str, str | None]] = mapped_column(JSONB, server_default=text("'{}'"))
+    editor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
 
 class SkillVersion(Base):

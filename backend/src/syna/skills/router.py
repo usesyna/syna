@@ -19,6 +19,8 @@ from syna.skills.schemas import (
     SkillCreate,
     SkillDecision,
     SkillDiff,
+    SkillDraftRevisionOut,
+    SkillDraftRevisionSummary,
     SkillDraftUpdate,
     SkillDuplicate,
     SkillDuplicated,
@@ -135,6 +137,23 @@ async def update_skill_draft(
     await service.update_draft(session, found, payload)
     await session.commit()
     return await _out(session, principal, found.skill.id)
+
+
+@router.get("/skills/{skill_id}/draft-revisions")
+async def list_skill_draft_revisions(
+    found: Readable, session: SessionDep
+) -> list[SkillDraftRevisionSummary]:
+    """Every save of the draft, newest first: who saved it and when."""
+    return await service.list_draft_revisions(session, found)
+
+
+@router.get("/skills/{skill_id}/draft-revisions/{revision}", responses=responses(404))
+async def get_skill_draft_revision(
+    revision: int, found: Readable, session: SessionDep
+) -> SkillDraftRevisionOut:
+    """The draft as a save left it, its files included, to read back what was overwritten.
+    404 ``skill.draft_revision_not_found``."""
+    return await service.draft_revision_out(session, found, revision)
 
 
 @router.post("/skills/{skill_id}/propose", responses=responses(409, 422))

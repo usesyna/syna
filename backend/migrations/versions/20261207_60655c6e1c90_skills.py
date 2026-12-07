@@ -114,6 +114,45 @@ def upgrade() -> None:
         sa.UniqueConstraint("skill_id", "path", name=op.f("uq_skill_draft_files_skill_id_path")),
     )
     op.create_table(
+        "skill_draft_revisions",
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.Column("skill_id", sa.Uuid(), nullable=False),
+        sa.Column("revision", sa.Integer(), nullable=False),
+        sa.Column("slug", sa.String(length=64), nullable=False),
+        sa.Column("name", sa.String(length=120), nullable=False),
+        sa.Column("description", sa.Text(), nullable=False),
+        sa.Column("body", sa.Text(), nullable=False),
+        sa.Column(
+            "files",
+            postgresql.JSONB(astext_type=sa.Text()),
+            server_default=sa.text("'{}'"),
+            nullable=False,
+        ),
+        sa.Column("editor_id", sa.Uuid(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["editor_id"],
+            ["users.id"],
+            name=op.f("fk_skill_draft_revisions_editor_id_users"),
+            ondelete="SET NULL",
+        ),
+        sa.ForeignKeyConstraint(
+            ["skill_id"],
+            ["skills.id"],
+            name=op.f("fk_skill_draft_revisions_skill_id_skills"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_skill_draft_revisions")),
+        sa.UniqueConstraint(
+            "skill_id", "revision", name=op.f("uq_skill_draft_revisions_skill_id_revision")
+        ),
+    )
+    op.create_table(
         "skill_versions",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("skill_id", sa.Uuid(), nullable=False),
@@ -467,6 +506,7 @@ def downgrade() -> None:
         postgresql_where=sa.text("state IN ('in_review', 'changes_requested')"),
     )
     op.drop_table("skill_versions")
+    op.drop_table("skill_draft_revisions")
     op.drop_table("skill_draft_files")
     op.drop_index(
         op.f("ix_skills_trashed_at"),

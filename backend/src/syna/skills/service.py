@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from sqlalchemy import ColumnElement, Select, Text, cast, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from syna import events, permissions
 from syna.audit import router as audit
@@ -40,6 +41,7 @@ from syna.skills.models import (
     Skill,
     SkillClient,
     SkillDraftFile,
+    SkillDraftRevision,
     SkillReviewComment,
     SkillReviewMark,
     SkillRevision,
@@ -53,6 +55,8 @@ from syna.skills.schemas import (
     SkillCommentOut,
     SkillCreate,
     SkillDiff,
+    SkillDraftRevisionOut,
+    SkillDraftRevisionSummary,
     SkillDraftUpdate,
     SkillFileChange,
     SkillFileOut,
@@ -767,6 +771,94 @@ async def diff(
 # --- Creating and editing the draft -------------------------------------------
 
 
+def _keep_draft(
+    session: AsyncSession, skill: Skill, changed: dict[str, str | None], editor_id: uuid.UUID
+) -> None:
+    """Keep the save of the draft that made its current revision, in its transaction."""
+    session.add(
+        SkillDraftRevision(
+            skill_id=skill.id,
+            revision=skill.draft_revision,
+            slug=skill.slug,
+            name=skill.name,
+            description=skill.description,
+            body=skill.body,
+            files=changed,
+            editor_id=editor_id,
+        )
+    )
+
+
+async def list_draft_revisions(
+    session: AsyncSession, found: SkillAccess
+) -> list[SkillDraftRevisionSummary]:
+    """The saves of the draft, newest first."""
+    found = await _hold(session, found)
+    rows = (
+        await session.execute(
+            select(
+                SkillDraftRevision.revision,
+                SkillDraftRevision.editor_id,
+                SkillDraftRevision.created_at,
+            )
+            .where(SkillDraftRevision.skill_id == found.skill.id)
+            .order_by(SkillDraftRevision.revision.desc())
+        )
+    ).all()
+    people = await _people(session, [row.editor_id for row in rows])
+    return [
+        SkillDraftRevisionSummary(
+            revision=row.revision,
+            editor=_person(people, row.editor_id),
+            saved_at=row.created_at,
+        )
+        for row in rows
+    ]
+
+
+async def draft_revision_out(
+    session: AsyncSession, found: SkillAccess, revision: int
+) -> SkillDraftRevisionOut:
+    """The draft as a save left it, to read back or copy from."""
+    found = await _hold(session, found)
+    kept = await session.scalar(
+        select(SkillDraftRevision)
+        .where(
+            SkillDraftRevision.skill_id == found.skill.id,
+            SkillDraftRevision.revision == revision,
+        )
+        .options(undefer(SkillDraftRevision.body))
+    )
+    if kept is None:
+        raise ApiError(404, "skill.draft_revision_not_found", "Draft revision not found")
+    files: dict[str, str] = {}
+    for changed in await session.scalars(
+        select(SkillDraftRevision.files)
+        .where(
+            SkillDraftRevision.skill_id == found.skill.id,
+            SkillDraftRevision.revision <= revision,
+        )
+        .order_by(SkillDraftRevision.revision)
+    ):
+        for path, text in changed.items():
+            if text is None:
+                files.pop(path, None)
+            else:
+                files[path] = text
+    people = await _people(session, [kept.editor_id])
+    return SkillDraftRevisionOut(
+        revision=kept.revision,
+        editor=_person(people, kept.editor_id),
+        saved_at=kept.created_at,
+        slug=kept.slug,
+        name=kept.name,
+        description=kept.description,
+        body=kept.body,
+        skill_md=content.render_skill_md(kept.slug, kept.description, kept.body),
+        files=_files_out(files),
+    )
+
+
 async def _project_access(
     session: AsyncSession, principal: Principal, project_id: uuid.UUID
 ) -> tuple[ProjectAccess, Project]:
@@ -891,6 +983,7 @@ async def _new_skill(
         )
         for path, text in snapshot.files.items()
     )
+    _keep_draft(session, skill, dict(snapshot.files), access.user_id)
     await session.flush()
     return skill
 
@@ -1011,6 +1104,19 @@ async def update_draft(
     skill.body = snapshot.body
     skill.draft_hash = draft_hash
     skill.draft_revision += 1
+    _keep_draft(
+        session,
+        skill,
+        {
+            **{path: None for path in rows if path not in files},
+            **{
+                path: text
+                for path, text in files.items()
+                if rows.get(path) is None or rows[path].content != text
+            },
+        },
+        found.principal.user_id,
+    )
     skill.draft_editor_ids = _with_editor(list(skill.draft_editor_ids), found.principal.user_id)
     skill.updated_by_id = found.principal.user_id
     skill.updated_at = _now()
@@ -1438,7 +1544,9 @@ async def approve(
     ):
         # Nobody saved the draft since the rollback was proposed: it follows, so the
         # editor starts from what clients now receive.
-        await _replace_draft(session, skill, await version_snapshot(session, version))
+        await _replace_draft(
+            session, skill, await version_snapshot(session, version), principal.user_id
+        )
     await session.flush()
     await events.emit(
         session,
@@ -1456,7 +1564,10 @@ async def approve(
     return found, version
 
 
-async def _replace_draft(session: AsyncSession, skill: Skill, snapshot: Snapshot) -> None:
+async def _replace_draft(
+    session: AsyncSession, skill: Skill, snapshot: Snapshot, editor_id: uuid.UUID
+) -> None:
+    before = {row.path: row.content for row in await _draft_files(session, skill.id)}
     await session.execute(delete(SkillDraftFile).where(SkillDraftFile.skill_id == skill.id))
     session.add_all(
         SkillDraftFile(
@@ -1473,6 +1584,15 @@ async def _replace_draft(session: AsyncSession, skill: Skill, snapshot: Snapshot
     skill.body = snapshot.body
     skill.draft_hash = content.content_hash(snapshot)
     skill.draft_revision += 1
+    _keep_draft(
+        session,
+        skill,
+        {
+            **{path: None for path in before if path not in snapshot.files},
+            **{path: text for path, text in snapshot.files.items() if before.get(path) != text},
+        },
+        editor_id,
+    )
 
 
 async def request_changes(
