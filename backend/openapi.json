@@ -29412,6 +29412,12 @@
             "title": "Automations",
             "type": "array"
           },
+          "conditional": {
+            "default": false,
+            "description": "Built from other content: shown as the plain table it starts as where the people of the new project do not read its sources; where they do, it comes with its own fields, views and rows.",
+            "title": "Conditional",
+            "type": "boolean"
+          },
           "depth": {
             "default": 0,
             "description": "How deep the database sits in the tree.",
@@ -29462,6 +29468,7 @@
           "automations",
           "rows",
           "estimate",
+          "conditional",
           "depth",
           "position"
         ],
@@ -29545,6 +29552,18 @@
             "title": "Field",
             "type": "string"
           },
+          "literal_end": {
+            "default": false,
+            "description": "`end` is matched as it is written, not as a keyword.",
+            "title": "Literal End",
+            "type": "boolean"
+          },
+          "literal_value": {
+            "default": false,
+            "description": "`value` is matched as it is written (text, a number, a date), not as a keyword.",
+            "title": "Literal Value",
+            "type": "boolean"
+          },
           "operator": {
             "description": "A filter operator, such as `is_any_of`.",
             "title": "Operator",
@@ -29576,7 +29595,9 @@
           "operator",
           "options",
           "value",
-          "end"
+          "end",
+          "literal_value",
+          "literal_end"
         ],
         "title": "ProjectTemplateFilterOut",
         "type": "object"

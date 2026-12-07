@@ -22716,6 +22716,12 @@ export interface components {
        */
       automations: string[]
       /**
+       * Conditional
+       * @description Built from other content: shown as the plain table it starts as where the people of the new project do not read its sources; where they do, it comes with its own fields, views and rows.
+       * @default false
+       */
+      conditional: boolean
+      /**
        * Depth
        * @description How deep the database sits in the tree.
        * @default 0
@@ -22780,6 +22786,18 @@ export interface components {
        * @description Name of the field the view filters on.
        */
       field: string
+      /**
+       * Literal End
+       * @description `end` is matched as it is written, not as a keyword.
+       * @default false
+       */
+      literal_end: boolean
+      /**
+       * Literal Value
+       * @description `value` is matched as it is written (text, a number, a date), not as a keyword.
+       * @default false
+       */
+      literal_value: boolean
       /**
        * Operator
        * @description A filter operator, such as `is_any_of`.
