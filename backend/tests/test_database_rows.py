@@ -1310,6 +1310,39 @@ async def test_renaming_a_property_follows_a_relation_to_the_same_database(
     }
 
 
+async def test_renaming_a_property_renames_it_in_formulas_of_related_databases(
+    world: World, rollup_setup: dict
+) -> None:
+    tasks, projects = rollup_setup["tasks"], rollup_setup["projects"]
+    hours = rollup_setup["props"]["Hours"]
+    await add_property(world.editor, tasks, "Sub", "relation", database_id=tasks["id"])
+    # The projects have hours of their own: a project formula reading them is left alone.
+    await add_property(world.editor, projects, "Hours", "number")
+    expressions = {
+        "Total": 'prop("Tasks").map(current.prop("Hours")).sum()',
+        "Nested": 'prop("Tasks").first().prop("Sub").map(current.prop("Hours")).sum()',
+        "Own": 'prop("Hours")',
+    }
+    props = {
+        name: await add_property(world.editor, projects, name, "formula", expression=expression)
+        for name, expression in expressions.items()
+    }
+
+    response = await world.editor.client.patch(
+        f"/databases/{tasks['id']}/properties/{hours['id']}", json={"name": "Time"}
+    )
+    assert response.status_code == 200, response.text
+    detail = (await world.editor.client.get(f"/databases/{projects['id']}")).json()
+    saved = {p["id"]: p["config"].get("expression") for p in detail["properties"]}
+    assert [saved[props[name]["id"]] for name in expressions] == [
+        'prop("Tasks").map(current.prop("Time")).sum()',
+        'prop("Tasks").first().prop("Sub").map(current.prop("Time")).sum()',
+        'prop("Hours")',
+    ]
+    values = (await get_row(world.editor, rollup_setup["alpha"]))["values"]
+    assert values[props["Total"]["id"]] == {"type": "number", "value": 5}
+
+
 async def _roll(world: World, setup: dict, expression: str, function: str) -> dict:
     mixed = await add_property(
         world.editor, setup["tasks"], "Mixed", "formula", expression=expression

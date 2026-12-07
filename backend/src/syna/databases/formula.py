@@ -585,12 +585,23 @@ def _row_members(
     return found
 
 
-def rename_references(source: str, old: str, new: str, relations: Collection[str] = ()) -> str:
+def rename_references(
+    source: str,
+    old: str,
+    new: str,
+    relations: Collection[str] = (),
+    *,
+    hops: Collection[str] | None = None,
+    local: bool = True,
+) -> str:
     """The formula with ``prop("old")`` rewritten as ``prop("new")``.
 
     ``.prop("old")`` on related rows is rewritten too when those rows can only
     come from the relation properties named in ``relations`` (the relations of
-    a database to itself), directly or through ``.prop()`` of one of those.
+    a database to itself), directly or through ``.prop()`` of one of ``hops``
+    (relations of those rows to their own database, ``relations`` by default).
+    A formula of another database (not ``local``) relates to the database of
+    the renamed property through ``relations``: only those rows are renamed.
     Works on tokens, so text that merely contains the name is left alone. A
     formula that does not tokenize is returned unchanged.
     """
@@ -601,7 +612,9 @@ def rename_references(source: str, old: str, new: str, relations: Collection[str
     members: set[int] = set()
     if relations:
         with contextlib.suppress(FormulaError):
-            members = _row_members(parse(source), old, relations, relations)
+            members = _row_members(
+                parse(source), old, relations, relations if hops is None else hops
+            )
     quoted = '"' + new.replace("\\", "\\\\").replace('"', '\\"') + '"'
     result, last = [], 0
     for index, token in enumerate(tokens[:-3]):
@@ -610,7 +623,7 @@ def rename_references(source: str, old: str, new: str, relations: Collection[str
         if (
             token.kind == "name"
             and token.value == "prop"
-            and (not method or token.position in members)
+            and (token.position in members if method else local)
             and tokens[index + 1].value == "("
             and argument.kind == "string"
             and argument.value == old

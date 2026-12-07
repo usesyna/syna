@@ -598,12 +598,26 @@ async def update_property(
 ) -> Property:
     """Rename a property or change its configuration (not its type: see :func:`convert_property`).
 
-    Renaming rewrites the formulas of the database that read the property.
+    Renaming rewrites the formulas that read the property: those of the database, and
+    those of databases related to it that read it on related rows, even ones the editor
+    cannot see, so that they keep working.
     Removing options clears them from the rows that had them.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
-    partners = _related_of(found, property_id) if config is not None else None
-    database, schema = await _locked(session, found, partners)
+    partners = _related_of(found, property_id) if config is not None else set()
+    readers = select(Database.id).where(
+        _incoming_relations(found.id),
+        Database.properties.contains([{"type": "formula"}]),
+        Database.id != found.id,
+    )
+    dependents = set(await session.scalars(readers)) if name is not None else set()
+    ids = {found.id, *partners, *dependents}
+    locked = await lock_databases(session, ids, exclusive=ids)
+    # A formula saved meanwhile in a database not locked yet: try again in the same order.
+    if name is not None and not set(await session.scalars(readers)) <= locked.keys():
+        raise DatabaseBusy()
+    database = locked[found.id]
+    schema = Schema(database.properties)
     prop = schema.require(property_id)
     changed = []
     if name is not None:
@@ -613,19 +627,33 @@ async def update_property(
             old_name, prop.name = prop.name, new_name
             # Related rows of a relation to this same database read the renamed property too,
             # deleted relations included unless an active property took their name since.
-            active = {other.id: other.name for other in schema.active}
-            own = [
-                old_name if other.id == prop.id else other.name
-                for other in schema.all
-                if other.type is T.RELATION
-                and other.config.get("database_id") == str(found.id)
-                and (other.id in active or other.name not in active.values())
-            ]
+            own = _relations_to(schema, found.id, renamed=(prop.id, old_name))
             for other in schema.all:
                 if other.type is T.FORMULA:
                     other.config["expression"] = formula.rename_references(
                         other.config["expression"], old_name, new_name, own
                     )
+            for other_id, other_database in locked.items():
+                if other_id == found.id:
+                    continue
+                other_schema = Schema(other_database.properties)
+                relations = _relations_to(other_schema, found.id)
+                renamed = False
+                for other in other_schema.all:
+                    if other.type is T.FORMULA and relations:
+                        expression = formula.rename_references(
+                            other.config["expression"],
+                            old_name,
+                            new_name,
+                            relations,
+                            hops=own,
+                            local=False,
+                        )
+                        renamed = renamed or expression != other.config["expression"]
+                        other.config["expression"] = expression
+                if renamed:
+                    other_database.properties = other_schema.dump()
+                    other_database.schema_version += 1
             changed.append("name")
     if config is not None and prop.type is not T.TITLE:
         config = dict(config)
@@ -653,6 +681,21 @@ async def update_property(
     await _save(session, database, schema)
     await _record(session, found, "database_property.update", prop, {"changed": changed})
     return prop
+
+
+def _relations_to(
+    schema: Schema, target: uuid.UUID, *, renamed: tuple[str, str] | None = None
+) -> list[str]:
+    """The names of the relations of ``schema`` to ``target`` (``renamed``: a property id with
+    the name it had), deleted ones included unless an active property took their name since."""
+    active = {prop.id: prop.name for prop in schema.active}
+    return [
+        renamed[1] if renamed and prop.id == renamed[0] else prop.name
+        for prop in schema.all
+        if prop.type is T.RELATION
+        and prop.config.get("database_id") == str(target)
+        and (prop.id in active or prop.name not in active.values())
+    ]
 
 
 async def _clear_options(
