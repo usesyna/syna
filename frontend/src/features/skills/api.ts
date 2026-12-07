@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
@@ -50,7 +50,10 @@ export function useSkills(projectId: string, q = '') {
           params: { path: { project_id: projectId }, query: q ? { q } : {} },
         }),
       ),
-    placeholderData: keepPreviousData,
+    // A new search keeps the rows on show while it loads; another project never shows
+    // the rows of the last one, whose actions would reach skills elsewhere.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === projectId ? previous : undefined,
     staleTime: 15_000,
   })
 }
