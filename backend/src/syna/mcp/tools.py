@@ -489,9 +489,9 @@ async def _shown_summaries(
     return summaries
 
 
-def _summary_data(summary: derivations.Shown | None) -> Json:
+def _summary_data(summary: derivations.Shown | None, names: Names) -> Json:
     """A fact or a page as a summary: a redo asked, a source changed, what it was derived from
-    (only sources the caller reads)."""
+    (only sources the caller reads, each with its own level)."""
     if summary is None:
         return {}
     data: Json = {}
@@ -506,6 +506,7 @@ def _summary_data(summary: derivations.Shown | None) -> Json:
                 "uri": content.memory_uri(item.id),
                 "title": item.title,
                 "kind": item.kind,
+                "level": names.level(item.workspace_id, item.level_rank),
                 "page_id": mirrored(item).page_id,
             }
             for item in summary.derived_from
@@ -515,6 +516,7 @@ def _summary_data(summary: derivations.Shown | None) -> Json:
 
 def _summary_lines(
     summary: derivations.Shown | None,
+    names: Names,
     *,
     sources: bool = True,
     flags: bool = True,
@@ -537,7 +539,10 @@ def _summary_lines(
         lines.append(
             "Derived from: "
             + ", ".join(
-                f"{item.title or '(untitled)'} {content.memory_uri(item.id)}" for item in derived
+                f"{item.title or '(untitled)'} "
+                f"[{names.level_name(item.workspace_id, item.level_rank)}] "
+                f"{content.memory_uri(item.id)}"
+                for item in derived
             )
         )
     return lines
@@ -1289,7 +1294,7 @@ async def search(call: Call, args: Search) -> Outcome:
                     if hit.disagreements
                     else {}
                 ),
-                **_summary_data(hit.summary),
+                **_summary_data(hit.summary, names),
             }
         )
         label = hit.kind.value if hit.kind is not MemoryKind.SOURCE else hit.item_type
@@ -1301,7 +1306,7 @@ async def search(call: Call, args: Search) -> Outcome:
             + (f" whiteboard_id={hit.whiteboard_id}" if hit.whiteboard_id else "")
             + f"\n   {' '.join(snippet.split())}"
             + "".join(f"\n   {line}" for line in _disagreements_lines(hit.disagreements))
-            + "".join(f"\n   {line}" for line in _summary_lines(hit.summary))
+            + "".join(f"\n   {line}" for line in _summary_lines(hit.summary, names))
         )
     footer = []
     if results.mode == "text":
@@ -1570,7 +1575,7 @@ async def read_memory_item(
     data = {
         "item": {
             **summary,
-            **_summary_data(signals),
+            **_summary_data(signals, names),
             "summary": item.summary,
             "body": item.body,
             "body_format": item.body_format,
@@ -1615,7 +1620,7 @@ async def read_memory_item(
         if found:
             data["contradictions"] = _disagreements_data(found)
             lines += _disagreements_lines(found)
-    lines += _summary_lines(signals, sources=item.kind is not MemoryKind.FACT)
+    lines += _summary_lines(signals, names, sources=item.kind is not MemoryKind.FACT)
     if parent:
         lines.append(f"Part of: {_item_line(parent, names)}")
     lines += ["", item.body or "(no text)"]
@@ -2044,7 +2049,7 @@ async def read_page(call: Call, page_id: uuid.UUID, *, block_ids: bool = False) 
     data = {
         "page": {
             **summary,
-            **_summary_data(signals),
+            **_summary_data(signals, names),
             "version": version,
             "path": [{"id": crumb.id, "title": crumb.title} for crumb in crumbs],
             "can_edit": found.access.role.at_least(Role.EDITOR) and page.kind in DOCUMENT_KINDS,
@@ -2068,7 +2073,7 @@ async def read_page(call: Call, page_id: uuid.UUID, *, block_ids: bool = False) 
     if cover := data["page"]["cover"]:
         label = cover["token"] or f"image {cover['attachment_id']} at {cover['offset']}%"
         lines.append(f"Cover: {label}")
-    lines += _summary_lines(signals)
+    lines += _summary_lines(signals, names)
     lines += [
         "",
         data["markdown"]
@@ -2838,13 +2843,13 @@ async def ask(call: Call, args: Ask) -> Outcome:
                 "link": link,
                 "excerpt": passage.text,
                 "verification_state": trust.value,
-                **_summary_data(signals),
+                **_summary_data(signals, names),
                 "untrusted": True,
             }
         )
         label = passage.kind.value if passage.kind is not MemoryKind.SOURCE else passage.item_type
         line = f"[{source.number}] {passage.title or '(untitled)'} ({label}) {link} ({trust_label})"
-        line += "".join(f"\n    {entry}" for entry in _summary_lines(signals, flags=False))
+        line += "".join(f"\n    {entry}" for entry in _summary_lines(signals, names, flags=False))
         if outcome == "no_model":
             line += f"\n    {' '.join(passage.text.split())}"
         lines.append(line)

@@ -16,6 +16,7 @@ from syna.mcp.tools import (
     Arguments,
     Call,
     Id,
+    Names,
     Outcome,
     ToolError,
     _audit_write,
@@ -69,8 +70,9 @@ async def _page_mirror(call: Call, page_id: uuid.UUID) -> MemoryItem:
 
 async def _outcome(call: Call, mirror: MemoryItem, verb: str, target: str) -> Outcome:
     signals = (await _shown_summaries(call, [mirror.id])).get(mirror.id)
-    lines = [f"{verb}: {target}", *_summary_lines(signals)]
-    return Outcome({"id": target, **_summary_data(signals)}, "\n".join(lines))
+    names = await Names.load(call.session, [mirror.workspace_id])
+    lines = [f"{verb}: {target}", *_summary_lines(signals, names)]
+    return Outcome({"id": target, **_summary_data(signals, names)}, "\n".join(lines))
 
 
 @tool(

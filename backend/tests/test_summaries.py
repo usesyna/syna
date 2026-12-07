@@ -424,3 +424,22 @@ async def test_an_agent_search_under_a_level_loads_no_source_above_it(
     assert "Falcon digest" in result
     assert "Board minutes" not in result
     assert source["id"] not in result
+
+
+async def test_mcp_names_the_level_of_each_source(api: Api, world: World) -> None:
+    public = await note(world.owner, world.general, "Event budget table", level_rank=0)
+    secret = await note(world.owner, world.general, "Board minutes", level_rank=20)
+    page = await summary_page(world)
+    response = await set_sources(world.owner.client, page["id"], public["id"], secret["id"])
+    assert response.status_code == 200, response.text
+    levels = {
+        level["rank"]: level["name"]
+        for level in (await world.owner.client.get(f"/workspaces/{world.acme}/levels")).json()
+    }
+    _, token = await api.token(world.owner, read_only=False)
+    async with connect(token["token"]) as mcp:
+        read = await ok(mcp, "get_page", id=page["id"])
+    ranks = {entry["title"]: entry["level"]["rank"] for entry in read.data["page"]["derived_from"]}
+    assert ranks == {"Event budget table": 0, "Board minutes": 20}
+    assert f"Board minutes [{levels[20]}] syna://" in read.text
+    assert f"Event budget table [{levels[0]}] syna://" in read.text
