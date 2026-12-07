@@ -13,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
+from syna.databases import compute
 from syna.databases import rows as rows_service
 from syna.databases.models import Database
 from syna.pages import service as pages_service
@@ -468,6 +469,7 @@ async def test_a_relation_to_hidden_rows_reads_exactly_like_an_empty_one(
 
 async def test_relations_into_a_private_project_stay_hidden(world: World) -> None:
     vault = await create_database(world.owner, world.secret, "Vault", level_rank=0)
+    amount = await add_property(world.owner, vault, "Amount", "number")
     gold = await create_row(world.owner, vault, "Gold bars")
     tasks = await create_database(world.owner, world.general, "Tasks", level_rank=0)
     relation = await add_property(world.owner, tasks, "Asset", "relation", database_id=vault["id"])
@@ -479,12 +481,17 @@ async def test_relations_into_a_private_project_stay_hidden(world: World) -> Non
         relation_property_id=relation["id"],
         target_property_id="title",
         function="count",
+        filter={"property": amount["id"], "operator": "is_empty"},
     )
     task = await create_row(world.owner, tasks, "Count", values={relation["id"]: [gold["id"]]})
 
     values = (await get_row(world.editor, task))["values"]
     assert values[relation["id"]] == []
     assert values[count["id"]] == {"type": "number", "value": 0}
+    removed = await world.owner.client.delete(f"/databases/{vault['id']}/properties/{amount['id']}")
+    assert removed.status_code == 200
+    assert "no longer exists" in (await get_row(world.owner, task))["values"][count["id"]]["error"]
+    assert (await get_row(world.editor, task))["values"][count["id"]] == values[count["id"]]
     # The editor cannot add a relation to the vault either.
     refused = await world.editor.client.patch(
         f"/database-rows/{task['id']}",
@@ -497,6 +504,10 @@ async def test_relations_into_a_private_project_stay_hidden(world: World) -> Non
         json={"name": "Peek", "type": "relation", "config": {"database_id": vault["id"]}},
     )
     assert blocked.status_code == 422
+    vault_url = f"/pages/{vault['id']}"
+    assert (await world.owner.client.delete(vault_url)).status_code == 204
+    assert (await world.owner.client.post(f"{vault_url}/purge")).status_code == 204
+    assert (await get_row(world.editor, task))["values"][count["id"]] == values[count["id"]]
 
 
 async def test_updates_keep_the_links_the_caller_cannot_see(world: World, linked: dict) -> None:
@@ -805,3 +816,62 @@ async def test_rollup_text_uuids_are_literal_regardless_of_page_existence(
     response = await world.editor.client.get(f"/databases/{linked['tasks']['id']}")
     shown = next(item for item in response.json()["properties"] if item["id"] == roll["id"])
     assert [leaf["value"] for leaf in shown["config"]["filter"]["or"]] == ["(hidden row)"] * 2
+    prop_url = f"/databases/{linked['tasks']['id']}/properties/{roll['id']}"
+    kept = shown["config"]["filter"]["or"][1]
+    replacement = {"property": notes["id"], "operator": "contains", "value": "repaired"}
+    invalid = await world.owner.client.patch(
+        prop_url, json={"config": {"filter": {"or": [{**replacement, "value": 42}, kept]}}}
+    )
+    assert invalid.status_code == 422
+    assert "expected text" in invalid.json()["detail"]
+    fixed = await world.owner.client.patch(
+        prop_url, json={"config": {"filter": {"or": [replacement, kept]}}}
+    )
+    assert fixed.status_code == 200, fixed.text
+    assert fixed.json()["config"]["filter"]["or"] == [replacement, kept]
+    assert all(value not in fixed.text + invalid.text for value in operands)
+    await db.refresh(database)
+    stored = next(item for item in database.properties if item["id"] == roll["id"])
+    assert stored["config"]["filter"]["or"][1]["value"] == operands[1]
+
+
+@pytest.mark.parametrize("operator", ["is_empty", "does_not_contain"])
+async def test_hidden_rollup_references_cost_the_same_as_empty(
+    world: World,
+    db: AsyncSession,
+    operator: str,
+) -> None:
+    database = await create_database(world.owner, world.general, "Links", level_rank=0)
+    links = await add_property(
+        world.owner, database, "Peers", "relation", database_id=database["id"]
+    )
+    hidden = await create_row(world.owner, database, "Hidden", level_rank=20)
+    empty = await create_row(world.owner, database, "Empty")
+    linked = await create_row(world.owner, database, "Linked", values={links["id"]: [hidden["id"]]})
+    parents = [
+        await create_row(world.owner, database, "Parent", values={links["id"]: [item["id"]]})
+        for item in (empty, linked)
+    ]
+    prop = await add_property(
+        world.owner,
+        database,
+        "Matching",
+        "rollup",
+        relation_property_id=links["id"],
+        target_property_id="title",
+        function="count",
+        filter={"property": links["id"], "operator": operator, "value": hidden["id"]},
+    )
+    boundary = 2 + compute.MAX_RELATIONS + (compute.MAX_RELATIONS if operator == "is_empty" else 1)
+    for budget in (3, boundary - 1, boundary):
+        for parent in parents:
+            computer = compute.Computer(db, compute.Reader(world.editor.principal))
+            row_id = uuid.UUID(parent["id"])
+            await computer.load_rows([row_id])
+            schema = await computer.schema(uuid.UUID(database["id"]))
+            computer.budget = budget
+            cell = await computer.cell(computer.rows[row_id], schema, schema.require(prop["id"]))
+            if budget == boundary:
+                assert cell == {"type": "number", "value": 1}
+            else:
+                assert cell["code"] == "too_large"

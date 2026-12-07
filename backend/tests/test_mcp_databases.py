@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy import text as sql
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.audiences.service import create_audience
 from syna.auth.principal import principal_of_token
 from syna.databases import access as database_access
 from syna.databases import calculations, compute, rows
@@ -1877,6 +1878,21 @@ async def test_a_condition_awaiting_repair_hides_the_row_it_names(api: Api, worl
         assert related["internal"]["id"] in text
         assert "(hidden row)" in text
     assert related["secret"]["id"] in owner_view.text
+    saved = next(item for item in listed.json() if item["id"] == view["id"])
+    shown_leaves = saved["config"]["filter"]["or"]
+    guess = {**shown_leaves[0], "value": related["secret"]["id"]}
+    rejected = await world.editor.client.patch(
+        f"/database-views/{view['id']}",
+        json={
+            "config": {"filter": {"or": [*shown_leaves, guess]}},
+            "filter_revision": saved["filter_revision"],
+            "schema_version": (await world.editor.client.get(f"/databases/{tasks['id']}")).json()[
+                "schema_version"
+            ],
+        },
+    )
+    assert rejected.status_code == 422
+    assert related["secret"]["id"] not in rejected.text
 
 
 async def test_the_related_rows_a_view_names_are_held_and_checked_again(
@@ -2675,6 +2691,16 @@ async def test_rollup_edits_preserve_hidden_operands_across_conversion(
     assert refused.status_code == 422
     assert refused.json()["code"] == "database_view.hidden_filter_conditions"
     assert all(secret not in refused.text for secret in secrets)
+    for operand in (*secrets, str(uuid.uuid4()), marker):
+        extra = {**conditions[0], "value": operand}
+        guessed = await editor.client.patch(
+            prop_url, json={"config": {"filter": {"or": [*conditions, extra]}}}
+        )
+        assert guessed.status_code == 422
+        assert "awaiting repair must come from the saved view" in guessed.json()["detail"]
+        assert all(secret not in guessed.text for secret in secrets)
+    kept = await editor.client.patch(prop_url, json={"config": {"filter": {"and": conditions}}})
+    assert kept.status_code == 200
     invalid_option = {"property": field["id"], "operator": "contains", "value": "Unknown"}
     invalid = {"filter": {"or": [*conditions, invalid_option]}}
     response = await editor.client.patch(prop_url, json={"config": invalid})
@@ -2692,7 +2718,7 @@ async def test_rollup_edits_preserve_hidden_operands_across_conversion(
     assert all(secret not in saved.dump() + error.dump() for secret in secrets)
     shown = (await owner.client.get(f"/databases/{source['id']}")).json()
     preserved = next(p for p in shown["properties"] if p["id"] == roll["id"])
-    assert [leaf["value"] for leaf in preserved["config"]["filter"]["or"]] == secrets
+    assert [leaf["value"] for leaf in preserved["config"]["filter"]["and"]] == secrets
 
 
 async def test_conversion_rollup_names_are_held_and_rechecked(
@@ -2738,5 +2764,44 @@ async def test_conversion_rollup_names_are_held_and_rechecked(
         return ()
 
     refused = await invoke(principal, tools.MCP, "update_property", args, after=raise_source)
+    assert refused.outcome is None
+    assert refused.code == "server.busy"
+
+
+async def test_get_database_tracks_the_visible_rollup_target(api: Api, world: World) -> None:
+    source = await create_database(world.owner, world.general, "Source", level_rank=0)
+    project = await api.create_project(world.owner, world.acme, "Inputs")
+    target = await create_database(world.owner, project["id"], "Target", level_rank=10)
+    links = await add_property(world.owner, source, "Targets", "relation", database_id=target["id"])
+    await add_property(
+        world.owner,
+        source,
+        "Matching",
+        "rollup",
+        relation_property_id=links["id"],
+        target_property_id="title",
+        function="count",
+        filter={"property": "title", "operator": "contains", "value": "match"},
+    )
+    _, created = await api.token(world.editor)
+    async with SessionLocal() as session:
+        principal = await principal_of_token(session, uuid.UUID(created["id"]))
+    assert principal is not None
+    args = {"database_id": source["id"]}
+    read = await invoke(principal, tools.AssistantActor(uuid.uuid4()), "get_database", args)
+    assert read.error is None
+    dependency = read.computed[(Page, (uuid.UUID(target["id"]),))]
+    assert dependency["level_rank"] == 10
+    assert dependency["project_id"] == uuid.UUID(project["id"])
+
+    async def restrict_target(call: tools.Call, outcome: tools.Outcome) -> Sequence[content.Guide]:
+        async with SessionLocal() as session:
+            page = await session.get(Page, uuid.UUID(target["id"]))
+            audience = await create_audience(session, page.workspace_id, [world.owner.id])
+            page.audience_id = audience.id
+            await session.commit()
+        return ()
+
+    refused = await invoke(principal, tools.MCP, "get_database", args, after=restrict_target)
     assert refused.outcome is None
     assert refused.code == "server.busy"
