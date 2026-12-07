@@ -70,6 +70,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'project_member.already_member': 'alreadyProjectMember',
   'project_member.not_workspace_member': 'notWorkspaceMember',
   'project_template.part': 'projectTemplatePart',
+  'project_template.too_large': 'templateTooLarge',
+  'project_template.source_gone': 'templateSourceGone',
+  'project_template.instance_admin': 'templateInstanceAdmin',
   'user.last_instance_admin': 'lastInstanceAdmin',
   'calendar.already_active': 'calendarAlreadyActive',
   'models.embedding_provider': 'embeddingProvider',
@@ -179,6 +182,9 @@ type ErrorKey =
   | 'alreadyProjectMember'
   | 'notWorkspaceMember'
   | 'projectTemplatePart'
+  | 'templateTooLarge'
+  | 'templateSourceGone'
+  | 'templateInstanceAdmin'
   | 'lastInstanceAdmin'
   | 'calendarAlreadyActive'
   | 'embeddingProvider'
@@ -261,6 +267,10 @@ export function errorMessage(error: unknown, t: TFunction<'common'> = i18n.t): s
   if (key === 'tooLarge' && error instanceof ApiError) {
     const limit = Number(error.params.limit_mb)
     if (Number.isFinite(limit) && limit > 0) return t('errors.tooLargeLimit', { limit })
+  }
+  if (key === 'templateTooLarge' && error instanceof ApiError) {
+    const limit = Number(error.params.limit)
+    if (Number.isFinite(limit) && limit > 0) return t('errors.templateTooLarge', { limit })
   }
   if ((key === 'ambiguousPerson' || key === 'personChoiceChanged') && error instanceof ApiError) {
     return t(`errors.${key}`, { name: String(error.params.name ?? '') })

@@ -69,6 +69,27 @@ describe('errorMessage', () => {
     expect(errorMessage(error, i18n.getFixedT('it'))).toContain('Torna indietro')
   })
 
+  it('explains in Italian why a saved template cannot be saved, updated or offered', async () => {
+    await i18n.loadLanguages('it')
+    const it = i18n.getFixedT('it')
+    const large = new ApiError(409, {
+      code: 'project_template.too_large',
+      detail: 'This project has more files than a template keeps (200)',
+      params: { limit: 200 },
+    })
+    expect(errorMessage(large, it)).toContain('al massimo 200')
+    const gone = new ApiError(409, {
+      code: 'project_template.source_gone',
+      detail: 'The project this template was saved from is no longer available',
+    })
+    expect(errorMessage(gone, it)).toContain('non esiste più')
+    const refused = new ApiError(403, {
+      code: 'project_template.instance_admin',
+      detail: 'Only an instance admin offers a template to every workspace',
+    })
+    expect(errorMessage(refused, it)).toContain("amministratore dell'istanza")
+  })
+
   it('says in the reader language which pages can have a cover', async () => {
     await i18n.loadLanguages('it')
     const error = new ApiError(409, {
