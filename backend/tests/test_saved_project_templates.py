@@ -897,6 +897,37 @@ async def test_image_covers_come_as_the_copies_own(
     assert pages["Brief"].cover_attachment_id is None
 
 
+async def test_image_covers_stay_behind_with_the_text(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    vault = (await api.create_project(world.owner, world.acme, "Vault", visibility="private"))["id"]
+    memo = await db.get_one(Page, uuid.UUID((await create(world.owner, vault, "Memo"))["id"]))
+    digest = await create(world.owner, project, "Digest", level_rank=0)
+    await dependencies.inherit(db, memo, uuid.UUID(digest["id"]))
+    await db.commit()
+    picture = b"\x89PNG\r\n\x1a\n" + b"pixels"
+    for page_id in (parts["brief"]["id"], digest["id"]):
+        response = await world.owner.client.post(
+            f"/pages/{page_id}/cover", files={"file": ("cover.png", picture, "image/png")}
+        )
+        assert response.status_code == 200, response.text
+    template = await save(world.owner, project, "Studio full", include_content=True)
+
+    # Built from a page its new readers may not read: its text and its cover stay behind.
+    pages = await tree(db, await start(world.owner, world.acme, template["id"]))
+    assert pages["Brief"].cover_attachment_id is not None
+    assert pages[""].cover_attachment_id is None
+    # Once the project is private, every text stays in it, and so does every cover.
+    narrowed = await world.owner.client.patch(
+        f"/projects/{project}", json={"visibility": "private"}
+    )
+    assert narrowed.status_code == 200, narrowed.text
+    assert (await gallery(world.owner, world.acme))[template["id"]]["files"] == 0
+    pages = await tree(db, await start(world.owner, world.acme, template["id"]))
+    assert pages["Brief"].cover_attachment_id is None
+
+
 async def test_the_pages_under_a_row_come_with_it(world: World, api: Api, db: AsyncSession) -> None:
     project, parts = await source_project(api, world)
     rossi = await db.scalar(

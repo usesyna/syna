@@ -989,12 +989,13 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
         return part["id"] in now.held or (reader.foreign and bool(part.get("restricted")))
 
     def text(part: Json) -> Json:
-        # A copy: what is cut here is not cut from the template.
+        # A copy: what is cut here is not cut from the template. The image of a cover is
+        # content too, and stays behind with the text.
         if part.get("restricted") and (reader.foreign or preview):
             # Its title may come from its inputs too: until the project is made, it has none.
-            return {**part, "title": "", "content": None, "views": []}
+            return {**part, "title": "", "content": None, "views": [], "cover_file": None}
         if held(part):
-            return {**part, "content": None, "views": []}
+            return {**part, "content": None, "views": [], "cover_file": None}
         return dict(part)
 
     nodes: list[Json] = []
@@ -1578,7 +1579,8 @@ async def apply_saved_template(
         if node["cover_token"] and kind is not PageKind.DATABASE:
             page.cover_token = node["cover_token"]
             page.cover_offset = node["cover_offset"]
-        elif kind is not PageKind.DATABASE:
+        elif kind is not PageKind.DATABASE and original is not False:
+            # The image of the cover stays behind with the text.
             await copy_cover(node, page)
         if original:
             await dependencies.inherit(session, original, page.id)
