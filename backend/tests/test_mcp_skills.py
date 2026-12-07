@@ -27,7 +27,7 @@ from .conftest import Api, World
 from .mcp_support import call, connect, ok
 from .migration_support import run_migration
 from .test_mcp import token
-from .test_skills import BODY, SCRIPT, create, propose, publish, save
+from .test_skills import BODY, SCRIPT, approve, create, propose, publish, review, save, see_all
 
 _RESULT = TypeAdapter(dict[str, Any])
 DESCRIPTION = "Use it when writing release notes for a client."
@@ -672,30 +672,27 @@ async def test_a_skill_keeps_its_approver_once_their_account_is_deleted(
         assert f"by the user with id={world.admin.id}, an admin" in prompt.messages[0].content.text
 
 
-async def test_a_version_whose_approver_is_not_recorded_is_served_once_approved_anew(
-    api: Api, world: World
-) -> None:
-    kept = await published(world, "Kept")
-    recovered = await published(world, "Recovered")
-    lost = await published(world, "Lost")
-    # As before the approver was recorded apart: the migration takes it from the decision,
-    # which a deleted account left empty for Recovered and Lost, or else from the audit
-    # event of the approval. Lost has two, by different people: neither is taken.
+async def migrate_approvers(world: World, *, cleared: list[dict], ambiguous: list[dict]) -> None:
+    """Run the migration again as before the approver was recorded apart: it takes it from
+    the decision, which a deleted account left empty for the skills ``cleared``, or else from
+    the audit event of the approval. The skills ``ambiguous`` have two, by different
+    people: neither is taken."""
     async with SessionLocal() as session:
         await session.execute(update(SkillVersion).values(approved_by_id=None))
         await session.execute(
             update(SkillVersion)
-            .where(SkillVersion.skill_id.in_([uuid.UUID(recovered["id"]), uuid.UUID(lost["id"])]))
+            .where(SkillVersion.skill_id.in_([uuid.UUID(skill["id"]) for skill in cleared]))
             .values(decided_by_id=None)
         )
-        [event] = (
+        events = (
             await session.scalars(
                 select(AuditEvent).where(
-                    AuditEvent.action == "skill.approve", AuditEvent.target_id == lost["id"]
+                    AuditEvent.action == "skill.approve",
+                    AuditEvent.target_id.in_([skill["id"] for skill in ambiguous]),
                 )
             )
         ).all()
-        session.add(
+        session.add_all(
             AuditEvent(
                 workspace_id=event.workspace_id,
                 actor_user_id=world.owner.id,
@@ -705,12 +702,22 @@ async def test_a_version_whose_approver_is_not_recorded_is_served_once_approved_
                 outcome=event.outcome,
                 details=event.details,
             )
+            for event in events
         )
         await session.commit()
     try:
         await run_migration("3794a2104ddd", downgrade=True)
     finally:
         await run_migration("3794a2104ddd")
+
+
+async def test_a_version_whose_approver_is_not_recorded_is_served_once_approved_anew(
+    api: Api, world: World
+) -> None:
+    kept = await published(world, "Kept")
+    recovered = await published(world, "Recovered")
+    lost = await published(world, "Lost")
+    await migrate_approvers(world, cleared=[recovered, lost], ambiguous=[lost])
     async with SessionLocal() as session:
         approvers = dict(
             (
@@ -739,6 +746,48 @@ async def test_a_version_whose_approver_is_not_recorded_is_served_once_approved_
         assert saved.status_code == 200, saved.text
         await publish(world.editor, world.admin, lost)
         assert await listed_names(client) == {kept["slug"], recovered["slug"], lost["slug"]}
+
+
+async def test_a_version_whose_approver_is_not_recorded_is_reviewed_against_nothing(
+    world: World,
+) -> None:
+    opened = await published(world, "Opened")
+    await save(world.editor, opened, body=BODY + "Only the instructions change.\n")
+    proposal = await propose(world.editor, opened)
+    seen = await see_all(world.admin, proposal)
+    assert [file["path"] for file in seen["files"]] == ["SKILL.md"]
+    same = await published(world, "Same")
+    await migrate_approvers(world, cleared=[opened, same], ambiguous=[opened, same])
+
+    # The open proposal was compared with what clients no longer receive: every file of it
+    # is seen again, the marks given against that version void.
+    current = await review(world.admin, proposal)
+    assert current["version"]["base_number"] is None
+    assert [(f["path"], f["status"], f["seen"]) for f in current["files"]] == [
+        ("scripts/check.py", "added", False),
+        ("SKILL.md", "added", False),
+    ]
+    refused = await approve(world.admin, proposal)
+    assert (refused.status_code, refused.json()["code"]) == (409, "skill.unseen_files")
+    await see_all(world.admin, proposal)
+    assert (await approve(world.admin, proposal)).status_code == 200
+
+    # The same content is brought back, or proposed again, and reviewed in full.
+    [first] = (await world.editor.client.get(f"/skills/{same['id']}/versions")).json()
+    rolled = await world.editor.client.post(
+        f"/skills/{same['id']}/rollback", json={"version_id": first["id"]}
+    )
+    assert rolled.status_code == 200, rolled.text
+    assert rolled.json()["base_number"] is None
+    withdrawn = await world.editor.client.post(f"/skill-versions/{rolled.json()['id']}/withdraw")
+    assert withdrawn.status_code == 200, withdrawn.text
+    again = await propose(world.editor, same)
+    assert again["base_number"] is None
+    assert [file["status"] for file in (await see_all(world.admin, again))["files"]] == [
+        "added",
+        "added",
+    ]
+    assert (await approve(world.admin, again)).status_code == 200
 
 
 async def test_a_listing_made_while_a_skill_moves_out_of_reach_is_made_again(

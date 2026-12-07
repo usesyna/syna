@@ -1498,10 +1498,17 @@ async def _content_authors(
     return list(dict.fromkeys(author for ids in rows for author in ids))
 
 
+def _withheld(latest: SkillVersion) -> bool:
+    """Whether clients no longer receive the last approved version, whatever its content:
+    it is suspended, or who approved it is no longer recorded."""
+    return latest.suspended_at is not None or latest.approved_by_id is None
+
+
 def _compared_with(latest: SkillVersion | None) -> SkillVersion | None:
-    """What a new proposal is reviewed against: what clients receive. After a suspension
-    that is nothing, so every file of it is seen again before it comes back."""
-    return latest if latest is not None and latest.suspended_at is None else None
+    """What a new proposal is reviewed against: what clients receive. Once the last approved
+    version is withheld (:func:`_withheld`) that is nothing, so every file of it is seen
+    again before it comes back."""
+    return latest if latest is not None and not _withheld(latest) else None
 
 
 def _invalid(issues: list[content.Issue]) -> ApiError:
@@ -1593,7 +1600,7 @@ async def propose(
         version = proposal
         action = "skill.revise"
     else:
-        if latest is not None and latest.content_hash == draft_hash and latest.suspended_at is None:
+        if latest is not None and latest.content_hash == draft_hash and not _withheld(latest):
             raise _conflict("skill.no_changes", "The approved version already has this content")
         await _check_reviewer(session, skill, reviewer_id, authors)
         version = SkillVersion(
@@ -1656,7 +1663,7 @@ async def rollback(
         )
     latest = _latest_approved(versions)
     assert latest is not None
-    if latest.content_hash == target.content_hash and latest.suspended_at is None:
+    if latest.content_hash == target.content_hash and not _withheld(latest):
         raise _conflict("skill.no_changes", "The approved version already has this content")
     snapshot = await version_snapshot(session, target)
     content_hash = _check_limits(snapshot)

@@ -5,7 +5,10 @@ published version would then name nobody as its approver. ``approved_by_id`` kee
 of who approved it, with no reference that a deletion clears. Approved versions take it
 from their decision or, when a deletion cleared that, from the audit event of the approval:
 the one ``skill.approve`` of that version, revision and approved content, by one person.
-One whose approver neither tells keeps none, and is served again only once approved anew.
+One whose approver neither tells keeps none, and is served again only once approved anew:
+like a suspended one, it is no longer what a proposal is reviewed against, so an open
+proposal compared with it is compared with nothing, and the files seen against it are seen
+again.
 
 Revision ID: 3794a2104ddd
 Revises: 60655c6e1c90
@@ -54,6 +57,21 @@ def upgrade() -> None:
             AND found.version_id = v.id::text
             AND found.revision = v.revision::text
             AND found.content_hash = v.approved_hash
+        """
+    )
+    op.execute(
+        """
+        WITH rebased AS (
+            UPDATE skill_versions AS p
+            SET base_version_id = NULL
+            FROM skill_versions AS base
+            WHERE base.id = p.base_version_id
+                AND base.state = 'approved'
+                AND base.approved_by_id IS NULL
+                AND p.state IN ('in_review', 'changes_requested')
+            RETURNING p.id
+        )
+        DELETE FROM skill_review_marks WHERE version_id IN (SELECT id FROM rebased)
         """
     )
 
