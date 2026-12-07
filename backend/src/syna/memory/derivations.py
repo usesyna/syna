@@ -63,7 +63,12 @@ _COLUMNS = (
     "redo_requested_by_agent",
     "redo_note",
     "stale_since",
+    "written_at",
 )
+
+# The pin of a link to a source that changed after the summary was written: it never equals
+# a content hash, so the summary is possibly stale until it is rewritten or confirmed.
+CHANGED = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,7 +268,8 @@ async def set_sources(
 
     Every source must be an item of the same workspace that the caller reads. Links to
     sources the caller cannot read are kept as they are: they never saw them. A new link
-    pins the source as it is now; one kept keeps its pin.
+    pins the source as it is now, unless it changed after the page was written: the page
+    is then possibly stale at once. A link kept keeps its pin.
     """
     if item.kind is not MemoryKind.PAGE or item.source_type == WHITEBOARD_SOURCE_TYPE:
         raise RuleViolation("A fact is derived from its evidence: only pages link to sources")
@@ -313,18 +319,32 @@ async def set_sources(
                 MemoryDerivation.item_id == item.id, MemoryDerivation.source_id.in_(dropped)
             )
         )
+    written = await written_at(session, item.id)
     for source in ids:
         if source not in current:
+            linked = wanted[source].item
             session.add(
                 MemoryDerivation(
                     item_id=item.id,
                     source_id=source,
-                    content_hash=wanted[source].item.content_hash,
+                    content_hash=(CHANGED if linked.updated_at > written else linked.content_hash),
                     created_by_id=principal.user_id,
                     created_by_agent=agent,
                 )
             )
     await session.flush()
+
+
+async def written_at(session: AsyncSession, item_id: uuid.UUID) -> datetime:
+    """When the text of a summary was written. Before it was kept: when its page last
+    changed, or when it was made."""
+    return await session.scalar(
+        select(
+            func.coalesce(
+                MemoryItem.written_at, MemoryItem.source_updated_at, MemoryItem.created_at
+            )
+        ).where(MemoryItem.id == item_id)
+    )
 
 
 def request_redo(item: MemoryItem, principal: Principal, note: str | None, *, agent: bool) -> None:

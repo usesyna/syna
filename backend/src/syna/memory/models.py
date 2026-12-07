@@ -269,6 +269,12 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
     stale_since: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), deferred=True, deferred_group="summary"
     )
+    # When the text of a summary was last written (a fact's body, the text of a page): a
+    # source linked later that changed after it makes the summary possibly stale. Null on
+    # what was written before it was kept.
+    written_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), deferred=True, deferred_group="summary"
+    )
 
     @property
     def review_revision(self) -> str | None:

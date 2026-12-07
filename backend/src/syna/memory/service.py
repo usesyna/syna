@@ -25,6 +25,7 @@ from sqlalchemy import (
     bindparam,
     case,
     delete,
+    func,
     or_,
     select,
     update,
@@ -1123,6 +1124,7 @@ async def update_item(
     if "labels" in changed:
         _track_labels(item, before, user_id=principal.user_id)
     if item.kind is MemoryKind.FACT and "body" in changed:
+        item.written_at = func.now()
         await derivations.rebase_evidence(session, item)
     if changed:
         writer = Provenance.of(principal)
@@ -2050,6 +2052,7 @@ async def mirror_page(
             author_user_id=author_user_id,
             created_by_user_id=author_user_id,
             source_updated_at=updated_at,
+            written_at=written_at or updated_at or func.now(),
         )
         mirror.content_hash = _item_hash(mirror)
         session.add(mirror)
@@ -2083,6 +2086,7 @@ async def mirror_page(
     if raised:
         await _raise_derived_facts(session, mirror, writer)
     if rewritten:
+        mirror.written_at = written_at or updated_at or func.now()
         await derivations.rewritten(session, mirror, written_at or updated_at)
     if changed:
         await _refresh_evidence_changed(session, [mirror.id], writer)

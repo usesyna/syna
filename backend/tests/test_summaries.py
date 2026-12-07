@@ -55,9 +55,9 @@ async def summary_page(world: World, title: str = "Weekly digest") -> dict:
 
 
 async def test_page_sources_are_shown_only_to_who_reads_them(world: World) -> None:
-    page = await summary_page(world)
     public = await note(world.owner, world.general, "Event budget table", level_rank=0)
     confidential = await note(world.owner, world.general, "Board minutes", level_rank=20)
+    page = await summary_page(world)
 
     # An editor cannot link what they cannot read, and the refusal says nothing of it.
     response = await set_sources(world.editor.client, page["id"], confidential["id"])
@@ -90,9 +90,10 @@ async def test_page_sources_are_shown_only_to_who_reads_them(world: World) -> No
 async def test_a_source_changed_after_the_page_makes_it_possibly_stale(
     api: Api, world: World
 ) -> None:
-    page = await summary_page(world)
     source = await note(world.owner, world.general, "Event budget table")
-    assert (await set_sources(world.owner.client, page["id"], source["id"])).is_success
+    page = await summary_page(world)
+    linked = await set_sources(world.owner.client, page["id"], source["id"])
+    assert linked.json()["possibly_stale"] is False
 
     await edit(world.owner.client, source["id"], "Budget for the event is 5000 euros.")
     assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is True
@@ -239,9 +240,10 @@ async def test_a_redo_asked_after_an_edit_waits_for_the_next_one(world: World) -
 async def test_a_source_changed_before_the_mirror_caught_up_keeps_the_page_stale(
     world: World,
 ) -> None:
-    page = await summary_page(world)
     source = await note(world.owner, world.general, "Event budget table")
-    assert (await set_sources(world.owner.client, page["id"], source["id"])).is_success
+    page = await summary_page(world)
+    linked = await set_sources(world.owner.client, page["id"], source["id"])
+    assert linked.json()["possibly_stale"] is False
 
     # The page is written, then its source changes, then the mirror is refreshed.
     await store(page["id"], ["Budget for the event is 4500 euros."])
@@ -347,9 +349,9 @@ async def test_a_rename_after_a_redo_does_not_do_it(world: World) -> None:
 
 
 async def test_removing_a_changed_source_keeps_the_page_stale(api: Api, world: World) -> None:
-    page = await summary_page(world)
     source = await note(world.owner, world.general, "Event budget table")
     other = await note(world.owner, world.general, "Venue table")
+    page = await summary_page(world)
     _, token = await api.token(world.editor, read_only=False)
     async with connect(token["token"]) as mcp:
         await ok(mcp, "set_derived_from", page_id=page["id"], source_ids=[source["id"]])
@@ -375,3 +377,25 @@ async def test_removing_a_changed_source_keeps_the_page_stale(api: Api, world: W
     confirmed = await world.editor.client.post(f"/pages/{page['id']}/summary/confirm")
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["possibly_stale"] is False
+
+
+async def test_a_source_that_changed_before_it_was_linked_makes_the_page_stale(
+    api: Api, world: World
+) -> None:
+    source = await note(world.owner, world.general, "Event budget table")
+    page = await summary_page(world)
+    # The source changes after the page was written, before the agent names it.
+    await edit(world.owner.client, source["id"], "Budget for the event is 5000 euros.")
+    _, token = await api.token(world.editor, read_only=False)
+    async with connect(token["token"]) as mcp:
+        linked = await ok(mcp, "set_derived_from", page_id=page["id"], source_ids=[source["id"]])
+        assert linked.data["possibly_stale"] is True
+
+    # Written again, the page takes it as it is now.
+    await settle(page["id"], ["Budget for the event is 5000 euros."])
+    assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is False
+    unchanged = await note(world.owner, world.general, "Venue table")
+    await settle(page["id"], ["Budget for the event is 5000 euros, venue included."])
+    response = await set_sources(world.editor.client, page["id"], source["id"], unchanged["id"])
+    assert response.status_code == 200, response.text
+    assert response.json()["possibly_stale"] is False
