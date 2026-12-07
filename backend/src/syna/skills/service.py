@@ -722,6 +722,8 @@ def _file_changes(old: dict[str, str], new: dict[str, str]) -> list[SkillFileCha
             mime_type=change.mime_type,
             size=change.size,
             old_size=change.old_size,
+            image=change.image,
+            old_image=change.old_image,
             hints=_hints(change, new.get(change.path)),
         )
         for change in content.compare(old, new)
@@ -2420,6 +2422,12 @@ async def review(session: AsyncSession, found: SkillAccess, version: SkillVersio
                 added=change.added,
                 removed=change.removed,
                 diff=change.diff,
+                binary=change.binary,
+                mime_type=change.mime_type,
+                size=change.size,
+                old_size=change.old_size,
+                image=change.image,
+                old_image=change.old_image,
                 hints=_hints(change, new.get(change.path)),
                 seen=change.path not in unseen,
             )

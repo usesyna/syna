@@ -572,6 +572,9 @@ class FileChange:
     mime_type: str = "text/plain"
     size: int | None = None
     old_size: int | None = None
+    # Each side of an image as its data URI, to look at what is reviewed.
+    image: str | None = None
+    old_image: str | None = None
 
 
 def _lines(text: str | None) -> list[str]:
@@ -613,6 +616,8 @@ def file_change(path: str, old: str | None, new: str | None) -> FileChange:
         mime_type=mime_type(path, new if new is not None else old),
         size=size_of(new) if new is not None else None,
         old_size=size_of(old) if old is not None else None,
+        image=to_api(new) if new is not None and is_binary(new) else None,
+        old_image=to_api(old) if old is not None and is_binary(old) else None,
     )
 
 

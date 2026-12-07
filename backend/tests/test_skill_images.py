@@ -25,7 +25,7 @@ from .test_mcp import token
 from .test_mcp_skills import request, root
 from .test_skill_import import import_draft, import_new, make_zip, skill_zip
 from .test_skill_sync import HOOK, skills_token
-from .test_skills import create, publish, save
+from .test_skills import create, propose, publish, review, save
 
 PNG = b"\x89PNG\r\n\x1a\n"
 
@@ -192,6 +192,21 @@ async def test_an_image_travels_every_way_a_skill_does(api: Api, world: World) -
     assert unchanged.json()["draft_revision"] == skill["draft_revision"]
     fake = await save(world.editor, skill, put_files=[{"path": "a.png", "content": "text"}])
     assert (fake.status_code, fake.json()["code"]) == (422, "skill.image_invalid")
+
+    # The review shows the image itself, from the exact content proposed.
+    proposed = await propose(world.editor, skill)
+    [reviewed] = [f for f in (await review(world.admin, proposed))["files"] if f["binary"]]
+    assert (reviewed["path"], reviewed["image"], reviewed["old_image"]) == (
+        "assets/logo-512.png",
+        uri(LOGO),
+        None,
+    )
+    assert (reviewed["mime_type"], reviewed["size"], reviewed["diff"]) == (
+        "image/png",
+        len(LOGO),
+        "",
+    )
+    await world.editor.client.post(f"/skill-versions/{proposed['id']}/withdraw")
 
     version = await publish(world.editor, world.admin, skill)
 

@@ -287,6 +287,12 @@ class SkillFileChange(BaseModel):
     mime_type: str = "text/plain"
     size: int | None = Field(default=None, description="Bytes of the new content.")
     old_size: int | None = None
+    image: str | None = Field(
+        default=None, description="For an image: the new content as its data URI."
+    )
+    old_image: str | None = Field(
+        default=None, description="For an image: the old content as its data URI."
+    )
     hints: list[SkillHint] = Field(
         default_factory=list,
         description="For scripts: what it seems to touch, read from its text. A hint, not a "
