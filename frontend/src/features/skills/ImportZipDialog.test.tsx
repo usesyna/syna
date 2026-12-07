@@ -138,7 +138,9 @@ describe('importing a skill from a zip', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Import as draft' }))
     await waitFor(() =>
       expect(
-        screen.getByText('The draft now holds the zip: choose “Propose for review” when it is ready'),
+        screen.getByText(
+          'The draft now holds the zip: choose “Propose for review” when it is ready',
+        ),
       ).toBeInTheDocument(),
     )
     const [form] = sent('POST', '/api/v1/skills/s1/import') as string[]
