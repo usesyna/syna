@@ -483,7 +483,7 @@ function DetailBody({
           <Notice warning icon={<TriangleAlert aria-hidden />}>
             {t('detail.evidenceLost')}
           </Notice>
-        ) : item.evidence_changed ? (
+        ) : item.evidence_changed || summary?.possibly_stale ? (
           <Notice warning icon={<TriangleAlert aria-hidden />}>
             {t('detail.evidenceChanged')}
             {confirmButton && !summary?.needs_redo ? (
