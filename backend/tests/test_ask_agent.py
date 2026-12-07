@@ -3001,3 +3001,57 @@ async def test_remembering_is_never_a_tool_of_a_token(
     assert invocation.error is not None
     assert invocation.error.code == "tool.not_found"
     assert (await world.editor.client.get("/me/memory")).json() == []
+
+
+async def test_my_tools_and_personal_memory_follow_the_asker_in_agent_mode(
+    world: World, agent: ScriptedAgent
+) -> None:
+    """The model calls the tools of "my things" for two people in turn: each gets their own
+    pages and threads only, and what one asked Syna to remember about themselves reaches the
+    model for them alone, neither in the prompt nor in any tool result of the other."""
+    b2b = "I am the contact person for the B2B customers"
+    remembered = await world.editor.client.post(
+        "/me/memory", json={"workspace_id": world.acme, "text": b2b}
+    )
+    assert remembered.status_code == 201, remembered.text
+    await create_page(world.editor, world.general, "Brief draft", level_rank=0)
+    await create_page(world.admin, world.general, "Board minutes", level_rank=0)
+    channel = await create_channel(world.owner, world.general, "launch", level_rank=0)
+    await add_member(world.owner, channel, world.editor)
+    await add_member(world.owner, channel, world.admin)
+    theirs = await post(world.editor, channel, "Who reviews the brief?")
+    await post(world.owner, channel, "I do.", thread_root_id=theirs["id"])
+    other = await post(world.admin, channel, "Lunch plans")
+    await post(world.owner, channel, "Pizza.", thread_root_id=other["id"])
+    await run_jobs()
+    question = "Which pages did I write, which threads do I follow, and whom do I look after?"
+    calls = [
+        ("list_my_pages", {}),
+        ("list_my_threads", {"workspace_id": world.acme}),
+        ("search", {"query": "contact person B2B customers"}),
+    ]
+
+    async def asked(actor: Actor) -> tuple[str, list[str]]:
+        agent.requests.clear()
+        given: list[str] = []
+
+        def keep(body: dict) -> Reply:
+            given.extend(tool_results(body))
+            return "[NOT_COVERED]"
+
+        agent.script = [("", calls), keep]
+        events = await ask_stream(actor.client, question, workspace_id=world.acme)
+        assert [step["outcome"] for step in _result(events)["steps"]] == ["ok"] * 3
+        return agent.requests[0]["messages"][0]["content"], given
+
+    prompt, [pages, threads, found] = await asked(world.editor)
+    assert b2b in prompt
+    assert "Brief draft" in pages and "Board minutes" not in pages
+    assert "Who reviews the brief?" in threads and "Lunch plans" not in threads
+
+    prompt, [pages, threads, found] = await asked(world.admin)
+    assert "Board minutes" in pages and "Brief draft" not in pages
+    assert "Lunch plans" in threads and "Who reviews the brief?" not in threads
+    assert b2b not in prompt
+    assert b2b not in found
+    assert b2b not in json.dumps(agent.requests)
