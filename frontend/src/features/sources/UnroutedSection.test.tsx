@@ -66,6 +66,11 @@ it('says once why items like these have no suggestion', () => {
   expect(screen.getAllByText(/No suggestion/)).toHaveLength(1)
 })
 
+it('explains on the first row that shows a note, past a restricted item', () => {
+  show([{ ...waiting('hidden', false), restricted: true } as UnroutedItem, waiting('b', false)])
+  expect(screen.getAllByText(/No suggestion/)).toHaveLength(1)
+})
+
 it('starts the project menu on the suggested project', () => {
   show([waiting('a', true)])
   expect(screen.getByRole('combobox', { name: 'Project to file it in' })).toHaveValue('eng')

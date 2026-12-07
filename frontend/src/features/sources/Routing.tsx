@@ -1020,7 +1020,8 @@ export function UnroutedSection({
   const explained = new Set<string>()
   const said = new Set<string>()
   for (const item of items) {
-    if (item.suggestion) continue
+    // Rows that show no note (restricted, waiting for their parent) leave it to the next one.
+    if (item.suggestion || item.awaiting_parent || item.restricted) continue
     const field = Object.keys(item.fields)[0] ?? ''
     if (!said.has(field)) explained.add(item.id)
     said.add(field)
