@@ -511,3 +511,51 @@ async def test_a_damaged_stored_digest_changes_neither_the_listing_nor_the_reads
         assert (await ok(client, "get_skill", name=skill["slug"], path="scripts/check.py")).text
     shown = await world.editor.client.get(f"/skills/{skill['id']}")
     assert shown.status_code == 200, shown.text
+
+
+async def test_a_skill_suspended_while_it_is_served_is_not_returned(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept = await published(world, "Kept")
+    withdrawn = await published(world, "Withdrawn")
+    original = service.served_skills
+    calls = []
+
+    async def suspended_meanwhile(session, principal, **narrowed):
+        served = await original(session, principal, **narrowed)
+        calls.append(len(served))
+        if len(calls) == 1:
+            # Access to the skill is unchanged: only its version is suspended.
+            async with SessionLocal() as other:
+                await other.execute(
+                    update(SkillVersion)
+                    .where(SkillVersion.skill_id == uuid.UUID(withdrawn["id"]))
+                    .values(suspended_at=datetime.now(UTC))
+                )
+                await other.commit()
+        return served
+
+    monkeypatch.setattr(service, "served_skills", suspended_meanwhile)
+    async with connect(await token(api, world.editor)) as client:
+        # The listing is made again, without it.
+        assert await listed_names(client) == {kept["slug"]}
+        assert calls == [2, 1]
+
+        async with SessionLocal() as session:
+            await session.execute(update(SkillVersion).values(suspended_at=None))
+            await session.commit()
+        calls.clear()
+        uri = f"{root(world.general, withdrawn)}/SKILL.md"
+        with pytest.raises(MCPError) as refused:
+            await request(client, "skills/get", uri=uri)
+        assert (refused.value.error.code, refused.value.error.message) == (
+            -32602,
+            f"No skill is served at {uri}",
+        )
+
+        async with SessionLocal() as session:
+            await session.execute(update(SkillVersion).values(suspended_at=None))
+            await session.commit()
+        calls.clear()
+        hidden = await call(client, "get_skill", name=withdrawn["slug"])
+        assert hidden.error["code"] == "skill.not_found"

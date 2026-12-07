@@ -209,8 +209,17 @@ async def _answer[T](
     return answer
 
 
+def _watch(call: Call, served: list[Served]) -> list[Served]:
+    """What is returned of these skills leaves only while each is still published as it was
+    served, with the final check of the request: a suspension or another approval that
+    commits meanwhile changes their versions, which access alone does not follow."""
+    if served:
+        call.authorization.recheck(*skills.publication(served))
+    return served
+
+
 async def _listed(call: Call) -> list[Served]:
-    return await skills.served_skills(call.session, call.principal)
+    return _watch(call, await skills.served_skills(call.session, call.principal))
 
 
 async def _one(call: Call, project_id: uuid.UUID | None, slug: str) -> Served:
@@ -220,7 +229,7 @@ async def _one(call: Call, project_id: uuid.UUID | None, slug: str) -> Served:
     )
     if len(found) != 1:
         raise NotServed
-    return found[0]
+    return _watch(call, found)[0]
 
 
 async def _files(call: Call, served: Served) -> dict[str, str]:

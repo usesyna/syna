@@ -20,6 +20,7 @@ from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import (
     ColumnElement,
@@ -491,6 +492,41 @@ class Served:
     files: tuple[ServedFile, ...]
 
 
+def _latest_approved_row():
+    """The last approved version of each ``Skill`` row, as a lateral subquery."""
+    return (
+        select(SkillVersion)
+        .where(SkillVersion.skill_id == Skill.id, SkillVersion.state == SkillVersionState.APPROVED)
+        .order_by(SkillVersion.number.desc())
+        .limit(1)
+        .lateral("latest")
+    )
+
+
+def publication(served: Collection[Served]) -> tuple[Select, list[tuple[Any, ...]]]:
+    """A statement that reads how the skills ``served`` are published now, and the rows it
+    reads while each is published as it was served: its version, the revision of its
+    content and the hash approved, neither suspended nor in the trash. A version suspended,
+    replaced by another approval or changed since reads otherwise."""
+    latest_rows = _latest_approved_row()
+    latest = aliased(SkillVersion, latest_rows)
+    stmt = (
+        select(Skill.id, latest.id, latest.revision, latest.approved_hash)
+        .join(latest_rows, true())
+        .where(
+            Skill.id.in_([item.found.skill.id for item in served]),
+            Skill.trashed_at.is_(None),
+            latest.suspended_at.is_(None),
+            latest.approved_hash == latest.content_hash,
+        )
+    )
+    rows = [
+        (item.found.skill.id, item.version.id, item.version.revision, item.version.approved_hash)
+        for item in served
+    ]
+    return stmt, rows
+
+
 async def served_skills(
     session: AsyncSession,
     principal: Principal,
@@ -502,13 +538,7 @@ async def served_skills(
     content; ``project_id`` and ``slug`` narrow them. The digest and size of every file are
     computed by the database from what it stores, in one statement, and a version whose files
     no longer have the approved hash (or hold a path a skill never has) is left out."""
-    latest_rows = (
-        select(SkillVersion)
-        .where(SkillVersion.skill_id == Skill.id, SkillVersion.state == SkillVersionState.APPROVED)
-        .order_by(SkillVersion.number.desc())
-        .limit(1)
-        .lateral("latest")
-    )
+    latest_rows = _latest_approved_row()
     latest = aliased(SkillVersion, latest_rows)
     stmt = (
         visible_skills(principal, project_id=project_id)
