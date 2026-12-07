@@ -117,14 +117,16 @@ function renderDialog(page: Partial<Parameters<typeof MoveDialog>[0]['page']> = 
 describe('MoveDialog', () => {
   beforeEach(() => movePage.mockClear())
 
-  it('names the files that stay behind in a move to another project', async () => {
+  it('counts the files that stay behind in a move to another project, without names', async () => {
     renderDialog()
     expect(screen.queryByText(/stay in General/)).toBeNull()
 
     await userEvent.click(screen.getByText('Top level of Lab'))
 
     const note = await screen.findByText(/2 files stay in General/)
-    expect(note).toHaveTextContent('shared.pdf, a private file')
+    expect(note).toHaveTextContent('because pages or sources outside this move use them')
+    // The mover may not be able to open every one of them: none is named.
+    expect(note).not.toHaveTextContent('shared.pdf')
     // Only the list of destinations scrolls: what the move brings stays in view below it.
     const list = screen.getByRole('radiogroup', { name: 'Destination' })
     expect(list).toHaveClass('overflow-y-auto')

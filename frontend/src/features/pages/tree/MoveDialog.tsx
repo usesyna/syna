@@ -237,7 +237,10 @@ export function MoveDialog({ workspace, project, page, kind = 'page', onClose }:
   )
 }
 
-/** The files the pages show that stay in the project they leave, named, when there are any. */
+/**
+ * How many files the pages show stay in the project they leave, and why, when there are any.
+ * Never their names: the mover may not be able to open some of them.
+ */
 export function FilesStaying({
   workspaceId,
   change,
@@ -252,8 +255,7 @@ export function FilesStaying({
   const project = projects.data?.find((entry) => entry.id === change.from_project_id)
   return (
     <Callout tone="warning">
-      {t('move.filesStay', { count: files.length, project: project?.name ?? '' })}{' '}
-      {files.map((file) => file.name ?? t('move.privateFile')).join(', ')}
+      {t('move.filesStay', { count: files.length, project: project?.name ?? '' })}
     </Callout>
   )
 }

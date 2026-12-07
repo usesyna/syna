@@ -77,7 +77,7 @@ it.each([
     'files that stay behind',
     [{ id: 'a1', name: 'shared.pdf' }],
     null,
-    /1 file stays in General.*shared\.pdf/,
+    /1 file stays in General because pages or sources outside this move use it/,
   ],
   ['site that goes offline', [], 'engineering', /published site \/s\/engineering/],
 ])('names the %s before a dragged page moves to another project', async (_, files, site, note) => {
