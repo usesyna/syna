@@ -1,9 +1,9 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { History } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { History, X } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api, unwrap } from '@/api/client'
+import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
@@ -18,13 +18,17 @@ import {
   DialogHeader,
 } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
-import { iconXs } from '@/components/ui/icon'
-import { Textarea } from '@/components/ui/Input'
+import { iconSm, iconXs } from '@/components/ui/icon'
+import { SearchField, Textarea } from '@/components/ui/Input'
+import { Spinner } from '@/components/ui/Spinner'
+import { suggestionPlace, useDebouncedValue, useSuggestions } from '@/features/search/api'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { memoryKeys } from './api'
+import { ItemIcon } from './marks'
 
 export type DerivedSource = Schemas['DerivedSource']
+export type Summary = Schemas['SummaryOut']
 
 /** What a summary (a page or a fact) tells every reader of itself. */
 export interface SummaryFlags {
@@ -116,6 +120,103 @@ export function DerivedFrom({
 
 export type RedoTarget = { kind: 'page'; id: string } | { kind: 'fact'; id: string }
 
+export function summaryKey(target: RedoTarget) {
+  return target.kind === 'page'
+    ? (['pages', 'summary', target.id] as const)
+    : ([...memoryKeys.all, 'summary', target.id] as const)
+}
+
+/** A page or a fact as a summary: its sources the reader opens, a redo asked, a source changed. */
+export function useSummary(target: RedoTarget, enabled = true) {
+  return useQuery({
+    queryKey: summaryKey(target),
+    queryFn: () =>
+      target.kind === 'page'
+        ? unwrap(
+            api.GET('/api/v1/pages/{page_id}/summary', {
+              params: { path: { page_id: target.id } },
+            }),
+          )
+        : unwrap(
+            api.GET('/api/v1/memory/items/{item_id}/summary', {
+              params: { path: { item_id: target.id } },
+            }),
+          ),
+    enabled,
+  })
+}
+
+function useSummaryChanged(target: RedoTarget) {
+  const queryClient = useQueryClient()
+  return (summary?: Summary) => {
+    if (summary) queryClient.setQueryData(summaryKey(target), summary)
+    else void queryClient.invalidateQueries({ queryKey: summaryKey(target) })
+    if (target.kind === 'fact') {
+      void queryClient.invalidateQueries({ queryKey: memoryKeys.item(target.id) })
+    }
+    void queryClient.invalidateQueries({ queryKey: ['search'] })
+    void queryClient.invalidateQueries({ queryKey: ['ask', 'conversation'] })
+  }
+}
+
+/** Why a change of a summary failed: it changed meanwhile, or what the server says. */
+export function useSummaryError() {
+  const { t } = useTranslation('memories')
+  return (error: unknown) => (isApiError(error, 409) ? t('summary.changed') : errorMessage(error))
+}
+
+/**
+ * A person confirms the summary as they were shown it (`revision`): the server refuses
+ * when a redo was asked or a source changed since, and the summary is read again.
+ */
+export function useConfirmSummary(target: RedoTarget) {
+  const changed = useSummaryChanged(target)
+  return useMutation({
+    mutationFn: (revision: string) =>
+      target.kind === 'page'
+        ? unwrap(
+            api.POST('/api/v1/pages/{page_id}/summary/confirm', {
+              params: { path: { page_id: target.id } },
+              body: { revision },
+            }),
+          )
+        : unwrap(
+            api.POST('/api/v1/memory/items/{item_id}/confirm', {
+              params: { path: { item_id: target.id } },
+              body: { revision },
+            }),
+          ),
+    onSuccess: (summary) => changed(summary),
+    onError: () => changed(),
+  })
+}
+
+function useSetSources(target: RedoTarget) {
+  const changed = useSummaryChanged(target)
+  return useMutation({
+    mutationFn: ({ sourceIds, revision }: { sourceIds: string[]; revision: string }) => {
+      const body = { source_ids: sourceIds, revision }
+      return target.kind === 'page'
+        ? unwrap(
+            api.PUT('/api/v1/pages/{page_id}/summary/sources', {
+              params: { path: { page_id: target.id } },
+              body,
+            }),
+          )
+        : unwrap(
+            api.PUT('/api/v1/memory/items/{item_id}/summary/sources', {
+              params: { path: { item_id: target.id } },
+              body,
+            }),
+          )
+    },
+    onSuccess: (summary) => changed(summary),
+    onError: (error) => {
+      if (isApiError(error, 409)) changed()
+    },
+  })
+}
+
 /** Asks for a page or a fact to be written again: a signal every reader sees. */
 export function RedoDialog({
   target,
@@ -197,6 +298,205 @@ function RedoForm({ target, onDone }: { target: RedoTarget; onDone: () => void }
         </DialogClose>
         <Button type="submit" variant="primary" loading={send.isPending}>
           {t('summary.redo.submit')}
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}
+
+/**
+ * Edits what a page or a fact was derived from. The list starts from the summary as it was
+ * loaded, and saving it is refused if the summary changed since: nothing added meanwhile
+ * is replaced unseen.
+ */
+export function SourcesDialog({
+  target,
+  workspaceId,
+  summary,
+  open,
+  onOpenChange,
+}: {
+  target: RedoTarget
+  workspaceId: string
+  summary: Summary | undefined
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const { t } = useTranslation('memories')
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="w-120">
+        {!open ? null : summary ? (
+          <SourcesForm
+            target={target}
+            workspaceId={workspaceId}
+            summary={summary}
+            onDone={() => onOpenChange(false)}
+          />
+        ) : (
+          <>
+            <DialogHeader
+              title={t(
+                target.kind === 'page' ? 'summary.sources.title' : 'summary.sources.factTitle',
+              )}
+            />
+            <DialogBody className="flex items-center gap-2 text-sm text-fg-subtle">
+              <Spinner />
+              {t('summary.sources.loading')}
+            </DialogBody>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+interface Picked {
+  item_id: string
+  title: string | null
+  kind: DerivedSource['kind']
+  source_type: string
+}
+
+const TYPING_MS = 150
+
+function SourcesForm({
+  target,
+  workspaceId,
+  summary,
+  onDone,
+}: {
+  target: RedoTarget
+  workspaceId: string
+  summary: Summary
+  onDone: () => void
+}) {
+  const { t } = useTranslation('memories')
+  const { t: tCommon } = useTranslation()
+  const notify = useToast()
+  const failure = useSummaryError()
+  const save = useSetSources(target)
+  // What the list was loaded as: a save is refused once the summary changed since.
+  const [loaded] = useState(() => ({
+    sources: summary.derived_from ?? [],
+    revision: summary.revision,
+  }))
+  const [picked, setPicked] = useState<Picked[]>(loaded.sources)
+  const [query, setQuery] = useState('')
+  const typed = useDebouncedValue(query, TYPING_MS)
+  const isPage = target.kind === 'page'
+  const results = useSuggestions({
+    q: typed,
+    workspaceId,
+    // A fact is derived from sources and pages, never from another fact.
+    kinds: isPage ? ['source', 'fact', 'page'] : ['source', 'page'],
+    limit: 8,
+  })
+  const chosen = new Set(picked.map((item) => item.item_id))
+  const found = (results.data ?? []).filter(
+    (item) =>
+      !chosen.has(item.item_id) &&
+      (isPage ? item.page_id !== target.id : item.item_id !== target.id),
+  )
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        save.mutate(
+          { sourceIds: picked.map((item) => item.item_id), revision: loaded.revision },
+          {
+            onSuccess: () => {
+              notify({ title: t('summary.sources.saved') })
+              onDone()
+            },
+          },
+        )
+      }}
+    >
+      <DialogHeader title={t(isPage ? 'summary.sources.title' : 'summary.sources.factTitle')} />
+      <DialogBody className="space-y-4">
+        <DialogDescription>
+          {t(isPage ? 'summary.sources.lead' : 'summary.sources.factLead')}
+        </DialogDescription>
+        {picked.length ? (
+          <ul className="grid gap-1">
+            {picked.map((item) => {
+              const title = item.title?.trim() || t('summary.sources.untitled')
+              return (
+                <li
+                  key={item.item_id}
+                  className="flex min-h-(--control-md) items-center gap-2 rounded-sm border border-border bg-subtle px-2.5 text-sm"
+                >
+                  <ItemIcon item={item} className={cn(iconSm, 'shrink-0')} />
+                  <span className="min-w-0 flex-1 truncate">{title}</span>
+                  <button
+                    type="button"
+                    aria-label={t('summary.sources.remove', { title })}
+                    onClick={() =>
+                      setPicked((items) => items.filter((entry) => entry.item_id !== item.item_id))
+                    }
+                    className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-xs text-fg-subtle hover:bg-muted hover:text-fg"
+                  >
+                    <X aria-hidden className={iconXs} />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm text-fg-subtle">{t('summary.sources.none')}</p>
+        )}
+        <div className="grid gap-1.5">
+          <SearchField
+            label={t('summary.sources.find')}
+            placeholder={t('summary.sources.find')}
+            value={query}
+            onValueChange={setQuery}
+          />
+          {query.trim() ? (
+            <ul
+              aria-label={t('summary.sources.find')}
+              aria-busy={results.isFetching}
+              className="grid max-h-52 overflow-y-auto rounded-sm border border-border"
+            >
+              {found.map((item) => (
+                <li key={item.item_id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPicked((items) => [...items, item])
+                      setQuery('')
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left text-sm hover:bg-subtle focus-visible:bg-subtle"
+                  >
+                    <ItemIcon item={item} className={cn(iconSm, 'shrink-0')} />
+                    <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                    <span className="max-w-[40%] shrink-0 truncate text-xs text-fg-subtle">
+                      {suggestionPlace(item, workspaceId)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {found.length === 0 ? (
+                <li className="flex items-center gap-2 px-2.5 py-2 text-sm text-fg-subtle">
+                  {results.isFetching ? <Spinner /> : null}
+                  {results.isFetching
+                    ? t('summary.sources.searching')
+                    : t('summary.sources.nothing')}
+                </li>
+              ) : null}
+            </ul>
+          ) : null}
+        </div>
+        {save.isError ? <FormAlert>{failure(save.error)}</FormAlert> : null}
+      </DialogBody>
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button>{tCommon('ui.cancel')}</Button>
+        </DialogClose>
+        <Button type="submit" variant="primary" loading={save.isPending}>
+          {t('summary.sources.save')}
         </Button>
       </DialogFooter>
     </form>

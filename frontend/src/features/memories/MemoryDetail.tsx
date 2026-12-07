@@ -66,7 +66,13 @@ import { isCalendarEvent } from './prep'
 import { ItemIcon, ItemLevel, TrustMark, useSourceName, useTypeName } from './marks'
 import { NoteDialog } from './NoteDialog'
 import { ReportDialog } from './ReportDialog'
-import { RedoDialog, useOutdatedReasons } from './summary'
+import {
+  RedoDialog,
+  useConfirmSummary,
+  useOutdatedReasons,
+  useSummary,
+  useSummaryError,
+} from './summary'
 
 interface MemoryDetailProps {
   itemId: string
@@ -185,26 +191,27 @@ function DetailBody({
     onSuccess: (fact) => projectActivityEdited(fact.project_id),
     onSettled: () => invalidate(),
   })
-  // A person confirms the fact against its evidence as it is now: the flags go away.
-  const confirm = useMutation({
-    mutationFn: () =>
-      unwrap(
-        api.POST('/api/v1/memory/items/{item_id}/confirm', {
-          params: { path: { item_id: item.id } },
-        }),
-      ),
-    onSuccess: () => notify({ title: t('summary.confirmed') }),
-    onError: failed,
-    onSettled: () => invalidate(),
-  })
-  const canConfirm = item.kind === 'fact' && canManage && !trashed
+  // A fact as a summary: a redo asked of it, and what it is drawn from.
+  const factTarget = { kind: 'fact', id: item.id } as const
+  const summary = useSummary(factTarget, item.kind === 'fact').data
+  // A person confirms the fact against its evidence as they were shown it: the flags go away.
+  const confirm = useConfirmSummary(factTarget)
+  const summaryError = useSummaryError()
+  const canConfirm = item.kind === 'fact' && canManage && !trashed && summary !== undefined
   const confirmButton = canConfirm ? (
     <Button
       size="sm"
       className="mt-1.5"
       loading={confirm.isPending}
       title={t('summary.confirmHelp')}
-      onClick={() => confirm.mutate()}
+      onClick={() =>
+        confirm.mutate(summary.revision, {
+          onSuccess: () => notify({ title: t('summary.confirmed') }),
+          onError: (error) =>
+            notify({ tone: 'error', title: t('detail.failed'), description: summaryError(error) }),
+          onSettled: () => invalidate(),
+        })
+      }
     >
       {t('summary.confirm')}
     </Button>
@@ -443,12 +450,15 @@ function DetailBody({
           </Notice>
         ) : null}
         {item.kind === 'fact' && !trashed ? <FactContradictions itemId={item.id} /> : null}
-        {item.needs_redo && !trashed ? (
+        {summary?.needs_redo && !trashed ? (
           <Notice warning icon={<History aria-hidden />}>
-            {reasons({ needs_redo: true, redo_requested_by_agent: item.redo_requested_by_agent })}
-            {item.redo_note ? (
+            {reasons({
+              needs_redo: true,
+              redo_requested_by_agent: summary.redo_requested_by_agent,
+            })}
+            {summary.redo_note ? (
               <span className="mt-1 block border-l-2 border-current pl-2 break-words">
-                {item.redo_note}
+                {summary.redo_note}
               </span>
             ) : null}
             {confirmButton ? <span className="block">{confirmButton}</span> : null}
@@ -461,7 +471,7 @@ function DetailBody({
         ) : item.evidence_changed ? (
           <Notice warning icon={<TriangleAlert aria-hidden />}>
             {t('detail.evidenceChanged')}
-            {confirmButton && !item.needs_redo ? (
+            {confirmButton && !summary?.needs_redo ? (
               <span className="block">{confirmButton}</span>
             ) : null}
           </Notice>

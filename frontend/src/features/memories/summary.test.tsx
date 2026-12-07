@@ -1,7 +1,43 @@
-import { render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
-import { DerivedFrom, OutdatedMark } from './summary'
+import { DerivedFrom, OutdatedMark, SourcesDialog } from './summary'
+import type { DerivedSource, Summary } from './summary'
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+function source(id: string, title: string): DerivedSource {
+  return {
+    item_id: id,
+    kind: 'source',
+    workspace_id: 'w',
+    project_id: 'p',
+    title,
+    source_type: 'manual',
+    item_type: 'note',
+    url: null,
+    page_id: null,
+    whiteboard_id: null,
+  }
+}
+
+function summaryOf(revision: string, sources: DerivedSource[]): Summary {
+  return {
+    item_id: 'mirror',
+    needs_redo: false,
+    possibly_stale: false,
+    derived_from: sources,
+    redo_note: null,
+    redo_requested_by_agent: null,
+    redo_requested_at: null,
+    revision,
+  }
+}
 
 describe('summary marks', () => {
   beforeEach(async () => {
@@ -59,5 +95,52 @@ describe('summary marks', () => {
     expect(screen.getByText('Derived from')).toBeVisible()
     expect(screen.getByRole('link', { name: 'Budget table' })).toHaveAttribute('href', '#a')
     expect(screen.getByRole('link', { name: 'Untitled' })).toHaveAttribute('href', '#b')
+  })
+})
+
+describe('sources editor', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  function editor(summary: Summary | undefined) {
+    return (
+      <QueryClientProvider client={new QueryClient()}>
+        <SourcesDialog
+          target={{ kind: 'page', id: 'page' }}
+          workspaceId="w"
+          summary={summary}
+          open
+          onOpenChange={() => {}}
+        />
+      </QueryClientProvider>
+    )
+  }
+
+  it('waits for the sources before they can be edited', () => {
+    render(editor(undefined))
+    expect(screen.getByText('Loading the sources…')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Save sources' })).toBeNull()
+  })
+
+  it('saves the list it loaded, against the revision it was loaded at', async () => {
+    const sent: unknown[] = []
+    vi.stubGlobal('fetch', async (request: Request) => {
+      expect(new URL(request.url).pathname).toBe('/api/v1/pages/page/summary/sources')
+      sent.push(await request.json())
+      return Response.json(summaryOf('r3', []), { status: 409 })
+    })
+    const view = render(editor(summaryOf('r1', [source('a', 'Budget table')])))
+    // Read again meanwhile: someone else added a source. The form keeps what it showed.
+    view.rerender(editor(summaryOf('r2', [source('a', 'Budget table'), source('b', 'Venue')])))
+    expect(screen.queryByText('Venue')).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save sources' }))
+    await waitFor(() => expect(sent).toEqual([{ source_ids: ['a'], revision: 'r1' }]))
+    expect(
+      await screen.findByText(
+        'It changed while you were looking at it: check it again before you save.',
+      ),
+    ).toBeVisible()
   })
 })
