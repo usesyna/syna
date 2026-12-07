@@ -238,8 +238,18 @@ async def test_the_instructions_end_with_the_instance_guide(
     async with connect(value, mode=mode) as client:
         assert client.instructions is not None
         assert client.instructions.startswith(INSTRUCTIONS)
+        assert len(client.instructions) <= 1300
         assert client.instructions.endswith(INSTANCE_GUIDE)
         assert "Agent guide of this Syna instance" in client.instructions
+
+    long_guide = "Consult the project notes. " * 60
+    await set_instance_guide(world, markdown=long_guide)
+    async with connect(value, mode=mode) as client:
+        assert len(client.instructions) <= 1300
+        assert client.instructions.startswith(INSTRUCTIONS)
+        assert "get_agent_guide" in client.instructions
+        guide = await ok(client, "get_agent_guide")
+        assert guide.data["instance_guide"] == long_guide.strip()
 
 
 async def test_a_result_in_a_project_brings_its_guide(api: Api, world: World) -> None:

@@ -1,6 +1,6 @@
 """The agent guides on the MCP server (``syna.agent_guides``).
 
-The guide of the instance follows the server instructions (:func:`instructions`), which
+The guide of the instance or a pointer to it follows the server instructions, which
 every client reads when it connects. The guide of a project comes with the result of a call
 that works in that project: one that names it (``project_id``), loads content of it or shows
 content of it (a search hit), and with a resource read of a page or an item of it. The guides
@@ -54,7 +54,10 @@ def instructions(fixed: str, guide: str) -> str:
     """The server instructions, with the guide of the instance after them when it has one."""
     if not guide:
         return fixed
-    return f"{fixed}\n\n{Guide(guide).text()}"
+    assembled = f"{fixed}\n\n{Guide(guide).text()}"
+    if len(assembled) <= 1300:
+        return assembled
+    return f"{fixed}\n\nRead the instance guide with get_agent_guide."
 
 
 class Reader(NamedTuple):
@@ -197,7 +200,7 @@ class GetAgentGuide(Arguments):
     GetAgentGuide,
     target="project",
     description=(
-        "Read the agent guides: the one of this instance (also in the server instructions) "
+        "Read the agent guides: the full guide of this instance "
         "and, with project_id, the one of that project (also sent with your results in it). "
         "The people who manage them write there where things live and how they work."
     ),
