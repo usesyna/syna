@@ -204,6 +204,9 @@ def _unreachable() -> ProposalRefused:
 class _Sidebar:
     workspace_id: uuid.UUID
     level_rank: int
+    # The projects of the pins the change touches: the pins are read by the person's tokens,
+    # which may reach no more than these.
+    project_ids: frozenset[uuid.UUID | None] = frozenset()
 
 
 @dataclass
@@ -398,7 +401,11 @@ async def _resolve(session: AsyncSession, principal: Principal, tool: str, args:
         return _Resolved(
             args.workspace_id,
             None,
-            _Sidebar(args.workspace_id, floor),
+            _Sidebar(
+                args.workspace_id,
+                floor,
+                frozenset(pin.project.id if pin.project else None for pin in changed),
+            ),
             None,
             only_reader=principal.user_id,
             pins=changed,
@@ -521,6 +528,13 @@ def _for_the_person(provenance: Provenance, target: Target | _Sidebar) -> Refusa
             return Refusal("private_audience", frozenset({source.key}))
         if source.level_rank > target.level_rank:
             return Refusal("level", frozenset({source.key}))
+        if isinstance(target, _Sidebar):
+            # A token of the person that reads the pin need not read what the pin was derived
+            # from: only an input of the pin's own project, open to all, can be relied on.
+            if source.audience_id is not None:
+                return Refusal("private_audience", frozenset({source.key}))
+            if target.project_ids != {source.project_id}:
+                return Refusal("project", frozenset({source.key}))
     return None
 
 

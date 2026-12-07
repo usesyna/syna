@@ -277,6 +277,23 @@ async def test_favourite_proposal_keeps_the_level_of_its_inputs(
     assert refused.value.params["reason"] == "level"
 
 
+async def test_favourite_proposal_relies_only_on_inputs_of_the_pins_own_project(
+    db: AsyncSession, api: Api, world: World, conversation: AskConversation
+) -> None:
+    """The pin is read by the person's scoped tokens, which may not reach another project."""
+    ops = await api.create_project(world.owner, world.acme, "Ops")
+    await add_to_project(world.owner, ops["id"], world.editor)
+    elsewhere = await _note(db, world.editor, ops["id"], 0)
+    here = await _note(db, world.editor, world.general, 0)
+    arguments = {"workspace_id": world.acme, "kind": "project", "target_id": world.general}
+    with pytest.raises(proposals.ProposalRefused) as refused:
+        await _propose(
+            world.editor, conversation, "add_favourite", arguments, [(MemoryItem, elsewhere.id)]
+        )
+    assert refused.value.params["reason"] == "project"
+    await _propose(world.editor, conversation, "add_favourite", arguments, [(MemoryItem, here.id)])
+
+
 async def test_rows_are_added_to_a_database(
     db: AsyncSession, world: World, conversation: AskConversation
 ) -> None:
