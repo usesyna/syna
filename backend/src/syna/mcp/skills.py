@@ -13,6 +13,8 @@ gets the same answer as for one that does not exist.
   each page naming the next; ``skills/get`` and a read reach any one by its URI.
 * A prompt per skill, its instructions as text, for clients without the extension.
 * The ``get_skill`` tool, for clients with tools only: ``SKILL.md`` or another file.
+* The ``import_skill_zip`` tool: a zip in the Agent Skills format becomes a new skill, or
+  the new draft of one, always as a draft that people propose and approve in Syna.
 
 Every way serves the same skills: the first :data:`MAX_SKILLS` the caller reads, by agent
 name then project, the most a client takes from one server (:func:`_catalog`).
@@ -24,9 +26,10 @@ result stays plain data. A request is checked like any call (``syna.mcp.authoriz
 what it read leaves only while the token is still allowed it.
 """
 
+import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Self
 
 from fastapi import HTTPException
 from mcp.shared.exceptions import MCPError
@@ -39,13 +42,16 @@ from mcp.types import (
     TextContent,
     TextResourceContents,
 )
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from syna import permissions
 from syna.auth.principal import Principal
 from syna.db import SessionLocal
-from syna.mcp import tools
-from syna.mcp.tools import Arguments, Call, Outcome, ToolError, tool
-from syna.skills import content
+from syna.errors import ApiError
+from syna.mcp import files, tools
+from syna.mcp.tools import Arguments, Call, Id, Outcome, ToolError, _audit_write, tool
+from syna.permissions import Role
+from syna.skills import content, importing
 from syna.skills import service as skills
 from syna.skills.service import Served
 
@@ -499,4 +505,144 @@ async def get_skill(call: Call, args: GetSkill) -> Outcome:
         {"skill": entry(served), "path": args.path, "content": text},
         "\n\n".join(parts),
         approved_skill=True,
+    )
+
+
+# --- Importing a zip ----------------------------------------------------------
+
+
+class ImportSkillZip(Arguments):
+    project_id: Id | None = Field(
+        default=None, description="A project you can edit: the zip becomes a new skill there."
+    )
+    skill_id: Id | None = Field(
+        default=None,
+        description="A skill you can edit: the zip replaces its draft, as its next version.",
+    )
+    content_base64: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=4 * ((importing.MAX_ARCHIVE_BYTES + 2) // 3),
+        description="The zip as standard base64, at most 1 MB.",
+    )
+    staged_upload: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Set by an upload link from create_upload_link: leave it out.",
+    )
+
+    @model_validator(mode="after")
+    def check_target(self) -> Self:
+        if (self.project_id is None) == (self.skill_id is None):
+            raise ValueError("Give either project_id or skill_id")
+        if (self.content_base64 is None) == (self.staged_upload is None):
+            raise ValueError("Give content_base64, or send the zip to an upload link")
+        return self
+
+
+def _problems_text(error: ApiError) -> str:
+    listed = (error.params or {}).get("errors") or []
+    lines = [
+        f"- {problem['code']}"
+        + (f" ({problem['path']})" if problem.get("path") else "")
+        + f": {problem['detail']}"
+        for problem in listed
+    ]
+    return "\n".join([f"{error.detail}:", *lines])
+
+
+async def _zip_bytes(args: ImportSkillZip) -> tuple[bytes, files.StagedUpload | None]:
+    if args.staged_upload is not None:
+        staged = files.STAGED.get()
+        if staged is None or staged.marker != args.staged_upload:
+            raise ToolError(
+                "upload_link.invalid", "Send the zip to an upload link from create_upload_link"
+            )
+        return await staged.upload.read(importing.MAX_ARCHIVE_BYTES + 1), staged
+    assert args.content_base64 is not None
+    data = await asyncio.to_thread(files._decode, args.content_base64, importing.MAX_ARCHIVE_BYTES)
+    return data, None
+
+
+@tool(
+    "import_skill_zip",
+    ImportSkillZip,
+    target="skill",
+    writes=True,
+    description=(
+        "Import a skill from a zip in the Agent Skills format: SKILL.md with name and "
+        "description front matter, at the root or in one folder, plus text files (100 KB "
+        "each, 400 KB in all, no archives or binaries). With project_id it becomes a new "
+        "skill of that project; with skill_id it replaces that skill's draft as its next "
+        "version. Either way it is only a draft: a person proposes it and another admin "
+        "approves it in Syna before any agent receives it. Give the zip as content_base64, "
+        "or call create_upload_link with skill_id or new_skill_project_id and PUT the file "
+        "to the link, which runs this import. A refused zip lists every problem."
+    ),
+)
+async def import_skill_zip(call: Call, args: ImportSkillZip) -> Outcome:
+    data, staged = await _zip_bytes(args)
+    try:
+        if args.skill_id is not None:
+            found = await skills.get_skill(
+                call.session, call.principal, args.skill_id, Role.EDITOR, in_trash=False
+            )
+            project_id = found.skill.project_id
+        else:
+            assert args.project_id is not None
+            access = await permissions.require_project_access(
+                call.session, call.principal, args.project_id, Role.EDITOR
+            )
+            project_id = access.project_id
+        if staged is not None:
+            if staged.project_id != project_id:
+                raise ApiError(
+                    409, "upload_link.project_changed", "The skill moved to another project"
+                )
+            await staged.claim(call.session)
+        if args.skill_id is not None:
+            await skills.import_draft(call.session, found, data, None)
+            skill_id = found.skill.id
+        else:
+            skill_id = (await skills.import_skill(call.session, call.principal, access, data)).id
+    except ApiError as error:
+        if error.code == "skill.import_invalid":
+            raise ToolError(error.code, _problems_text(error), **(error.params or {})) from None
+        raise
+    found = await skills.get_skill(call.session, call.principal, skill_id)
+    skill = found.skill
+    await _audit_write(
+        call,
+        workspace_id=skill.workspace_id,
+        target_type="skill",
+        target_id=skill.id,
+        created=args.project_id is not None,
+        draft_revision=skill.draft_revision,
+    )
+    out = await skills.skill_out(call.session, found)
+    issues = [
+        f"- {issue.severity} {issue.code}" + (f" ({issue.path})" if issue.path else "")
+        for issue in out.issues
+    ]
+    action = "Created the skill" if args.project_id is not None else "Replaced the draft of"
+    text = (
+        f'{action} "{_one_line(skill.name)}" ({skill.slug}, skill_id={skill.id}) from the zip, '
+        f"as draft revision {skill.draft_revision} with {len(out.files)} files besides "
+        "SKILL.md. It is a draft: nothing reaches agents until a person proposes it in Syna "
+        "and another admin of the project approves it."
+    )
+    if issues:
+        text += "\nWhat a proposal would check:\n" + "\n".join(issues)
+    return Outcome(
+        {
+            "skill_id": skill.id,
+            "project_id": skill.project_id,
+            "slug": skill.slug,
+            "name": skill.name,
+            "draft_revision": skill.draft_revision,
+            "created": args.project_id is not None,
+            "files": [file.path for file in out.files],
+            "issues": [issue.model_dump() for issue in out.issues],
+        },
+        text,
     )

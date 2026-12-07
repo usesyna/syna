@@ -22,6 +22,7 @@ from syna.mcp.invoke import invoke
 from syna.mcp.models import FeedbackKind, McpFeedback, RedeemedUploadLink
 from syna.mcp.server import mcp_url
 from syna.permissions import Principal, require_instance_admin
+from syna.skills import importing
 from syna.storage import service as storage
 
 router = APIRouter(tags=["mcp"])
@@ -167,8 +168,13 @@ async def update_mcp_feedback(
 # --- Upload links -----------------------------------------------------------
 
 
-def _refusal(status_code: int, code: str, detail: str) -> JSONResponse:
-    return JSONResponse({"detail": detail, "code": code, "params": {}}, status_code=status_code)
+def _refusal(
+    status_code: int, code: str, detail: str, params: dict[str, Any] | None = None
+) -> JSONResponse:
+    return JSONResponse(
+        jsonable_encoder({"detail": detail, "code": code, "params": params or {}}),
+        status_code=status_code,
+    )
 
 
 class UploadedToPage(BaseModel):
@@ -191,9 +197,34 @@ class UploadedToCell(BaseModel):
     property_id: str
 
 
+class ImportedSkill(BaseModel):
+    """A skill zip sent to an upload link, imported as a draft by ``import_skill_zip``."""
+
+    skill_id: uuid.UUID
+    project_id: uuid.UUID
+    slug: str
+    name: str
+    draft_revision: int
+    created: bool = Field(description="A new skill, rather than a new draft of one.")
+
+
+# What a refusal of a call through a link answers with, by its code; anything else is 400.
+_LINK_REFUSALS = {
+    "upload_link.used": 409,
+    "upload_link.project_changed": 409,
+    "upload_link.invalid": 404,
+    "skill.import_invalid": 422,
+    "skill.not_found": 404,
+    "project.not_found": 404,
+    "skill.limit_reached": 409,
+    "skill.slug_taken": 409,
+    "skill.draft_conflict": 409,
+}
+
+
 @router.put(
     "/mcp/uploads/{link}",
-    response_model=UploadedToPage | UploadedToCell,
+    response_model=UploadedToPage | UploadedToCell | ImportedSkill,
     responses={
         **errors.responses(401, 404, 409, 413, 422),
         400: {"model": errors.ErrorResponse, "description": "The upload was refused: see `code`."},
@@ -208,7 +239,9 @@ class UploadedToCell(BaseModel):
 )
 async def upload_through_link(link: str, request: Request) -> JSONResponse:
     """The raw bytes of a file sent to a link from ``create_upload_link``, added to its page
-    by ``upload_file`` as the token that asked for the link, with every check of a call."""
+    by ``upload_file`` as the token that asked for the link, with every check of a call; a
+    skill zip is imported by ``import_skill_zip`` instead (422 ``skill.import_invalid`` with
+    every problem in ``params.errors``)."""
     payload = mcp_files.read_link(link)
     if payload is None:
         return _refusal(404, "upload_link.invalid", "This upload link is invalid or expired")
@@ -220,10 +253,13 @@ async def upload_through_link(link: str, request: Request) -> JSONResponse:
         principal = await principal_of_token(session, uuid.UUID(payload["t"]))
     if principal is None or str(principal.user_id) != payload["u"]:
         return _refusal(401, "auth.token_invalid", "The token behind this link no longer works")
-    limit = storage.upload_limit_bytes()
+    skill = payload.get("k") == "skill"
+    limit = importing.MAX_ARCHIVE_BYTES if skill else storage.upload_limit_bytes()
     data = BytesIO()
     async for chunk in request.stream():
         if data.tell() + len(chunk) > limit:
+            if skill:
+                return _refusal(413, "skill.archive_too_large", "A zip of a skill is at most 1 MB")
             return _refusal(413, "attachment.too_large", f"The file is larger than {limit} bytes")
         data.write(chunk)
     size = data.tell()
@@ -237,29 +273,32 @@ async def upload_through_link(link: str, request: Request) -> JSONResponse:
     )
     staged = mcp_files.STAGED.set(upload)
     try:
-        arguments: dict[str, Any] = {
-            "page_id": payload["p"],
-            "url": upload.marker,
-            "level_rank": payload["l"],
-        }
-        if payload.get("a") is not None:
-            arguments["after_block_id"] = payload["a"]
-        if payload.get("property_id") is not None:
-            arguments["property_id"] = payload["property_id"]
+        arguments: dict[str, Any]
+        if skill:
+            name = "import_skill_zip"
+            arguments = {"staged_upload": upload.marker}
+            if payload.get("s") is not None:
+                arguments["skill_id"] = payload["s"]
+            else:
+                arguments["project_id"] = payload["project_id"]
+        else:
+            name = "upload_file"
+            arguments = {"page_id": payload["p"], "url": upload.marker, "level_rank": payload["l"]}
+            if payload.get("a") is not None:
+                arguments["after_block_id"] = payload["a"]
+            if payload.get("property_id") is not None:
+                arguments["property_id"] = payload["property_id"]
         result = await invoke(
-            principal, mcp_tools.MCP, "upload_file", arguments, client_name=payload.get("c")
+            principal, mcp_tools.MCP, name, arguments, client_name=payload.get("c")
         )
     finally:
         mcp_files.STAGED.reset(staged)
     if result.error is not None or result.outcome is None:
         error = result.error
         return _refusal(
-            {
-                "upload_link.used": 409,
-                "upload_link.project_changed": 409,
-                "upload_link.invalid": 404,
-            }.get(error.code if error else "", 400),
+            _LINK_REFUSALS.get(error.code if error else "", 400),
             error.code if error else "upload_link.failed",
             error.message if error else "The upload failed",
+            error.params if error else None,
         )
     return JSONResponse(jsonable_encoder(result.outcome.data))

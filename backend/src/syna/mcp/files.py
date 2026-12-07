@@ -56,6 +56,7 @@ from syna.pages.markdown import page_content
 from syna.pages.models import DOCUMENT_KINDS
 from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
 from syna.permissions import Role
+from syna.skills import service as skills
 from syna.storage import service as storage
 from syna.storage.download import INLINE_TYPES
 
@@ -394,8 +395,34 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
 
 
 class UploadLinkArgs(UploadTarget):
+    page_id: Id | None = Field(
+        default=None, description="The page, or the row with property_id, the file goes to."
+    )
+    skill_id: Id | None = Field(
+        default=None,
+        description="Instead of page_id, for a skill zip: a skill you can edit, whose draft "
+        "the zip replaces (import_skill_zip).",
+    )
+    new_skill_project_id: Id | None = Field(
+        default=None,
+        description="Instead of page_id, for a skill zip: a project you can edit, where the "
+        "zip becomes a new skill (import_skill_zip).",
+    )
     filename: str = Field(min_length=1, max_length=255, description="Name of the file.")
     mime_type: str | None = Field(default=None, description="Optional MIME hint.")
+
+    @model_validator(mode="after")
+    def check_destination(self) -> Self:
+        given = [self.page_id, self.skill_id, self.new_skill_project_id]
+        if sum(value is not None for value in given) != 1:
+            raise ValueError("Give one of page_id, skill_id or new_skill_project_id")
+        if self.page_id is None and (
+            self.property_id is not None
+            or self.after_block_id is not None
+            or self.level_rank is not None
+        ):
+            raise ValueError("property_id, after_block_id and level_rank are for a page")
+        return self
 
 
 def _signature(body: str) -> str:
@@ -426,6 +453,21 @@ def read_link(link: str) -> dict | None:
     return payload
 
 
+async def _skill_import_target(call: Call, args: UploadLinkArgs) -> dict[str, object]:
+    """What a link for a skill zip names: the skill whose draft it replaces, or the project
+    of a new skill, both checked as the import checks them."""
+    if args.skill_id is not None:
+        found = await skills.get_skill(
+            call.session, call.principal, args.skill_id, Role.EDITOR, in_trash=False
+        )
+        return {"k": "skill", "s": str(found.skill.id), "project_id": str(found.skill.project_id)}
+    assert args.new_skill_project_id is not None
+    access = await permissions.require_project_access(
+        call.session, call.principal, args.new_skill_project_id, Role.EDITOR
+    )
+    return {"k": "skill", "project_id": str(access.project_id)}
+
+
 @tool(
     "create_upload_link",
     UploadLinkArgs,
@@ -437,13 +479,26 @@ def read_link(link: str) -> dict | None:
         "curl -sS -X PUT --data-binary @photo.jpg '<url>'. The file is added like upload_file: "
         "give the row id as page_id and its files property_id to append to a cell, or omit "
         "property_id to add a page block. Create one link per file. The PUT returns the "
-        "attachment_id, memory_item_id, URL and either block_id or row_id and property_id."
+        "attachment_id, memory_item_id, URL and either block_id or row_id and property_id. "
+        "For a skill zip give skill_id or new_skill_project_id instead of page_id: the PUT "
+        "runs import_skill_zip and returns its skill_id, as a draft to be approved in Syna."
     ),
 )
 async def create_upload_link(call: Call, args: UploadLinkArgs) -> Outcome:
     if call.principal.token_id is None:
         raise ToolError("upload_link.token_only", "Upload links are only for access tokens.")
-    found = await _upload_target(call, args)
+    target: dict[str, object]
+    if args.page_id is None:
+        target = await _skill_import_target(call, args)
+    else:
+        found = await _upload_target(call, args)
+        target = {
+            "p": str(args.page_id),
+            "a": args.after_block_id,
+            "property_id": args.property_id,
+            "l": pages.project_attachment_level(found.page, args.level_rank),
+            "project_id": str(found.page.project_id),
+        }
     await call.session.execute(
         delete(RedeemedUploadLink).where(RedeemedUploadLink.expires_at <= func.now())
     )
@@ -452,13 +507,9 @@ async def create_upload_link(call: Call, args: UploadLinkArgs) -> Outcome:
         {
             "t": str(call.principal.token_id),
             "u": str(call.principal.user_id),
-            "p": str(args.page_id),
             "f": args.filename,
             "m": args.mime_type,
-            "a": args.after_block_id,
-            "property_id": args.property_id,
-            "l": pages.project_attachment_level(found.page, args.level_rank),
-            "project_id": str(found.page.project_id),
+            **target,
             "c": call.client_name,
             "n": uuid.uuid4().hex,
             "e": expires,

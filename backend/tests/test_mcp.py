@@ -58,6 +58,7 @@ WRITE_TOOLS = {
     "update_page",
     "upload_file",
     "create_upload_link",
+    "import_skill_zip",
     "set_page_icon",
     "set_page_cover",
     "move_page",
