@@ -255,3 +255,162 @@ def test_typed_json_of_results() -> None:
     assert formula.to_json(date(2026, 1, 2)) == {"type": "date", "value": "2026-01-02"}
     assert formula.to_json(NOW) == {"type": "date", "value": "2026-11-17T15:30:00Z"}
     assert formula.to_json(["a", 1.0]) == {"type": "list", "value": ["a", 1]}
+
+
+# --- Lists ------------------------------------------------------------------
+
+ROWS = [
+    formula.Row("Design", "1", {"Hours": 2.0, "Done": True}),
+    formula.Row("Build", "2", {"Hours": 3.0, "Done": False}),
+    formula.Row("Design", "3", {"Hours": None, "Done": True}),
+]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("[3, 1, 2]", [3, 1, 2]),
+        ("[]", []),
+        ('prop("Tags").map(upper(current))', ["X", "Y"]),
+        ('map(prop("Tags"), current + index)', ["x0", "y1"]),
+        ('prop("Numbers").filter(current > 2)', [3, 9]),
+        ('prop("Numbers").find(current > 3)', 9),
+        ('prop("Numbers").find(current > 30)', None),
+        ('prop("Numbers").some(current > 8)', True),
+        ('prop("Numbers").every(current > 1)', False),
+        ('every(prop("Empty"), false)', True),
+        ('prop("Numbers").sort()', [1, 3, 9]),
+        ('prop("Numbers").sort(0 - current)', [9, 3, 1]),
+        ('prop("Numbers").sort().reverse()', [9, 3, 1]),
+        ('[2, empty(1), 1].map(if(current, current, toNumber(""))).sort()', [1, 2, None]),
+        ('["b", "a"].sort()', ["a", "b"]),
+        ('prop("Numbers").first()', 3),
+        ('prop("Numbers").last()', 1),
+        ("first([])", None),
+        ('prop("Numbers").at(1)', 9),
+        ('prop("Numbers").at(-1)', 1),
+        ('prop("Numbers").at(5)', None),
+        ('prop("Numbers").slice(1)', [9, 1]),
+        ('prop("Numbers").slice(0, -1)', [3, 9]),
+        ('prop("Tags").join(", ")', "x, y"),
+        ('[1, "a", true].join("")', "1atrue"),
+        ("[1, 2, 1, 2.0].unique()", [1, 2]),
+        ('["1", 1].unique()', ["1", 1]),
+        ("[[1, 2], 3, [4]].flat()", [1, 2, 3, 4]),
+        ('prop("Numbers").sum()', 13),
+        ("sum([])", 0),
+        ("sum(1, [2, 3])", 6),
+        ('prop("Numbers").average()', 13 / 3),
+        ("average([])", None),
+        ('prop("Numbers").min()', 1),
+        ('prop("Numbers").max()', 9),
+        ('prop("Numbers").length()', 3),
+        ('prop("Tags").contains("y")', True),
+        # The innermost list function sets current and index.
+        ("[1, 2].map([10, 20].map(current + index))", [[10, 21], [10, 21]]),
+        ('prop("Tags").map(prop("Tags").filter(current != "x"))', [["y"], ["y"]]),
+        ('"abc".upper().lower()', "abc"),
+        ("-[1, 2].sum()", -3),
+    ],
+)
+def test_list_functions(source: str, expected: formula.Value) -> None:
+    props = {"Tags": ["x", "y"], "Numbers": [3.0, 9.0, 1.0], "Empty": None}
+    assert run(source, **props) == expected
+
+
+def test_related_rows_read_as_titles_with_their_properties() -> None:
+    assert run('prop("Tasks")', Tasks=ROWS) == ["Design", "Build", "Design"]
+    assert type(run('prop("Tasks").first()', Tasks=ROWS)) is str
+    assert run('prop("Tasks").map(current.prop("Hours")).sum()', Tasks=ROWS) == 5
+    done = 'prop("Tasks").filter(current.prop("Done")).map(current.prop("Hours"))'
+    assert run(done, Tasks=ROWS) == [2, None]
+    assert run('prop("Tasks").sort(current.prop("Hours")).join(", ")', Tasks=ROWS) == (
+        "Design, Build, Design"
+    )
+    assert run('prop("Tasks").find(current.prop("Hours") > 2)', Tasks=ROWS) == "Build"
+    assert run('prop("Tasks").at(1).prop("Hours")', Tasks=ROWS) == 3
+    assert run('prop("Tasks").first().prop("Hours")', Tasks=[]) is None
+    # Rows are told apart by identity, their titles by text.
+    assert run('prop("Tasks").unique().length()', Tasks=ROWS) == 3
+    assert run('prop("Tasks").map(current + "").unique()', Tasks=ROWS) == ["Design", "Build"]
+    assert run('prop("Tasks").contains("Build")', Tasks=ROWS) is True
+
+    failed = [formula.Row("A", "1", {"Hours": formula.Failed("Hours: Division by zero")})]
+    assert fails('prop("Tasks").map(current.prop("Hours"))', Tasks=failed) == (
+        "Hours: Division by zero"
+    )
+    assert fails('prop("Tasks").map(current.prop("Cost"))', Tasks=ROWS) == (
+        "Unknown property 'Cost' of a related row"
+    )
+    assert fails('prop("Tags").map(current.prop("Hours"))', Tags=["x"]) == (
+        ".prop() reads a property of a related row, not of text"
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("current", "current can only be used inside map(), filter(), find(), some(), every()"),
+        ("index + 1", "index can only be used inside map()"),
+        ("map([1], 2).map(3, 4)", "Wrong number of arguments for map()"),
+        ("[1].first(current)", "current can only be used inside"),
+        ("[1].map(current, current)", "current can only be used inside"),
+        ('prop("a").x', "Expected a function after '.'"),
+        ('prop("a").prop(1)', ".prop() takes the name of a property in quotes"),
+        ('prop("a").prop("b" + "c")', ".prop() takes the name of a property in quotes"),
+        ("[1, 2", "Expected ']'"),
+        ("[1].eval()", "Unknown function 'eval'"),
+        ("[1].__class__()", "Unknown function '__class__'"),
+    ],
+)
+def test_list_syntax_errors(source: str, message: str) -> None:
+    with pytest.raises(FormulaError) as raised:
+        formula.parse(source)
+    assert raised.value.message.startswith(message)
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("map(1, current)", "map() expects a list, not number"),
+        ('filter("a", true)', "filter() expects a list, not text"),
+        ('["a", 1].sort()', "sort() cannot order number and text values together"),
+        ("[[1]].sort()", "sort() cannot order list values"),
+        ("[1].at(0.5)", "at() expects a whole number, not 0.5"),
+        ('[1].slice("a")', "slice() expects numbers, not text"),
+        ('["a"].sum()', "sum() expects numbers, not text"),
+        ("[1].join(2)", "join() expects text, not number"),
+        ("first(1)", "first() expects a list, not number"),
+    ],
+)
+def test_list_type_errors(source: str, message: str) -> None:
+    assert fails(source) == message
+
+
+def test_list_references_and_renaming() -> None:
+    source = 'prop("Hours") + prop("Tasks").map(current.prop("Hours")).sum()'
+    node = formula.parse(source)
+    assert formula.references(node) == ["Hours", "Tasks"]
+    assert formula.row_references(node) == ["Hours"]
+    # Renaming a property of this database leaves the properties of related rows alone.
+    renamed = formula.rename_references(source, "Hours", "Time")
+    assert renamed == 'prop("Time") + prop("Tasks").map(current.prop("Hours")).sum()'
+
+
+def test_list_functions_are_budgeted() -> None:
+    many_items = "[" + ",".join(["1"] * 300) + "]"
+    with pytest.raises(FormulaError, match="too long"):
+        formula.parse(many_items + "+" + many_items)
+    many = {"Items": [float(item) for item in range(1000)]}
+    assert run('prop("Items").map(current * 2).sum()', **many) == 999_000
+    # Every item a list function visits takes steps from the same budget.
+    nested = 'prop("Items").map(prop("Items").filter(current > index).length())'
+    assert fails(nested, **many) == "This formula takes too long to evaluate"
+    flat = 'prop("Items").slice(0, 2).map(prop("Items")).flat()'
+    assert fails(flat, **many) == "Lists are limited to 1000 items"
+    words = {"Items": ["x" * 5000] * 300}
+    assert fails('prop("Items").map(current + current)', **words) == "map() produces too much"
+    long = {"Items": ["x" * 2000] * 6}
+    assert fails('prop("Items").join("")', **long) == (
+        "Text results are limited to 10000 characters"
+    )

@@ -13,21 +13,27 @@ Syntax
   ``&&``, ``not`` / ``!``, comparisons ``== != < <= > >=``, ``+ -``,
   ``* / %``, unary ``-``, ``^`` (power, right-associative). ``+`` joins text
   when either side is text.
-* Calls: ``name(arg, ...)``.
+* Calls: ``name(arg, ...)``, or as a method of their first argument:
+  ``prop("Tags").join(", ")`` is ``join(prop("Tags"), ", ")``.
+* Lists: ``[1, 2, 3]``. ``map``, ``filter``, ``find``, ``some``, ``every`` and
+  ``sort`` evaluate their second argument once per item, with ``current`` (the
+  item) and ``index`` (its position, from 0). The rows of a relation read as
+  their titles, and ``current.prop("Name")`` reads a property of the row.
 
 Values are empty (``null``), numbers, text, booleans, dates (a day, or an
 instant in UTC) and lists (multi-select, people, relations, files). An empty
 operand makes arithmetic empty; text functions read it as ``""``.
 
 Evaluation is budgeted: the source length, the number of nodes, the nesting
-depth, the steps of one evaluation and the length of text results are bounded.
+depth, the steps of one evaluation (every item a list function visits included),
+the length of text results and of lists, and what ``map`` produces are bounded.
 Any problem raises :class:`FormulaError`, which the caller turns into the error
 value of one cell.
 """
 
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -38,6 +44,8 @@ MAX_DEPTH = 40
 MAX_STEPS = 10_000
 MAX_TEXT = 10_000
 MAX_LIST = 1000
+# What ``map`` may produce in one evaluation: characters of text, one per other value.
+MAX_MAPPED = 1_000_000
 
 type Value = bool | float | str | date | datetime | list[Any] | None
 
@@ -48,6 +56,19 @@ class Failed:
 
     message: str
     code: str | None = None
+
+
+class Row(str):
+    """A related row: reads as its title, and ``.prop("Name")`` reads its ``values``."""
+
+    id: str
+    values: Mapping[str, "Value | Failed"]
+
+    def __new__(cls, title: str, id: str, values: Mapping[str, "Value | Failed"]) -> "Row":
+        row = super().__new__(cls, title)
+        row.id = id
+        row.values = values
+        return row
 
 
 class FormulaError(Exception):
@@ -75,7 +96,7 @@ class Token:
 _NUMBER = re.compile(r"(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _OPERATORS = ("==", "!=", "<=", ">=", "&&", "||", "+", "-", "*", "/", "%", "^", "<", ">", "!")
-_PUNCTUATION = ("(", ")", ",")
+_PUNCTUATION = ("(", ")", ",", ".", "[", "]")
 _ESCAPES = {'"': '"', "'": "'", "\\": "\\", "n": "\n", "t": "\t"}
 
 
@@ -171,9 +192,34 @@ class Call:
     position: int
 
 
-type Node = Literal | Prop | Unary | Binary | Call
+@dataclass(frozen=True, slots=True)
+class Member:
+    """``target.prop("Name")``: a property of the related row ``target``."""
+
+    target: "Node"
+    name: str
+    position: int
+
+
+@dataclass(frozen=True, slots=True)
+class Variable:
+    """``current`` or ``index`` inside the item argument of a list function."""
+
+    name: str
+    position: int
+
+
+@dataclass(frozen=True, slots=True)
+class ListOf:
+    items: tuple["Node", ...]
+    position: int
+
+
+type Node = Literal | Prop | Unary | Binary | Call | Member | Variable | ListOf
 
 _COMPARISONS = ("==", "!=", "<", "<=", ">", ">=")
+# Functions whose second argument is evaluated once per item, with ``current`` and ``index``.
+ITEM_FUNCTIONS = ("map", "filter", "find", "some", "every", "sort")
 
 
 class _Parser:
@@ -182,6 +228,8 @@ class _Parser:
         self.index = 0
         self.nodes = 0
         self.depth = 0
+        # How many item arguments of list functions enclose the current position.
+        self.items = 0
 
     @property
     def current(self) -> Token:
@@ -282,7 +330,7 @@ class _Parser:
         return self.power()
 
     def power(self) -> Node:
-        base = self.primary()
+        base = self.postfix(self.primary())
         if self.at("^"):
             token = self.advance()
             return self.node(Binary("^", base, self.nested(self.unary), token.position))
@@ -291,6 +339,28 @@ class _Parser:
     def _is_call(self) -> bool:
         following = self.tokens[self.index + 1]
         return following.kind == "op" and following.value == "("
+
+    def postfix(self, target: Node) -> Node:
+        """Method calls on ``target``: ``.name(args)``, and ``.prop("Name")`` on a row."""
+        while self.at("."):
+            dot = self.advance()
+            name = self.current
+            if name.kind != "name" or not self._is_call():
+                raise FormulaError("Expected a function after '.'", dot.position)
+            if name.value == "prop":
+                self.advance()
+                self.expect("(")
+                argument, after = self.current, self.tokens[self.index + 1]
+                if argument.kind != "string" or not (after.kind == "op" and after.value == ")"):
+                    raise FormulaError(
+                        ".prop() takes the name of a property in quotes", name.position
+                    )
+                self.advance()
+                self.expect(")")
+                target = self.node(Member(target, argument.value, name.position))
+            else:
+                target = self.call(target)
+        return target
 
     def primary(self) -> Node:
         token = self.current
@@ -302,12 +372,32 @@ class _Parser:
             inner = self.expression()
             self.expect(")")
             return inner
+        if token.kind == "op" and token.value == "[":
+            self.advance()
+            items: list[Node] = []
+            if not self.at("]"):
+                items.append(self.expression())
+                while self.at(","):
+                    self.advance()
+                    items.append(self.expression())
+            self.expect("]")
+            return self.node(ListOf(tuple(items), token.position))
         if token.kind == "name":
             if token.value in ("true", "false"):
                 self.advance()
                 return self.node(Literal(token.value == "true"))
             if self._is_call():
                 return self.call()
+            if token.value in ("current", "index"):
+                if not self.items:
+                    names = [f"{name}()" for name in ITEM_FUNCTIONS]
+                    raise FormulaError(
+                        f"{token.value} can only be used inside "
+                        f"{', '.join(names[:-1])} or {names[-1]}",
+                        token.position,
+                    )
+                self.advance()
+                return self.node(Variable(token.value, token.position))
             raise FormulaError(
                 f'Unknown name {token.value!r}: use prop("{token.value}") for a property',
                 token.position,
@@ -316,17 +406,17 @@ class _Parser:
             raise FormulaError("The formula ends too early", token.position)
         raise FormulaError(f"Unexpected {token.value!r}", token.position)
 
-    def call(self) -> Node:
+    def call(self, target: Node | None = None) -> Node:
         name = self.advance()
         self.expect("(")
-        args: list[Node] = []
+        args: list[Node] = [] if target is None else [target]
         if not self.at(")"):
-            args.append(self.expression())
+            args.append(self.argument(name.value, len(args)))
             while self.at(","):
                 self.advance()
-                args.append(self.expression())
+                args.append(self.argument(name.value, len(args)))
         self.expect(")")
-        if name.value == "prop":
+        if name.value == "prop" and target is None:
             if (
                 len(args) != 1
                 or not isinstance(args[0], Literal)
@@ -341,6 +431,15 @@ class _Parser:
         if len(args) < low or (high is not None and len(args) > high):
             raise FormulaError(f"Wrong number of arguments for {name.value}()", name.position)
         return self.node(Call(name.value, tuple(args), name.position))
+
+    def argument(self, function: str, position: int) -> Node:
+        if function not in ITEM_FUNCTIONS or position != 1:
+            return self.expression()
+        self.items += 1
+        try:
+            return self.expression()
+        finally:
+            self.items -= 1
 
 
 def parse(source: str) -> Node:
@@ -364,6 +463,36 @@ def references(node: Node) -> list[str]:
         elif isinstance(current, Call):
             for arg in current.args:
                 walk(arg)
+        elif isinstance(current, Member):
+            walk(current.target)
+        elif isinstance(current, ListOf):
+            for item in current.items:
+                walk(item)
+
+    walk(node)
+    return found
+
+
+def row_references(node: Node) -> list[str]:
+    """Names read on related rows with ``.prop("Name")``, in order of appearance, once each."""
+    found: list[str] = []
+
+    def walk(current: Node) -> None:
+        children: tuple[Node, ...] = ()
+        if isinstance(current, Member):
+            if current.name not in found:
+                found.append(current.name)
+            children = (current.target,)
+        elif isinstance(current, Unary):
+            children = (current.operand,)
+        elif isinstance(current, Binary):
+            children = (current.left, current.right)
+        elif isinstance(current, Call):
+            children = current.args
+        elif isinstance(current, ListOf):
+            children = current.items
+        for child in children:
+            walk(child)
 
     walk(node)
     return found
@@ -386,6 +515,7 @@ def rename_references(source: str, old: str, new: str) -> str:
         if (
             token.kind == "name"
             and token.value == "prop"
+            and not (index and tokens[index - 1].kind == "op" and tokens[index - 1].value == ".")
             and tokens[index + 1].value == "("
             and argument.kind == "string"
             and argument.value == old
@@ -479,6 +609,9 @@ class _Evaluator:
         self.props = props
         self.now = now
         self.steps = 0
+        # The item and position of each list function being evaluated, the innermost last.
+        self.scopes: list[tuple[Value, int]] = []
+        self.mapped = 0
 
     def eval(self, node: Node) -> Value:
         self.steps += 1
@@ -493,6 +626,13 @@ class _Evaluator:
             if isinstance(value, Failed):
                 raise FormulaError(value.message, node.position, code=value.code)
             return value
+        if isinstance(node, Variable):
+            item, position = self.scopes[-1]
+            return item if node.name == "current" else float(position)
+        if isinstance(node, Member):
+            return self.member(node)
+        if isinstance(node, ListOf):
+            return _checked([self.eval(item) for item in node.items])
         if isinstance(node, Unary):
             operand = self.eval(node.operand)
             if node.op == "not":
@@ -512,6 +652,32 @@ class _Evaluator:
             raise
         except (OverflowError, ValueError, ZeroDivisionError) as error:
             raise FormulaError(f"{node.name}(): {error}", node.position) from error
+
+    def member(self, node: Member) -> Value:
+        row = self.eval(node.target)
+        if row is None:
+            return None
+        if not isinstance(row, Row):
+            raise FormulaError(
+                f".prop() reads a property of a related row, not of {type_name(row)}",
+                node.position,
+            )
+        if node.name not in row.values:
+            raise FormulaError(f"Unknown property {node.name!r} of a related row", node.position)
+        value = row.values[node.name]
+        if isinstance(value, Failed):
+            raise FormulaError(value.message, node.position, code=value.code)
+        return value
+
+    def each(self, items: list[Value], body: Node) -> Iterator[tuple[Value, Value]]:
+        """Each item with the value of ``body`` for it, ``current`` and ``index`` set."""
+        for position, item in enumerate(items):
+            self.scopes.append((item, position))
+            try:
+                result = self.eval(body)
+            finally:
+                self.scopes.pop()
+            yield item, result
 
     def binary(self, node: Binary) -> Value:
         if node.op == "and":
@@ -605,7 +771,16 @@ def evaluate(
     node: Node, props: Mapping[str, Value | Failed], *, now: datetime | None = None
 ) -> Value:
     """Evaluate a parsed formula with the values of the properties it reads, by name."""
-    return _checked(_Evaluator(props, now or datetime.now(UTC)).eval(node))
+    return _plain(_checked(_Evaluator(props, now or datetime.now(UTC)).eval(node)))
+
+
+def _plain(value: Value) -> Value:
+    """A result without related rows: each one becomes its title."""
+    if isinstance(value, Row):
+        return str(value)
+    if isinstance(value, list):
+        return [_plain(item) for item in value]
+    return value
 
 
 # --- Functions --------------------------------------------------------------
@@ -849,6 +1024,140 @@ def _to_number(_: _Evaluator, value: Value) -> Value:
     raise FormulaError("toNumber() cannot read a list")
 
 
+def _list(value: Value, function: str) -> list[Value]:
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return value
+    raise FormulaError(f"{function}() expects a list, not {type_name(value)}")
+
+
+def _map(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
+    result = []
+    for _, value in evaluator.each(_list(evaluator.eval(args[0]), "map"), args[1]):
+        evaluator.mapped += _size(value)
+        if evaluator.mapped > MAX_MAPPED:
+            raise FormulaError("map() produces too much")
+        result.append(value)
+    return _checked(result)
+
+
+def _size(value: Value) -> int:
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, list):
+        return sum(_size(item) for item in value) + 1
+    return 1
+
+
+def _filter(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
+    items = _list(evaluator.eval(args[0]), "filter")
+    return [item for item, keep in evaluator.each(items, args[1]) if _truthy(keep)]
+
+
+def _find(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
+    items = _list(evaluator.eval(args[0]), "find")
+    return next((item for item, found in evaluator.each(items, args[1]) if _truthy(found)), None)
+
+
+def _some(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
+    items = _list(evaluator.eval(args[0]), "some")
+    return any(_truthy(value) for _, value in evaluator.each(items, args[1]))
+
+
+def _every(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
+    items = _list(evaluator.eval(args[0]), "every")
+    return all(_truthy(value) for _, value in evaluator.each(items, args[1]))
+
+
+_ORDER = ("number", "text", "date", "boolean")
+
+
+def _sort(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
+    """Items in ascending order of themselves, or of the second argument; empty ones last."""
+    items = _list(evaluator.eval(args[0]), "sort")
+    keyed = (
+        list(evaluator.each(items, args[1])) if len(args) > 1 else [(item, item) for item in items]
+    )
+    kinds = {type_name(key) for _, key in keyed} - {"empty"}
+    if unordered := kinds - set(_ORDER):
+        raise FormulaError(f"sort() cannot order {unordered.pop()} values")
+    if len(kinds) > 1:
+        raise FormulaError(f"sort() cannot order {' and '.join(sorted(kinds))} values together")
+
+    def order(pair: tuple[Value, Value]) -> tuple[bool, Any]:
+        key = pair[1]
+        if key is None:
+            return True, 0
+        return False, as_datetime(key) if isinstance(key, date) else key
+
+    return [item for item, _ in sorted(keyed, key=order)]
+
+
+def _whole(value: Value, function: str) -> int:
+    number = _number(value, f"{function}()")
+    if not number.is_integer():
+        raise FormulaError(f"{function}() expects a whole number, not {format_value(number)}")
+    return int(number)
+
+
+def _at(_: _Evaluator, value: Value, position: Value) -> Value:
+    items = _list(value, "at")
+    index = _whole(position, "at")
+    return items[index] if -len(items) <= index < len(items) else None
+
+
+def _slice(_: _Evaluator, value: Value, start: Value, end: Value = None) -> Value:
+    items = _list(value, "slice")
+    last = None if end is None else _whole(end, "slice")
+    return items[_whole(start, "slice") : last]
+
+
+def _join(_: _Evaluator, value: Value, separator: Value) -> Value:
+    items, between = _list(value, "join"), _string(separator, "join")
+    size = sum(len(format_value(item)) for item in items) + len(between) * len(items)
+    if size > MAX_TEXT + len(between):
+        raise FormulaError(f"Text results are limited to {MAX_TEXT} characters")
+    return _text(between.join(format_value(item) for item in items))
+
+
+def _key(value: Value) -> Any:
+    if isinstance(value, Row):
+        return ("row", value.id)
+    if isinstance(value, list):
+        return ("list", tuple(_key(item) for item in value))
+    if isinstance(value, date):
+        return ("date", as_datetime(value))
+    return (type_name(value), value)
+
+
+def _unique(_: _Evaluator, value: Value) -> Value:
+    seen: set[Any] = set()
+    result = []
+    for item in _list(value, "unique"):
+        key = _key(item)
+        if key not in seen:
+            seen.add(key)
+            result.append(item)
+    return result
+
+
+def _flat(_: _Evaluator, value: Value) -> Value:
+    items = _list(value, "flat")
+    if sum(len(item) if isinstance(item, list) else 1 for item in items) > MAX_LIST:
+        raise FormulaError(f"Lists are limited to {MAX_LIST} items")
+    return [part for item in items for part in (item if isinstance(item, list) else [item])]
+
+
+def _sum(_: _Evaluator, *args: Value) -> Value:
+    return math.fsum(_numbers(args, "sum"))
+
+
+def _average(_: _Evaluator, *args: Value) -> Value:
+    numbers = _numbers(args, "average")
+    return math.fsum(numbers) / len(numbers) if numbers else None
+
+
 FUNCTIONS: dict[str, Function] = {
     "if": Function((3, 3), _if, lazy=True),
     "and": Function((1, None), _and, lazy=True),
@@ -874,4 +1183,20 @@ FUNCTIONS: dict[str, Function] = {
     "empty": Function((1, 1), lambda _, value: is_empty(value)),
     "toNumber": Function((1, 1), _to_number),
     "format": Function((1, 1), lambda _, value: _text(format_value(value))),
+    "map": Function((2, 2), _map, lazy=True),
+    "filter": Function((2, 2), _filter, lazy=True),
+    "find": Function((2, 2), _find, lazy=True),
+    "some": Function((2, 2), _some, lazy=True),
+    "every": Function((2, 2), _every, lazy=True),
+    "sort": Function((1, 2), _sort, lazy=True),
+    "first": Function((1, 1), lambda _, value: next(iter(_list(value, "first")), None)),
+    "last": Function((1, 1), lambda _, value: (_list(value, "last") or [None])[-1]),
+    "at": Function((2, 2), _at),
+    "slice": Function((2, 3), _slice),
+    "reverse": Function((1, 1), lambda _, value: _list(value, "reverse")[::-1]),
+    "join": Function((2, 2), _join),
+    "unique": Function((1, 1), _unique),
+    "flat": Function((1, 1), _flat),
+    "sum": Function((1, None), _sum),
+    "average": Function((1, None), _average),
 }
