@@ -18,6 +18,7 @@ from syna.db import engine
 from syna.memory.models import MemoryItem
 from syna.messaging import assistant, tasks
 from syna.messaging.integration_models import AssistantRequest
+from syna.notifications.service import list_notifications
 from syna.permissions import Principal
 from syna.realtime.models import RealtimeEvent
 
@@ -45,6 +46,7 @@ class Result:
     outcome: str
     text: str = ""
     sources: list[Source] = field(default_factory=list)
+    level_rank: int | None = None
 
 
 class FakeResponder:
@@ -524,6 +526,36 @@ async def test_an_answer_is_checked_again_right_before_it_is_posted(
     [reply] = await thread(world.admin.client, question)
     assert reply["body"] == assistant.REPLIES["sources_changed"]
     assert "Tuesday" not in str(await db.scalars(select(RealtimeEvent.payload)))
+
+
+async def test_lowering_an_input_preserves_the_answer_notification_level(
+    world: World, responder: FakeResponder, db: AsyncSession
+) -> None:
+    item_id = (await note(db, world.editor, world.general, "Schedule", "Friday", level_rank=10)).id
+    await db.commit()
+    responder.result = Result("answered", "On Friday [1].", [Source(1, item_id)], level_rank=10)
+    channel = await create_channel(
+        world.editor, world.general, "schedule", is_private=True, level_rank=0
+    )
+    await post(world.editor, channel, ASK)
+    [request] = await answer_all(db)
+    assert request.level_rank == 10
+    response = await world.editor.client.put(
+        f"/memory/items/{item_id}/level", json={"level_rank": 0, "lowering": True}
+    )
+    assert response.status_code == 200, response.text
+    notices = await list_notifications(
+        db,
+        world.editor.principal,
+        workspace_id=uuid.UUID(world.acme),
+        unread_only=False,
+        before=None,
+        limit=10,
+    )
+    [notice] = notices.items
+    assert notice.target.id == request.reply_id
+    assert "On Friday" in notice.excerpt
+    assert notice.level_rank == 10
 
 
 async def test_unread_badge_drops_a_reply_when_one_source_becomes_unreadable(world, responder, db):

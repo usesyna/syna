@@ -441,10 +441,10 @@ class ConversationSource:
 
 
 async def _derived_levels(session: AsyncSession, messages: list[Message]) -> dict[uuid.UUID, int]:
+    """The current input levels of derived posts, with each answer's stored level as a floor."""
     from syna.memory.models import MemoryItem
 
-    """The highest level among the items each derived message (an answer or a rule's post)
-    was written from: its excerpt is at least that level, whatever its conversation's."""
+    derived: dict[uuid.UUID, int] = {}
     inputs: dict[uuid.UUID, set[uuid.UUID]] = {}
     for message in messages:
         ids = (message.integration or {}).get("input_ids")
@@ -452,15 +452,17 @@ async def _derived_levels(session: AsyncSession, messages: list[Message]) -> dic
             inputs[message.id] = {uuid.UUID(item_id) for item_id in ids}
     answers = [m.id for m in messages if m.author_kind is AuthorKind.ASSISTANT]
     if answers:
-        for reply_id, item_ids in await session.execute(
-            select(AssistantRequest.reply_id, AssistantRequest.item_ids).where(
-                AssistantRequest.reply_id.in_(answers)
-            )
+        for reply_id, item_ids, rank in await session.execute(
+            select(
+                AssistantRequest.reply_id, AssistantRequest.item_ids, AssistantRequest.level_rank
+            ).where(AssistantRequest.reply_id.in_(answers))
         ):
+            if rank is not None:
+                derived[reply_id] = rank
             if item_ids:
                 inputs.setdefault(reply_id, set()).update(item_ids)
     if not inputs:
-        return {}
+        return derived
     levels = dict(
         (
             await session.execute(
@@ -470,10 +472,10 @@ async def _derived_levels(session: AsyncSession, messages: list[Message]) -> dic
             )
         ).all()
     )
-    return {
-        message_id: max((levels.get(item_id, 0) for item_id in ids), default=0)
-        for message_id, ids in inputs.items()
-    }
+    for message_id, ids in inputs.items():
+        input_rank = max(levels.get(item_id, 0) for item_id in ids)
+        derived[message_id] = max(derived.get(message_id, 0), input_rank)
+    return derived
 
 
 registry.register_source(ConversationSource())
