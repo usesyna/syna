@@ -774,10 +774,11 @@ class _Evaluator:
         if node.op == "or":
             return _truthy(self.eval(node.left)) or _truthy(self.eval(node.right))
         left, right = self.eval(node.left), self.eval(node.right)
-        self.visit(left, right)
         if node.op in _COMPARISONS:
+            self.visit(left, right)
             return _compare(node.op, left, right)
         if node.op == "+" and (isinstance(left, str) or isinstance(right, str)):
+            self.visit(left, right)
             return _text(format_value(left) + format_value(right))
         if left is None or right is None:
             return None

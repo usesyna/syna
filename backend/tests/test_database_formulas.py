@@ -480,6 +480,10 @@ def test_list_functions_are_budgeted() -> None:
     assert fails('[prop("Items"), 1]', **many) == "Lists are limited to 1000 items"
     assert fails("[1e308, 1e308].sum()") == "The result is not a valid number"
     joined = 'prop("Items").map(("" + prop("Items")).length())'
+    # Arithmetic on an empty value reads no list.
+    assert run('prop("Items").map(prop("Blank") * prop("Items")).length()', Blank=None, **many) == (
+        1000
+    )
     assert fails(joined, **many) == "This formula takes too long to evaluate"
     # Evaluating again, once related values are read, keeps counting.
     spent = formula.Spent(steps=formula.MAX_STEPS)
