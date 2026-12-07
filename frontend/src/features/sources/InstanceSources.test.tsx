@@ -11,6 +11,7 @@ import { AllProjectsLayout } from '@/features/projects/AllProjectsLayout'
 import { ShellPageContext } from '@/features/shell/WorkspaceContext'
 import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
+import { sourceKeys } from './api'
 import type { Connection } from './api'
 import { SortNotice } from './SortNotice'
 import { SourcesPage } from './SourcesPage'
@@ -62,7 +63,14 @@ function mount(
     admin = true,
     all = false,
     at = '/',
-  }: { api: Record<string, unknown>; admin?: boolean; all?: boolean; at?: string },
+    seed,
+  }: {
+    api: Record<string, unknown>
+    admin?: boolean
+    all?: boolean
+    at?: string
+    seed?: (client: QueryClient) => void
+  },
 ) {
   const fetch = vi.fn(async (request: Request) => {
     const path = new URL(request.url).pathname.replace('/api/v1', '')
@@ -74,6 +82,7 @@ function mount(
     user: { id: 'ada', name: 'Ada', is_instance_admin: admin },
     workspaces: [north, south],
   })
+  seed?.(client)
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[at]}>
@@ -204,5 +213,40 @@ it('says nothing when nothing waits to be sorted', async () => {
     api: { '/me/inbox/routing/counts': counts([]) },
   })
   await waitFor(() => expect(fetch).toHaveBeenCalled())
+  expect(screen.queryByRole('heading', { name: 'Waiting to be sorted' })).toBeNull()
+})
+
+it('hides the instance sources still cached once the person is no longer an instance admin', async () => {
+  const cached = (client: QueryClient) =>
+    client.setQueryData(sourceKeys.instance, [connection('a', 'instance', south)])
+  const fetch = mount(<SourcesPage />, {
+    admin: false,
+    all: true,
+    seed: cached,
+    api: {
+      '/me/inbox/routing/counts': counts([['s', 'a', 2]]),
+      '/workspaces/n/connections': [connection('b', 'shared')],
+    },
+  })
+  expect(await screen.findByRole('link', { name: 'Source b' })).toBeVisible()
+  await waitFor(() => expect(fetch).toHaveBeenCalled())
+  expect(screen.queryByRole('heading', { name: 'Whole instance' })).toBeNull()
+  expect(screen.queryByText('Source a')).toBeNull()
+})
+
+it('names no cached instance source in what waits to be sorted after a demotion', async () => {
+  const fetch = mount(<SortNotice />, {
+    admin: false,
+    seed: (client) => {
+      client.setQueryData(sourceKeys.instance, [connection('a', 'instance')])
+      client.setQueryData(sourceKeys.list('n'), [connection('a', 'instance')])
+    },
+    api: {
+      '/me/inbox/routing/counts': counts([['n', 'a', 2]]),
+      '/workspaces/n/connections': [connection('a', 'instance')],
+    },
+  })
+  await waitFor(() => expect(fetch).toHaveBeenCalled())
+  await waitFor(() => expect(screen.queryByRole('link', { name: /Source a/ })).toBeNull())
   expect(screen.queryByRole('heading', { name: 'Waiting to be sorted' })).toBeNull()
 })

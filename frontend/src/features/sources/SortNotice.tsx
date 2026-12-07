@@ -33,10 +33,13 @@ export function SortNotice({ workspaceId }: { workspaceId?: string }) {
       staleTime: 30_000,
     })),
   })
-  const instance = useInstanceConnections(Boolean(me?.user.is_instance_admin) && rows.length > 0)
+  const instanceAdmin = Boolean(me?.user.is_instance_admin)
+  const instance = useInstanceConnections(instanceAdmin && rows.length > 0)
+  // Cached from before a demotion, the instance sources are no longer theirs to see.
+  const instanceSources = instanceAdmin ? (instance.data ?? []) : []
   const known = new Map<string, Connection>()
-  for (const connection of [...lists.flatMap((list) => list.data ?? []), ...(instance.data ?? [])])
-    known.set(connection.id, connection)
+  for (const connection of [...lists.flatMap((list) => list.data ?? []), ...instanceSources])
+    if (instanceAdmin || connection.scope !== 'instance') known.set(connection.id, connection)
   const waiting = new Map<string, number>()
   for (const row of rows)
     if (known.has(row.connection_id))

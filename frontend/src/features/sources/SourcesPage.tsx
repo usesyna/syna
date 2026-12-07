@@ -77,6 +77,8 @@ function AllSources() {
   const spaces = (me?.workspaces ?? []).filter((workspace) => workspace.role !== 'guest')
   const instanceAdmin = Boolean(me?.user.is_instance_admin)
   const instance = useInstanceConnections(instanceAdmin)
+  // Cached from before a demotion, the instance sources are no longer theirs to see.
+  const instanceSources = instanceAdmin ? instance.data : undefined
   const counts = useRoutingCounts(true).data
   const lists = useQueries({
     queries: spaces.map((workspace) => ({
@@ -87,7 +89,7 @@ function AllSources() {
   })
   useScopedTitle(t('title'))
   const pending = lists.some((query) => query.isPending) || (instanceAdmin && instance.isPending)
-  const failed = [instance, ...lists].find((query) => query.isError)
+  const failed = [...(instanceAdmin ? [instance] : []), ...lists].find((query) => query.isError)
   // Instance sources are listed once, above the workspaces.
   const groups = spaces
     .map((workspace, index) => ({
@@ -97,7 +99,7 @@ function AllSources() {
       ),
     }))
     .filter((group) => group.connections.length > 0)
-  const none = !pending && !failed && !instance.data?.length && groups.length === 0
+  const none = !pending && !failed && !instanceSources?.length && groups.length === 0
   return (
     <div className="pb-16">
       <header className={cn(gutter, 'pt-6')}>
@@ -122,7 +124,7 @@ function AllSources() {
             <EmptyState title={t('empty.title')} description={t('empty.body')} />
           </div>
         ) : null}
-        {!pending && instance.data?.length ? (
+        {!pending && instanceSources?.length ? (
           <section aria-labelledby="sources-all-instance">
             <GroupHead
               id="sources-all-instance"
@@ -130,7 +132,7 @@ function AllSources() {
               help={t('groups.instanceHelp')}
             />
             <div className={gutter}>
-              <InstanceSourceList connections={instance.data} />
+              <InstanceSourceList connections={instanceSources} />
             </div>
           </section>
         ) : null}
