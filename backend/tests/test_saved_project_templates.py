@@ -19,7 +19,7 @@ from syna.workspaces.models import Project
 
 from .automation_support import create_rule
 from .conftest import Actor, Api, World
-from .database_support import add_property, create_database, create_row, update_row
+from .database_support import add_property, create_database, create_row, get_row, update_row
 from .mcp_support import call, connect, ok
 from .test_database_view_block import view_block
 from .test_pages import create
@@ -1697,6 +1697,44 @@ async def test_a_suspended_text_filter_that_looks_like_an_id_is_kept_as_written(
     for name, written in codes.items():
         assert views[name].config["filter"]["value"] == written
         assert views[name].config["filter"]["needs_repair"] is True
+
+
+async def test_rollup_filters_that_name_rows_or_pages_point_at_the_copies(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    docs = await add_property(world.owner, parts["clients"], "Docs", "page")
+    rossi = next(
+        row
+        for row in await db.scalars(
+            select(Page).where(Page.parent_id == uuid.UUID(parts["clients"]["id"]))
+        )
+        if row.title == "Rossi"
+    )
+    await update_row(world.owner, {"id": str(rossi.id)}, {docs["id"]: [parts["brief"]["id"]]})
+    for name, page in (("Briefed", parts["brief"]), ("Board", parts["board"])):
+        await add_property(
+            world.owner,
+            parts["deals"],
+            name,
+            "rollup",
+            relation_property_id=parts["client"]["id"],
+            target_property_id="title",
+            function="count",
+            filter={"property": docs["id"], "operator": "contains", "value": page["id"]},
+        )
+    template = await save(world.owner, project, "Studio rollups", include_content=True)
+
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    database = await db.get_one(Database, pages["Deals"].id)
+    rollups = {prop["name"]: prop for prop in database.properties if prop["type"] == "rollup"}
+    assert rollups["Briefed"]["config"]["filter"]["value"] == str(pages["Brief"].id)
+    # The admin did not receive the board minutes: unfiltered, it would count every client.
+    assert "Board" not in rollups
+    deal = await db.scalar(select(Page).where(Page.parent_id == pages["Deals"].id))
+    assert deal is not None
+    read = await get_row(world.admin, {"id": str(deal.id)})
+    assert read["values"][rollups["Briefed"]["id"]]["value"] == 1
 
 
 async def test_the_plan_shows_every_condition_of_a_view_filter(

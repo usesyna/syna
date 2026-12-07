@@ -1155,6 +1155,30 @@ def _view_config(config: Json, properties: list[Json], ids: dict[str, str]) -> J
     }
 
 
+def _rollup_copy(
+    prop: Json, related: dict[str, dict[str, Any]], ids: dict[str, str]
+) -> Json | None:
+    """A property of a copy whose parts are ``ids``, where a rollup filters the rows of the
+    database each relation of ``related`` reads, by the types of its properties: its filter
+    names the copies of the rows and pages it named. None for a rollup whose filter names a
+    row, page or person the copy lacks: without it, it would count what it was meant to leave
+    out."""
+    config = prop.get("config") or {}
+    tree = config.get("filter")
+    if prop.get("type") != PropertyType.ROLLUP or not tree:
+        return prop
+    types = related.get(config.get("relation_property_id"), {})
+    leaves = database_views._filter_leaves(tree)
+    if any(
+        item not in ids
+        for leaf in leaves
+        if _names(leaf, types)
+        for item in _uuids(leaf.get("value"))
+    ):
+        return None
+    return {**prop, "config": {**config, "filter": _remap_filter(tree, types, ids)}}
+
+
 def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json:
     """The parts of a snapshot a reader receives.
 
@@ -1907,9 +1931,19 @@ async def apply_saved_template(
 
     # The schemas keep only the relations to databases the reader received.
     properties_of: dict[uuid.UUID, list[Json]] = {}
+    types_of = {
+        node_id: {prop["id"]: prop.get("type") for prop in properties}
+        for node_id, properties in schemas.items()
+    }
     for node_id, properties in schemas.items():
         database = await session.get_one(Database, uuid.UUID(ids[node_id]))
         kept = copy.deepcopy(_schema(properties, set(schemas)))
+        related = {
+            prop["id"]: types_of.get(str(prop["config"]["database_id"]).lower(), {})
+            for prop in kept
+            if prop.get("type") == PropertyType.RELATION
+        }
+        kept = [copied for prop in kept if (copied := _rollup_copy(prop, related, ids))]
         for prop in kept:
             if prop.get("type") == PropertyType.RELATION:
                 config = prop["config"]
