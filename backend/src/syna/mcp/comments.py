@@ -136,6 +136,8 @@ def _comment_line(comment: CommentOut) -> str:
                 parts.append(f"[memory citation: {node.attrs.itemId}]")
     body = "(deleted)" if comment.deleted else "".join(parts)
     author = comment.author.name if comment.author else "(deleted account)"
+    if comment.agent is not None and not comment.deleted:
+        author += " (written by an agent)"
     reactions = " ".join(f"{r.emoji} {r.count}" for r in comment.reactions)
     return f"  {author} (comment={comment.id}): {body}" + (f" [{reactions}]" if reactions else "")
 

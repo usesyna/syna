@@ -5,6 +5,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 from syna.memory.schemas import RelatedItem
+from syna.pages.models import PageRevisionAgent
 from syna.pages.schemas import PageMention
 
 # --- Comment body -----------------------------------------------------------
@@ -168,6 +169,13 @@ class CommentOut(BaseModel):
     edited_at: datetime | None
     created_at: datetime
     reactions: list[CommentReactionCount]
+    agent: PageRevisionAgent | None = Field(
+        default=None,
+        description="Set when an agent wrote the text, or its last edit, for its author.",
+    )
+    agent_client: str | None = Field(
+        default=None, description="The name the agent's client gave, when it gave one."
+    )
     can_edit: bool
     can_delete: bool = Field(description="The author, or an admin of the target's project.")
 

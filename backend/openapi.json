@@ -7932,6 +7932,29 @@
       },
       "CommentOut": {
         "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageRevisionAgent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when an agent wrote the text, or its last edit, for its author."
+          },
+          "agent_client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name the agent's client gave, when it gave one.",
+            "title": "Agent Client"
+          },
           "author": {
             "anyOf": [
               {
@@ -8041,6 +8064,8 @@
           "edited_at",
           "created_at",
           "reactions",
+          "agent",
+          "agent_client",
           "can_edit",
           "can_delete"
         ],

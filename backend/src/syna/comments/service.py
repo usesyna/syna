@@ -53,6 +53,7 @@ from syna.pages import document
 from syna.pages.models import Page
 from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
 from syna.pages.references import resolve_mentions
+from syna.pages.service import AgentRevision
 from syna.permissions import Principal, Role
 from syna.workspaces.models import Project, WorkspaceMember
 
@@ -293,6 +294,8 @@ async def comments_out(
             edited_at=comment.edited_at,
             created_at=comment.created_at,
             reactions=reactions.get(comment.id, []),
+            agent=comment.agent,
+            agent_client=comment.agent_client,
             can_edit=comment.deleted_at is None and comment.author_id == principal.user_id,
             can_delete=comment.deleted_at is None and _can_delete(principal, comment, target),
         )
@@ -868,8 +871,21 @@ async def _publish(
 # --- Writing ----------------------------------------------------------------
 
 
+def _writer(session: AsyncSession) -> dict[str, Any]:
+    """Who wrote the text for its author: an agent through MCP or a token, the assistant
+    after the person confirmed it, or nobody (their own hand)."""
+    agent = session.info.get(AgentRevision)
+    if agent is None or agent.agent is None:
+        return {"agent": None, "agent_client": None}
+    return {"agent": agent.agent, "agent_client": agent.client_name}
+
+
 def _new_comment(
-    principal: Principal, thread_id: uuid.UUID, body: list[dict[str, Any]], mentioned: set
+    session: AsyncSession,
+    principal: Principal,
+    thread_id: uuid.UUID,
+    body: list[dict[str, Any]],
+    mentioned: set,
 ) -> Comment:
     return Comment(
         thread_id=thread_id,
@@ -878,6 +894,7 @@ def _new_comment(
         mentioned_user_ids=sorted(mentioned),
         # Not the transaction time: comments keep the order in which they were written.
         created_at=datetime.now(UTC),
+        **_writer(session),
     )
 
 
@@ -919,7 +936,7 @@ async def create_thread(
     }
     with raise_on_unique(taken):
         await session.flush()
-    comment = _new_comment(principal, thread.id, body, mentioned)
+    comment = _new_comment(session, principal, thread.id, body, mentioned)
     session.add(comment)
     await session.flush()
     await _mark_read(session, thread.id, principal.user_id, comment.created_at)
@@ -999,7 +1016,7 @@ async def reply(
     """Add a comment to a thread; a resolved thread opens again."""
     mentioned = await _check_mentions(session, target, body)
     participants = await _participants(session, thread)
-    comment = _new_comment(principal, thread.id, body, mentioned)
+    comment = _new_comment(session, principal, thread.id, body, mentioned)
     session.add(comment)
     thread.last_activity_at = comment.created_at
     thread.resolved_at = None
@@ -1037,6 +1054,8 @@ async def edit(
     comment.body = body
     comment.mentioned_user_ids = sorted(mentioned)
     comment.edited_at = datetime.now(UTC)
+    for key, value in _writer(session).items():
+        setattr(comment, key, value)
     await session.flush()
     await _notify(session, "comment.edit", target, thread, comment_id=comment.id, recipients=())
     hidden = await _announce(

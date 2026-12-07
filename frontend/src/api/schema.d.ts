@@ -14828,6 +14828,13 @@ export interface components {
     }
     /** CommentOut */
     CommentOut: {
+      /** @description Set when an agent wrote the text, or its last edit, for its author. */
+      agent: components['schemas']['PageRevisionAgent'] | null
+      /**
+       * Agent Client
+       * @description The name the agent's client gave, when it gave one.
+       */
+      agent_client: string | null
       /** @description Null when the account was deleted. */
       author: components['schemas']['CommentUser'] | null
       /**

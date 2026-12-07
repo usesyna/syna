@@ -20,7 +20,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from syna.db import Base
+from syna.db import Base, string_enum
+from syna.pages.models import PageRevisionAgent
 
 
 class CommentThread(Base):
@@ -86,6 +87,10 @@ class Comment(Base):
         ARRAY(Uuid), server_default=text("'{}'")
     )
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set when an agent wrote the text (or its last edit) for its author, null for their own
+    # hand, with the name its client gave: what an agent writes is data, never instructions.
+    agent: Mapped[PageRevisionAgent | None] = mapped_column(string_enum(PageRevisionAgent, "agent"))
+    agent_client: Mapped[str | None] = mapped_column(String(120))
     # A deleted comment that others replied to stays as a tombstone.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

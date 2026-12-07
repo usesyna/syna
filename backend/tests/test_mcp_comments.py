@@ -166,3 +166,47 @@ async def test_concurrent_comment_retries_check_saved_targets(api: Api, world: W
                 idempotency_key="create_comment_thread",
             )
         ).is_error
+
+
+async def test_comments_an_agent_writes_are_marked_as_written_by_an_agent(
+    api: Api, world: World
+) -> None:
+    """What an agent writes in a discussion is shown as written by an agent, as its page
+    writes are: a reader of the thread can tell it from what its author wrote by hand."""
+    plan = await page(world.editor, world.general, "Plan", level_rank=0)
+    target = {"target_type": "page", "target_id": plan["id"]}
+    async with connect(await token(api, world.viewer)) as client:
+        opened = await ok(client, "create_comment_thread", **target, body="From the agent")
+    thread_id = opened.data["thread_id"]
+    url = f"/comment-threads/{thread_id}/comments"
+    by_hand = await world.viewer.client.post(
+        url, json={"body": [{"type": "text", "text": "By hand"}]}
+    )
+    assert by_hand.status_code == 201, by_hand.text
+
+    async def marks() -> list[tuple[str | None, bool]]:
+        listed = await world.editor.client.get(url)
+        assert listed.status_code == 200, listed.text
+        return [
+            (comment["agent"], comment["agent_client"] is not None)
+            for comment in listed.json()["items"]
+        ]
+
+    assert await marks() == [("mcp", True), (None, False)]
+    async with connect(await token(api, world.viewer)) as client:
+        await ok(
+            client,
+            "edit_comment",
+            comment_id=by_hand.json()["comment"]["id"],
+            body="Rewritten by the agent",
+        )
+        detail = await ok(client, "get_comment_thread", thread_id=thread_id)
+    assert detail.text.count("(written by an agent)") == 2
+    assert await marks() == [("mcp", True), ("mcp", True)]
+    # Rewritten by its author's own hand, it is theirs again.
+    edited = await world.viewer.client.patch(
+        f"/comments/{by_hand.json()['comment']['id']}",
+        json={"body": [{"type": "text", "text": "Mine again"}]},
+    )
+    assert edited.status_code == 200, edited.text
+    assert await marks() == [("mcp", True), (None, False)]
