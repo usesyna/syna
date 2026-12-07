@@ -1213,7 +1213,24 @@ async def test_renaming_a_property_follows_a_relation_to_the_same_database(
     world: World,
 ) -> None:
     database = await create_database(world.editor, world.general, "Steps")
+    other = await create_database(world.editor, world.general, "Elsewhere")
     hours = await add_property(world.editor, database, "Hours", "number")
+    # A deleted relation to the same database no longer counts: its name now points elsewhere.
+    gone = await add_property(
+        world.editor, database, "Link", "relation", database_id=database["id"]
+    )
+    deleted = await world.editor.client.delete(
+        f"/databases/{database['id']}/properties/{gone['id']}"
+    )
+    assert deleted.status_code in (200, 204), deleted.text
+    await add_property(world.editor, database, "Link", "relation", database_id=other["id"])
+    elsewhere = await add_property(
+        world.editor,
+        database,
+        "Elsewhere hours",
+        "formula",
+        expression='prop("Link").first().prop("Hours")',
+    )
     parent = await add_property(
         world.editor, database, "Parent", "relation", database_id=database["id"]
     )
@@ -1238,6 +1255,8 @@ async def test_renaming_a_property_follows_a_relation_to_the_same_database(
     assert expression["expression"] == (
         'prop("Parent").map(current.prop("Time")).sum() + prop("Time")'
     )
+    kept = next(p for p in detail["properties"] if p["id"] == elsewhere["id"])["config"]
+    assert kept["expression"] == 'prop("Link").first().prop("Hours")'
     assert (await get_row(world.editor, child))["values"][total["id"]] == {
         "type": "number",
         "value": 3,

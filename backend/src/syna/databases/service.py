@@ -614,7 +614,7 @@ async def update_property(
             # Related rows of a relation to this same database read the renamed property too.
             own = [
                 old_name if other.id == prop.id else other.name
-                for other in schema.all
+                for other in schema.active
                 if other.type is T.RELATION and other.config.get("database_id") == str(found.id)
             ]
             for other in schema.all:

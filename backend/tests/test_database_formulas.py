@@ -409,6 +409,15 @@ def test_list_references_and_renaming() -> None:
         '.first().prop("Hours") + prop("Parent").first().prop("Link").first().prop("Hours")'
         ' + [prop("Parent")].map(current.first().prop("Time")).sum()'
     )
+    # Rows passed through map() keep their origin.
+    mapped = (
+        'if(false, prop("Parent"), prop("Other").map(current)).first().prop("Hours")'
+        ' + prop("Parent").map(current).first().prop("Hours")'
+    )
+    assert formula.rename_references(mapped, "Hours", "Time", ["Parent"]) == (
+        'if(false, prop("Parent"), prop("Other").map(current)).first().prop("Hours")'
+        ' + prop("Parent").map(current).first().prop("Time")'
+    )
     # Renaming the relation itself renames what its rows read under the same name.
     looped = 'prop("Parent").first().prop("Parent").length()'
     assert formula.rename_references(looped, "Parent", "Up", ["Parent"]) == (

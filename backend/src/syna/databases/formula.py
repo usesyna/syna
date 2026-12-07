@@ -499,6 +499,7 @@ def references(node: Node) -> list[str]:
     return found
 
 
+_NONE: frozenset[str] = frozenset()
 # Functions whose result holds rows of their first argument, and only those.
 _KEEPS_ROWS = ("filter", "sort", "slice", "reverse", "unique", "first", "last", "at", "find")
 
@@ -516,6 +517,11 @@ def _row_members(node: Node, name: str, relations: Collection[str]) -> set[int]:
             return scopes[-1] if current.name == "current" else None
         if isinstance(current, Call) and current.name in _KEEPS_ROWS:
             return sources(current.args[0], scopes)
+        if isinstance(current, Call) and current.name == "map":
+            return sources(current.args[1], (*scopes, sources(current.args[0], scopes) or _NONE))
+        if isinstance(current, Call) and current.name == "concat":
+            parts = [sources(arg, scopes) for arg in current.args]
+            return frozenset().union(*(part for part in parts if part))
         if isinstance(current, Call) and current.name == "if":
             parts = [sources(arg, scopes) for arg in current.args[1:]]
             return frozenset().union(*(part for part in parts if part))
@@ -539,7 +545,7 @@ def _row_members(node: Node, name: str, relations: Collection[str]) -> set[int]:
         elif isinstance(current, Call):
             for position, arg in enumerate(current.args):
                 if current.name in ITEM_FUNCTIONS and position == 1:
-                    walk(arg, (*scopes, sources(current.args[0], scopes) or frozenset()))
+                    walk(arg, (*scopes, sources(current.args[0], scopes) or _NONE))
                 else:
                     walk(arg, scopes)
         elif isinstance(current, ListOf):
