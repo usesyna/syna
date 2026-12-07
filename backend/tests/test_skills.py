@@ -203,6 +203,20 @@ async def test_every_save_of_the_draft_can_be_read_back(world: World) -> None:
     assert (hidden.status_code, hidden.json()["code"]) == (404, "skill.not_found")
 
 
+async def test_a_save_that_edits_a_file_keeps_both_contents(world: World) -> None:
+    skill = await create(world.editor, world.general)
+    edited = SCRIPT + "# second\n"
+    saved = await save(
+        world.editor, skill, put_files=[{"path": "scripts/check.py", "content": edited}]
+    )
+    assert saved.status_code == 200, saved.text
+    url = f"/skills/{skill['id']}/draft-revisions"
+    before = (await world.editor.client.get(f"{url}/0")).json()
+    after = (await world.editor.client.get(f"{url}/1")).json()
+    assert [f["content"] for f in before["files"]] == [SCRIPT]
+    assert [f["content"] for f in after["files"]] == [edited]
+
+
 @pytest.mark.parametrize(
     ("files", "status", "code"),
     [

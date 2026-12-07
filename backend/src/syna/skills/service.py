@@ -1115,6 +1115,15 @@ async def update_draft(
     draft_hash = _check_limits(snapshot)
     if draft_hash == skill.draft_hash:
         return
+    # What this save changes, taken before the rows are written over.
+    changed: dict[str, str | None] = {
+        **{path: None for path in rows if path not in files},
+        **{
+            path: text
+            for path, text in files.items()
+            if path not in rows or rows[path].content != text
+        },
+    }
     for path, row in rows.items():
         if path not in files:
             await session.delete(row)
@@ -1139,19 +1148,7 @@ async def update_draft(
     skill.body = snapshot.body
     skill.draft_hash = draft_hash
     skill.draft_revision += 1
-    _keep_draft(
-        session,
-        skill,
-        {
-            **{path: None for path in rows if path not in files},
-            **{
-                path: text
-                for path, text in files.items()
-                if rows.get(path) is None or rows[path].content != text
-            },
-        },
-        found.principal.user_id,
-    )
+    _keep_draft(session, skill, changed, found.principal.user_id)
     skill.draft_editor_ids = _with_editor(list(skill.draft_editor_ids), found.principal.user_id)
     skill.updated_by_id = found.principal.user_id
     skill.updated_at = _now()
