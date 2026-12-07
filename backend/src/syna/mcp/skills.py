@@ -597,8 +597,9 @@ async def _zip_bytes(args: ImportSkillZip) -> tuple[bytes, files.StagedUpload | 
         "description front matter, at the root or in one folder, plus text files (100 KB "
         "each, 400 KB in all, no archives or binaries). With project_id it becomes a new "
         "skill of that project; with skill_id it replaces that skill's draft as its next "
-        "version. Either way it is only a draft: a person proposes it and another admin "
-        "approves it in Syna before any agent receives it. Give the zip as content_base64, "
+        "version. Either way it is only a draft: only an approved version is served to "
+        "agents as a skill or prompt, once a person proposes it and another admin approves it "
+        "in Syna. Give the zip as content_base64, "
         "or call create_upload_link with skill_id or new_skill_project_id and PUT the file "
         "to the link, which runs this import. A refused zip lists every problem."
     ),
@@ -654,8 +655,8 @@ async def import_skill_zip(call: Call, args: ImportSkillZip) -> Outcome:
     text = (
         f'{action} "{_one_line(skill.name)}" ({skill.slug}, skill_id={skill.id}) from the zip, '
         f"as draft revision {skill.draft_revision} with {len(out.files)} files besides "
-        "SKILL.md. It is a draft: nothing reaches agents until a person proposes it in Syna "
-        "and another admin of the project approves it."
+        "SKILL.md. It is a draft: only an approved version is served to agents as a skill or "
+        "prompt, once a person proposes it in Syna and another admin of the project approves it."
     )
     if issues:
         text += "\nWhat a proposal would check:\n" + "\n".join(issues)
