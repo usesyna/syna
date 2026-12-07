@@ -1826,6 +1826,25 @@ async def purge_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
     return await pages.purge_page(session, found.page_access)
 
 
+async def bulk_purge(
+    session: AsyncSession,
+    principal: Principal,
+    database: DatabaseAccess,
+    row_ids: Sequence[uuid.UUID],
+) -> None:
+    """Purge only after every requested row is readable in this database's trash."""
+    project_id = database.page.project_id
+    await pages.lock_tree(session, project_id)
+    database = await get_database(session, principal, database.id, Role.ADMIN, in_trash=None)
+    if database.page.project_id != project_id:
+        raise conflict("The database moved: try again")
+    batch = await _readable_rows(session, principal, database, row_ids, trashed=True)
+    for page in batch:
+        await pages.purge_page(
+            session, PageAccess(page, database.access, False, principal), trashed_only=True
+        )
+
+
 # --- Reading ----------------------------------------------------------------
 
 

@@ -1505,6 +1505,65 @@ async def restore_rows(call: Call, args: RowBatch) -> Outcome:
     )
 
 
+@tool(
+    "purge_rows",
+    RowBatch,
+    target="database_row",
+    writes=True,
+    description=(
+        "Permanently delete trashed rows of one database with their trashed subtrees. Requires "
+        "a project admin. The batch succeeds or fails together."
+    ),
+)
+async def purge_rows(call: Call, args: RowBatch) -> Outcome:
+    database = await get_database(
+        call.session, call.principal, args.database_id, Role.ADMIN, in_trash=None
+    )
+    row_ids = list(dict.fromkeys(args.row_ids))
+    await rows.bulk_purge(call.session, call.principal, database, row_ids)
+    await _audit_write(
+        call,
+        workspace_id=database.page.workspace_id,
+        target_type="database",
+        target_id=database.id,
+        row_ids=[str(i) for i in row_ids],
+    )
+    return Outcome(
+        {"database_id": database.id, "row_ids": row_ids},
+        f"Permanently deleted {len(row_ids)} row(s).",
+    )
+
+
+class MoveRow(Arguments):
+    row_id: Id
+    before_id: Id | None = Field(default=None, description="Place immediately before this row.")
+    after_id: Id | None = Field(default=None, description="Place immediately after this row.")
+
+
+@tool(
+    "move_row",
+    MoveRow,
+    target="database_row",
+    writes=True,
+    description=(
+        "Move a row in its database's manual order. Give before_id or after_id, or omit both "
+        "to move it to the end. Requires an editor."
+    ),
+)
+async def move_row(call: Call, args: MoveRow) -> Outcome:
+    found = await get_row_access(call.session, call.principal, args.row_id, Role.EDITOR)
+    await rows.move_row(
+        call.session, call.principal, found, before_id=args.before_id, after_id=args.after_id
+    )
+    await _audit_write(
+        call, workspace_id=found.page.workspace_id, target_type="database_row", target_id=found.id
+    )
+    return Outcome(
+        {"row_id": found.id, "database_id": found.database_id},
+        f"Moved row {found.id} in database {found.database_id}.",
+    )
+
+
 class DuplicateRow(Arguments):
     row_id: Id
 

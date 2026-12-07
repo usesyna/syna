@@ -2,8 +2,8 @@
 
 Each tool does what the pages API lets the same token do, through ``syna.pages.service``
 and its checks: reading needs a page the token can open, everything else a read-write
-token and the editor role in the page's project. Nothing about who can read a page is
-offered: no level change, no sharing, no purge, and a move that lets more people read the
+token with the editor role, or admin for purge. Nothing about who can read a page is
+offered: no level change, no sharing, and a move that lets more people read the
 page or its sub-pages is refused with the API's ``page.widening_confirmation_required``
 (only a person at a browser confirms it). Restoring a revision stays with the people of
 the workspace.
@@ -434,6 +434,31 @@ async def trash_page(call: Call, args: PageRef) -> Outcome:
             "trashed_pages": len(trashed),
         },
         f"Moved to the trash with {len(trashed) - 1} sub-pages: {_page_line(page, names)}",
+    )
+
+
+@tool(
+    "purge_page",
+    PageRef,
+    target="page",
+    writes=True,
+    description=(
+        "Permanently delete a trashed page and its trashed subtree. Requires a project admin. "
+        "This cannot be undone."
+    ),
+)
+async def purge_page(call: Call, args: PageRef) -> Outcome:
+    found = await service.get_page(call.session, call.principal, args.id, Role.ADMIN, in_trash=True)
+    purged = await service.purge_page(call.session, found, trashed_only=True)
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="page",
+        target_id=args.id,
+        page_ids=_others(purged, args.id),
+    )
+    return Outcome(
+        {"id": args.id, "purged_pages": len(purged)}, f"Permanently deleted {len(purged)} page(s)."
     )
 
 

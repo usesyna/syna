@@ -2069,12 +2069,23 @@ async def _record_purge(
     )
 
 
-async def purge_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID]:
+async def purge_page(
+    session: AsyncSession, found: PageAccess, *, trashed_only: bool = False
+) -> list[uuid.UUID]:
     """Delete a trashed page and its subtree for good; returns the ids of the pages deleted."""
     found = await _relock(session, found, Role.ADMIN, in_trash=True)
     page = found.page
     await _lock_boards(session, page.id)
     purged, boards = await _trash_branch(session, found, purging=True)
+    if trashed_only and await session.scalar(
+        select(
+            or_(
+                exists().where(Page.id.in_(purged), Page.trashed_at.is_(None)),
+                exists().where(Whiteboard.id.in_(boards), Whiteboard.trashed_at.is_(None)),
+            )
+        )
+    ):
+        raise _conflict("Only a subtree already in the trash can be purged")
     await _detach_outside(session, page, purged)
     covers = list(await session.scalars(_cover_images(purged)))
     await session.execute(delete(Page).where(Page.id == page.id))

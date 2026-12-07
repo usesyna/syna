@@ -77,8 +77,9 @@ async def test_read_only_tokens_get_the_reading_tools_only(api: Api, world: Worl
     async with connect(await token(api, world.editor)) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
     assert names >= READ_TOOLS | WRITE_TOOLS
-    # No purge, no restoring of a revision, no change of who reads a page.
-    assert not any("purge" in name or "level" in name or "share" in name for name in names)
+    assert "purge_page" in names
+    assert not any("page" in name and ("level" in name or "share" in name) for name in names)
+    assert "restore_page_revision" not in names
 
 
 # --- Icons and order ----------------------------------------------------------
@@ -795,11 +796,11 @@ async def test_a_child_of_a_trashed_page_is_restored_at_the_root(api: Api, world
     assert (await world.editor.client.get(f"/pages/{team['id']}")).json()["trashed_at"]
 
 
-async def test_no_purge_is_offered(api: Api, world: World) -> None:
-    async with connect(await token(api, world.owner)) as client:
+async def test_purge_requires_a_write_token(api: Api, world: World) -> None:
+    async with connect(await token(api, world.owner, read_only=True)) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
         refused = await call(client, "purge_page", id=str(uuid.uuid4()))
-    assert not any("purge" in name for name in names)
+    assert not names & {"purge_page", "purge_rows"}
     assert refused.error["code"] == "tool.not_found"
 
 
