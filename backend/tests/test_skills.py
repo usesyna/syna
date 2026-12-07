@@ -734,6 +734,21 @@ async def test_usage_and_who_is_behind(world: World) -> None:
     mine = (await world.editor.client.get(f"/skills/{skill['id']}/usage")).json()
     assert [entry["user"]["user_id"] for entry in mine["entries"]] == [str(world.editor.id)]
 
+    # Version 1 brought back as version 3: who still has its content is not behind.
+    rolled = await world.editor.client.post(
+        f"/skills/{skill['id']}/rollback", json={"version_id": first["id"]}
+    )
+    await see_all(world.owner, rolled.json())
+    assert (await approve(world.owner, rolled.json())).status_code == 200
+    after = (await world.admin.client.get(f"/skills/{skill['id']}/usage")).json()
+    assert after["published_number"] == 3
+    entries = {entry["user"]["user_id"]: entry for entry in after["entries"]}
+    assert (
+        entries[str(world.editor.id)]["version_number"],
+        entries[str(world.editor.id)]["behind"],
+    ) == (1, False)
+    assert entries[str(world.admin.id)]["behind"] is True
+
 
 async def test_activity_records_every_step(api: Api, world: World) -> None:
     skill = await create(world.editor, world.general)

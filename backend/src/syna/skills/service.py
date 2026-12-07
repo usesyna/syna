@@ -1800,7 +1800,12 @@ async def usage(session: AsyncSession, found: SkillAccess) -> SkillUsageOut:
                 installation_id=row.installation_id,
                 version_number=number,
                 reported_at=row.reported_at,
-                behind=number != published,
+                # The bytes count, not the number: a rollback publishes content clients may have.
+                behind=(
+                    row.content_hash != current.approved_hash
+                    if current is not None
+                    else number is not None
+                ),
             )
         )
     return SkillUsageOut(published_number=published, entries=entries)

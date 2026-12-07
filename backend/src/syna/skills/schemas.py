@@ -304,7 +304,7 @@ class SkillUsageEntry(BaseModel):
     installation_id: str
     version_number: int | None = Field(description="Null when the content is no known version.")
     reported_at: datetime
-    behind: bool = Field(description="A version other than the published one.")
+    behind: bool = Field(description="Content other than what is published now.")
 
 
 class SkillUsageOut(BaseModel):
