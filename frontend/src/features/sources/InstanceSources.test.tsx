@@ -265,3 +265,21 @@ it('links a source managed in one workspace whose items wait in another', async 
   expect(link).toHaveAttribute('href', '/w/north/sources/b?tab=unrouted')
   expect(link).toHaveTextContent('5 to sort')
 })
+
+it('opens an instance source in a workspace of the admin when they are not in its fallback', async () => {
+  const east = { id: 'e', slug: 'east', name: 'East', kind: 'company', role: 'admin' } as Workspace
+  mount(<InstanceSourcesPage />, {
+    api: {
+      '/instance/connections': [connection('a', 'instance', east)],
+      '/me/inbox/routing/counts': counts([['e', 'a', 2]]),
+    },
+  })
+  expect(await screen.findByRole('link', { name: 'Source a' })).toHaveAttribute(
+    'href',
+    '/w/north/sources/a',
+  )
+  expect(await screen.findByRole('link', { name: '2 to sort' })).toHaveAttribute(
+    'href',
+    '/w/north/sources/a?tab=unrouted',
+  )
+})

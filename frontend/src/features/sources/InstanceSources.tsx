@@ -50,6 +50,10 @@ export function InstanceSourceList({ connections }: { connections: Connection[] 
   const counts = useRoutingCounts(true).data
   const waiting = useMemo(() => waitingByConnection(counts), [counts])
   const workspaces = useWorkspaces()
+  const current = useContext(ShellPageContext)?.workspace
+  // Instance admins manage an instance source from any workspace: outside its fallback one it
+  // opens in the workspace open, or else the first they belong to.
+  const host = [current, ...workspaces].find((workspace) => workspace && workspace.role !== 'guest')
   const now = useNow()
   return (
     <ul className="divide-y divide-border rounded-md border border-border bg-surface">
@@ -58,6 +62,7 @@ export function InstanceSourceList({ connections }: { connections: Connection[] 
           key={connection.id}
           connection={connection}
           workspace={workspaces.find((workspace) => workspace.id === connection.workspace_id)}
+          host={host}
           waiting={waiting.get(connection.id) ?? 0}
           now={now}
         />
@@ -69,12 +74,15 @@ export function InstanceSourceList({ connections }: { connections: Connection[] 
 function InstanceSourceRow({
   connection,
   workspace,
+  host,
   waiting,
   now,
 }: {
   connection: Connection
   /** The fallback workspace, when the person is a member of it. */
   workspace: Workspace | undefined
+  /** A workspace of the person's to open the source in, without the fallback one. */
+  host: Workspace | undefined
   waiting: number
   now: number
 }) {
@@ -83,11 +91,14 @@ function InstanceSourceRow({
   const label = useWorkspaceLabel()
   const draft = connection.state === 'draft'
   const rules = useRoutingRules(connection.id, !draft)
+  // A draft is resumed in its fallback workspace, where its setup chooses projects.
   const href = workspace
     ? draft
       ? sourcePaths.draft(workspace.slug, connection.connector, connection.id)
       : sourcePaths.connection(workspace.slug, connection.id)
-    : undefined
+    : host && !draft
+      ? sourcePaths.connection(host.slug, connection.id)
+      : undefined
   const last = connection.health.last_success_at
   const meta = [
     connectorName(connection.connector, connection.connector_name),
