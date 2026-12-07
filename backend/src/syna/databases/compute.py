@@ -808,6 +808,11 @@ class Computer:
         if self.budget < 0:
             raise _too_large()
 
+    def _exhausted(self) -> bool:
+        """Whether the budget or the output of this computer is used up, rather than the
+        limits of one value."""
+        return self.budget < 0 or self.output > MAX_OUTPUT
+
     def charge(self, units: int) -> None:
         """Work done for this computer's reader outside of a cell (grouping a calculation)."""
         self._spend(units)
@@ -960,7 +965,8 @@ class Computer:
         self, group: "_RowGroup", name: str, chain: tuple[tuple[uuid.UUID, str], ...]
     ) -> None:
         """Read the property ``name`` of every row of ``group``, each for this reader like a
-        rollup reads it: a relation as its readable rows, errors as the value of one row."""
+        rollup reads it: a relation as its readable rows, errors as the value of one row.
+        A row past the limits of its own value fails only a formula that reads that row."""
         target = await self.schema(uuid.UUID(str(group.relation.config.get("database_id"))))
         prop = target.by_name(name)
         self._spend(len(group.rows))
@@ -974,7 +980,7 @@ class Computer:
                 else:
                     value = await self.value(item, target, prop, chain)
             except FormulaError as error:
-                if error.code == TOO_LARGE:
+                if error.code == TOO_LARGE and self._exhausted():
                     raise
                 message = error.message
                 read.values[name] = Failed(

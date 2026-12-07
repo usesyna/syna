@@ -1242,6 +1242,33 @@ async def test_related_values_do_not_depend_on_the_order_they_are_read_in(
             assert cell == {"type": "number", "value": 7}, order
 
 
+async def test_a_related_row_past_its_limits_fails_only_formulas_that_read_it(
+    world: World, rollup_setup: dict
+) -> None:
+    tasks, projects = rollup_setup["tasks"], rollup_setup["projects"]
+    items = "[" + ",".join(["1"] * 25) + "]"
+    heavy = f"{items}.map({items}.map({items}.map(1))).length()"
+    await add_property(
+        world.editor,
+        tasks,
+        "V",
+        "formula",
+        expression=f'if(prop("Name") == "T2", {heavy}, 7)',
+    )
+    expressions = {
+        "First": 'prop("Tasks").first().prop("V")',
+        "Second": 'prop("Tasks").at(1).prop("V")',
+    }
+    props = {
+        name: await add_property(world.editor, projects, name, "formula", expression=expression)
+        for name, expression in expressions.items()
+    }
+
+    values = (await get_row(world.editor, rollup_setup["alpha"]))["values"]
+    assert values[props["First"]["id"]] == {"type": "number", "value": 7}
+    assert values[props["Second"]["id"]]["code"] == "too_large"
+
+
 async def test_renaming_a_property_follows_a_relation_to_the_same_database(
     world: World,
 ) -> None:
