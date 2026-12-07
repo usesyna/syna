@@ -96,14 +96,14 @@ async def test_payload_reaches_subscribers_and_is_never_stored(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     received: list[Event] = []
-    recorded: list[str] = []
+    recorded: list[tuple[str, dict]] = []
 
     async def handler(session: AsyncSession, event: Event) -> None:
         received.append(event)
 
     class Sink:
         async def record(self, session: AsyncSession, event: Event) -> None:
-            recorded.append(event.action)
+            recorded.append((event.action, event.payload))
 
     monkeypatch.setattr(registry, "audit_sinks", [Sink()])
     events.subscribe(handler)
@@ -116,7 +116,8 @@ async def test_payload_reaches_subscribers_and_is_never_stored(
 
     assert [event.payload for event in received] == [{"title": "Secret plan"}, {"text": "body"}]
     # The audit sinks are skipped on request, and what they store never holds the payload.
-    assert recorded == ["thing.rename"]
+    # An extension sink does not receive it either.
+    assert recorded == [("thing.rename", {})]
     stored = (await db.scalars(select(AuditEvent))).all()
     assert [(event.action, event.details) for event in stored] == [("thing.rename", {})]
 

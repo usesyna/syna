@@ -43,7 +43,7 @@ or the messages of a conversation.
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
@@ -120,8 +120,10 @@ async def emit(
         payload=payload or {},
     )
     if audit:
+        # The sinks never receive the payload: an extension sink may ship it elsewhere.
+        recorded = replace(event, payload={})
         for sink in (_core_sink, *registry.audit_sinks):
-            await sink.record(session, event)
+            await sink.record(session, recorded)
     for handler, actions in tuple(_subscribers):
         if actions is None or action in actions:
             await handler(session, event)
