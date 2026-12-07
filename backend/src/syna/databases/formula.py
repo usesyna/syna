@@ -32,9 +32,10 @@ Any problem raises :class:`FormulaError`, which the caller turns into the error
 value of one cell.
 """
 
+import contextlib
 import math
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -495,49 +496,82 @@ def references(node: Node) -> list[str]:
     return found
 
 
-def row_references(node: Node) -> list[str]:
-    """Names read on related rows with ``.prop("Name")``, in order of appearance, once each."""
-    found: list[str] = []
+# Functions whose result holds rows of their first argument, and only those.
+_KEEPS_ROWS = ("filter", "sort", "slice", "reverse", "unique", "first", "last", "at", "find")
 
-    def walk(current: Node) -> None:
-        children: tuple[Node, ...] = ()
+
+def _row_members(node: Node, name: str, relations: Collection[str]) -> set[int]:
+    """Positions of the ``.prop("name")`` that only read rows of the relations ``relations``,
+    as far as the formula shows where its rows come from."""
+    found: set[int] = set()
+
+    def sources(current: Node, scopes: tuple[frozenset[str], ...]) -> frozenset[str] | None:
+        """The relations the rows of a value come from; None when it cannot hold rows."""
+        if isinstance(current, Prop):
+            return frozenset([current.name])
+        if isinstance(current, Variable):
+            return scopes[-1] if current.name == "current" else None
+        if isinstance(current, Call) and current.name in _KEEPS_ROWS:
+            return sources(current.args[0], scopes)
+        if isinstance(current, Call) and current.name == "if":
+            parts = [sources(arg, scopes) for arg in current.args[1:]]
+            return frozenset().union(*(part for part in parts if part))
+        if isinstance(current, ListOf):
+            parts = [sources(item, scopes) for item in current.items]
+            return frozenset().union(*(part for part in parts if part))
+        # Rows of a second relation, or values that are not rows.
+        return frozenset(["\0"]) if isinstance(current, Member) else None
+
+    def walk(current: Node, scopes: tuple[frozenset[str], ...]) -> None:
         if isinstance(current, Member):
-            if current.name not in found:
-                found.append(current.name)
-            children = (current.target,)
+            origin = sources(current.target, scopes)
+            if current.name == name and origin and origin <= set(relations):
+                found.add(current.position)
+            walk(current.target, scopes)
         elif isinstance(current, Unary):
-            children = (current.operand,)
+            walk(current.operand, scopes)
         elif isinstance(current, Binary):
-            children = (current.left, current.right)
+            walk(current.left, scopes)
+            walk(current.right, scopes)
         elif isinstance(current, Call):
-            children = current.args
+            for position, arg in enumerate(current.args):
+                if current.name in ITEM_FUNCTIONS and position == 1:
+                    walk(arg, (*scopes, sources(current.args[0], scopes) or frozenset()))
+                else:
+                    walk(arg, scopes)
         elif isinstance(current, ListOf):
-            children = current.items
-        for child in children:
-            walk(child)
+            for item in current.items:
+                walk(item, scopes)
 
-    walk(node)
+    walk(node, ())
     return found
 
 
-def rename_references(source: str, old: str, new: str) -> str:
+def rename_references(source: str, old: str, new: str, relations: Collection[str] = ()) -> str:
     """The formula with ``prop("old")`` rewritten as ``prop("new")``.
 
-    Works on tokens, so text that merely contains the name is left alone. A
-    formula that does not tokenize is returned unchanged.
+    ``.prop("old")`` on related rows is rewritten too when those rows can only
+    come from the relation properties named in ``relations`` (the relations of
+    a database to itself). Works on tokens, so text that merely contains the
+    name is left alone. A formula that does not tokenize is returned unchanged.
     """
     try:
         tokens = tokenize(source)
     except FormulaError:
         return source
+    members: set[int] = set()
+    if relations:
+        with contextlib.suppress(FormulaError):
+            members = _row_members(parse(source), old, relations)
     quoted = '"' + new.replace("\\", "\\\\").replace('"', '\\"') + '"'
     result, last = [], 0
     for index, token in enumerate(tokens[:-3]):
         argument = tokens[index + 2]
+        method = index and tokens[index - 1].kind == "op" and tokens[index - 1].value == "."
         if (
             token.kind == "name"
             and token.value == "prop"
-            and not (index and tokens[index - 1].kind == "op" and tokens[index - 1].value == ".")
+            and (not method or token.position in members)
             and tokens[index + 1].value == "("
             and argument.kind == "string"
             and argument.value == old

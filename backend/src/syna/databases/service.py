@@ -611,10 +611,16 @@ async def update_property(
         _ensure_free_name(schema, new_name, exclude=prop.id)
         if new_name != prop.name:
             old_name, prop.name = prop.name, new_name
+            # Related rows of a relation to this same database read the renamed property too.
+            own = [
+                old_name if other.id == prop.id else other.name
+                for other in schema.all
+                if other.type is T.RELATION and other.config.get("database_id") == str(found.id)
+            ]
             for other in schema.all:
                 if other.type is T.FORMULA:
                     other.config["expression"] = formula.rename_references(
-                        other.config["expression"], old_name, new_name
+                        other.config["expression"], old_name, new_name, own
                     )
             changed.append("name")
     if config is not None and prop.type is not T.TITLE:

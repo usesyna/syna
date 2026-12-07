@@ -391,12 +391,29 @@ def test_list_type_errors(source: str, message: str) -> None:
 
 def test_list_references_and_renaming() -> None:
     source = 'prop("Hours") + prop("Tasks").map(current.prop("Hours")).sum()'
-    node = formula.parse(source)
-    assert formula.references(node) == ["Hours", "Tasks"]
-    assert formula.row_references(node) == ["Hours"]
+    assert formula.references(formula.parse(source)) == ["Hours", "Tasks"]
     # Renaming a property of this database leaves the properties of related rows alone.
     renamed = formula.rename_references(source, "Hours", "Time")
     assert renamed == 'prop("Time") + prop("Tasks").map(current.prop("Hours")).sum()'
+    # Unless the rows come from a relation of the database to itself.
+    assert formula.rename_references(source, "Hours", "Time", ["Tasks"]) == (
+        'prop("Time") + prop("Tasks").map(current.prop("Time")).sum()'
+    )
+    mixed = (
+        'prop("Parent").first().prop("Hours") + if(true, prop("Parent"), prop("Other"))'
+        '.first().prop("Hours") + prop("Parent").first().prop("Link").first().prop("Hours")'
+        ' + [prop("Parent")].map(current.first().prop("Hours")).sum()'
+    )
+    assert formula.rename_references(mixed, "Hours", "Time", ["Parent"]) == (
+        'prop("Parent").first().prop("Time") + if(true, prop("Parent"), prop("Other"))'
+        '.first().prop("Hours") + prop("Parent").first().prop("Link").first().prop("Hours")'
+        ' + [prop("Parent")].map(current.first().prop("Time")).sum()'
+    )
+    # Renaming the relation itself renames what its rows read under the same name.
+    looped = 'prop("Parent").first().prop("Parent").length()'
+    assert formula.rename_references(looped, "Parent", "Up", ["Parent"]) == (
+        'prop("Up").first().prop("Up").length()'
+    )
 
 
 def test_related_rows_of_a_group_ask_for_their_values() -> None:

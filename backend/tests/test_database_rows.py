@@ -1209,6 +1209,41 @@ async def test_formulas_read_related_rows_on_demand_and_across_relations(
     assert values[first["id"]] == {"type": "number", "value": 1}
 
 
+async def test_renaming_a_property_follows_a_relation_to_the_same_database(
+    world: World,
+) -> None:
+    database = await create_database(world.editor, world.general, "Steps")
+    hours = await add_property(world.editor, database, "Hours", "number")
+    parent = await add_property(
+        world.editor, database, "Parent", "relation", database_id=database["id"]
+    )
+    total = await add_property(
+        world.editor,
+        database,
+        "Parent hours",
+        "formula",
+        expression='prop("Parent").map(current.prop("Hours")).sum() + prop("Hours")',
+    )
+    top = await create_row(world.editor, database, "Top", values={hours["id"]: 2})
+    child = await create_row(
+        world.editor, database, "Child", values={hours["id"]: 1, parent["id"]: [top["id"]]}
+    )
+
+    response = await world.editor.client.patch(
+        f"/databases/{database['id']}/properties/{hours['id']}", json={"name": "Time"}
+    )
+    assert response.status_code == 200, response.text
+    detail = (await world.editor.client.get(f"/databases/{database['id']}")).json()
+    expression = next(p for p in detail["properties"] if p["id"] == total["id"])["config"]
+    assert expression["expression"] == (
+        'prop("Parent").map(current.prop("Time")).sum() + prop("Time")'
+    )
+    assert (await get_row(world.editor, child))["values"][total["id"]] == {
+        "type": "number",
+        "value": 3,
+    }
+
+
 async def _roll(world: World, setup: dict, expression: str, function: str) -> dict:
     mixed = await add_property(
         world.editor, setup["tasks"], "Mixed", "formula", expression=expression
