@@ -333,6 +333,8 @@ def test_related_rows_read_as_titles_with_their_properties() -> None:
     # Rows are told apart by identity, their titles by text.
     assert run('prop("Tasks").unique().length()', Tasks=ROWS) == 3
     assert run('prop("Tasks").map(current + "").unique()', Tasks=ROWS) == ["Design", "Build"]
+    for text in ("format(current)", 'replace(current, "", "x")', 'current.replace("x", "y")'):
+        assert run(f'prop("Tasks").map({text}).unique()', Tasks=ROWS) == ["Design", "Build"]
     assert run('prop("Tasks").contains("Build")', Tasks=ROWS) is True
 
     failed = [formula.Row("A", "1", {"Hours": formula.Failed("Hours: Division by zero")})]

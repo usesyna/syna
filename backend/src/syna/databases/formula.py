@@ -652,7 +652,8 @@ def format_value(value: Value) -> str:
         return value.isoformat()
     if isinstance(value, list):
         return ", ".join(format_value(item) for item in value)
-    return value
+    # Plain text, also for a related row: its title, no longer the row.
+    return str(value)
 
 
 def is_empty(value: Value) -> bool:
@@ -926,7 +927,7 @@ def _string(value: Value, function: str) -> str:
     if value is None:
         return ""
     if isinstance(value, str):
-        return value
+        return str(value)
     raise FormulaError(f"{function}() expects text, not {type_name(value)}")
 
 
