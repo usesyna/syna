@@ -142,7 +142,8 @@ export function FormulaEditor({
           <ul
             role="listbox"
             aria-label={t('formula.suggestions')}
-            className="absolute inset-x-0 top-full z-10 mt-1 max-h-52 overflow-y-auto glass rounded-lg p-1"
+            // In the flow, under the field: the status and help below stay readable.
+            className="mt-1 max-h-52 overflow-y-auto glass rounded-lg p-1"
           >
             {completions.map((completion, index) => (
               <li
