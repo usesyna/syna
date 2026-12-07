@@ -189,6 +189,7 @@ class SkillVersion(Base):
     # Who approved it, kept apart from ``decided_by_id`` with no reference to the person, so
     # that deleting them leaves it: a version that names no approver is not served.
     approved_by_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    approved_project_id: Mapped[uuid.UUID | None] = mapped_column()
     # Taken away from every client, without approval: removing runs nothing.
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     suspended_by_id: Mapped[uuid.UUID | None] = mapped_column(

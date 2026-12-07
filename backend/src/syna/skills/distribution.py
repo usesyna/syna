@@ -4,6 +4,7 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import events
 from syna.claude_code.artifacts import archive
 from syna.claude_code.schemas import (
     SyncedFileContent,
@@ -14,7 +15,7 @@ from syna.claude_code.schemas import (
 from syna.errors import ApiError
 from syna.permissions import Principal
 from syna.skills import content, service
-from syna.skills.models import Skill, SkillClient, SkillVersionState
+from syna.skills.models import Skill, SkillClient, SkillVersion, SkillVersionState
 
 
 async def published_skills(
@@ -44,6 +45,7 @@ async def published_skills(
                 slug=snapshot.slug,
                 name=snapshot.name,
                 version=version.number,
+                version_id=version.id,
                 content_hash=version.content_hash,
                 approved_at=version.decided_at,
                 approved_by=people.get(version.decided_by_id) if version.decided_by_id else None,
@@ -79,17 +81,32 @@ def agent_skill_zip(slug: str, files: dict[str, str]) -> bytes:
     )
 
 
+async def distributable_version(
+    session: AsyncSession, found: service.SkillAccess, version_id: uuid.UUID
+) -> SkillVersion | None:
+    """Resolve an exact version while the caller holds the skill lock."""
+    versions = await service._versions(session, found.skill.id)
+    latest = service._candidate(found.skill, versions)
+    version = next((v for v in versions if v.id == version_id), None)
+    if (
+        latest is None
+        or version is None
+        or version.state != SkillVersionState.APPROVED
+        or version.suspended_at is not None
+        or version.approved_project_id != found.skill.project_id
+        or version.approved_hash != version.content_hash
+    ):
+        return None
+    intact = await service._intact(session, [latest, version])
+    return version if {latest.id, version.id} <= intact else None
+
+
 async def download_version(
     session: AsyncSession, principal: Principal, version_id: uuid.UUID
 ) -> tuple[str, int, bytes]:
-    found, version = await service.get_version(session, principal, version_id, lock=True)
-    if (
-        version.state != SkillVersionState.APPROVED
-        or version.suspended_at is not None
-        or found.skill.trashed_at is not None
-        or version.approved_hash != version.content_hash
-        or version.id not in await service._intact(session, [version])
-    ):
+    found, _ = await service.get_version(session, principal, version_id, lock=True)
+    version = await distributable_version(session, found, version_id)
+    if version is None:
         raise service._version_not_found()
     snapshot = await service.version_snapshot(session, version)
     if content.content_hash(snapshot) != version.approved_hash:
@@ -97,5 +114,18 @@ async def download_version(
     package = agent_skill_zip(snapshot.slug, content.all_files(snapshot))
     await service.upsert_usage(
         session, found, SkillClient.CLAUDE_AI, "", version.id, version.content_hash
+    )
+    await events.emit(
+        session,
+        "skill.download",
+        workspace_id=found.skill.workspace_id,
+        target_type="skill",
+        target_id=found.skill.id,
+        actor_user_id=principal.user_id,
+        metadata={
+            "version": version.number,
+            "version_id": version.id,
+            "content_hash": version.content_hash,
+        },
     )
     return snapshot.slug, version.number, package

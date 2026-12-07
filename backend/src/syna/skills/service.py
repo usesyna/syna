@@ -453,6 +453,7 @@ def _candidate(skill: Skill, versions: list[SkillVersion]) -> SkillVersion | Non
         or skill.trashed_at is not None
         or latest.suspended_at is not None
         or latest.approved_by_id is None
+        or latest.approved_project_id != skill.project_id
         or latest.approved_hash != latest.content_hash
     ):
         return None
@@ -1826,6 +1827,7 @@ async def approve(
     version.decision_note = note
     version.approved_hash = version.content_hash
     version.approved_by_id = principal.user_id
+    version.approved_project_id = skill.project_id
     if (
         version.rollback_of_id is not None
         and version.draft_revision is not None

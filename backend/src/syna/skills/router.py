@@ -285,7 +285,12 @@ async def get_skill_version(
 
 
 @router.get(
-    "/skill-versions/{version_id}/download", response_class=Response, responses=responses(404)
+    "/skill-versions/{version_id}/download",
+    response_class=Response,
+    responses={
+        **responses(404),
+        200: {"content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}},
+    },
 )
 async def download_skill_version(
     version_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
