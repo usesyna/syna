@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { ArrowRight, ChevronRight, FileText, Filter, Rows3, Table2, Zap } from 'lucide-react'
+import { ArrowRight, ChevronRight, FileText, Rows3, Table2, Zap } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -34,6 +34,7 @@ import { Input, Select } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { automationKeys } from '@/features/automations/api'
 import { databaseKeys } from '@/features/databases/api'
+import { LAYOUT_ICONS } from '@/features/databases/view/layouts'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -628,8 +629,8 @@ function CreationPlan({
         <span>{t('create.planType')}</span>
       </li>
       {items.map((item) => {
-        const Icon =
-          item.kind === 'view' && !item.key.endsWith(':0') ? Filter : planIcons[item.kind]
+        // A view shows its layout, as in the tabs of the database.
+        const Icon = item.view ? LAYOUT_ICONS[item.view.layout] : planIcons[item.kind]
         const row = (
           <>
             <Icon aria-hidden className="size-4 shrink-0 text-fg-subtle" />

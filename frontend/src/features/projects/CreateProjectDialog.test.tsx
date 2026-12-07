@@ -300,6 +300,10 @@ describe('the new project dialog', () => {
     await user.click(preview.getByText('Decisions'))
     expect(preview.getByText('Fields: Decision, Status, Review date.')).toBeVisible()
     expect(preview.getByText('Status options: Proposed, Decided, Superseded.')).toBeVisible()
+    // Each view shows the icon of its layout.
+    expect(preview.getByText('To review').parentElement?.querySelector('svg')).toHaveClass(
+      'lucide-list',
+    )
     await user.click(preview.getByText('To review'))
     expect(preview.getAllByText('List view.')[0]).toBeVisible()
     expect(
