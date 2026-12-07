@@ -11,11 +11,13 @@ from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.audiences import service as audiences
 from syna.audit.models import AuditEvent
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.memory import derivations
 from syna.memory import service as memory_service
+from syna.memory.errors import RuleViolation
 from syna.pages import mirror as page_mirror
 
 from .ask_support import ask, ask_stream, install_models
@@ -1013,6 +1015,47 @@ async def test_a_fact_stays_flagged_after_its_changed_evidence_is_removed(world:
     assert (await fact_summary(world.viewer.client, fact_id))["possibly_stale"] is True
     item = (await world.owner.client.get(f"/memory/items/{fact_id}")).json()
     assert item["evidence_changed"] is True
+
+
+async def test_a_fact_keeps_the_audience_of_evidence_removed_from_it(
+    db: AsyncSession, world: World
+) -> None:
+    private = await note(world.owner, world.general, "Salary talk")
+    public = await note(world.owner, world.general, "Offer letter")
+    workspace_id = uuid.UUID(world.acme)
+    members = (
+        await audiences.create_audience(db, workspace_id, [world.owner.id, world.editor.id])
+    ).id
+    await memory_service.set_audience(db, [uuid.UUID(private["id"])], members)
+    await db.commit()
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={
+            "kind": "fact",
+            "body": "Ada got an offer.",
+            "evidence_ids": [private["id"], public["id"]],
+        },
+    )
+    assert fact.status_code == 201, fact.text
+    fact_id = fact.json()["id"]
+    assert fact.json()["audience_id"] == str(members)
+    response = await world.owner.client.put(
+        f"/memory/items/{fact_id}/summary/sources", json={"source_ids": [public["id"]]}
+    )
+    assert response.status_code == 200, response.text
+
+    # What it still names becomes private to others: the fact never reaches them.
+    others = (
+        await audiences.create_audience(db, workspace_id, [world.owner.id, world.viewer.id])
+    ).id
+    await db.commit()
+    with pytest.raises(RuleViolation, match="different audiences"):
+        await memory_service.set_audience(db, [uuid.UUID(public["id"])], others)
+    await db.rollback()
+    await memory_service.set_audience(db, [uuid.UUID(public["id"])], others, retire_conflicts=True)
+    await db.commit()
+    assert (await world.viewer.client.get(f"/memory/items/{fact_id}")).status_code == 404
+    assert (await world.owner.client.get(f"/memory/items/{fact_id}")).status_code == 404
 
 
 async def test_purging_a_changed_source_leaves_its_summary_possibly_stale(

@@ -1390,7 +1390,9 @@ async def set_evidence(
     Evidence the caller cannot read stays as it is. Removing an item that changed after the
     fact was written leaves the fact flagged, and so does adding one: only a rewrite or a
     person's confirmation clears it. With ``revision``, only if the fact is still what the
-    caller was shown (:func:`derivations.ensure_revision`).
+    caller was shown (:func:`derivations.ensure_revision`). The fact keeps the audience of
+    evidence removed from it, also when what it still names changes audience
+    (:func:`set_audience`).
     """
     if fact.kind is not MemoryKind.FACT:
         raise RuleViolation("Only a fact has evidence")
@@ -1877,19 +1879,26 @@ async def set_audience(
             _record_changer(item, writer)
         item.audience_id = audience_id
     await session.flush()
+    before = {item.id: previous for item, previous in changes}
     source = aliased(MemoryItem)
     for fact in await _derived_facts(session, [item.id for item, _ in changes]):
-        audiences = set(
-            await session.scalars(
-                select(source.audience_id)
+        evidence = (
+            await session.execute(
+                select(source.id, source.audience_id)
                 .join(FactEvidence, FactEvidence.source_id == source.id)
                 .where(FactEvidence.fact_id == fact.id)
             )
-        ) - {None}
+        ).all()
+        audiences = {audience for _, audience in evidence} - {None}
         if fact.evidence_lost and fact.audience_id is not None:
             # Older purges may already have removed the private source.
             await _delete(session, [fact.id], "evidence_purged")
             continue
+        held = {before.get(item_id, audience) for item_id, audience in evidence}
+        if fact.audience_id is not None and fact.audience_id not in held:
+            # Its audience came from evidence it no longer names: the text still holds what
+            # only that audience read, as if that evidence were still there.
+            audiences.add(fact.audience_id)
         if len(audiences) > 1:
             if not retire_conflicts:
                 raise RuleViolation("A fact would be left with evidence of different audiences")
