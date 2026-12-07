@@ -1,0 +1,331 @@
+"""Summaries: what they were derived from, whether they need a redo, whether they may be stale.
+
+A summary is a fact or the mirror of a page. Ask and the search show three things of it:
+
+* **derived from**: the items it was written from. For a fact, its evidence; for a page,
+  the links people and agents set (:class:`MemoryDerivation`). A reader is shown only the
+  sources they can read themselves; the link never changes who reads either side.
+* **needs redo**: a person or an agent says it must be written again. A signal, never a
+  verification: it is cleared only when the summary is rewritten or a person confirms it.
+* **possibly stale**: a source changed after the summary was written. For a fact, its
+  ``evidence_changed`` flag; for a page, a source whose content no longer has the hash
+  pinned when the link was made or the page last rewritten.
+
+Both flags are shown to every reader of the summary. Functions flush; the caller commits.
+"""
+
+import uuid
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from sqlalchemy import delete, false, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from syna.memory import access
+from syna.memory.access import ReferenceState
+from syna.memory.errors import ItemNotFound, RuleViolation
+from syna.memory.models import (
+    WHITEBOARD_SOURCE_TYPE,
+    FactEvidence,
+    MemoryDerivation,
+    MemoryItem,
+    MemoryKind,
+)
+from syna.permissions import Principal
+
+__all__ = [
+    "MAX_NOTE_LENGTH",
+    "MAX_SOURCES",
+    "Shown",
+    "Signals",
+    "clear_redo",
+    "confirm",
+    "mirror_ids",
+    "page_mirror",
+    "request_redo",
+    "rewritten",
+    "set_sources",
+    "shown",
+    "signals",
+]
+
+MAX_SOURCES = 20
+MAX_NOTE_LENGTH = 500
+
+
+@dataclass(frozen=True, slots=True)
+class Signals:
+    """What is known of a summary, whoever reads it. ``source_ids`` holds every source,
+    readable or not: filter them before they are shown (:func:`shown`)."""
+
+    needs_redo: bool = False
+    possibly_stale: bool = False
+    source_ids: tuple[uuid.UUID, ...] = ()
+
+    @property
+    def flagged(self) -> bool:
+        return self.needs_redo or self.possibly_stale
+
+
+@dataclass(frozen=True, slots=True)
+class Shown:
+    """A summary as a reader sees it: the sources they can read, and both flags."""
+
+    needs_redo: bool = False
+    possibly_stale: bool = False
+    derived_from: tuple[MemoryItem, ...] = ()
+
+    @property
+    def flagged(self) -> bool:
+        return self.needs_redo or self.possibly_stale
+
+
+NOTHING = Signals()
+
+
+async def signals(
+    session: AsyncSession, item_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, Signals]:
+    """The signals of the items that have any. The caller must be allowed to read the items."""
+    ids = list(set(item_ids))
+    if not ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(
+                MemoryItem.id,
+                MemoryItem.kind,
+                MemoryItem.evidence_changed,
+                MemoryItem.redo_requested_at,
+            ).where(MemoryItem.id.in_(ids))
+        )
+    ).all()
+    source = aliased(MemoryItem)
+    links = (
+        select(
+            FactEvidence.fact_id.label("item_id"),
+            FactEvidence.source_id,
+            false().label("changed"),
+            FactEvidence.created_at,
+            FactEvidence.id,
+        )
+        .where(FactEvidence.fact_id.in_(ids))
+        .union_all(
+            select(
+                MemoryDerivation.item_id,
+                MemoryDerivation.source_id,
+                (MemoryDerivation.content_hash != source.content_hash).label("changed"),
+                MemoryDerivation.created_at,
+                MemoryDerivation.id,
+            )
+            .join(source, source.id == MemoryDerivation.source_id)
+            .where(MemoryDerivation.item_id.in_(ids))
+        )
+        .subquery()
+    )
+    sources: dict[uuid.UUID, list[uuid.UUID]] = {}
+    changed: set[uuid.UUID] = set()
+    for item_id, source_id, source_changed in await session.execute(
+        select(links.c.item_id, links.c.source_id, links.c.changed).order_by(
+            links.c.created_at, links.c.id
+        )
+    ):
+        sources.setdefault(item_id, []).append(source_id)
+        if source_changed:
+            changed.add(item_id)
+    result = {}
+    for item_id, kind, evidence_changed, redo_requested_at in rows:
+        stale = evidence_changed if kind is MemoryKind.FACT else item_id in changed
+        found = Signals(
+            needs_redo=redo_requested_at is not None,
+            possibly_stale=bool(stale),
+            source_ids=tuple(sources.get(item_id, ())),
+        )
+        if found != NOTHING:
+            result[item_id] = found
+    return result
+
+
+async def shown(
+    session: AsyncSession, principal: Principal, item_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, Shown]:
+    """The signals of items the caller reads, with only the sources the caller reads too."""
+    found = await signals(session, item_ids)
+    references = await access.resolve_references(
+        session, principal, {source for entry in found.values() for source in entry.source_ids}
+    )
+    return {
+        item_id: Shown(
+            needs_redo=entry.needs_redo,
+            possibly_stale=entry.possibly_stale,
+            derived_from=tuple(
+                references[source].item
+                for source in entry.source_ids
+                if references[source].state is ReferenceState.AVAILABLE
+            ),
+        )
+        for item_id, entry in found.items()
+    }
+
+
+async def mirror_ids(
+    session: AsyncSession, page_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """The mirror item of each page that has one."""
+    if not page_ids:
+        return {}
+    rows = await session.execute(
+        select(MemoryItem.external_id, MemoryItem.id).where(
+            MemoryItem.kind == MemoryKind.PAGE,
+            MemoryItem.source_type != WHITEBOARD_SOURCE_TYPE,
+            MemoryItem.external_id.in_([str(page_id) for page_id in page_ids]),
+        )
+    )
+    return {uuid.UUID(external_id): item_id for external_id, item_id in rows}
+
+
+async def page_mirror(session: AsyncSession, page_id: uuid.UUID) -> MemoryItem | None:
+    """The mirror of a page the caller already reached through the pages domain, locked.
+    None while the page is not mirrored yet."""
+    return await session.scalar(
+        select(MemoryItem)
+        .where(
+            MemoryItem.kind == MemoryKind.PAGE,
+            MemoryItem.source_type != WHITEBOARD_SOURCE_TYPE,
+            MemoryItem.external_id == str(page_id),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+def _ensure_summary(item: MemoryItem) -> None:
+    if item.kind not in (MemoryKind.FACT, MemoryKind.PAGE) or (
+        item.source_type == WHITEBOARD_SOURCE_TYPE
+    ):
+        raise RuleViolation("Only a page or a fact can be flagged as a summary")
+
+
+async def set_sources(
+    session: AsyncSession,
+    principal: Principal,
+    item: MemoryItem,
+    source_ids: Sequence[uuid.UUID],
+    *,
+    agent: bool,
+) -> None:
+    """Set what the mirror of a page was derived from (the caller may edit the page).
+
+    Every source must be an item of the same workspace that the caller reads. Links to
+    sources the caller cannot read are kept as they are: they never saw them. A new link
+    pins the source as it is now; one kept keeps its pin.
+    """
+    if item.kind is not MemoryKind.PAGE or item.source_type == WHITEBOARD_SOURCE_TYPE:
+        raise RuleViolation("A fact is derived from its evidence: only pages link to sources")
+    ids = list(dict.fromkeys(source_ids))
+    if item.id in ids:
+        raise RuleViolation("A page cannot be derived from itself")
+    if len(ids) > MAX_SOURCES:
+        raise RuleViolation(f"A page can be derived from at most {MAX_SOURCES} items")
+    wanted = await access.resolve_references(
+        session, principal, ids, workspace_id=item.workspace_id
+    )
+    if any(wanted[source].state is not ReferenceState.AVAILABLE for source in ids):
+        raise ItemNotFound("A source was not found")
+    current = {
+        link.source_id: link
+        for link in await session.scalars(
+            select(MemoryDerivation).where(MemoryDerivation.item_id == item.id).with_for_update()
+        )
+    }
+    seen = await access.resolve_references(session, principal, current.keys())
+    dropped = [
+        source
+        for source in current
+        if source not in wanted and seen[source].state is ReferenceState.AVAILABLE
+    ]
+    if len((current.keys() - set(dropped)) | set(ids)) > MAX_SOURCES:
+        raise RuleViolation(f"A page can be derived from at most {MAX_SOURCES} items")
+    if dropped:
+        await session.execute(
+            delete(MemoryDerivation).where(
+                MemoryDerivation.item_id == item.id, MemoryDerivation.source_id.in_(dropped)
+            )
+        )
+    for source in ids:
+        if source not in current:
+            session.add(
+                MemoryDerivation(
+                    item_id=item.id,
+                    source_id=source,
+                    content_hash=wanted[source].item.content_hash,
+                    created_by_id=principal.user_id,
+                    created_by_agent=agent,
+                )
+            )
+    await session.flush()
+
+
+def request_redo(item: MemoryItem, principal: Principal, note: str | None, *, agent: bool) -> None:
+    """Flag a summary as needing a redo. Flagging again replaces the note."""
+    _ensure_summary(item)
+    item.redo_requested_at = datetime.now(UTC)
+    item.redo_requested_by_id = principal.user_id
+    item.redo_requested_by_agent = agent
+    item.redo_note = (note or "").strip()[:MAX_NOTE_LENGTH] or None
+
+
+def clear_redo(item: MemoryItem) -> None:
+    item.redo_requested_at = None
+    item.redo_requested_by_id = None
+    item.redo_requested_by_agent = None
+    item.redo_note = None
+
+
+async def _pin_sources(session: AsyncSession, item_id: uuid.UUID) -> None:
+    """Take every source of a page as it is now: the summary no longer predates it."""
+    source = aliased(MemoryItem)
+    await session.execute(
+        update(MemoryDerivation)
+        .where(MemoryDerivation.item_id == item_id, MemoryDerivation.source_id == source.id)
+        .values(content_hash=source.content_hash)
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def rewritten(
+    session: AsyncSession, item: MemoryItem, written_at: datetime | None = None
+) -> None:
+    """The text of a page mirror changed: it is a new version of the summary.
+
+    A redo asked after ``written_at`` (when the page was written, for a mirror refreshed
+    later) is not done by it and stays."""
+    if item.redo_requested_at is not None and (
+        written_at is None or written_at >= item.redo_requested_at
+    ):
+        clear_redo(item)
+    await _pin_sources(session, item.id)
+    await session.flush()
+
+
+async def confirm(session: AsyncSession, item: MemoryItem) -> None:
+    """A person confirms the summary as it is, against its sources as they are now.
+
+    The caller checks that a person asks (a browser session) who may edit the summary."""
+    _ensure_summary(item)
+    clear_redo(item)
+    if item.kind is MemoryKind.FACT:
+        item.evidence_changed = False
+        item.evidence_needs_confirmation = False
+        source = aliased(MemoryItem)
+        await session.execute(
+            update(FactEvidence)
+            .where(FactEvidence.fact_id == item.id, FactEvidence.source_id == source.id)
+            .values(content_hash=source.content_hash)
+            .execution_options(synchronize_session=False)
+        )
+    else:
+        await _pin_sources(session, item.id)
+    await session.flush()

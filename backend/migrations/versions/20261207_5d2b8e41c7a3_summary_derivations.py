@@ -1,0 +1,90 @@
+"""Link summaries to what they were written from, and let them be flagged for a redo.
+
+A page can say which items it summarises (``memory_derivations``, from the mirror of the
+page): the hash of each source is pinned, so a source that changes after the summary was
+written makes it possibly stale. A summary (a fact or the mirror of a page) can be flagged
+as needing a redo, by a person or an agent, until it is rewritten or a person confirms it.
+
+Revision ID: 5d2b8e41c7a3
+Revises: a14b27f50979
+"""
+
+from collections.abc import Sequence
+
+import sqlalchemy as sa
+from alembic import op
+
+revision: str = "5d2b8e41c7a3"
+down_revision: str | Sequence[str] | None = "a14b27f50979"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+
+def upgrade() -> None:
+    op.add_column(
+        "memory_items", sa.Column("redo_requested_at", sa.DateTime(timezone=True), nullable=True)
+    )
+    op.add_column("memory_items", sa.Column("redo_requested_by_id", sa.Uuid(), nullable=True))
+    op.add_column("memory_items", sa.Column("redo_requested_by_agent", sa.Boolean(), nullable=True))
+    op.add_column("memory_items", sa.Column("redo_note", sa.Text(), nullable=True))
+    op.create_foreign_key(
+        op.f("fk_memory_items_redo_requested_by_id_users"),
+        "memory_items",
+        "users",
+        ["redo_requested_by_id"],
+        ["id"],
+        ondelete="SET NULL",
+    )
+    op.create_table(
+        "memory_derivations",
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.Column("item_id", sa.Uuid(), nullable=False),
+        sa.Column("source_id", sa.Uuid(), nullable=False),
+        sa.Column("content_hash", sa.String(length=64), nullable=False),
+        sa.Column("created_by_id", sa.Uuid(), nullable=True),
+        sa.Column(
+            "created_by_agent", sa.Boolean(), server_default=sa.text("false"), nullable=False
+        ),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.CheckConstraint("item_id <> source_id", name=op.f("ck_memory_derivations_not_itself")),
+        sa.ForeignKeyConstraint(
+            ["created_by_id"],
+            ["users.id"],
+            name=op.f("fk_memory_derivations_created_by_id_users"),
+            ondelete="SET NULL",
+        ),
+        sa.ForeignKeyConstraint(
+            ["item_id"],
+            ["memory_items.id"],
+            name=op.f("fk_memory_derivations_item_id_memory_items"),
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["source_id"],
+            ["memory_items.id"],
+            name=op.f("fk_memory_derivations_source_id_memory_items"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_memory_derivations")),
+        sa.UniqueConstraint(
+            "item_id", "source_id", name=op.f("uq_memory_derivations_item_id_source_id")
+        ),
+    )
+    op.create_index(op.f("ix_memory_derivations_source_id"), "memory_derivations", ["source_id"])
+
+
+def downgrade() -> None:
+    op.drop_index(op.f("ix_memory_derivations_source_id"), table_name="memory_derivations")
+    op.drop_table("memory_derivations")
+    op.drop_constraint(
+        op.f("fk_memory_items_redo_requested_by_id_users"), "memory_items", type_="foreignkey"
+    )
+    op.drop_column("memory_items", "redo_note")
+    op.drop_column("memory_items", "redo_requested_by_agent")
+    op.drop_column("memory_items", "redo_requested_by_id")
+    op.drop_column("memory_items", "redo_requested_at")

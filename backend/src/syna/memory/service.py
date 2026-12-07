@@ -39,6 +39,7 @@ from syna.auth.models import User
 from syna.config import get_settings
 from syna.db import has_change_writers
 from syna.errors import ApiError
+from syna.memory import derivations
 from syna.memory.access import (
     CONVERSATION_SOURCE_TYPE,
     EDITOR_ROLES,
@@ -1085,6 +1086,8 @@ def _apply_edit(item: MemoryItem, changes: Mapping[str, Any], principal: Princip
         if principal.token_id is not None:
             author["token_id"] = str(principal.token_id)
         item.fact_text_authors = item.fact_text_authors | dict.fromkeys(text_fields, author)
+        # Rewritten: a redo asked of the earlier text is done.
+        derivations.clear_redo(item)
     if changed:
         item.content_hash = _item_hash(item)
         if item.verified:
@@ -1517,6 +1520,7 @@ async def set_verified(
         fact.verified_at = datetime.now(UTC)
         fact.evidence_changed = False
         fact.evidence_needs_confirmation = False
+        derivations.clear_redo(fact)
         source = aliased(MemoryItem)
         await session.execute(
             update(FactEvidence)
@@ -2060,6 +2064,7 @@ async def mirror_page(
     if mirror.level_rank != level_rank:
         mirror.level_rank = level_rank
         changed.append("level")
+    rewritten = mirror.body != body
     if (mirror.title, mirror.body, mirror.url) != (title, body, url):
         mirror.title, mirror.body, mirror.url = title, body, url
         mirror.content_hash = _item_hash(mirror)
@@ -2071,6 +2076,8 @@ async def mirror_page(
         await _restore(session, mirror, writer)
     if raised:
         await _raise_derived_facts(session, mirror, writer)
+    if rewritten:
+        await derivations.rewritten(session, mirror, updated_at)
     if changed:
         await _refresh_evidence_changed(session, [mirror.id], writer)
         await _emit(session, "update", mirror, changed=changed)

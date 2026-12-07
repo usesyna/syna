@@ -15,6 +15,7 @@ from sqlalchemy.orm import undefer
 from syna import events, permissions
 from syna.auth.models import User, UserKind
 from syna.errors import ApiError
+from syna.memory import derivations
 from syna.pages import reading
 from syna.pages.models import Page, PageKind, VerificationState
 from syna.pages.schemas import PageOwner, PageVerification
@@ -201,6 +202,10 @@ async def verify(session: AsyncSession, found: PageAccess) -> None:
     page.verification_notified_at = None
     await _clear_expiry_notices(session, page.id)
     await _record(session, page, "page.verify", interval_days=days)
+    # Verifying confirms the page as a summary of its sources too.
+    mirror = await derivations.page_mirror(session, page.id)
+    if mirror is not None:
+        await derivations.confirm(session, mirror)
 
 
 async def reset_after_edit(

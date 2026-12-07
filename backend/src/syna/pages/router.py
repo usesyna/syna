@@ -15,7 +15,10 @@ from syna.db import SessionDep
 from syna.errors import ApiError
 from syna.html_pages import document as html_document
 from syna.html_pages import service as html_pages
+from syna.memory import derivations
 from syna.memory.access import get_readable
+from syna.memory.models import MemoryItem
+from syna.memory.schemas import RedoRequest, SummaryOut, SummarySignals, SummarySourcesUpdate
 from syna.pages import (
     document,
     duplicate,
@@ -65,6 +68,7 @@ from syna.pages.schemas import (
 )
 from syna.pages.service import PageAccess
 from syna.permissions import (
+    Principal,
     ProjectAccess,
     WorkspaceAccess,
     require_project_role,
@@ -212,6 +216,80 @@ async def verify_page(
     await verification.verify(session, found)
     await session.commit()
     return await service.page_out(session, principal, found.page.id)
+
+
+async def _summary(session: SessionDep, principal: Principal, page_id: uuid.UUID) -> SummaryOut:
+    mirror_id = (await derivations.mirror_ids(session, [page_id])).get(page_id)
+    if mirror_id is None:
+        return SummaryOut()
+    mirror = await session.get_one(MemoryItem, mirror_id, populate_existing=True)
+    shown = (await derivations.shown(session, principal, [mirror_id])).get(mirror_id)
+    return SummaryOut(
+        item_id=mirror_id,
+        redo_note=mirror.redo_note,
+        redo_requested_by_agent=mirror.redo_requested_by_agent,
+        redo_requested_at=mirror.redo_requested_at,
+        **SummarySignals.fields(shown),
+    )
+
+
+async def _mirror(session: SessionDep, found: PageAccess) -> MemoryItem:
+    mirror = await derivations.page_mirror(session, found.page.id)
+    if mirror is None:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "page.not_indexed",
+            "This page is not in the memory yet: try again in a minute.",
+        )
+    return mirror
+
+
+@router.get("/pages/{page_id}/summary")
+async def get_page_summary(
+    found: Readable, principal: PrincipalDep, session: SessionDep
+) -> SummaryOut:
+    """The page as a summary: the items it was derived from that the caller reads, whether
+    someone asked for a redo, and whether a source changed after it was written."""
+    return await _summary(session, principal, found.page.id)
+
+
+@router.put("/pages/{page_id}/summary/sources", responses=errors.responses(404, 409, 422))
+async def set_page_summary_sources(
+    payload: SummarySourcesUpdate, found: Editable, principal: PrincipalDep, session: SessionDep
+) -> SummaryOut:
+    """Set the items the page was derived from (memory item ids of its workspace that the
+    caller reads). A new link takes the source as it is now: when it changes later, the page
+    is possibly stale until it is rewritten or a person confirms it."""
+    mirror = await _mirror(session, found)
+    await derivations.set_sources(
+        session, principal, mirror, payload.source_ids, agent=principal.token_id is not None
+    )
+    await session.commit()
+    return await _summary(session, principal, found.page.id)
+
+
+@router.post("/pages/{page_id}/summary/redo", responses=errors.responses(409))
+async def request_page_redo(
+    payload: RedoRequest, found: Editable, principal: PrincipalDep, session: SessionDep
+) -> SummaryOut:
+    """Flag the page as needing a redo. Every reader sees the flag; it is cleared when the
+    page is rewritten or a person confirms it."""
+    mirror = await _mirror(session, found)
+    derivations.request_redo(mirror, principal, payload.note, agent=principal.token_id is not None)
+    await session.commit()
+    return await _summary(session, principal, found.page.id)
+
+
+@router.post("/pages/{page_id}/summary/confirm", responses=errors.responses(403, 409))
+async def confirm_page_summary(
+    principal: SessionPrincipalDep, found: Editable, session: SessionDep
+) -> SummaryOut:
+    """Confirm the page still holds against its sources as they are now (a person, from a
+    browser session): the redo request and the possibly stale flag are cleared."""
+    mirror = await _mirror(session, found)
+    await derivations.confirm(session, mirror)
+    await session.commit()
+    return await _summary(session, principal, found.page.id)
 
 
 @router.get("/pages/{page_id}/children")

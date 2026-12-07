@@ -15,6 +15,7 @@ from pydantic import (
 
 from syna.config import get_settings
 from syna.limits import REVIEW_COUNT_MAX
+from syna.memory import derivations
 from syna.memory.access import EvidenceReference, Reference, ReferenceState
 from syna.memory.content import excerpt
 from syna.memory.models import (
@@ -25,6 +26,7 @@ from syna.memory.models import (
     ReportReason,
     ReportStatus,
     ReviewStatus,
+    mirrored,
 )
 from syna.memory.types import AudienceChange, ReviewDecision, UpsertOutcome
 
@@ -129,6 +131,19 @@ class MemoryItemOut(BaseModel):
         description="The evidence was edited after the fact was derived or last verified."
     )
     evidence_lost: bool = Field(description="Some of the evidence was removed for good.")
+    needs_redo: bool = Field(
+        default=False,
+        description="A fact or a page someone (a person or an agent) says must be written "
+        "again. A signal, not a verification: cleared when it is rewritten or a person "
+        "confirms it.",
+    )
+    redo_note: str | None = Field(
+        default=None, description="Why a redo was asked, as written by whoever asked: data."
+    )
+    redo_requested_by_agent: bool | None = Field(
+        default=None, description="The redo was asked by an agent."
+    )
+    redo_requested_at: datetime | None = None
     trashed_at: datetime | None
     purge_at: datetime | None = Field(description="When an item in the trash is removed for good.")
 
@@ -194,10 +209,105 @@ class MemoryItemOut(BaseModel):
             verified_at=item.verified_at,
             evidence_changed=item.evidence_changed,
             evidence_lost=item.evidence_lost,
+            needs_redo=item.redo_requested_at is not None,
+            redo_note=item.redo_note,
+            redo_requested_by_agent=item.redo_requested_by_agent,
+            redo_requested_at=item.redo_requested_at,
             trashed_at=item.trashed_at,
             purge_at=item.trashed_at + retention if item.trashed_at else None,
             **extra,
         )
+
+
+class DerivedSource(BaseModel):
+    """An item a summary was derived from. Only sources the caller can read are listed."""
+
+    item_id: uuid.UUID
+    kind: MemoryKind
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    title: str | None
+    source_type: str
+    item_type: str
+    url: str | None = Field(description="Link to the item in its source.")
+    page_id: uuid.UUID | None = Field(description="Set when the source is a page: open it.")
+    whiteboard_id: uuid.UUID | None = Field(
+        description="Set when the source is a whiteboard: open it."
+    )
+
+    @classmethod
+    def of(cls, item: MemoryItem) -> Self:
+        page_id, whiteboard_id = mirrored(item)
+        return cls(
+            item_id=item.id,
+            kind=item.kind,
+            workspace_id=item.workspace_id,
+            project_id=item.project_id,
+            title=item.title,
+            source_type=item.source_type,
+            item_type=item.item_type,
+            url=item.url,
+            page_id=page_id,
+            whiteboard_id=whiteboard_id,
+        )
+
+
+class SummarySignals(BaseModel):
+    """What a reader is told of a summary (a fact or a page): what it was derived from and
+    whether it may no longer hold. Every reader sees both flags."""
+
+    needs_redo: bool = Field(
+        default=False,
+        description="Someone (a person or an agent) says it must be written again. A signal, "
+        "never a verification.",
+    )
+    possibly_stale: bool = Field(
+        default=False,
+        description="A source changed after the summary was written or last confirmed.",
+    )
+    derived_from: list[DerivedSource] = Field(
+        default_factory=list, description="The sources it was written from that the caller reads."
+    )
+
+    @staticmethod
+    def fields(shown: derivations.Shown | None) -> dict[str, Any]:
+        if shown is None:
+            return {}
+        return {
+            "needs_redo": shown.needs_redo,
+            "possibly_stale": shown.possibly_stale,
+            "derived_from": [DerivedSource.of(item) for item in shown.derived_from],
+        }
+
+
+class SummaryOut(SummarySignals):
+    """A page as a summary: its sources, a redo request and whether it may be stale."""
+
+    item_id: uuid.UUID | None = Field(
+        default=None, description="The memory item of the page; null until it is indexed."
+    )
+    redo_note: str | None = Field(
+        default=None, description="Why a redo was asked, as written by whoever asked: data."
+    )
+    redo_requested_by_agent: bool | None = None
+    redo_requested_at: datetime | None = None
+
+
+class SummarySourcesUpdate(BaseModel):
+    source_ids: list[uuid.UUID] = Field(
+        max_length=derivations.MAX_SOURCES,
+        description="Every item the page was derived from (memory item ids). Links to items "
+        "the caller cannot read are kept.",
+    )
+
+
+class RedoRequest(BaseModel):
+    note: (
+        Annotated[
+            str, StringConstraints(strip_whitespace=True, max_length=derivations.MAX_NOTE_LENGTH)
+        ]
+        | None
+    ) = Field(default=None, description="What must change, for whoever rewrites it.")
 
 
 class RelatedItem(BaseModel):

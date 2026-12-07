@@ -250,6 +250,16 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
     # Some evidence was purged: set on the manual and verified facts that outlive it.
     evidence_lost: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
+    # Summaries (a fact or the mirror of a page): someone, a person or an agent, says it must
+    # be written again. A signal, never a verification: rewriting the summary or a person
+    # confirming it clears it (``syna.memory.derivations``).
+    redo_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    redo_requested_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    redo_requested_by_agent: Mapped[bool | None] = mapped_column(Boolean)
+    redo_note: Mapped[str | None] = mapped_column(Text)
+
     @property
     def review_revision(self) -> str | None:
         if self.kind is MemoryKind.FACT:
@@ -299,6 +309,31 @@ class FactEvidence(Base):
     source_id: Mapped[uuid.UUID] = mapped_column()
     # Content hash of the evidence when the fact was derived, or last verified.
     content_hash: Mapped[str] = mapped_column(String(64))
+
+
+class MemoryDerivation(Base):
+    """The mirror of a page was written from another item: what it summarises.
+
+    A fact's sources are its evidence (:class:`FactEvidence`); this link carries no access
+    rule. It is shown only to who can read both sides, and the pinned hash tells when the
+    source changed after the summary was written (it is then possibly stale).
+    """
+
+    __tablename__ = "memory_derivations"
+    __table_args__ = (
+        UniqueConstraint("item_id", "source_id"),
+        CheckConstraint("item_id <> source_id", name="not_itself"),
+        Index(None, "source_id"),
+    )
+
+    item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memory_items.id", ondelete="CASCADE"))
+    source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memory_items.id", ondelete="CASCADE"))
+    # Content hash of the source when the link was made or the summary last rewritten.
+    content_hash: Mapped[str] = mapped_column(String(64))
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_by_agent: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
 class MemoryReport(Base):
