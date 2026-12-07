@@ -6012,7 +6012,8 @@ export interface paths {
     /**
      * Confirm Memory Item
      * @description Confirm a fact still holds against its evidence as it is now (editors, browser
-     *     session): the redo request and the changed evidence flag are cleared.
+     *     session): the redo request and the changed evidence flag are cleared. Refused (409)
+     *     when it changed since the person was shown `revision`.
      */
     post: operations['confirm_memory_item']
     delete?: never
@@ -6209,6 +6210,52 @@ export interface paths {
      *     Approving with changes to the text needs a browser session.
      */
     post: operations['review_memory_fact']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/items/{item_id}/summary': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Memory Item Summary
+     * @description A fact as a summary: its evidence the caller reads, whether someone asked for a redo,
+     *     and whether the evidence changed after it was written. A page's is
+     *     `GET /pages/{page_id}/summary`.
+     */
+    get: operations['get_memory_item_summary']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/items/{item_id}/summary/sources': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Set Memory Item Sources
+     * @description Correct what a fact was derived from: its evidence (editors; agents may too). Every
+     *     item must be a source or a page the caller reads, in the fact's project, of no other
+     *     audience and at or below its level. Evidence the caller cannot read is kept. With
+     *     `revision`, refused (409) when the fact changed since it was read. A page's are set with
+     *     `PUT /pages/{page_id}/summary/sources`.
+     */
+    put: operations['set_memory_item_sources']
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -7526,7 +7573,8 @@ export interface paths {
     /**
      * Confirm Page Summary
      * @description Confirm the page still holds against its sources as they are now (a person, from a
-     *     browser session): the redo request and the possibly stale flag are cleared.
+     *     browser session): the redo request and the possibly stale flag are cleared. Refused
+     *     (409) when it changed since the person was shown `revision`.
      */
     post: operations['confirm_page_summary']
     delete?: never
@@ -7568,7 +7616,8 @@ export interface paths {
      * Set Page Summary Sources
      * @description Set the items the page was derived from (memory item ids of its workspace that the
      *     caller reads). A new link takes the source as it is now: when it changes later, the page
-     *     is possibly stale until it is rewritten or a person confirms it.
+     *     is possibly stale until it is rewritten or a person confirms it. With `revision`, refused
+     *     (409) when the summary changed since it was read.
      */
     put: operations['set_page_summary_sources']
     post?: never
@@ -20622,12 +20671,6 @@ export interface components {
         [key: string]: unknown
       }
       /**
-       * Needs Redo
-       * @description A fact or a page someone (a person or an agent) says must be written again. A signal, not a verification: cleared when it is rewritten or a person confirms it.
-       * @default false
-       */
-      needs_redo: boolean
-      /**
        * Occurred At
        * Format: date-time
        */
@@ -20652,18 +20695,6 @@ export interface components {
        * @description When an item in the trash is removed for good.
        */
       purge_at: string | null
-      /**
-       * Redo Note
-       * @description Why a redo was asked, as written by whoever asked: data.
-       */
-      redo_note: string | null
-      /** Redo Requested At */
-      redo_requested_at: string | null
-      /**
-       * Redo Requested By Agent
-       * @description The redo was asked by an agent.
-       */
-      redo_requested_by_agent: boolean | null
       /**
        * Review Revision
        * @description The revision of the fact's title and body.
@@ -20764,12 +20795,6 @@ export interface components {
         [key: string]: unknown
       }
       /**
-       * Needs Redo
-       * @description A fact or a page someone (a person or an agent) says must be written again. A signal, not a verification: cleared when it is rewritten or a person confirms it.
-       * @default false
-       */
-      needs_redo: boolean
-      /**
        * Occurred At
        * Format: date-time
        */
@@ -20792,18 +20817,6 @@ export interface components {
        * @description When an item in the trash is removed for good.
        */
       purge_at: string | null
-      /**
-       * Redo Note
-       * @description Why a redo was asked, as written by whoever asked: data.
-       */
-      redo_note: string | null
-      /** Redo Requested At */
-      redo_requested_at: string | null
-      /**
-       * Redo Requested By Agent
-       * @description The redo was asked by an agent.
-       */
-      redo_requested_by_agent: boolean | null
       /**
        * Review Revision
        * @description The revision of the fact's title and body.
@@ -24178,10 +24191,22 @@ export interface components {
       id: string
       kind: components['schemas']['PageKind']
       /**
+       * Needs Redo
+       * @description Someone asked for the page to be written again: it may be outdated. Who asked and why are not shown here.
+       * @default false
+       */
+      needs_redo: boolean
+      /**
        * Pages
        * @description The pages of the link, the shared page first: open them with /public/shares/{token}/pages/{page_id}.
        */
       pages: components['schemas']['PublicPageNode'][]
+      /**
+       * Possibly Stale
+       * @description Something the page was written from changed since: it may be outdated. What it was written from is not shown here.
+       * @default false
+       */
+      possibly_stale: boolean
       /** @description For a row of a database the link serves: its property values, made safe like the cells of `view`. Null for other kinds, when the link does not serve the database of the row, or when it was confirmed before databases showed their values. */
       row: components['schemas']['SiteRowDetail'] | null
       /**
@@ -28513,9 +28538,18 @@ export interface components {
       /** Items */
       items: components['schemas']['SuggestionOut'][]
     }
+    /** SummaryConfirm */
+    SummaryConfirm: {
+      /**
+       * Revision
+       * @description The `revision` of the summary the person was shown.
+       */
+      revision: string
+    }
     /**
      * SummaryOut
-     * @description A page as a summary: its sources, a redo request and whether it may be stale.
+     * @description A page or a fact as a summary: its sources, a redo request and whether it may be
+     *     stale.
      */
     SummaryOut: {
       /**
@@ -28525,7 +28559,7 @@ export interface components {
       derived_from: components['schemas']['DerivedSource'][]
       /**
        * Item Id
-       * @description The memory item of the page; null until it is indexed.
+       * @description The memory item: the fact, or the mirror of the page (null until it is indexed).
        */
       item_id: string | null
       /**
@@ -28549,12 +28583,22 @@ export interface components {
       redo_requested_at: string | null
       /** Redo Requested By Agent */
       redo_requested_by_agent: boolean | null
+      /**
+       * Revision
+       * @description What the caller is shown, as a token: give it back to confirm the summary, so that a redo asked or a source changed since is never confirmed unseen.
+       */
+      revision: string
     }
     /** SummarySourcesUpdate */
     SummarySourcesUpdate: {
       /**
+       * Revision
+       * @description The `revision` of the summary the list was edited from: refused (409) when it changed since, so that an edit never replaces sources added meanwhile.
+       */
+      revision?: string | null
+      /**
        * Source Ids
-       * @description Every item the page was derived from (memory item ids). Links to items the caller cannot read are kept.
+       * @description Every item the page or the fact was derived from (memory item ids). Links to items the caller cannot read are kept.
        */
       source_ids: string[]
     }
@@ -50266,7 +50310,11 @@ export interface operations {
       }
       cookie?: never
     }
-    requestBody?: never
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SummaryConfirm']
+      }
+    }
     responses: {
       /** @description Successful Response */
       200: {
@@ -50274,7 +50322,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['MemoryItemOut']
+          'application/json': components['schemas']['SummaryOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -50288,6 +50336,15 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -50560,7 +50617,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['MemoryItemOut']
+          'application/json': components['schemas']['SummaryOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -50729,6 +50786,117 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_memory_item_summary: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SummaryOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  set_memory_item_sources: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SummarySourcesUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SummaryOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -54926,7 +55094,11 @@ export interface operations {
       }
       cookie?: never
     }
-    requestBody?: never
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SummaryConfirm']
+      }
+    }
     responses: {
       /** @description Successful Response */
       200: {

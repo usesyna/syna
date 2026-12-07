@@ -22626,12 +22626,6 @@
             "title": "Metadata",
             "type": "object"
           },
-          "needs_redo": {
-            "default": false,
-            "description": "A fact or a page someone (a person or an agent) says must be written again. A signal, not a verification: cleared when it is rewritten or a person confirms it.",
-            "title": "Needs Redo",
-            "type": "boolean"
-          },
           "occurred_at": {
             "format": "date-time",
             "title": "Occurred At",
@@ -22692,42 +22686,6 @@
             ],
             "description": "When an item in the trash is removed for good.",
             "title": "Purge At"
-          },
-          "redo_note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why a redo was asked, as written by whoever asked: data.",
-            "title": "Redo Note"
-          },
-          "redo_requested_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Redo Requested At"
-          },
-          "redo_requested_by_agent": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The redo was asked by an agent.",
-            "title": "Redo Requested By Agent"
           },
           "review_revision": {
             "anyOf": [
@@ -22900,10 +22858,6 @@
           "verified_at",
           "evidence_changed",
           "evidence_lost",
-          "needs_redo",
-          "redo_note",
-          "redo_requested_by_agent",
-          "redo_requested_at",
           "trashed_at",
           "purge_at",
           "can",
@@ -23020,12 +22974,6 @@
             "title": "Metadata",
             "type": "object"
           },
-          "needs_redo": {
-            "default": false,
-            "description": "A fact or a page someone (a person or an agent) says must be written again. A signal, not a verification: cleared when it is rewritten or a person confirms it.",
-            "title": "Needs Redo",
-            "type": "boolean"
-          },
           "occurred_at": {
             "format": "date-time",
             "title": "Occurred At",
@@ -23075,42 +23023,6 @@
             ],
             "description": "When an item in the trash is removed for good.",
             "title": "Purge At"
-          },
-          "redo_note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why a redo was asked, as written by whoever asked: data.",
-            "title": "Redo Note"
-          },
-          "redo_requested_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Redo Requested At"
-          },
-          "redo_requested_by_agent": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The redo was asked by an agent.",
-            "title": "Redo Requested By Agent"
           },
           "review_revision": {
             "anyOf": [
@@ -23283,10 +23195,6 @@
           "verified_at",
           "evidence_changed",
           "evidence_lost",
-          "needs_redo",
-          "redo_note",
-          "redo_requested_by_agent",
-          "redo_requested_at",
           "trashed_at",
           "purge_at"
         ],
@@ -31144,6 +31052,12 @@
           "kind": {
             "$ref": "#/components/schemas/PageKind"
           },
+          "needs_redo": {
+            "default": false,
+            "description": "Someone asked for the page to be written again: it may be outdated. Who asked and why are not shown here.",
+            "title": "Needs Redo",
+            "type": "boolean"
+          },
           "pages": {
             "description": "The pages of the link, the shared page first: open them with /public/shares/{token}/pages/{page_id}.",
             "items": {
@@ -31151,6 +31065,12 @@
             },
             "title": "Pages",
             "type": "array"
+          },
+          "possibly_stale": {
+            "default": false,
+            "description": "Something the page was written from changed since: it may be outdated. What it was written from is not shown here.",
+            "title": "Possibly Stale",
+            "type": "boolean"
           },
           "row": {
             "anyOf": [
@@ -31214,6 +31134,8 @@
           "id",
           "title",
           "kind",
+          "needs_redo",
+          "possibly_stale",
           "full_width",
           "show_subpages",
           "content",
@@ -41581,8 +41503,23 @@
         "title": "Suggestions",
         "type": "object"
       },
+      "SummaryConfirm": {
+        "properties": {
+          "revision": {
+            "description": "The `revision` of the summary the person was shown.",
+            "maxLength": 64,
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "SummaryConfirm",
+        "type": "object"
+      },
       "SummaryOut": {
-        "description": "A page as a summary: its sources, a redo request and whether it may be stale.",
+        "description": "A page or a fact as a summary: its sources, a redo request and whether it may be\nstale.",
         "properties": {
           "derived_from": {
             "description": "The sources it was written from that the caller reads.",
@@ -41602,7 +41539,7 @@
                 "type": "null"
               }
             ],
-            "description": "The memory item of the page; null until it is indexed.",
+            "description": "The memory item: the fact, or the mirror of the page (null until it is indexed).",
             "title": "Item Id"
           },
           "needs_redo": {
@@ -41651,6 +41588,11 @@
               }
             ],
             "title": "Redo Requested By Agent"
+          },
+          "revision": {
+            "description": "What the caller is shown, as a token: give it back to confirm the summary, so that a redo asked or a source changed since is never confirmed unseen.",
+            "title": "Revision",
+            "type": "string"
           }
         },
         "required": [
@@ -41660,15 +41602,29 @@
           "item_id",
           "redo_note",
           "redo_requested_by_agent",
-          "redo_requested_at"
+          "redo_requested_at",
+          "revision"
         ],
         "title": "SummaryOut",
         "type": "object"
       },
       "SummarySourcesUpdate": {
         "properties": {
+          "revision": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `revision` of the summary the list was edited from: refused (409) when it changed since, so that an edit never replaces sources added meanwhile.",
+            "title": "Revision"
+          },
           "source_ids": {
-            "description": "Every item the page was derived from (memory item ids). Links to items the caller cannot read are kept.",
+            "description": "Every item the page or the fact was derived from (memory item ids). Links to items the caller cannot read are kept.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -76428,7 +76384,7 @@
     },
     "/api/v1/memory/items/{item_id}/confirm": {
       "post": {
-        "description": "Confirm a fact still holds against its evidence as it is now (editors, browser\nsession): the redo request and the changed evidence flag are cleared.",
+        "description": "Confirm a fact still holds against its evidence as it is now (editors, browser\nsession): the redo request and the changed evidence flag are cleared. Refused (409)\nwhen it changed since the person was shown `revision`.",
         "operationId": "confirm_memory_item",
         "parameters": [
           {
@@ -76442,12 +76398,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummaryConfirm"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemoryItemOut"
+                  "$ref": "#/components/schemas/SummaryOut"
                 }
               }
             },
@@ -76472,6 +76438,16 @@
               }
             },
             "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {
@@ -76885,7 +76861,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemoryItemOut"
+                  "$ref": "#/components/schemas/SummaryOut"
                 }
               }
             },
@@ -77177,6 +77153,170 @@
           }
         ],
         "summary": "Review Memory Fact",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/items/{item_id}/summary": {
+      "get": {
+        "description": "A fact as a summary: its evidence the caller reads, whether someone asked for a redo,\nand whether the evidence changed after it was written. A page's is\n`GET /pages/{page_id}/summary`.",
+        "operationId": "get_memory_item_summary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Memory Item Summary",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/items/{item_id}/summary/sources": {
+      "put": {
+        "description": "Correct what a fact was derived from: its evidence (editors; agents may too). Every\nitem must be a source or a page the caller reads, in the fact's project, of no other\naudience and at or below its level. Evidence the caller cannot read is kept. With\n`revision`, refused (409) when the fact changed since it was read. A page's are set with\n`PUT /pages/{page_id}/summary/sources`.",
+        "operationId": "set_memory_item_sources",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummarySourcesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set Memory Item Sources",
         "tags": [
           "memory"
         ]
@@ -83516,7 +83656,7 @@
     },
     "/api/v1/pages/{page_id}/summary/confirm": {
       "post": {
-        "description": "Confirm the page still holds against its sources as they are now (a person, from a\nbrowser session): the redo request and the possibly stale flag are cleared.",
+        "description": "Confirm the page still holds against its sources as they are now (a person, from a\nbrowser session): the redo request and the possibly stale flag are cleared. Refused\n(409) when it changed since the person was shown `revision`.",
         "operationId": "confirm_page_summary",
         "parameters": [
           {
@@ -83530,6 +83670,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummaryConfirm"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -83690,7 +83840,7 @@
     },
     "/api/v1/pages/{page_id}/summary/sources": {
       "put": {
-        "description": "Set the items the page was derived from (memory item ids of its workspace that the\ncaller reads). A new link takes the source as it is now: when it changes later, the page\nis possibly stale until it is rewritten or a person confirms it.",
+        "description": "Set the items the page was derived from (memory item ids of its workspace that the\ncaller reads). A new link takes the source as it is now: when it changes later, the page\nis possibly stale until it is rewritten or a person confirms it. With `revision`, refused\n(409) when the summary changed since it was read.",
         "operationId": "set_page_summary_sources",
         "parameters": [
           {
