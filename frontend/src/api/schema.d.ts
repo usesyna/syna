@@ -27974,10 +27974,20 @@ export interface components {
        */
       hints: components['schemas']['SkillHint'][]
       /**
+       * Image
+       * @description For an image: the new content as its data URI.
+       */
+      image: string | null
+      /**
        * Mime Type
        * @default text/plain
        */
       mime_type: string
+      /**
+       * Old Image
+       * @description For an image: the old content as its data URI.
+       */
+      old_image: string | null
       /** Old Sha256 */
       old_sha256: string | null
       /** Old Size */
@@ -28358,10 +28368,20 @@ export interface components {
        */
       hints: components['schemas']['SkillHint'][]
       /**
+       * Image
+       * @description For an image: the new content as its data URI.
+       */
+      image: string | null
+      /**
        * Mime Type
        * @default text/plain
        */
       mime_type: string
+      /**
+       * Old Image
+       * @description For an image: the old content as its data URI.
+       */
+      old_image: string | null
       /** Old Sha256 */
       old_sha256: string | null
       /** Old Size */

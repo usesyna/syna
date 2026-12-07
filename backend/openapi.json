@@ -39504,10 +39504,34 @@
             "title": "Hints",
             "type": "array"
           },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an image: the new content as its data URI.",
+            "title": "Image"
+          },
           "mime_type": {
             "default": "text/plain",
             "title": "Mime Type",
             "type": "string"
+          },
+          "old_image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an image: the old content as its data URI.",
+            "title": "Old Image"
           },
           "old_sha256": {
             "anyOf": [
@@ -39591,6 +39615,8 @@
           "mime_type",
           "size",
           "old_size",
+          "image",
+          "old_image",
           "hints"
         ],
         "title": "SkillFileChange",
@@ -40329,10 +40355,34 @@
             "title": "Hints",
             "type": "array"
           },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an image: the new content as its data URI.",
+            "title": "Image"
+          },
           "mime_type": {
             "default": "text/plain",
             "title": "Mime Type",
             "type": "string"
+          },
+          "old_image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an image: the old content as its data URI.",
+            "title": "Old Image"
           },
           "old_sha256": {
             "anyOf": [
@@ -40421,6 +40471,8 @@
           "mime_type",
           "size",
           "old_size",
+          "image",
+          "old_image",
           "hints",
           "seen"
         ],
