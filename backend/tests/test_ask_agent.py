@@ -3046,12 +3046,16 @@ async def test_my_tools_and_personal_memory_follow_the_asker_in_agent_mode(
 
     prompt, [pages, threads, found] = await asked(world.editor)
     assert b2b in prompt
-    assert "Brief draft" in pages and "Board minutes" not in pages
-    assert "Who reviews the brief?" in threads and "Lunch plans" not in threads
+    assert "Brief draft" in pages
+    assert "Board minutes" not in pages
+    assert "Who reviews the brief?" in threads
+    assert "Lunch plans" not in threads
 
     prompt, [pages, threads, found] = await asked(world.admin)
-    assert "Board minutes" in pages and "Brief draft" not in pages
-    assert "Lunch plans" in threads and "Who reviews the brief?" not in threads
+    assert "Board minutes" in pages
+    assert "Brief draft" not in pages
+    assert "Lunch plans" in threads
+    assert "Who reviews the brief?" not in threads
     assert b2b not in prompt
     assert b2b not in found
     assert b2b not in json.dumps(agent.requests)
