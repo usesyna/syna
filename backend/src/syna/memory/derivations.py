@@ -92,6 +92,7 @@ _COLUMNS = (
     "stale_since",
     "written_at",
     "content_changed_at",
+    "synced_mark_at",
 )
 
 # The pin of a link to a source that changed after the summary was written: it never equals
@@ -275,7 +276,7 @@ def _mirrored_page(item: type[MemoryItem]) -> tuple[Any, ColumnElement[bool], Co
     mark = page.memory_sync_requested_at
     unmirrored = case(
         (
-            and_(mark.is_not(None), or_(item.written_at.is_(None), item.written_at < mark)),
+            and_(mark.is_not(None), item.synced_mark_at.is_distinct_from(mark)),
             mark,
         )
     )

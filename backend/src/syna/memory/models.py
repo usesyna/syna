@@ -287,6 +287,11 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
         deferred=True,
         deferred_group="summary",
     )
+    # On the mirror of a page: the mark of a stored change (``Page.memory_sync_requested_at``)
+    # it took in last. A page marked otherwise has text its mirror does not show yet.
+    synced_mark_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), deferred=True, deferred_group="summary"
+    )
 
     @property
     def review_revision(self) -> str | None:

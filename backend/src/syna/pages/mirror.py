@@ -111,6 +111,7 @@ async def _mirror(session: AsyncSession, page: Any, writer: Provenance = UNKNOWN
         # text is as old as the mark, while the page is waiting for this refresh.
         written_at=page.memory_sync_requested_at or page.updated_at,
         title_line=title_lines.get(page.kind),
+        mark=page.memory_sync_requested_at,
     )
 
     inputs = list(

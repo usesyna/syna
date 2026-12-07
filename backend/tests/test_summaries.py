@@ -39,6 +39,7 @@ SUMMARY_COLUMNS = (
     "stale_since",
     "written_at",
     "content_changed_at",
+    "synced_mark_at",
 )
 
 
@@ -1185,3 +1186,55 @@ async def test_a_stored_edit_already_mirrored_by_a_rename_is_no_pending_change(
     )
     assert removed.status_code == 200, removed.text
     assert removed.json()["possibly_stale"] is False
+
+
+async def _renamed_after_edit(world: World, text_now: str) -> tuple[dict, dict, dict]:
+    """A summary page of a source page whose stored text a rename took in before its job,
+    confirmed since: the source, the page and the confirmed summary."""
+    source = await create(world.owner, world.general, "Budget page", level_rank=0)
+    await settle(source["id"], ["Budget for the event is 4000 euros."])
+    source_item = (await summary(world.owner.client, source["id"]))["item_id"]
+    page = await summary_page(world)
+    assert (await set_sources(world.owner.client, page["id"], source_item)).is_success
+    await store(source["id"], [text_now])
+    renamed = await world.owner.client.patch(
+        f"/pages/{source['id']}", json={"title": "Budget of the spring fair"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    shown = await summary(world.owner.client, page["id"])
+    confirmed = await world.owner.client.post(
+        f"/pages/{page['id']}/summary/confirm", json={"revision": shown["revision"]}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    return source, page, confirmed.json()
+
+
+async def test_a_stored_edit_of_formatting_taken_in_by_a_rename_is_no_pending_change(
+    world: World,
+) -> None:
+    _, page, confirmed = await _renamed_after_edit(world, "Budget for the event is 4000 euros.")
+    removed = await world.owner.client.put(
+        f"/pages/{page['id']}/summary/sources",
+        json={"source_ids": [], "revision": confirmed["revision"]},
+    )
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["possibly_stale"] is False
+
+
+async def test_a_source_page_edit_marked_out_of_order_is_still_pending(
+    world: World, db: AsyncSession
+) -> None:
+    source, page, confirmed = await _renamed_after_edit(
+        world, "Budget for the event is 5000 euros."
+    )
+    # An edit whose transaction began earlier is stored with an older mark.
+    await db.execute(
+        text("UPDATE pages SET memory_sync_requested_at = now() - interval '1 hour' WHERE id = :i"),
+        {"i": source["id"]},
+    )
+    await db.commit()
+    removed = await world.owner.client.put(
+        f"/pages/{page['id']}/summary/sources",
+        json={"source_ids": [], "revision": confirmed["revision"]},
+    )
+    assert removed.status_code == 409, removed.text

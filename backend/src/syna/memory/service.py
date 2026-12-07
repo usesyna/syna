@@ -2183,6 +2183,7 @@ async def mirror_page(
     writer: Provenance = UNKNOWN_WRITER,
     audience_id: uuid.UUID | None = None,
     title_line: Callable[[str | None], str] | None = None,
+    mark: datetime | None = None,
 ) -> MemoryItem:
     """Create or refresh the memory item that mirrors a page (kind ``page``).
 
@@ -2190,7 +2191,8 @@ async def mirror_page(
     way, with their own ``source_type`` and ``item_type``, which apply on creation.
     ``written_at`` is when the text was written (``updated_at`` when not given): a redo
     asked after it is not done by it. With ``title_line``, the body starts with the title as
-    it renders it (a database row): a new title alone is not a new text.
+    it renders it (a database row): a new title alone is not a new text. ``mark`` is the
+    mark of the stored change of the page this takes in (``synced_mark_at``).
 
     The page decides everything: the mirror takes its project, level and plain
     text as given, and the pages domain is the one that audits a level or
@@ -2225,11 +2227,19 @@ async def mirror_page(
         )
         mirror.content_hash = _item_hash(mirror)
         mirror.content_changed_at = mirror.written_at
+        mirror.synced_mark_at = mark
         session.add(mirror)
         await session.flush()
         await _emit(session, "create", mirror, item_type=mirror.item_type)
         return mirror
 
+    # Not an update of the item: it keeps its time.
+    await session.execute(
+        update(MemoryItem)
+        .where(MemoryItem.id == mirror.id, MemoryItem.synced_mark_at.is_distinct_from(mark))
+        .values(synced_mark_at=mark, updated_at=MemoryItem.updated_at)
+        .execution_options(synchronize_session=False)
+    )
     if mirror.audience_id != audience_id:
         await set_audience(session, [mirror.id], audience_id, writer=writer)
     if mirror.workspace_id != project.workspace_id:
