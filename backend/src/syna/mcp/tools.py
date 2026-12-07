@@ -83,7 +83,7 @@ from syna.icons import StandardIcon
 from syna.mcp import content
 from syna.mcp.authorization import Authorization
 from syna.memory import access as memory_access
-from syna.memory import personal
+from syna.memory import derivations, personal
 from syna.memory import service as memory
 from syna.memory.access import ReferenceState
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind, mirrored
@@ -465,6 +465,74 @@ def _item_line(item: MemoryItem, names: Names) -> str:
         + (f" page_id={page_id}" if page_id else "")
         + (f" whiteboard_id={whiteboard_id}" if whiteboard_id else "")
     )
+
+
+def _derived_sources(
+    summary: derivations.Shown | None, max_level_rank: int | None = None
+) -> list[MemoryItem]:
+    if summary is None:
+        return []
+    return [
+        item
+        for item in summary.derived_from
+        if max_level_rank is None or item.level_rank <= max_level_rank
+    ]
+
+
+def _summary_data(summary: derivations.Shown | None, max_level_rank: int | None = None) -> Json:
+    """A fact or a page as a summary: a redo asked, a source changed, what it was derived from
+    (only sources the caller reads)."""
+    if summary is None:
+        return {}
+    data: Json = {}
+    if summary.needs_redo:
+        data["needs_redo"] = True
+    if summary.possibly_stale:
+        data["possibly_stale"] = True
+    sources = _derived_sources(summary, max_level_rank)
+    if sources:
+        data["derived_from"] = [
+            {
+                "id": item.id,
+                "uri": content.memory_uri(item.id),
+                "title": item.title,
+                "kind": item.kind,
+                "page_id": mirrored(item).page_id,
+            }
+            for item in sources
+        ]
+    return data
+
+
+def _summary_lines(
+    summary: derivations.Shown | None,
+    max_level_rank: int | None = None,
+    *,
+    sources: bool = True,
+    flags: bool = True,
+) -> list[str]:
+    if summary is None:
+        return []
+    lines = []
+    if flags and summary.flagged:
+        reasons = [
+            reason
+            for flag, reason in (
+                (summary.needs_redo, "flagged as needing a redo"),
+                (summary.possibly_stale, "a source changed after it was written"),
+            )
+            if flag
+        ]
+        lines.append(f"Unverified, may be outdated: {' and '.join(reasons)}.")
+    derived = _derived_sources(summary, max_level_rank) if sources else []
+    if derived:
+        lines.append(
+            "Derived from: "
+            + ", ".join(
+                f"{item.title or '(untitled)'} {content.memory_uri(item.id)}" for item in derived
+            )
+        )
+    return lines
 
 
 def _page_summary(page: Page, names: Names) -> Json:
@@ -1212,6 +1280,7 @@ async def search(call: Call, args: Search) -> Outcome:
                     if hit.disagreements
                     else {}
                 ),
+                **_summary_data(hit.summary, args.max_level),
             }
         )
         label = hit.kind.value if hit.kind is not MemoryKind.SOURCE else hit.item_type
@@ -1223,6 +1292,7 @@ async def search(call: Call, args: Search) -> Outcome:
             + (f" whiteboard_id={hit.whiteboard_id}" if hit.whiteboard_id else "")
             + f"\n   {' '.join(snippet.split())}"
             + "".join(f"\n   {line}" for line in _disagreements_lines(hit.disagreements))
+            + "".join(f"\n   {line}" for line in _summary_lines(hit.summary, args.max_level))
         )
     footer = []
     if results.mode == "text":
@@ -1487,9 +1557,11 @@ async def read_memory_item(
         fact.id: disagreed.told(fact.id, derived_ids, asked) for fact in related if key == "facts"
     }
     used_in = await _pages_using_file(call, item)
+    signals = (await derivations.shown(call.session, call.principal, [item.id])).get(item.id)
     data = {
         "item": {
             **summary,
+            **_summary_data(signals),
             "summary": item.summary,
             "body": item.body,
             "body_format": item.body_format,
@@ -1534,6 +1606,7 @@ async def read_memory_item(
         if found:
             data["contradictions"] = _disagreements_data(found)
             lines += _disagreements_lines(found)
+    lines += _summary_lines(signals, sources=item.kind is not MemoryKind.FACT)
     if parent:
         lines.append(f"Part of: {_item_line(parent, names)}")
     lines += ["", item.body or "(no text)"]
@@ -1957,9 +2030,16 @@ async def read_page(call: Call, page_id: uuid.UUID, *, block_ids: bool = False) 
         body = mark_inserted_answer(body)
         markdown = mark_inserted_answer(markdown)
     summary = await _readable_summary(call, page, names)
+    mirror_id = (await derivations.mirror_ids(call.session, [page.id])).get(page.id)
+    signals = (
+        (await derivations.shown(call.session, call.principal, [mirror_id])).get(mirror_id)
+        if mirror_id
+        else None
+    )
     data = {
         "page": {
             **summary,
+            **_summary_data(signals),
             "version": version,
             "path": [{"id": crumb.id, "title": crumb.title} for crumb in crumbs],
             "can_edit": found.access.role.at_least(Role.EDITOR) and page.kind in DOCUMENT_KINDS,
@@ -1983,6 +2063,7 @@ async def read_page(call: Call, page_id: uuid.UUID, *, block_ids: bool = False) 
     if cover := data["page"]["cover"]:
         label = cover["token"] or f"image {cover['attachment_id']} at {cover['offset']}%"
         lines.append(f"Cover: {label}")
+    lines += _summary_lines(signals)
     lines += [
         "",
         data["markdown"]
@@ -2725,6 +2806,9 @@ async def ask(call: Call, args: Ask) -> Outcome:
         call.principal,
         {source.passage.item_id for source in shown if source.passage.page_id},
     )
+    summaries = await derivations.shown(
+        call.session, call.principal, [source.passage.item_id for source in shown]
+    )
     sources, lines = [], []
     for source in shown:
         item = depended[source.passage.item_id]
@@ -2735,6 +2819,8 @@ async def ask(call: Call, args: Ask) -> Outcome:
             else content.memory_link(passage.item_id)
         )
         trust = ask_service.source_verification(verification.get(item.id), item.kind, item.verified)
+        signals = summaries.get(item.id)
+        trust_label = ask_service.OUTDATED if signals and signals.flagged else trust.value
         sources.append(
             {
                 "number": source.number,
@@ -2749,11 +2835,13 @@ async def ask(call: Call, args: Ask) -> Outcome:
                 "link": link,
                 "excerpt": passage.text,
                 "verification_state": trust.value,
+                **_summary_data(signals),
                 "untrusted": True,
             }
         )
         label = passage.kind.value if passage.kind is not MemoryKind.SOURCE else passage.item_type
-        line = f"[{source.number}] {passage.title or '(untitled)'} ({label}) {link} ({trust.value})"
+        line = f"[{source.number}] {passage.title or '(untitled)'} ({label}) {link} ({trust_label})"
+        line += "".join(f"\n    {entry}" for entry in _summary_lines(signals, flags=False))
         if outcome == "no_model":
             line += f"\n    {' '.join(passage.text.split())}"
         lines.append(line)
@@ -2763,7 +2851,12 @@ async def ask(call: Call, args: Ask) -> Outcome:
     unverified_only = (
         outcome == "answered"
         and bool(sources)
-        and all(source["verification_state"] != "verified" for source in sources)
+        and all(
+            source["verification_state"] != "verified"
+            or source.get("needs_redo")
+            or source.get("possibly_stale")
+            for source in sources
+        )
     )
     if unverified_only:
         text.append("This answer relies only on unverified or expired sources.")

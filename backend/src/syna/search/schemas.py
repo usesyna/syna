@@ -5,6 +5,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from syna.memory.models import FactOrigin, MemoryKind
+from syna.memory.schemas import SummarySignals
 from syna.pages.models import VerificationState
 from syna.search import service
 from syna.search.service import MAX_QUERY_LENGTH, Mode, Notice, SearchFilters
@@ -69,7 +70,7 @@ class SearchHitContradiction(BaseModel):
     )
 
 
-class SearchHitOut(BaseModel):
+class SearchHitOut(SummarySignals):
     item_id: uuid.UUID
     chunk_id: uuid.UUID
     kind: MemoryKind
@@ -110,7 +111,7 @@ class SearchHitOut(BaseModel):
         fields = {
             name: getattr(hit, name)
             for name in cls.model_fields
-            if name not in ("snippet", "contradictions")
+            if name not in ("snippet", "contradictions", *SummarySignals.model_fields)
         }
         snippet = [SnippetPartOut(text=part.text, match=part.match) for part in hit.snippet]
         contradictions = [
@@ -122,7 +123,12 @@ class SearchHitOut(BaseModel):
             )
             for entry in hit.disagreements
         ]
-        return cls(**fields, snippet=snippet, contradictions=contradictions)
+        return cls(
+            **fields,
+            **SummarySignals.fields(hit.summary),
+            snippet=snippet,
+            contradictions=contradictions,
+        )
 
 
 class FacetOut(BaseModel):

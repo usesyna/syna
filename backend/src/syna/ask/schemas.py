@@ -13,6 +13,7 @@ from syna.ask.service import (
     source_verification,
 )
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
+from syna.memory.schemas import SummarySignals
 from syna.pages.models import VerificationState
 from syna.search.service import SearchFilters
 
@@ -74,8 +75,10 @@ class AskRequest(BaseModel):
 SourceState = Literal["available", "restricted", "removed"]
 
 
-class AskSourceOut(BaseModel):
-    """A readable source of an answer."""
+class AskSourceOut(SummarySignals):
+    """A readable source of an answer. A summary flagged as needing a redo or possibly stale
+    is cited as unverified and possibly outdated; `derived_from` lists the sources it was
+    written from that the asker reads."""
 
     state: SourceState
     number: int | None = Field(default=None, description="What the answer cites, as [number].")

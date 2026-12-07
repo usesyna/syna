@@ -93,6 +93,7 @@ from syna.ask.service import (
     MAX_QUESTION_LENGTH,
     NOT_COVERED_MARKER,
     NOT_COVERED_TEXT,
+    OUTDATED,
     AskResult,
     AskSource,
     AskStart,
@@ -105,6 +106,7 @@ from syna.ask.service import (
 from syna.auth.principal import still_valid
 from syna.llm import settings as llm_settings
 from syna.mcp import content
+from syna.memory import derivations
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.messaging.models import Conversation
 from syna.pages.models import Page, VerificationState
@@ -226,7 +228,10 @@ not guess what it referred to.
 7. Answer in the language of the question. Be concise. In chat replies you may use Markdown \
 (bold, lists, tables, code), never links, images, URLs or HTML.
 8. Call the tools you need first and write your answer once you have what you need.
-9. Prefer verified sources when they cover the question."""
+9. Prefer verified sources when they cover the question.
+10. A source marked "unverified, may be outdated" may no longer hold: you may use it, but say \
+that it may be outdated. When a result says what it was derived from, read that source too \
+and answer from it where they differ."""
 
 # Short labels of the tools, for the steps a person sees.
 _LABELS = {
@@ -739,6 +744,14 @@ class AgentTurn:
             self.principal,
             {row.id for row in rows if isinstance(row, MemoryItem) and row.kind is MemoryKind.PAGE},
         )
+        # A summary flagged as needing a redo, or older than a source of it, is named so.
+        mirrors = await derivations.mirror_ids(
+            self.session, {row.id for row in rows if isinstance(row, Page)}
+        )
+        summaries = await derivations.signals(
+            self.session,
+            {row.id for row in rows if isinstance(row, MemoryItem)} | set(mirrors.values()),
+        )
         ranked = []
         for row in rows:
             passage = conversations.tool_source(row, page_verification=verification.get(row.id))
@@ -747,9 +760,13 @@ class AgentTurn:
             trust = source_verification(
                 passage.page_verification, passage.memory_kind, passage.verified
             )
-            ranked.append((row, passage, trust))
-        ranked.sort(key=lambda entry: entry[2] is not VerificationState.VERIFIED)
-        for row, passage, trust in ranked:
+            signals = summaries.get(mirrors.get(row.id, row.id))
+            label = OUTDATED if signals and signals.flagged else trust.value
+            ranked.append((row, passage, trust, label))
+        ranked.sort(
+            key=lambda entry: entry[2] is not VerificationState.VERIFIED or entry[3] == OUTDATED
+        )
+        for row, passage, _trust, label in ranked:
             source = result.sources[source_of(row).key]
             number = self.numbers.get(source.key)
             if number is None:
@@ -762,7 +779,7 @@ class AgentTurn:
                 self.sources.append(cited)
                 new.append(cited)
             title = passage.title or "(untitled)"
-            legend.append(f"[{number}] {source.kind.value} “{title}” id={row.id} ({trust.value})")
+            legend.append(f"[{number}] {source.kind.value} “{title}” id={row.id} ({label})")
         text = invocation.outcome.text
         if legend:
             text = (

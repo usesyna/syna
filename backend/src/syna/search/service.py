@@ -88,7 +88,7 @@ from syna.contradictions.service import (
 from syna.errors import DatabaseBusy
 from syna.extensions import registry
 from syna.llm import settings as llm_settings
-from syna.memory import access
+from syna.memory import access, derivations
 from syna.memory.models import (
     WHITEBOARD_SOURCE_TYPE,
     FactOrigin,
@@ -248,6 +248,8 @@ class SearchHit:
     page_verification: VerificationState | None = None
     # Open contradictions of a fact the caller can read both sides of (see ``flag_disagreements``).
     disagreements: tuple[Disagreement, ...] = ()
+    # A fact or a page as a summary: its readable sources and whether it may no longer hold.
+    summary: derivations.Shown | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1110,6 +1112,8 @@ async def search(
             )
             for hit in newer_first(hits, lambda hit: hit.item_id, final)
         ]
+    summaries = await derivations.shown(session, principal, [hit.item_id for hit in hits])
+    hits = [dataclasses.replace(hit, summary=summaries.get(hit.item_id)) for hit in hits]
     return SearchResults(hits, mode, notice, next_cursor, facets)
 
 

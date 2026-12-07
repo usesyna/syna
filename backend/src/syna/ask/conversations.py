@@ -38,7 +38,7 @@ import itertools
 import re
 import uuid
 from collections import defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -60,9 +60,10 @@ from syna.ask.service import (
     remap_citations,
 )
 from syna.errors import ApiError
-from syna.memory import access
+from syna.memory import access, derivations
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem, MemoryKind, mirrored
+from syna.memory.schemas import SummarySignals
 from syna.messaging.models import Conversation
 from syna.pages.models import Page, PageKind, VerificationState
 from syna.pages.verification import state_of
@@ -527,6 +528,19 @@ def _sources(
     return shown, len(shown) < len(turn.sources)
 
 
+def _with_summary(
+    source: AskSourceOut,
+    summaries: Mapping[uuid.UUID, derivations.Shown],
+    mirrors: Mapping[uuid.UUID, uuid.UUID],
+) -> AskSourceOut:
+    """A source with what is known of it as a summary, as the asker reads it now."""
+    item_id = source.item_id or (mirrors.get(source.page_id) if source.page_id else None)
+    found = summaries.get(item_id) if item_id else None
+    if found is None:
+        return source
+    return source.model_copy(update=SummarySignals.fields(found))
+
+
 def _readable(turn: AskTurn, references: _References) -> bool:
     return not turn.unknown_input_ids and all(
         references.readable(turn, item_id) for item_id in _item_ids(turn)
@@ -570,6 +584,19 @@ async def turns_out(
         if any(turn.model and turn.workspace_id for turn in turns)
         else {}
     )
+    mirrors = await derivations.mirror_ids(
+        session, {row.id for row in references.rows.values() if isinstance(row, Page)}
+    )
+    summaries = await derivations.shown(
+        session,
+        principal,
+        {
+            item_id
+            for item_id, reference in references.items.items()
+            if reference.state is ReferenceState.AVAILABLE
+        }
+        | set(mirrors.values()),
+    )
     shown = []
     for turn in turns:
         readable = _readable(turn, references)
@@ -577,6 +604,7 @@ async def turns_out(
         clearance = clearances.get(turn.workspace_id)
         shows_processing = readable and turn.model and clearance is not None
         sources, sources_unavailable = _sources(turn, references, turn_readable=readable)
+        sources = [_with_summary(source, summaries, mirrors) for source in sources]
         sources_unavailable = sources_unavailable or not readable
         answer = None if withheld else turn.answer
         query = turn.query
