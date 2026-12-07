@@ -324,13 +324,15 @@ def _relink(
     ids: dict[str, str],
     views: dict[str, str],
     files: dict[str, str],
+    withheld: set[str],
     page_path: Callable[[str], str],
 ) -> Json:
     """Point the references a template page keeps at their copies in the new project; drop
     those whose target the reader does not receive. A file is shown by the plain path of its
     copy, whatever host or query its address had, and a link to a page opens its copy at
     ``page_path``, in the copy of the view and of the row it opened (``v``, ``row``); any other
-    link, or one whose view or row the reader does not receive, keeps only its text."""
+    link, or one whose view or row the reader does not receive, keeps only its text. A block
+    showing a database of ``withheld`` goes (see :func:`_withheld_database`)."""
 
     def relinked(value: Any) -> Any:
         if not isinstance(value, str) or not document.ATTACHMENT_URL.search(value):
@@ -373,8 +375,9 @@ def _relink(
                 return None
             return {**node, "attrs": {**attrs, document.MENTION_ATTRIBUTE: target}}
         if kind == document.DATABASE_VIEW_BLOCK:
-            target = ids.get(str(attrs.get(document.DATABASE_ATTRIBUTE, "")).lower())
-            if target is None:
+            shown_database = str(attrs.get(document.DATABASE_ATTRIBUTE, "")).lower()
+            target = ids.get(shown_database)
+            if target is None or shown_database in withheld:
                 return _paragraph()
             shown_view = str(attrs.get(document.VIEW_ATTRIBUTE) or "").lower()
             view = views.get(shown_view, "")
@@ -892,7 +895,8 @@ async def _snapshot(
 def _withheld_database(spec: Json) -> Json:
     """A database whose schema, views and rows keep the restrictions of its original, where
     they may not come: it comes untitled, with a name column and no description or rows, and
-    starts with a plain table."""
+    starts with a plain table. The views of it that other pages show stay behind too, with
+    the blocks that show them, and so do the rules that name it."""
     return {
         **spec,
         "description": "",
@@ -1147,6 +1151,7 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
 
     nodes: list[Json] = []
     kept: set[str] = set()
+    withheld: set[str] = set()
     for node in snapshot.get("pages", []):
         if not admitted(node) or (node["parent"] is not None and node["parent"] not in kept):
             continue
@@ -1156,6 +1161,7 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
             spec = node["database"]
             if node.get("restricted") and (reader.foreign or preview):
                 spec = _withheld_database(spec)
+                withheld.add(node["id"])
             node["database"] = {
                 **spec,
                 "rows": [text(row) for row in spec["rows"] if admitted(row) and not held(row)],
@@ -1173,6 +1179,8 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
     def views(found: list[Json], database: str | None = None) -> list[Json]:
         shown = []
         for view in found:
+            if (database or view.get("database", "")) in withheld:
+                continue
             properties = schemas.get(database or view.get("database", ""))
             config = (
                 _view_config(view["config"], properties, received)
@@ -1210,6 +1218,9 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
         definition = {key: rule[key] for key in ("trigger", "conditions", "action")}
         conditions = definition["conditions"] or {}
         if set(_uuids(definition)) - known:
+            continue
+        # Elsewhere, a database withheld never comes whole: neither do the rules naming it.
+        if reader.foreign and set(_uuids(definition)) & withheld:
             continue
         if reader.foreign and (
             conditions.get("min_level_rank") is not None
@@ -1604,6 +1615,8 @@ async def apply_saved_template(
 
     ids: dict[str, str] = {reader.project: str(project.id)}
     levels: dict[str, int] = {}
+    # The databases that come as a plain table (see :func:`_withheld_database`).
+    withheld: set[str] = set()
     views: dict[str, str] = {}
     files: dict[str, str] = {}
     written: list[tuple[uuid.UUID, Json]] = []
@@ -1811,6 +1824,7 @@ async def apply_saved_template(
         spec = node["database"]
         if original is False:
             spec = _withheld_database(spec)
+            withheld.add(node["id"])
         schemas[node["id"]] = spec["properties"]
         session.add(
             Database(
@@ -1926,6 +1940,8 @@ async def apply_saved_template(
     # The views the blocks of a page show, then the text of every page.
     for page_id, node in written:
         for view in node.get("views", []):
+            if view["database"] in withheld:
+                continue
             database = ids.get(view["database"])
             config = (
                 _view_config(view["config"], properties_of[uuid.UUID(database)], ids)
@@ -1952,7 +1968,15 @@ async def apply_saved_template(
         await copy_files(sorted(_file_targets(content)))
         doc = document.load(None)
         document.replace_content(
-            doc, _relink(content, ids=ids, views=views, files=files, page_path=page_path)
+            doc,
+            _relink(
+                content,
+                ids=ids,
+                views=views,
+                files=files,
+                withheld=withheld,
+                page_path=page_path,
+            ),
         )
         text, derived = document.derive(doc)
         await pages.store_content(
@@ -1970,6 +1994,8 @@ async def apply_saved_template(
         for rule in snapshot.get("automations", []):
             definition = {key: rule[key] for key in ("trigger", "conditions", "action")}
             if set(_uuids(definition)) - ids.keys() - views.keys():
+                continue
+            if set(_uuids(definition)) & withheld:
                 continue
             try:
                 checked = RuleDefinition.model_validate(_replace_ids(definition, {**ids, **views}))

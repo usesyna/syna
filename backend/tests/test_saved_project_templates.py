@@ -937,6 +937,100 @@ async def test_databases_built_from_other_content_come_whole_or_as_a_plain_table
     assert (copied.description, [prop["name"] for prop in copied.properties]) == ("", ["Name"])
 
 
+async def test_the_views_of_a_withheld_database_stay_behind_with_their_blocks(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, _ = await source_project(api, world)
+    vault = (await api.create_project(world.owner, world.acme, "Vault", visibility="private"))["id"]
+    memo = await db.get_one(Page, uuid.UUID((await create(world.owner, vault, "Memo"))["id"]))
+    answers = await create_database(world.owner, project, "Vault answers", level_rank=0)
+    await dependencies.inherit(db, memo, uuid.UUID(answers["id"]))
+    await db.commit()
+    leases = await create(world.owner, project, "Leases", level_rank=0)
+    # A view of it in another page, filtered on the name column every database has.
+    response = await world.owner.client.post(
+        f"/databases/{answers['id']}/views",
+        json={
+            "name": "Lease search",
+            "layout": "table",
+            "page_id": leases["id"],
+            "config": {
+                "filter": {"property": "title", "operator": "contains", "value": "Rossi lease"}
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    await store(
+        leases["id"],
+        paragraph(t("Open leases")),
+        view_block(answers["id"], response.json()["id"]),
+        view_block(answers["id"]),
+    )
+    await create_rule(
+        world.owner,
+        world.acme,
+        project_id=project,
+        name="Lease rule",
+        trigger={"type": "row_created"},
+        action={
+            "type": "database_action",
+            "database_id": answers["id"],
+            "operation": "steps",
+            "steps": [
+                {
+                    "type": "set_properties",
+                    "values": [{"property": "title", "source": "value", "value": "Rossi lease"}],
+                }
+            ],
+            "filter": None,
+        },
+    )
+    template = await save(
+        world.owner, project, "Studio full", include_content=True, include_automations=True
+    )
+    assert (
+        await world.owner.client.patch(
+            f"/project-templates/{template['id']}", json={"instance_wide": True}
+        )
+    ).status_code == 200
+    assert (
+        "Lease rule" not in (await gallery(world.owner, world.other))[template["id"]]["automations"]
+    )
+
+    async def made(response) -> None:
+        assert response.status_code == 201, response.text
+        pages = await tree(db, response.json()["id"])
+        copied = pages[""]
+        names = await db.scalars(
+            select(DatabaseView.name).where(DatabaseView.database_id == copied.id)
+        )
+        # The database comes as a plain table, and nothing of its views comes with it.
+        assert names.all() == ["Table"]
+        body = await content(world.owner, pages["Leases"])
+        assert "Open leases" in body
+        assert "databaseView" not in body
+        rules = await db.scalars(
+            select(AutomationRule.name).where(
+                AutomationRule.project_id == uuid.UUID(response.json()["id"])
+            )
+        )
+        assert "Lease rule" not in rules.all()
+
+    # Where the vault is not read, in this workspace and in another.
+    await made(
+        await world.owner.client.post(
+            f"/workspaces/{world.acme}/projects",
+            json={"name": "Here", "default_level_rank": 0, "template": {"id": template["id"]}},
+        )
+    )
+    await made(
+        await world.owner.client.post(
+            f"/workspaces/{world.other}/projects",
+            json={"name": "There", "default_level_rank": 10, "template": {"id": template["id"]}},
+        )
+    )
+
+
 async def test_what_an_offered_template_says_is_published_by_an_instance_admin(
     world: World, api: Api
 ) -> None:
