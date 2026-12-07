@@ -264,6 +264,10 @@ class AskStart:
     history_level_rank: int = 0
     # Where what is given to the model was when it was read (``AskResult.provenance``).
     provenance: tuple[dict[str, Any], ...] | None = None
+    # The facts left out of the sources that the model is told dispute one of them, never
+    # named to it, and their highest level: the answer depends on them too.
+    told_items: tuple[uuid.UUID, ...] = ()
+    told_level_rank: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -443,8 +447,10 @@ class _Answerer:
     relations: tuple[contradictions.Between, ...] = ()
     # Passages that are summaries: flagged, or derived from other passages.
     summaries: Mapping[uuid.UUID, derivations.Signals] = field(default_factory=dict)
-    # Facts among the passages that a fact left out of them contradicts or may update.
+    # Facts among the passages that a fact left out of them contradicts or may update, and
+    # the level of each such fact the model is told of.
     disputed: frozenset[uuid.UUID] = frozenset()
+    told: Mapping[uuid.UUID, int] = field(default_factory=dict)
 
 
 async def _chat_model(session: AsyncSession, workspace: Workspace) -> ModelConfig | None:
@@ -858,18 +864,20 @@ def _read(
     current: dict[uuid.UUID, Readable],
     passages: Sequence[RetrievedChunk],
     query: _Query,
+    told: Collection[uuid.UUID] = (),
 ) -> tuple[dict[str, Any], ...]:
     """Where what the model is given was when it was read, right before the call: the
-    passages and the items of the earlier answers a follow-up was written from, those as
-    their own turns kept them too (a source keeps where it was first read). A turn that
-    kept none (a legacy one) adds nothing, but every restriction known is kept."""
+    passages, the facts it is told dispute them (``told``) and the items of the earlier
+    answers a follow-up was written from, those as their own turns kept them too (a source
+    keeps where it was first read). A turn that kept none (a legacy one) adds nothing, but
+    every restriction known is kept."""
     read = Provenance()
     for snapshot in query.provenance:
         if snapshot is None:
             continue
         for source in Provenance.load(snapshot).sources.values():
             read.note(source)
-    for item_id in dict.fromkeys([*(passage.item_id for passage in passages), *query.items]):
+    for item_id in dict.fromkeys([*(passage.item_id for passage in passages), *query.items, *told]):
         now = current.get(item_id)
         if now is not None:
             read.note(
@@ -900,7 +908,9 @@ async def _generate(
     about: str | None = None,
 ) -> AsyncIterator[str | AskResult]:
     sources = _numbered(answerer.passages)
-    level_rank = max((source.passage.level_rank for source in sources), default=0)
+    level_rank = max(
+        [*(source.passage.level_rank for source in sources), *answerer.told.values()], default=0
+    )
     # The answer was searched with the query: it takes its level even when the model
     # is given the question in the asker's own words. A classified question is sent
     # with its own level.
@@ -912,7 +922,8 @@ async def _generate(
         "query": query.text,
         "item_ids": tuple(
             dict.fromkeys(
-                [item for source in sources for item in source.input_ids] + [*query.items]
+                [item for source in sources for item in source.input_ids]
+                + [*query.items, *answerer.told]
             )
         ),
         "workspace_id": answerer.workspace_id,
@@ -1156,7 +1167,8 @@ async def _run(
         ):
             yield event
         return
-    read = _read(current, answerer.passages, query)
+    disputed, told = await _disputed(session, recheck, answerer)
+    read = _read({**current, **told}, answerer.passages, query, told)
     if not answerer.passages:
         yield AskStart(query.text, [], query.items, query.level_rank, provenance=read)
         yield AskResult(
@@ -1171,7 +1183,13 @@ async def _run(
         )
         return
     yield AskStart(
-        query.text, _numbered(answerer.passages), query.items, query.level_rank, provenance=read
+        query.text,
+        _numbered(answerer.passages),
+        query.items,
+        query.level_rank,
+        provenance=read,
+        told_items=tuple(told),
+        told_level_rank=max((found.level_rank for found in told.values()), default=0),
     )
     relations = await contradictions.between(
         session, {passage.item_id for passage in answerer.passages}
@@ -1179,9 +1197,12 @@ async def _run(
     summaries = await derivations.signals(
         session, {passage.item_id for passage in answerer.passages}
     )
-    disputed = await _disputed(session, recheck, answerer, workspaces)
     answerer = dataclasses.replace(
-        answerer, relations=tuple(relations), summaries=summaries, disputed=disputed
+        answerer,
+        relations=tuple(relations),
+        summaries=summaries,
+        disputed=disputed,
+        told={item_id: found.level_rank for item_id, found in told.items()},
     )
     async for event in _generate(
         question, query, shown, answerer, ceiling_limited, user_id, read, about
@@ -1190,11 +1211,12 @@ async def _run(
 
 
 async def _disputed(
-    session: AsyncSession, recheck: Recheck, answerer: _Answerer, workspaces: list[Workspace]
-) -> frozenset[uuid.UUID]:
+    session: AsyncSession, recheck: Recheck, answerer: _Answerer
+) -> tuple[frozenset[uuid.UUID], dict[uuid.UUID, Readable]]:
     """The facts among the passages that a fact left out of them contradicts or may update,
-    one every reader reads now within the processing ceiling: the model is told that they
-    are disputed, never by what."""
+    and those other facts as read now: only those every reader reads, within the current
+    ceilings of their own workspace and of the answering one. The model is told that the
+    first are disputed, never by what; the answer depends on the others like on a source."""
     passages = {passage.item_id for passage in answerer.passages}
     partners = await contradictions.open_partners(
         session,
@@ -1202,16 +1224,21 @@ async def _disputed(
     )
     others = {other for found in partners.values() for other in found} - passages
     if not others:
-        return frozenset()
-    workspace = next(w for w in workspaces if w.id == answerer.workspace_id)
-    ceiling = get_settings(workspace).external_processing_max_rank
+        return frozenset(), {}
     readable = await recheck(others) or {}
+    ceilings = await _current_ceilings(
+        session, {answerer.workspace_id, *(found.workspace_id for found in readable.values())}
+    )
     told = {
-        item_id
+        item_id: found
         for item_id, found in readable.items()
-        if ceiling is None or found.level_rank <= ceiling
+        if all(
+            ceiling is None or found.level_rank <= ceiling
+            for ceiling in (ceilings.get(found.workspace_id), ceilings.get(answerer.workspace_id))
+        )
     }
-    return frozenset(fact_id for fact_id, found in partners.items() if found & told)
+    disputed = frozenset(fact_id for fact_id, found in partners.items() if found & told.keys())
+    return disputed, told
 
 
 def _asked_alone(
@@ -1257,11 +1284,16 @@ def stopped(start: AskStart, question: str, text: str) -> AskResult:
         [source for source in sources if source.number in cleaned.cited],
         item_ids=tuple(
             dict.fromkeys(
-                [item for source in sources for item in source.input_ids] + [*start.history_items]
+                [item for source in sources for item in source.input_ids]
+                + [*start.history_items, *start.told_items]
             )
         ),
         workspace_id=passages[0].workspace_id if passages else None,
-        level_rank=max(start.history_level_rank, *(passage.level_rank for passage in passages))
+        level_rank=max(
+            start.history_level_rank,
+            start.told_level_rank,
+            *(passage.level_rank for passage in passages),
+        )
         if passages
         else None,
         stopped=True,

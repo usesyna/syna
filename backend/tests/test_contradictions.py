@@ -444,11 +444,12 @@ async def test_ask_warns_of_a_contradiction_whose_other_fact_was_left_out(
     world: World, fake: FakeChat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from syna.ask import service as ask_service
+    from syna.ask.models import AskTurn
 
     monkeypatch.setattr(ask_service, "PASSAGES", 1)
     await fact(world.owner, world.general, THIRTY, level_rank=0)
     await run_jobs()
-    await fact(world.owner, world.general, SIXTY, level_rank=20)
+    other = await fact(world.owner, world.general, SIXTY, level_rank=20)
     await run_jobs()
     assert len(await listed(world.owner)) == 1
     disputed = "is contradicted or may be updated by another fact that is not among these sources"
@@ -458,6 +459,13 @@ async def test_ask_warns_of_a_contradiction_whose_other_fact_was_left_out(
     prompt = fake.prompts(CHAT_MODEL)[-1]
     assert disputed in prompt
     assert prompt.count("Farmacie Riunite pays its invoices") == 1
+    # The answer depends on the other fact as on a source: its level, and what it was read as.
+    async with SessionLocal() as session:
+        turn = await session.scalar(select(AskTurn).order_by(AskTurn.created_at.desc()).limit(1))
+    assert turn is not None
+    assert uuid.UUID(other["id"]) in turn.item_ids
+    assert turn.level_rank == 20
+    assert other["id"] in {entry["id"] for entry in turn.provenance}
 
     # Who cannot read the other fact is told nothing of it.
     await ask(world.viewer.client, "At how many days does Farmacie Riunite pay?")

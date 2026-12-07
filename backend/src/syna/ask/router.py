@@ -392,7 +392,11 @@ async def _stream_allowed(
             return not (await recheck(session, turn.principal, turn.held, in_trash=True)).unreadable
         if start is None:
             return True
-        inputs = {*start.history_items, *(source.passage.item_id for source in start.sources)}
+        inputs = {
+            *start.history_items,
+            *start.told_items,
+            *(source.passage.item_id for source in start.sources),
+        }
         current = await search.readable_now(
             session,
             principal,
@@ -500,6 +504,7 @@ async def ask_question_stream(
                     assert start is not None
                     ids = {
                         *start.history_items,
+                        *start.told_items,
                         *(item for source in start.sources for item in source.input_ids),
                     }
                     return (
