@@ -358,6 +358,8 @@ def test_related_rows_read_as_titles_with_their_properties() -> None:
         ('prop("a").x', "Expected a function after '.'"),
         ('prop("a").prop(1)', ".prop() takes the name of a property in quotes"),
         ('prop("a").prop("b" + "c")', ".prop() takes the name of a property in quotes"),
+        ('prop("a").first().prop(', ".prop() takes the name of a property in quotes"),
+        ('prop("a").prop("b"', ".prop() takes the name of a property in quotes"),
         ("[1, 2", "Expected ']'"),
         ("[1].eval()", "Unknown function 'eval'"),
         ("[1].__class__()", "Unknown function '__class__'"),
@@ -397,6 +399,22 @@ def test_list_references_and_renaming() -> None:
     assert renamed == 'prop("Time") + prop("Tasks").map(current.prop("Hours")).sum()'
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("2.abs()", 2),
+        ("2.5 + 1", 3.5),
+        ("[1, 2].sum().abs()", 3),
+        ("[true] == [1]", False),
+        ("[[true]].contains([1])", False),
+        ("[[1], 2] == [[1], 2]", True),
+        ("[1e308, 1e308].average()", 1e308),
+    ],
+)
+def test_list_edge_cases(source: str, expected: formula.Value) -> None:
+    assert run(source) == expected
+
+
 def test_list_functions_are_budgeted() -> None:
     many_items = "[" + ",".join(["1"] * 300) + "]"
     with pytest.raises(FormulaError, match="too long"):
@@ -410,6 +428,11 @@ def test_list_functions_are_budgeted() -> None:
     assert fails(flat, **many) == "Lists are limited to 1000 items"
     words = {"Items": ["x" * 5000] * 300}
     assert fails('prop("Items").map(current + current)', **words) == "map() produces too much"
+    # Reading the items of a list counts too, beyond the steps of the formula itself.
+    visits = 'prop("Items").map(prop("Items").sum())'
+    assert fails(visits, **many) == "This formula takes too long to evaluate"
+    assert fails('[prop("Items"), 1]', **many) == "Lists are limited to 1000 items"
+    assert fails("[1e308, 1e308].sum()") == "The result is not a valid number"
     long = {"Items": ["x" * 2000] * 6}
     assert fails('prop("Items").join("")', **long) == (
         "Text results are limited to 10000 characters"

@@ -15,7 +15,8 @@ Syntax
   when either side is text.
 * Calls: ``name(arg, ...)``, or as a method of their first argument:
   ``prop("Tags").join(", ")`` is ``join(prop("Tags"), ", ")``.
-* Lists: ``[1, 2, 3]``. ``map``, ``filter``, ``find``, ``some``, ``every`` and
+* Lists: ``[1, 2, 3]``; a number followed by a dot and a name is a method call
+  (``2.abs()``). ``map``, ``filter``, ``find``, ``some``, ``every`` and
   ``sort`` evaluate their second argument once per item, with ``current`` (the
   item) and ``index`` (its position, from 0). The rows of a relation read as
   their titles, and ``current.prop("Name")`` reads a property of the row.
@@ -46,6 +47,8 @@ MAX_TEXT = 10_000
 MAX_LIST = 1000
 # What ``map`` may produce in one evaluation: characters of text, one per other value.
 MAX_MAPPED = 1_000_000
+# List items the functions of one evaluation read, apart from the steps above.
+MAX_VISITS = 100_000
 
 type Value = bool | float | str | date | datetime | list[Any] | None
 
@@ -93,7 +96,7 @@ class Token:
     end: int
 
 
-_NUMBER = re.compile(r"(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")
+_NUMBER = re.compile(r"(\d+(\.(?![A-Za-z_])\d*)?|\.\d+)([eE][+-]?\d+)?")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _OPERATORS = ("==", "!=", "<=", ">=", "&&", "||", "+", "-", "*", "/", "%", "^", "<", ">", "!")
 _PUNCTUATION = ("(", ")", ",", ".", "[", "]")
@@ -350,8 +353,9 @@ class _Parser:
             if name.value == "prop":
                 self.advance()
                 self.expect("(")
-                argument, after = self.current, self.tokens[self.index + 1]
-                if argument.kind != "string" or not (after.kind == "op" and after.value == ")"):
+                argument = self.current
+                after = self.tokens[self.index + 1] if argument.kind == "string" else None
+                if after is None or not (after.kind == "op" and after.value == ")"):
                     raise FormulaError(
                         ".prop() takes the name of a property in quotes", name.position
                     )
@@ -602,6 +606,8 @@ class Function:
     implementation: Callable[..., Value]
     # Lazy functions receive the unevaluated arguments and the evaluator.
     lazy: bool = False
+    # Whether the function reads every item of the lists it is given.
+    visits: bool = True
 
 
 class _Evaluator:
@@ -612,6 +618,7 @@ class _Evaluator:
         # The item and position of each list function being evaluated, the innermost last.
         self.scopes: list[tuple[Value, int]] = []
         self.mapped = 0
+        self.visits = 0
 
     def eval(self, node: Node) -> Value:
         self.steps += 1
@@ -646,12 +653,20 @@ class _Evaluator:
         if function.lazy:
             return function.implementation(self, node.args)
         args = [self.eval(arg) for arg in node.args]
+        if function.visits:
+            self.visit(*args)
         try:
             return _checked(function.implementation(self, *args))
         except FormulaError:
             raise
         except (OverflowError, ValueError, ZeroDivisionError) as error:
             raise FormulaError(f"{node.name}(): {error}", node.position) from error
+
+    def visit(self, *values: Value) -> None:
+        """Charge the items of the lists a function or a comparison reads."""
+        self.visits += sum(_count(value) for value in values if isinstance(value, list))
+        if self.visits > MAX_VISITS:
+            raise FormulaError("This formula takes too long to evaluate")
 
     def member(self, node: Member) -> Value:
         row = self.eval(node.target)
@@ -686,6 +701,7 @@ class _Evaluator:
             return _truthy(self.eval(node.left)) or _truthy(self.eval(node.right))
         left, right = self.eval(node.left), self.eval(node.right)
         if node.op in _COMPARISONS:
+            self.visit(left, right)
             return _compare(node.op, left, right)
         if node.op == "+" and (isinstance(left, str) or isinstance(right, str)):
             return _text(format_value(left) + format_value(right))
@@ -717,9 +733,20 @@ def _checked(value: Value) -> Value:
         raise FormulaError("The result is not a valid number")
     if isinstance(value, str) and len(value) > MAX_TEXT:
         raise FormulaError(f"Text results are limited to {MAX_TEXT} characters")
-    if isinstance(value, list) and len(value) > MAX_LIST:
+    if isinstance(value, list) and _count(value) > MAX_LIST:
         raise FormulaError(f"Lists are limited to {MAX_LIST} items")
     return value
+
+
+def _count(items: list[Any]) -> int:
+    """Items of a list, those of the lists in it included; stops counting past the limit."""
+    total = len(items)
+    for item in items:
+        if total > MAX_LIST:
+            break
+        if isinstance(item, list):
+            total += _count(item)
+    return total
 
 
 def _text(value: str) -> str:
@@ -757,7 +784,9 @@ def _compare(op: str, left: Value, right: Value) -> bool:
     if op in ("==", "!="):
         equal = pair[0] == pair[1] if pair else (left == right if left is None else False)
         if pair is None and isinstance(left, list) and isinstance(right, list):
-            equal = left == right
+            equal = len(left) == len(right) and all(
+                _compare("==", a, b) for a, b in zip(left, right, strict=True)
+            )
         return equal if op == "==" else not equal
     if left is None or right is None:
         return False
@@ -1076,6 +1105,7 @@ _ORDER = ("number", "text", "date", "boolean")
 def _sort(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
     """Items in ascending order of themselves, or of the second argument; empty ones last."""
     items = _list(evaluator.eval(args[0]), "sort")
+    evaluator.visit(items)
     keyed = (
         list(evaluator.each(items, args[1])) if len(args) > 1 else [(item, item) for item in items]
     )
@@ -1150,12 +1180,16 @@ def _flat(_: _Evaluator, value: Value) -> Value:
 
 
 def _sum(_: _Evaluator, *args: Value) -> Value:
-    return math.fsum(_numbers(args, "sum"))
+    try:
+        return math.fsum(_numbers(args, "sum"))
+    except OverflowError as error:
+        raise FormulaError("The result is not a valid number") from error
 
 
 def _average(_: _Evaluator, *args: Value) -> Value:
     numbers = _numbers(args, "average")
-    return math.fsum(numbers) / len(numbers) if numbers else None
+    # Divided first, so that large numbers average without overflowing.
+    return math.fsum(number / len(numbers) for number in numbers) if numbers else None
 
 
 FUNCTIONS: dict[str, Function] = {
@@ -1164,7 +1198,7 @@ FUNCTIONS: dict[str, Function] = {
     "or": Function((1, None), _or, lazy=True),
     "not": Function((1, 1), lambda _, value: not _truthy(value)),
     "concat": Function((1, None), _concat),
-    "length": Function((1, 1), _length),
+    "length": Function((1, 1), _length, visits=False),
     "contains": Function((2, 2), _contains),
     "lower": Function((1, 1), lambda _, value: _string(value, "lower").lower()),
     "upper": Function((1, 1), lambda _, value: _text(_string(value, "upper").upper())),
@@ -1180,7 +1214,7 @@ FUNCTIONS: dict[str, Function] = {
     "dateAdd": Function((3, 3), _date_add),
     "dateBetween": Function((3, 3), _date_between),
     "formatDate": Function((1, 2), _format_date),
-    "empty": Function((1, 1), lambda _, value: is_empty(value)),
+    "empty": Function((1, 1), lambda _, value: is_empty(value), visits=False),
     "toNumber": Function((1, 1), _to_number),
     "format": Function((1, 1), lambda _, value: _text(format_value(value))),
     "map": Function((2, 2), _map, lazy=True),
@@ -1189,9 +1223,11 @@ FUNCTIONS: dict[str, Function] = {
     "some": Function((2, 2), _some, lazy=True),
     "every": Function((2, 2), _every, lazy=True),
     "sort": Function((1, 2), _sort, lazy=True),
-    "first": Function((1, 1), lambda _, value: next(iter(_list(value, "first")), None)),
-    "last": Function((1, 1), lambda _, value: (_list(value, "last") or [None])[-1]),
-    "at": Function((2, 2), _at),
+    "first": Function(
+        (1, 1), lambda _, value: next(iter(_list(value, "first")), None), visits=False
+    ),
+    "last": Function((1, 1), lambda _, value: (_list(value, "last") or [None])[-1], visits=False),
+    "at": Function((2, 2), _at, visits=False),
     "slice": Function((2, 3), _slice),
     "reverse": Function((1, 1), lambda _, value: _list(value, "reverse")[::-1]),
     "join": Function((2, 2), _join),
