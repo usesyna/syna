@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { UseQueryResult } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
-import { useMe } from '@/api/hooks'
+import { useMe, useProjects } from '@/api/hooks'
 import type { Project } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { LoadError } from '@/components/LoadError'
@@ -28,16 +29,16 @@ import { useToast } from '@/lib/toast'
 type SavedTemplate = Schemas['SavedProjectTemplateOut']
 
 export const projectTemplateKeys = {
+  saved: ['project-templates', 'saved'] as const,
   ofProject: (projectId: string) => ['project-templates', 'saved', projectId] as const,
+  ofWorkspace: (workspaceId: string) =>
+    ['project-templates', 'saved', 'workspace', workspaceId] as const,
 }
 
 /** Saving the project as a template, and the templates saved from it: for workspace admins. */
 export function ProjectTemplatesSection({ project }: { project: Project }) {
   const { t } = useTranslation('projects')
-  const queryClient = useQueryClient()
-  const notify = useToast()
-  const instanceAdmin = useMe().data?.user.is_instance_admin ?? false
-  const [editing, setEditing] = useState<SavedTemplate | 'new' | null>(null)
+  const [saving, setSaving] = useState(false)
   const saved = useQuery({
     queryKey: projectTemplateKeys.ofProject(project.id),
     queryFn: () =>
@@ -48,10 +49,100 @@ export function ProjectTemplatesSection({ project }: { project: Project }) {
       ),
   })
 
+  return (
+    <section
+      aria-labelledby="project-templates-title"
+      className="mt-8 grid gap-3 border-t border-border pt-6"
+    >
+      <h2
+        id="project-templates-title"
+        className="font-display text-xl font-semibold tracking-heading"
+      >
+        {t('templates.title')}
+      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-prose text-sm text-fg-muted">{t('templates.help')}</p>
+        <Button onClick={() => setSaving(true)}>{t('templates.save')}</Button>
+      </div>
+      <SavedTemplateList
+        workspaceId={project.workspace_id}
+        query={saved}
+        saving={saving ? project : null}
+        onSaved={() => setSaving(false)}
+      />
+    </section>
+  )
+}
+
+/** Every template saved in the workspace, deleted ones and those whose project is gone
+ * included: the only place the latter are still managed. */
+export function WorkspaceTemplatesSection({ workspaceId }: { workspaceId: string }) {
+  const { t } = useTranslation('projects')
+  const saved = useQuery({
+    queryKey: projectTemplateKeys.ofWorkspace(workspaceId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/project-templates/saved', {
+          params: { path: { workspace_id: workspaceId } },
+        }),
+      ),
+  })
+  const projects = useProjects(workspaceId)
+  const names = new Map((projects.data ?? []).map((project) => [project.id, project.name]))
+  if (saved.isSuccess && !saved.data.length) return null
+  return (
+    <section
+      aria-labelledby="workspace-templates-title"
+      className="mt-10 grid gap-3 border-t border-border pt-6"
+    >
+      <h2
+        id="workspace-templates-title"
+        className="font-display text-xl font-semibold tracking-heading"
+      >
+        {t('templates.workspaceTitle')}
+      </h2>
+      <p className="max-w-prose text-sm text-fg-muted">{t('templates.workspaceHelp')}</p>
+      <SavedTemplateList
+        workspaceId={workspaceId}
+        query={saved}
+        source={(template) =>
+          template.source_project_id
+            ? t('templates.from', {
+                project: names.get(template.source_project_id) ?? t('templates.otherProject'),
+              })
+            : t('templates.sourceGone')
+        }
+      />
+    </section>
+  )
+}
+
+/** Saved templates, each with what can be done with it, and the form that saves or renames one. */
+function SavedTemplateList({
+  workspaceId,
+  query: saved,
+  source,
+  saving = null,
+  onSaved,
+}: {
+  workspaceId: string
+  query: UseQueryResult<SavedTemplate[]>
+  /** Where each template came from, when the list mixes projects. */
+  source?: (template: SavedTemplate) => string
+  /** The project to save a new template from, while its form is open. */
+  saving?: Project | null
+  onSaved?: () => void
+}) {
+  const { t } = useTranslation('projects')
+  const queryClient = useQueryClient()
+  const notify = useToast()
+  const instanceAdmin = useMe().data?.user.is_instance_admin ?? false
+  const [renaming, setRenaming] = useState<SavedTemplate | null>(null)
+
   async function refreshLists() {
-    await queryClient.invalidateQueries({ queryKey: projectTemplateKeys.ofProject(project.id) })
+    await queryClient.invalidateQueries({ queryKey: projectTemplateKeys.saved })
     // The gallery of new projects lists them too.
-    void queryClient.invalidateQueries({ queryKey: ['project-templates', project.workspace_id] })
+    void queryClient.invalidateQueries({ queryKey: ['project-templates', workspaceId] })
   }
 
   const change = useMutation({
@@ -96,21 +187,14 @@ export function ProjectTemplatesSection({ project }: { project: Project }) {
     },
   })
 
+  const editing = renaming ?? saving
+  function close() {
+    setRenaming(null)
+    onSaved?.()
+  }
+
   return (
-    <section
-      aria-labelledby="project-templates-title"
-      className="mt-8 grid gap-3 border-t border-border pt-6"
-    >
-      <h2
-        id="project-templates-title"
-        className="font-display text-xl font-semibold tracking-heading"
-      >
-        {t('templates.title')}
-      </h2>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-prose text-sm text-fg-muted">{t('templates.help')}</p>
-        <Button onClick={() => setEditing('new')}>{t('templates.save')}</Button>
-      </div>
+    <>
       {change.error ? <FormAlert>{errorMessage(change.error)}</FormAlert> : null}
       {saved.isPending ? <Skeleton /> : null}
       {saved.isError ? (
@@ -138,6 +222,7 @@ export function ProjectTemplatesSection({ project }: { project: Project }) {
                   </p>
                   <p className="text-xs text-fg-subtle">
                     {[
+                      source?.(template),
                       t(template.include_content ? 'create.withContent' : 'create.structureOnly'),
                       t('templates.pages', { count: template.pages }),
                       t('templates.databases', { count: template.databases }),
@@ -163,15 +248,17 @@ export function ProjectTemplatesSection({ project }: { project: Project }) {
                     </Button>
                   ) : (
                     <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={() => change.mutate({ template, action: 'refresh' })}
-                      >
-                        {t('templates.refresh')}
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => setEditing(template)}>
+                      {template.source_project_id ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => change.mutate({ template, action: 'refresh' })}
+                        >
+                          {t('templates.refresh')}
+                        </Button>
+                      ) : null}
+                      <Button size="sm" variant="ghost" onClick={() => setRenaming(template)}>
                         {t('templates.rename')}
                       </Button>
                       {instanceAdmin || template.instance_wide ? (
@@ -209,14 +296,14 @@ export function ProjectTemplatesSection({ project }: { project: Project }) {
           })}
         </ul>
       ) : null}
-      <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
+      <Dialog open={editing !== null} onOpenChange={(open) => !open && close()}>
         <DialogContent className="w-130 max-w-[calc(100vw-2rem)]">
           {editing !== null ? (
             <TemplateForm
-              project={project}
-              template={editing === 'new' ? null : editing}
+              project={saving}
+              template={renaming}
               onDone={async (template, created) => {
-                setEditing(null)
+                close()
                 await refreshLists()
                 notify({
                   title: t(created ? 'templates.done.save' : 'templates.done.rename', {
@@ -228,7 +315,7 @@ export function ProjectTemplatesSection({ project }: { project: Project }) {
           ) : null}
         </DialogContent>
       </Dialog>
-    </section>
+    </>
   )
 }
 
@@ -238,16 +325,16 @@ function TemplateForm({
   template,
   onDone,
 }: {
-  project: Project
+  project: Project | null
   template: SavedTemplate | null
   onDone: (template: SavedTemplate, created: boolean) => Promise<void>
 }) {
   const { t } = useTranslation('projects')
-  const [name, setName] = useState(template?.name ?? project.name)
+  const [name, setName] = useState(template?.name ?? project?.name ?? '')
   const [description, setDescription] = useState(template?.description ?? '')
   const [content, setContent] = useState(false)
   // The text and rows of a private project stay in it.
-  const closed = project.visibility === 'private'
+  const closed = project?.visibility === 'private'
   const [automations, setAutomations] = useState(false)
   const [showErrors, setShowErrors] = useState(false)
   const submit = useMutation({
@@ -261,7 +348,7 @@ function TemplateForm({
           )
         : unwrap(
             api.POST('/api/v1/projects/{project_id}/project-templates', {
-              params: { path: { project_id: project.id } },
+              params: { path: { project_id: project?.id ?? '' } },
               body: {
                 name: name.trim(),
                 description: description.trim(),

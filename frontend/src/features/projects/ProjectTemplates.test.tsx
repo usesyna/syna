@@ -7,7 +7,11 @@ import type { Project } from '@/api/hooks'
 import type { components } from '@/api/schema'
 import i18n from '@/i18n'
 import { Toaster } from '@/lib/toast'
-import { ProjectTemplatesSection, projectTemplateKeys } from './ProjectTemplates'
+import {
+  ProjectTemplatesSection,
+  WorkspaceTemplatesSection,
+  projectTemplateKeys,
+} from './ProjectTemplates'
 
 const call = vi.fn()
 vi.mock('@/api/client', async (original) => {
@@ -135,6 +139,37 @@ describe('the templates of a project', () => {
       expect(call).toHaveBeenCalledWith('PATCH', '/api/v1/project-templates/{template_id}', {
         params: { path: { template_id: 't1' } },
         body: { instance_wide: true },
+      }),
+    )
+  })
+})
+
+describe('the templates of a workspace', () => {
+  it('manages a template whose project is gone, without updating it', async () => {
+    const user = userEvent.setup()
+    const orphan = { ...kit, id: 't2', name: 'Old kit', source_project_id: null }
+    const queries = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+    })
+    queries.setQueryData(queryKeys.me, { user: { is_instance_admin: false } })
+    queries.setQueryData(projectTemplateKeys.ofWorkspace('w1'), [kit, orphan])
+    queries.setQueryData(queryKeys.projects('w1'), [project])
+    render(
+      <QueryClientProvider client={queries}>
+        <Toaster>
+          <WorkspaceTemplatesSection workspaceId="w1" />
+        </Toaster>
+      </QueryClientProvider>,
+    )
+    const [kept, gone] = screen.getAllByRole('listitem') as [HTMLElement, HTMLElement]
+    expect(within(kept).getByText(/^From Studio · Structure only/)).toBeVisible()
+    expect(within(kept).getByRole('button', { name: 'Update from project' })).toBeVisible()
+    expect(within(gone).getByText(/^Its project no longer exists/)).toBeVisible()
+    expect(within(gone).queryByRole('button', { name: 'Update from project' })).toBeNull()
+    await user.click(within(gone).getByRole('button', { name: 'Delete' }))
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith('DELETE', '/api/v1/project-templates/{template_id}', {
+        params: { path: { template_id: 't2' } },
       }),
     )
   })

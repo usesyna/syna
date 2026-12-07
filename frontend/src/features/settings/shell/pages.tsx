@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, Outlet, useParams } from 'react-router'
-import { useProjects, useWorkspaces } from '@/api/hooks'
+import { isAdminRole, useProjects, useWorkspaces } from '@/api/hooks'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Page } from '@/components/Page'
@@ -13,6 +13,7 @@ import { Switch } from '@/components/ui/Checkbox'
 import { iconSm } from '@/components/ui/icon'
 import { SearchField } from '@/components/ui/Input'
 import { TwoStepConfirmProvider } from '@/features/account/confirmation'
+import { WorkspaceTemplatesSection } from '@/features/projects/ProjectTemplates'
 import { ProjectScopeContext } from '@/features/projects/scope'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
@@ -236,6 +237,9 @@ export function ProjectsListPage() {
           ) : null}
         </>
       )}
+      {isAdminRole(workspace.role) ? (
+        <WorkspaceTemplatesSection key={workspace.id} workspaceId={workspace.id} />
+      ) : null}
     </Page>
   )
 }
