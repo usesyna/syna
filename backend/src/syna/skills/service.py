@@ -14,6 +14,7 @@ version).
 """
 
 import uuid
+from collections import Counter
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ from syna.audit import router as audit
 from syna.audit.models import AuditEvent
 from syna.auth.models import User
 from syna.errors import ApiError, raise_on_unique
+from syna.extensions import registry
 from syna.pages.service import TRASH_RETENTION
 from syna.permissions import Principal, ProjectAccess
 from syna.skills import content
@@ -66,7 +68,7 @@ from syna.skills.schemas import (
     SkillVersionSummary,
 )
 from syna.workspaces.models import Project, Role
-from syna.workspaces.schemas import ContentMoveChange
+from syna.workspaces.schemas import AudienceGain, ContentMoveChange
 from syna.workspaces.service import ensure_level_exists, ensure_widening_confirmed, move_change
 
 OPEN_STATES = (SkillVersionState.IN_REVIEW, SkillVersionState.CHANGES_REQUESTED)
@@ -1880,6 +1882,48 @@ async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = N
 # --- Duplicates ---------------------------------------------------------------
 
 
+async def _effective_change(
+    session: AsyncSession,
+    skill: Skill,
+    target_id: uuid.UUID,
+    level_rank: int,
+    change: ContentMoveChange,
+) -> ContentMoveChange:
+    """With content policies of extensions, who reads a skill is not only a matter of roles
+    and clearances: who would read the copy and does not read the skill now is counted under
+    the policies, for each member of the target project."""
+    if not registry.scope_policies:
+        return change
+    overview = permissions.workspace_access_overview(skill.workspace_id).subquery()
+    members = (
+        await session.execute(
+            select(overview.c.user_id, overview.c.role, overview.c.clearance_rank).where(
+                overview.c.project_id == target_id
+            )
+        )
+    ).all()
+    ids = [member.user_id for member in members]
+    after = await permissions.readers_of(session, skill.workspace_id, target_id, level_rank, ids)
+    before = await permissions.readers_of(
+        session, skill.workspace_id, skill.project_id, skill.level_rank, ids
+    )
+    gained = Counter(
+        (member.role, member.clearance_rank)
+        for member in members
+        if member.user_id in after - before
+    )
+    return change.model_copy(
+        update={
+            "gained_total": sum(gained.values()),
+            "gained_access": [
+                AudienceGain(role=role, clearance_rank=clearance, count=count)
+                for (role, clearance), count in sorted(gained.items())
+            ],
+            "widening": change.widening or bool(gained),
+        }
+    )
+
+
 async def duplicate(
     session: AsyncSession,
     found: SkillAccess,
@@ -1918,6 +1962,7 @@ async def duplicate(
     change = await move_change(
         session, skill.workspace_id, skill.project_id, project_id, [level_rank], 1
     )
+    change = await _effective_change(session, skill, project_id, level_rank, change)
     if dry_run:
         return None, change
     ensure_widening_confirmed(

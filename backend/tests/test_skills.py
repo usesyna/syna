@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.extensions import registry
 from syna.permissions import Principal
 from syna.skills import content, service
 from syna.skills.models import Skill, SkillVersion, SkillVersionFile
@@ -848,6 +849,29 @@ async def test_duplicate_to_another_project(world: World) -> None:
         f"/skills/{high['id']}/duplicate", json={"project_id": world.secret}
     )
     assert secret_copy.json()["skill"]["level_rank"] == 20
+
+
+async def test_a_copy_read_by_someone_a_policy_kept_from_the_skill_is_confirmed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skill = await create(world.owner, world.general, "Policy notes")
+    general = uuid.UUID(world.general)
+
+    def keep_admin_out_of_general(target):
+        if target.principal.user_id != world.admin.id:
+            return None
+        return target.project_id != general
+
+    # The admin reads both projects by role and clearance, but a policy keeps them from
+    # General: the copy in Secret lets them read it.
+    monkeypatch.setattr(registry, "scope_policies", [keep_admin_out_of_general])
+    url = f"/skills/{skill['id']}/duplicate"
+    preview = await world.owner.client.post(url, json={"project_id": world.secret, "dry_run": True})
+    assert preview.status_code == 200, preview.text
+    change = preview.json()["move_change"]
+    assert (change["widening"], change["gained_total"]) == (True, 1)
+    refused = await world.owner.client.post(url, json={"project_id": world.secret})
+    assert refused.json()["code"] == "skill.widening_confirmation_required"
 
 
 async def test_usage_and_who_is_behind(world: World) -> None:
