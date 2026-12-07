@@ -1653,6 +1653,52 @@ async def test_text_filters_that_look_like_ids_are_kept_as_written(
     assert view.config["filter"]["value"] == written
 
 
+async def test_a_suspended_text_filter_that_looks_like_an_id_is_kept_as_written(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    code = await add_property(world.owner, parts["deals"], "Code", "text")
+    # Text that happens to be the id of a part of the template, and an external code.
+    codes = {"Part code": parts["clients"]["id"], "Ticket": str(uuid.uuid4())}
+    for name, written in codes.items():
+        response = await world.owner.client.post(
+            f"/databases/{parts['deals']['id']}/views",
+            json={
+                "name": name,
+                "layout": "table",
+                "config": {
+                    "filter": {"property": code["id"], "operator": "contains", "value": written}
+                },
+            },
+        )
+        assert response.status_code == 201, response.text
+        # Suspended by a conversion, its operand recorded as text.
+        view = await db.get_one(DatabaseView, uuid.UUID(response.json()["id"]))
+        view.config = {
+            **view.config,
+            "filter": {
+                "property": code["id"],
+                "operator": "contains",
+                "value": written,
+                "needs_repair": True,
+                "reference": "literal",
+            },
+        }
+    await db.commit()
+    template = await save(world.owner, project, "Studio codes")
+
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    views = {
+        view.name: view
+        for view in await db.scalars(
+            select(DatabaseView).where(DatabaseView.database_id == pages["Deals"].id)
+        )
+    }
+    for name, written in codes.items():
+        assert views[name].config["filter"]["value"] == written
+        assert views[name].config["filter"]["needs_repair"] is True
+
+
 async def test_the_plan_shows_every_condition_of_a_view_filter(
     world: World, api: Api, db: AsyncSession
 ) -> None:

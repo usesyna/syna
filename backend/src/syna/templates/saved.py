@@ -1098,9 +1098,11 @@ _NAMING = frozenset(
 
 def _names(leaf: Json, types: dict[str, Any]) -> bool:
     """Whether the operand of a filter condition names a row, a page or a person: by the type
-    of its property, or, for one awaiting repair, whenever it has the form of an id. Any other
-    operand is the text, number or date it reads as."""
-    return leaf.get("needs_repair") is True or types.get(leaf.get("property")) in _NAMING
+    of its property, or, for one awaiting repair, whenever it has the form of an id and was not
+    recorded as written for text. Any other operand is the text, number or date it reads as."""
+    if leaf.get("needs_repair") is True:
+        return leaf.get("reference") != "literal"
+    return types.get(leaf.get("property")) in _NAMING
 
 
 def _remap_filter(node: Any, types: dict[str, Any], ids: dict[str, str]) -> Any:
