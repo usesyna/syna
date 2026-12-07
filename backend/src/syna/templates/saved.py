@@ -7,9 +7,10 @@ A workspace admin, the person who can create projects, saves a project they read
 template of the workspace. The snapshot keeps the tree of document pages and databases (with
 their properties and views) as the saver reads it. Private pages, whiteboards and HTML pages
 are left out. With ``include_content`` it also keeps the text of the pages, the rows with the
-doc pages under them, the files they show and the image covers; with ``include_automations``
-the rules of the project that refer to nothing but what the template keeps (never webhooks or
-connection actions, nor the rules an agent wrote, which run within the limits of its token).
+pages and databases under them, the files they show and the image covers; with
+``include_automations`` the rules of the project that refer to nothing but what the template
+keeps (never webhooks or connection actions, nor the rules an agent wrote, which run within
+the limits of its token).
 
 References are settled when the template is saved. What points at a part of the template is
 kept and points at its copy in each new project: mentions, relations, page values, embedded
@@ -489,35 +490,22 @@ async def _snapshot(
     for page in found:
         children.setdefault(page.parent_id, []).append(page)
     tree: list[Page] = []
+    row_pages: list[Page] = []
 
-    def walk(parent_id: uuid.UUID | None) -> None:
-        for page in children.get(parent_id, []):
-            if page.kind is PageKind.DOC:
+    def walk(parent: Page | None) -> None:
+        # The pages and databases under a row come with it, each after its parent.
+        for page in children.get(parent.id if parent is not None else None, []):
+            if parent is not None and parent.kind is PageKind.DATABASE:
+                if page.kind is PageKind.ROW and include_content:
+                    row_pages.append(page)
+                    walk(page)
+            elif page.kind in (PageKind.DOC, PageKind.DATABASE):
                 tree.append(page)
-                walk(page.id)
-            elif page.kind is PageKind.DATABASE:
-                tree.append(page)
+                walk(page)
 
     walk(None)
     database_ids = {page.id for page in tree if page.kind is PageKind.DATABASE}
-    row_pages = [
-        page
-        for database_id in database_ids
-        for page in children.get(database_id, [])
-        if page.kind is PageKind.ROW and include_content
-    ]
-    # The doc pages under a row come with it, each after its parent.
-    under: dict[uuid.UUID, list[Page]] = {}
-
-    def walk_under(row_id: uuid.UUID, parent_id: uuid.UUID) -> None:
-        for page in children.get(parent_id, []):
-            if page.kind is PageKind.DOC:
-                under.setdefault(row_id, []).append(page)
-                walk_under(row_id, page.id)
-
-    for row in row_pages:
-        walk_under(row.id, row.id)
-    kept = [*tree, *row_pages, *(page for pages_under in under.values() for page in pages_under)]
+    kept = [*tree, *row_pages]
     if len(kept) > MAX_PARTS:
         raise _too_large("pages and rows", MAX_PARTS)
     part_ids = {str(page.id) for page in kept}
@@ -677,21 +665,39 @@ async def _snapshot(
             "answer": page.has_inserted_answer and page.id in contents,
         }
 
+    # Each part after its parent: the pages and databases under the rows of a database follow
+    # it, in the order of the rows.
+    in_tree = {page.id for page in tree}
+    rows_of: dict[uuid.UUID, list[Page]] = {}
+    ordered: list[Page] = []
+
+    def arrange(parent_id: uuid.UUID | None) -> None:
+        for page in children.get(parent_id, []):
+            if page.id not in in_tree:
+                continue
+            ordered.append(page)
+            if page.kind is not PageKind.DATABASE:
+                arrange(page.id)
+                continue
+            rows_of[page.id] = sorted(
+                (row for row in row_pages if row.parent_id == page.id),
+                key=lambda row: _row_order(values.get(row.id), row.id),
+            )
+            for row in rows_of[page.id]:
+                arrange(row.id)
+
+    arrange(None)
     nodes: list[Json] = []
     view_ids: set[str] = set()
-    for page in tree:
+    for page in ordered:
         node = {
             **part(page),
             "parent": str(page.parent_id) if page.parent_id else None,
             "kind": page.kind.value,
         }
-        rows: list[Page] = []
         if page.kind is PageKind.DATABASE:
             database = databases[page.id]
-            rows = sorted(
-                (row for row in row_pages if row.parent_id == page.id),
-                key=lambda row: _row_order(values.get(row.id), row.id),
-            )
+            rows = rows_of[page.id]
             properties = [
                 copy.deepcopy(prop) for prop in database.properties if not prop.get("deleted_at")
             ]
@@ -750,12 +756,6 @@ async def _snapshot(
                 ],
             }
         nodes.append(node)
-        # The pages under its rows follow the database.
-        nodes.extend(
-            {**part(child), "parent": str(child.parent_id), "kind": child.kind.value}
-            for row in rows
-            for child in under.get(row.id, [])
-        )
     view_ids.update(view["id"] for views in owned_views.values() for view in views)
 
     rules: list[Json] = []
@@ -1502,7 +1502,7 @@ async def apply_saved_template(
     views: dict[str, str] = {}
     files: dict[str, str] = {}
     written: list[tuple[uuid.UUID, Json]] = []
-    references: list[tuple[uuid.UUID, list[Json], Json]] = []
+    references: list[tuple[uuid.UUID, str, Json]] = []
     created_views: list[tuple[str, DatabaseView]] = []
     forms: dict[str, Json] = {}
     owned = {
@@ -1637,91 +1637,12 @@ async def apply_saved_template(
         if placed is not None and placed[1] is not False:
             written.append((placed[0].id, node))
 
-    # The pages under a row wait for the rows.
-    rows_of = {
-        row["id"] for node in snapshot["pages"] for row in node.get("database", {}).get("rows", [])
-    }
-    under_rows: list[Json] = []
-    schemas: dict[str, list[Json]] = {}
-    withheld: set[str] = set()
-    for node in snapshot["pages"]:
-        parent = node["parent"]
-        if parent in rows_of:
-            under_rows.append(node)
-            rows_of.add(node["id"])
-            continue
-        if parent is not None and parent not in ids:
-            continue
-        if "database" not in node:
-            await place_doc(node, parent)
-            continue
-        placed = await place(
-            node,
-            PageKind.DATABASE,
-            ids.get(parent) if parent else None,
-            levels[parent] if parent is not None else project.default_level_rank,
-        )
-        if placed is None:
-            continue
-        page, original = placed
-        spec = node["database"]
-        if original is False:
-            spec = _withheld_database(spec)
-            withheld.add(node["id"])
-        schemas[node["id"]] = spec["properties"]
-        session.add(
-            Database(
-                id=page.id,
-                description=spec["description"],
-                task_settings=copy.deepcopy(spec["task_settings"]),
-                properties=[],
-                next_number=1,
-            )
-        )
-        await session.flush()
-        for view in spec["views"]:
-            new = DatabaseView(
-                database_id=page.id,
-                name=view["name"],
-                layout=view["layout"],
-                position=view["position"],
-                config=copy.deepcopy(view["config"]),
-                created_by_id=access.user_id,
-            )
-            session.add(new)
-            await session.flush()
-            views[view["id"]] = str(new.id)
-            created_views.append((view["id"], new))
-            if "form" in view:
-                forms[view["id"]] = view["form"]
-        await events.emit(
-            session,
-            "database.create",
-            workspace_id=page.workspace_id,
-            target_type="database",
-            target_id=page.id,
-            metadata={"project_id": page.project_id, "level_rank": page.level_rank},
-            payload={"title": page.title},
-        )
-
-    # The schemas keep only the relations to databases the reader received.
-    for node_id, properties in schemas.items():
-        database = await session.get_one(Database, uuid.UUID(ids[node_id]))
-        kept = copy.deepcopy(_schema(properties, set(schemas)))
-        for prop in kept:
-            if prop.get("type") == PropertyType.RELATION:
-                config = prop["config"]
-                config["database_id"] = ids[str(config["database_id"]).lower()]
-        database.properties = kept
-    await session.flush()
-
-    for node in snapshot["pages"]:
-        if "database" not in node or node["id"] not in ids or node["id"] in withheld:
-            continue
-        properties = (await session.get_one(Database, uuid.UUID(ids[node["id"]]))).properties
-        found = await get_database(session, principal, uuid.UUID(ids[node["id"]]), Role.EDITOR)
+    async def place_rows(node: Json, rows: list[Json]) -> None:
+        database_id = uuid.UUID(ids[node["id"]])
+        properties = (await session.get_one(Database, database_id)).properties
+        found = await get_database(session, principal, database_id, Role.EDITOR)
         types = {prop["id"]: prop.get("type") for prop in properties}
-        for row in node["database"]["rows"]:
+        for row in rows:
             rank = level(row, levels[node["id"]])
             if rank is None:
                 continue
@@ -1761,15 +1682,84 @@ async def apply_saved_template(
             ids[row["id"]] = str(row_id)
             levels[row["id"]] = rank
             written.append((row_id, row))
-            references.append((row_id, properties, row["values"]))
-    for node in under_rows:
-        if node["parent"] in ids:
-            await place_doc(node, node["parent"])
+            references.append((row_id, node["id"], row["values"]))
+
+    # Each part after its parent, a row included: the rows of a database come with it, and
+    # what is under them after. Its relations wait for every database to have its copy.
+    schemas: dict[str, list[Json]] = {}
+    for node in snapshot["pages"]:
+        parent = node["parent"]
+        if parent is not None and parent not in ids:
+            continue
+        if "database" not in node:
+            await place_doc(node, parent)
+            continue
+        placed = await place(
+            node,
+            PageKind.DATABASE,
+            ids.get(parent) if parent else None,
+            levels[parent] if parent is not None else project.default_level_rank,
+        )
+        if placed is None:
+            continue
+        page, original = placed
+        spec = node["database"]
+        if original is False:
+            spec = _withheld_database(spec)
+        schemas[node["id"]] = spec["properties"]
+        session.add(
+            Database(
+                id=page.id,
+                description=spec["description"],
+                task_settings=copy.deepcopy(spec["task_settings"]),
+                properties=copy.deepcopy(_schema(spec["properties"], set())),
+                next_number=1,
+            )
+        )
+        await session.flush()
+        for view in spec["views"]:
+            new = DatabaseView(
+                database_id=page.id,
+                name=view["name"],
+                layout=view["layout"],
+                position=view["position"],
+                config=copy.deepcopy(view["config"]),
+                created_by_id=access.user_id,
+            )
+            session.add(new)
+            await session.flush()
+            views[view["id"]] = str(new.id)
+            created_views.append((view["id"], new))
+            if "form" in view:
+                forms[view["id"]] = view["form"]
+        await events.emit(
+            session,
+            "database.create",
+            workspace_id=page.workspace_id,
+            target_type="database",
+            target_id=page.id,
+            metadata={"project_id": page.project_id, "level_rank": page.level_rank},
+            payload={"title": page.title},
+        )
+        await place_rows(node, spec["rows"])
+
+    # The schemas keep only the relations to databases the reader received.
+    properties_of: dict[uuid.UUID, list[Json]] = {}
+    for node_id, properties in schemas.items():
+        database = await session.get_one(Database, uuid.UUID(ids[node_id]))
+        kept = copy.deepcopy(_schema(properties, set(schemas)))
+        for prop in kept:
+            if prop.get("type") == PropertyType.RELATION:
+                config = prop["config"]
+                config["database_id"] = ids[str(config["database_id"]).lower()]
+        database.properties = kept
+        properties_of[database.id] = kept
+    await session.flush()
 
     # Relations, pages and files once every row has its copy.
-    for row_id, properties, stored in references:
+    for row_id, node_id, stored in references:
         linked: Json = {}
-        for prop in properties:
+        for prop in properties_of[uuid.UUID(ids[node_id])]:
             value = stored.get(prop["id"])
             if prop.get("type") not in _REFERENCES or not isinstance(value, list):
                 continue
@@ -1785,10 +1775,6 @@ async def apply_saved_template(
             row.values = {**row.values, **linked}
     # Views that filter on rows or pages point at their copies; one that names something the
     # copy lacks would show what it was meant to leave out, and is not kept.
-    properties_of: dict[uuid.UUID, list[Json]] = {}
-    for node_id in schemas:
-        database = await session.get_one(Database, uuid.UUID(ids[node_id]))
-        properties_of[database.id] = database.properties
     left: set[uuid.UUID] = set()
     for old, view in created_views:
         config = _view_config(view.config, properties_of[view.database_id], ids)

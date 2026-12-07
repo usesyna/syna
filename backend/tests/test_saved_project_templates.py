@@ -1091,6 +1091,55 @@ async def test_the_pages_under_a_row_come_with_it(world: World, api: Api, db: As
     assert "Call notes" not in bare
 
 
+async def test_the_databases_under_a_row_come_with_their_rows_and_references(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    rossi = await db.scalar(
+        select(Page.id).where(
+            Page.parent_id == uuid.UUID(parts["clients"]["id"]), Page.title == "Rossi"
+        )
+    )
+    contacts = await create_database(
+        world.owner, project, "Contacts", parent_id=str(rossi), level_rank=0
+    )
+    role = await add_property(world.owner, contacts, "Role", "text")
+    anna = await create_row(world.owner, contacts, "Anna", level_rank=0)
+    await update_row(world.owner, anna, {role["id"]: "Buyer"})
+    notes = await create(world.owner, project, "Call notes", parent_id=str(rossi))
+    calls = await create_database(
+        world.owner, project, "Calls", parent_id=notes["id"], level_rank=0
+    )
+    await create_row(world.owner, calls, "First call", level_rank=0)
+    # A database above points at one under a row.
+    buyer = await add_property(
+        world.owner, parts["deals"], "Buyer", "relation", database_id=contacts["id"]
+    )
+    order = await db.scalar(
+        select(Page.id).where(
+            Page.parent_id == uuid.UUID(parts["deals"]["id"]), Page.title == "Spring order"
+        )
+    )
+    await update_row(world.owner, {"id": str(order)}, {buyer["id"]: [anna["id"]]})
+    template = await save(world.owner, project, "Studio full", include_content=True)
+
+    offered = (await gallery(world.admin, world.acme))[template["id"]]
+    depths = {item["title"]: item["depth"] for item in offered["databases"]}
+    assert (depths["Contacts"], depths["Calls"]) == (2, 3)
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    assert pages["Contacts"].parent_id == pages["Rossi"].id
+    assert pages["Calls"].parent_id == pages["Call notes"].id
+    assert pages["Anna"].parent_id == pages["Contacts"].id
+    assert pages["First call"].parent_id == pages["Calls"].id
+    copied = await db.get_one(DatabaseRow, pages["Anna"].id)
+    assert copied.values[role["id"]] == "Buyer"
+    deals = await db.get_one(Database, pages["Deals"].id)
+    relation = next(prop for prop in deals.properties if prop["id"] == buyer["id"])
+    assert relation["config"]["database_id"] == str(pages["Contacts"].id)
+    linked = await db.get_one(DatabaseRow, pages["Spring order"].id)
+    assert linked.values[buyer["id"]] == [str(pages["Anna"].id)]
+
+
 async def test_forms_keep_their_fields_and_start_closed(
     world: World, api: Api, db: AsyncSession
 ) -> None:
