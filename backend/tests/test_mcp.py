@@ -1395,14 +1395,33 @@ async def test_text_results_carry_the_web_link_a_person_opens(
     """Results travel as text only: the link a person opens is in the text, not only in the
     structured copy."""
     item = await note(db, world.owner, world.general, "Pump maintenance", "Replace the seals")
+    item_id = item.id
     base = get_settings().public_base_url.rstrip("/")
-    async with connect(await token(api, world.editor), structured=False) as client:
-        created = await ok(client, "create_page", project_id=world.general, title="Pump plan")
+    editor = await token(api, world.editor)
+    async with connect(editor, structured=False) as client:
+        created = await ok(
+            client,
+            "create_page",
+            project_id=world.general,
+            title="Pump plan",
+            markdown="Check the pump seals every spring.",
+        )
         page_id = re.search(r"syna://page/([0-9a-f-]{36})", created.text)
         assert page_id is not None
         page = await ok(client, "get_page", id=page_id[1])
+    # The page is mirrored into the memory: its hit and its item lead to the page.
+    await sync_marked(db)
+    async with connect(editor, structured=False) as client:
         found = await ok(client, "search", query="pump seals")
-        read = await ok(client, "get_memory_item", id=str(item.id))
+        mirror = re.search(
+            rf"syna://memory/([0-9a-f-]{{36}}) page_id={page_id[1]}\n   link: (\S+)", found.text
+        )
+        assert mirror is not None
+        read = await ok(client, "get_memory_item", id=str(item_id))
+        read_mirror = await ok(client, "get_memory_item", id=mirror[1])
     assert f"Link: {base}/pages/{page_id[1]}" in page.text
-    assert f"link: {base}/memory/{item.id}" in found.text
-    assert f"Link: {base}/memory/{item.id}" in read.text
+    assert f"link: {base}/memory/{item_id}" in found.text
+    assert mirror[2] == f"{base}/pages/{page_id[1]}"
+    assert f"Link: {base}/memory/{item_id}" in read.text
+    assert f"Link: {base}/pages/{page_id[1]}" in read_mirror.text
+    assert f"{base}/memory/{mirror[1]}" not in read_mirror.text
