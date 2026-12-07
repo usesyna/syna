@@ -320,6 +320,9 @@ INTERNAL_TOOLS = {
     "list_review_items",
     "approve_fact",
     "reject_fact",
+    # Summaries: what a page was derived from, a redo asked of a page or a fact.
+    "set_derived_from",
+    "flag_needs_redo",
     # The sources that feed a project, read only.
     "list_sources",
     "get_source",
