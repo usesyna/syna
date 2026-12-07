@@ -12,6 +12,7 @@ from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.files.extract import html_to_text
 from syna.html_pages import document as html_document
+from syna.memory import derivations
 from syna.pages import document
 from syna.pages.display import inherited_value
 from syna.pages.models import Page, PageRevision
@@ -98,9 +99,13 @@ async def _item(session: AsyncSession, opened: scope.OpenSite, key: uuid.UUID) -
             id=key,
             board=render.board_elements(boards.get(key), slug, opened.entries.keys(), allowed),
         )
+    # Whether the page may be outdated, which every reader sees.
+    needs_redo, possibly_stale = await derivations.page_flags(session, key)
+    flags = {"needs_redo": needs_redo, "possibly_stale": possibly_stale}
     if entry.node.kind == "html":
         return SiteItem(
             id=key,
+            **flags,
             full_width=True,
             html_revision=opened.site.confirmed["html"][str(key)]["version"],
         )
@@ -113,7 +118,7 @@ async def _item(session: AsyncSession, opened: scope.OpenSite, key: uuid.UUID) -
     )
     if entry.node.kind == "database":
         views = await databases.views_for(session, databases.site_scope(opened), {key})
-        return SiteItem(id=key, full_width=full_width, views=views.get(key, []))
+        return SiteItem(id=key, **flags, full_width=full_width, views=views.get(key, []))
     parent = entry.node.parent_id
     row = (
         await databases.row_detail(session, databases.site_scope(opened), key, parent)
@@ -121,7 +126,11 @@ async def _item(session: AsyncSession, opened: scope.OpenSite, key: uuid.UUID) -
         else None
     )
     return SiteItem(
-        id=key, full_width=full_width, content=await _page_content(session, opened, key), row=row
+        id=key,
+        **flags,
+        full_width=full_width,
+        content=await _page_content(session, opened, key),
+        row=row,
     )
 
 

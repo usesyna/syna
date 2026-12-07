@@ -272,6 +272,14 @@ async def mirror_ids(
     return {uuid.UUID(external_id): item_id for external_id, item_id in rows}
 
 
+async def page_flags(session: AsyncSession, page_id: uuid.UUID) -> tuple[bool, bool]:
+    """Whether a page may be outdated, as (needs redo, possibly stale): what every reader of
+    it sees, a public one included. Never who asked, why, or what it was written from."""
+    mirror_id = (await mirror_ids(session, [page_id])).get(page_id)
+    found = (await signals(session, [mirror_id])).get(mirror_id) if mirror_id else None
+    return (found.needs_redo, found.possibly_stale) if found else (False, False)
+
+
 async def page_mirror(session: AsyncSession, page_id: uuid.UUID) -> MemoryItem | None:
     """The mirror of a page the caller already reached through the pages domain, locked.
     None while the page is not mirrored yet."""

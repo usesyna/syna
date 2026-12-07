@@ -19,6 +19,8 @@ from .search_support import run_jobs, search
 from .test_ask_agent import ScriptedAgent, agent, tool_results
 from .test_page_memory import create, note, run_job, settle, store
 from .test_sharing import allow, publish, read
+from .test_sites import PUBLIC
+from .test_sites import publish as publish_site
 
 __all__ = ["agent"]
 
@@ -684,6 +686,31 @@ async def test_a_public_link_shows_the_flags_and_nothing_behind_them(
     assert flagged.status_code == 200, flagged.text
     await edit(world.owner.client, source["id"], "The board moved the date.")
     response = await read(anonymous, token)
+    assert (response.json()["needs_redo"], response.json()["possibly_stale"]) == (True, True)
+    assert "Ask Board" not in response.text
+    assert source["id"] not in response.text
+    assert "Board minutes" not in response.text
+
+
+async def test_a_published_site_shows_the_flags_and_nothing_behind_them(
+    api: Api, world: World
+) -> None:
+    source = await note(world.owner, world.general, "Board minutes")
+    page = await summary_page(world)
+    assert (await set_sources(world.owner.client, page["id"], source["id"])).is_success
+    await allow(world)
+    await publish_site(world, root_id=page["id"])
+    anonymous = api.client()
+    item = (await anonymous.get(PUBLIC)).json()["item"]
+    assert (item["needs_redo"], item["possibly_stale"]) == (False, False)
+
+    flagged = await world.editor.client.post(
+        f"/pages/{page['id']}/summary/redo", json={"note": "Ask Board about the totals."}
+    )
+    assert flagged.status_code == 200, flagged.text
+    await edit(world.owner.client, source["id"], "The board moved the date.")
+    response = await anonymous.get(f"{PUBLIC}/items/{page['id']}")
+    assert response.status_code == 200, response.text
     assert (response.json()["needs_redo"], response.json()["possibly_stale"]) == (True, True)
     assert "Ask Board" not in response.text
     assert source["id"] not in response.text
