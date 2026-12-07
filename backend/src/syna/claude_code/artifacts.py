@@ -52,7 +52,7 @@ def files_for(binding: uuid.UUID | None, scope: Scope, hooks: set[Hook]) -> list
     command = f'python3 -I -S "$HOME{home[1:]}/syna-claude.py"'
     settings: dict[str, list[dict]] = {}
     if "context" in hooks:
-        settings["SessionStart"] = _hook(command, "context")
+        settings["SessionStart"] = _hook(command, "context", timeout=120)
     if hooks & {"save", "diary", "tasks"}:
         settings["Stop"] = _hook(command, "stop")
     if hooks & {"save", "diary"}:
