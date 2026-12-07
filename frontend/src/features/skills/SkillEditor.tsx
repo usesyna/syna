@@ -545,7 +545,7 @@ function warningKey(issues: SkillIssue[]): string {
 }
 
 function issueTarget(issue: SkillIssue): string {
-  if (issue.code.startsWith('name')) return 'skill-name'
+  if (issue.code.startsWith('name') || issue.code.startsWith('slug')) return 'skill-name'
   if (issue.code.startsWith('description')) return 'skill-description'
   if (issue.code.startsWith('body')) return 'skill-body'
   return 'skill-file'

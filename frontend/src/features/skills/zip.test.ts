@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { archiveRoot, crc32, portablePath, zipFiles } from './zip'
+import { crc32, portablePath, zipFiles } from './zip'
 
 async function bytes(blob: Blob): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer())
@@ -38,13 +38,6 @@ describe('zipFiles', () => {
 })
 
 describe('portable archive paths', () => {
-  it('keeps a slug as the folder unless Windows reads it as a device', () => {
-    expect(archiveRoot('release-notes')).toBe('release-notes')
-    expect(archiveRoot('con')).toBe('con-skill')
-    expect(archiveRoot('lpt1')).toBe('lpt1-skill')
-    expect(archiveRoot('console')).toBe('console')
-  })
-
   it('checks every folder of a path, the root included', () => {
     expect(portablePath('release-notes/scripts/check.py')).toBe(true)
     expect(portablePath('con/SKILL.md')).toBe(false)

@@ -144,7 +144,8 @@
     "description_too_long": "«Quando usarla» supera i 1024 caratteri.",
     "description_markup": "«Quando usarla» non può contenere tag come <b>.",
     "body_missing": "Le istruzioni sono vuote.",
-    "script_not_mentioned": "{{path}} è uno script che le istruzioni non citano mai."
+    "script_not_mentioned": "{{path}} è uno script che le istruzioni non citano mai.",
+    "slug_unportable": "Il nome per gli agenti è un nome di dispositivo su Windows, come con, dove la sua cartella non si può scrivere. Duplica la skill: la copia prende un altro nome per gli agenti e va approvata a sua volta."
   },
   "addFile": {
     "title": "Aggiungi un file",
@@ -399,6 +400,7 @@
     },
     "zipGone": "Questa skill non ha più una versione pubblicata.",
     "zipUnportable": "Un file di questa skill ha un nome che alcuni computer non possono scrivere, quindi non viene impacchettato. Rinominalo nella bozza.",
+    "zipUnportableName": "Il nome per gli agenti di questa skill è un nome di dispositivo su Windows, come con, quindi lì la sua cartella non si può scrivere e non viene impacchettata. Duplica la skill con un altro nome per gli agenti, falla approvare, poi scarica quella.",
     "compare": {
       "title": "Cosa riceve ognuno",
       "instructions": "Istruzioni",
@@ -441,6 +443,7 @@
     "skill_file_path_conflict": "Due file si scontrano: stesso percorso con maiuscole diverse, o un file dove c’è una cartella.",
     "skill_slug_taken": "Un’altra skill di questo progetto usa già questo nome.",
     "skill_slug_locked": "Il nome con cui la conoscono gli agenti non cambia dopo la prima approvazione.",
+    "skill_slug_unportable": "Il nome per gli agenti è un nome di dispositivo su Windows, come con. Duplica la skill con un altro nome per gli agenti: la copia va approvata a sua volta.",
     "skill_widening_confirmation_required": "La copia la leggerebbero più persone: confermalo nel dialogo.",
     "skill_not_in_review": "Questa versione non aspetta più una revisione.",
     "skill_nothing_published": "Nessuna versione è pubblicata.",

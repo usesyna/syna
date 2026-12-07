@@ -282,6 +282,23 @@ describe('the skill editor', () => {
     expect(sent('POST', '/api/v1/skills/s1/propose')).toEqual([])
   })
 
+  it('blocks a proposal under an agent name Windows reads as a device, and says what to do', async () => {
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill({
+        slug: 'con',
+        has_unproposed_changes: true,
+        issues: [{ code: 'slug.unportable', severity: 'error', path: null }],
+      }),
+    })
+    renderAt('/w/lume/p/ops/skills/s1', routes)
+    fireEvent.click(await screen.findByRole('button', { name: 'Propose for review' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Duplicate the skill: the copy gets another agent name and needs its own approval.',
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(sent('POST', '/api/v1/skills/s1/propose')).toEqual([])
+  })
+
   it('proposes a valid draft with a note and opens its review', async () => {
     const { sent } = stubApi({
       'GET /api/v1/skills/s1': skill({ has_unproposed_changes: true }),

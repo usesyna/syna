@@ -144,7 +144,8 @@
     "description_too_long": "“When to use it” is longer than 1024 characters.",
     "description_markup": "“When to use it” cannot contain tags such as <b>.",
     "body_missing": "The instructions are empty.",
-    "script_not_mentioned": "{{path}} is a script that the instructions never mention."
+    "script_not_mentioned": "{{path}} is a script that the instructions never mention.",
+    "slug_unportable": "The agent name is a device name on Windows, such as con, where its folder cannot be written. Duplicate the skill: the copy gets another agent name and needs its own approval."
   },
   "addFile": {
     "title": "Add a file",
@@ -399,6 +400,7 @@
     },
     "zipGone": "This skill has no published version any more.",
     "zipUnportable": "A file of this skill has a name some computers cannot write, so it is not packaged. Rename it in the draft.",
+    "zipUnportableName": "The agent name of this skill is a device name on Windows, such as con, so its folder cannot be written there and it is not packaged. Duplicate the skill under another agent name, have the copy approved, then download that one.",
     "compare": {
       "title": "What each one gets",
       "instructions": "Instructions",
@@ -441,6 +443,7 @@
     "skill_file_path_conflict": "Two files clash: same path with different case, or a file where a folder is.",
     "skill_slug_taken": "Another skill of this project already uses this name.",
     "skill_slug_locked": "The name agents know it by is fixed once a version is approved.",
+    "skill_slug_unportable": "The agent name is a device name on Windows, such as con. Duplicate the skill under another agent name: the copy needs its own approval.",
     "skill_widening_confirmation_required": "More people would read the copy: confirm it in the dialog.",
     "skill_not_in_review": "This version is not waiting for a review any more.",
     "skill_nothing_published": "No version is published.",

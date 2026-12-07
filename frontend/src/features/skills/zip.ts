@@ -30,14 +30,6 @@ export function portablePath(path: string): boolean {
   return path.split('/').every(portableSegment)
 }
 
-/**
- * The folder a skill unpacks to, which also names its zip: the skill's slug, or the
- * slug with `-skill` after it where the slug alone is a device name on Windows.
- */
-export function archiveRoot(slug: string): string {
-  return portableSegment(slug) ? slug : `${slug}-skill`
-}
-
 export function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff
   for (const byte of bytes) crc = CRC_TABLE[(crc ^ byte) & 0xff]! ^ (crc >>> 8)

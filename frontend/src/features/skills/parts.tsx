@@ -118,6 +118,7 @@ const KNOWN = new Set([
   'skill.file_path_conflict',
   'skill.slug_taken',
   'skill.slug_locked',
+  'skill.slug_unportable',
   'skill.widening_confirmation_required',
   'skill.not_in_review',
   'skill.nothing_published',

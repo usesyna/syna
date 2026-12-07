@@ -18,7 +18,7 @@ import type { SkillSummary } from './api'
 import { fetchSkillVersion, reportZipDownload, useSkills } from './api'
 import { ProjectSkillsRefused, refused, saveBlob, useSkillError } from './parts'
 import { skillPaths } from './paths'
-import { archiveRoot, portablePath, zipFiles } from './zip'
+import { portablePath, portableSegment, zipFiles } from './zip'
 
 type Client = 'code' | 'mcp' | 'zip'
 
@@ -38,18 +38,25 @@ export async function skillZip(skill: Pick<SkillSummary, 'id' | 'slug'>) {
   const version = await fetchSkillVersion(published.id)
   // Suspended between the two reads: nothing is published to package.
   if (!version.published) return null
-  const root = archiveRoot(version.slug)
+  // The folder is named as SKILL.md names the skill: an agent name Windows reads as a
+  // device cannot be renamed here, only by a copy under another name, approved again.
+  if (!portableSegment(version.slug)) throw new UnportableSkill('name')
+  const root = version.slug
   const entries = [
     { path: `${root}/SKILL.md`, content: version.skill_md },
     ...version.files.map((file) => ({ path: `${root}/${file.path}`, content: file.content })),
   ]
-  // Every path, its folder included, unpacks the same on every system, or there is no zip.
-  if (!entries.every((entry) => portablePath(entry.path))) throw new UnportableSkill()
+  // Every path unpacks the same on every system, or there is no zip.
+  if (!entries.every((entry) => portablePath(entry.path))) throw new UnportableSkill('file')
   return { blob: zipFiles(entries), version, name: `${root}.zip` }
 }
 
-/** A skill with a path some systems cannot write: it is not packaged. */
-export class UnportableSkill extends Error {}
+/** A skill with a name or a path some systems cannot write: it is not packaged. */
+export class UnportableSkill extends Error {
+  constructor(readonly part: 'name' | 'file') {
+    super(`unportable ${part}`)
+  }
+}
 
 /** `p/:project/skills/agents`: how the published skills of a project reach each kind of agent. */
 export function SkillAgentsPage() {
@@ -155,7 +162,12 @@ function ZipPanel() {
     } catch (error) {
       toast({
         tone: 'error',
-        title: error instanceof UnportableSkill ? t('agents.zipUnportable') : skillError(error),
+        title:
+          error instanceof UnportableSkill
+            ? error.part === 'name'
+              ? t('agents.zipUnportableName')
+              : t('agents.zipUnportable')
+            : skillError(error),
       })
     } finally {
       setBusy(null)
