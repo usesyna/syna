@@ -164,6 +164,31 @@ async def test_count_unique_reads_nested_formula_lists(world: World, shop: dict)
     assert (found[apart["id"]]["value"], found[apart["id"]]["error"]) == (2, None)
 
 
+async def test_count_unique_reads_a_day_and_its_midnight_as_one_value(
+    world: World, shop: dict
+) -> None:
+    # Three days, one of them on two rows; read as a day or as the instant of its midnight.
+    when = shop["props"]["When"]["id"]
+    await create_row(world.editor, shop["database"], "Again", values={when: "2026-11-17"})
+    day, midnight = 'prop("When")', 'dateAdd(prop("When"), 0, "hours")'
+    expressions = {
+        "Either": f'if(prop("Name") == "Dune", {midnight}, {day})',
+        "Both": f"if(empty({day}), [], [{day}, {midnight}])",
+        "Nested": f"if(empty({day}), [], [[{day}], [{midnight}]])",
+    }
+    props = [
+        await add_property(world.editor, shop["database"], name, "formula", expression=source)
+        for name, source in expressions.items()
+    ]
+    result = await calculate(
+        world.editor,
+        shop["database"],
+        calculations={prop["id"]: "count_unique" for prop in props},
+    )
+    found = by_property(result)
+    assert [found[prop["id"]]["value"] for prop in props] == [3, 3, 3]
+
+
 async def test_a_cell_past_the_formula_limits_is_never_left_out_of_a_calculation(
     world: World, shop: dict
 ) -> None:

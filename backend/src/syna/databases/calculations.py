@@ -164,11 +164,14 @@ def _empty(prop: Property, value: Any) -> bool:
 
 
 def _hashable(value: Any) -> Any:
-    """A key that tells values apart like formulas do: true is not 1, in lists too."""
+    """A key that tells values apart like formulas do: true is not 1, and a day is its
+    midnight in UTC, in lists too."""
     if isinstance(value, list):
         return ("list", tuple(_hashable(item) for item in value))
     if isinstance(value, bool):
         return ("boolean", value)
+    if isinstance(value, date):
+        return ("date", formula.as_datetime(value))
     return value
 
 
