@@ -170,22 +170,20 @@ async def update_instance_settings(
 
 
 async def _instance_guide_out(
-    session: AsyncSession, markdown: str, *, admin: bool
+    session: AsyncSession, guide: agent_guides.InstanceGuide, *, admin: bool
 ) -> AgentGuideOut:
-    edited_at, user_id = await agent_guides.instance_guide_edited(session)
-    edited_by = await agent_guides.editor(session, user_id) if admin else None
-    return agent_guides.guide_out(markdown, edited_at, edited_by)
+    edited_by = await agent_guides.editor(session, guide.edited_by) if admin else None
+    return agent_guides.guide_out(guide.markdown, guide.edited_at, edited_by)
 
 
 @router.get("/agent-guide")
 async def get_instance_agent_guide(principal: PrincipalDep, session: SessionDep) -> AgentGuideOut:
-    """What the instance admins tell every agent: the MCP server sends it with its
-    instructions, after the base guide. Anyone signed in reads it; who changed it last is
-    told only to an instance admin."""
+    """What the instance admins tell every agent: the MCP server sends it after the base
+    guide. Anyone signed in reads it; who changed it last is told only to an instance
+    admin."""
     admin = await permissions.is_instance_admin(session, principal)
-    return await _instance_guide_out(
-        session, await agent_guides.instance_guide(session), admin=admin
-    )
+    guide = await agent_guides.instance_guide_state(session)
+    return await _instance_guide_out(session, guide, admin=admin)
 
 
 @router.put("/agent-guide", responses=responses(422))
@@ -194,13 +192,14 @@ async def update_instance_agent_guide(
 ) -> AgentGuideOut:
     """Replace the guide of the instance; an empty one removes it."""
     markdown = agent_guides.markdown_of(payload)
-    if markdown != await agent_guides.instance_guide(session):
-        await agent_guides.set_instance_guide(session, markdown, principal.user_id)
+    guide = await agent_guides.instance_guide_state(session)
+    if markdown != guide.markdown:
+        guide = await agent_guides.set_instance_guide(session, markdown, principal.user_id)
         await events.emit(
             session, "instance.change_settings", metadata={"changes": {"agent_guide": True}}
         )
     await session.commit()
-    return await _instance_guide_out(session, markdown, admin=True)
+    return await _instance_guide_out(session, guide, admin=True)
 
 
 @router.get("/agent-guide/base")

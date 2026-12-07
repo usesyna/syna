@@ -17,7 +17,7 @@ project with the first result of a call that works in that project (``syna.mcp.g
 
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from fastapi import status
 from pydantic import BaseModel, Field, model_validator
@@ -28,6 +28,7 @@ from syna.agent_base_guide import BASE_GUIDE
 from syna.auth.models import User
 from syna.errors import ApiError
 from syna.instance import settings as instance_settings
+from syna.instance.models import InstanceSetting
 from syna.pages.markdown import markdown_to_page_content, page_content_to_markdown
 
 # A guide is read by every agent that starts working: short enough to stay cheap.
@@ -273,9 +274,15 @@ async def instance_guide(session: AsyncSession) -> str:
     return value if isinstance(value, str) else ""
 
 
-async def instance_guide_edited(session: AsyncSession) -> tuple[datetime | None, uuid.UUID | None]:
-    """When the guide of the instance changed last, and who changed it."""
-    value = await instance_settings.get_value(session, INSTANCE_EDITED_KEY)
+class InstanceGuide(NamedTuple):
+    """The guide of the instance with when it changed last and who changed it."""
+
+    markdown: str
+    edited_at: datetime | None
+    edited_by: uuid.UUID | None
+
+
+def _edited(value: Any) -> tuple[datetime | None, uuid.UUID | None]:
     if not isinstance(value, dict):
         return None, None
     try:
@@ -286,10 +293,30 @@ async def instance_guide_edited(session: AsyncSession) -> tuple[datetime | None,
     return at, user_id
 
 
-async def set_instance_guide(session: AsyncSession, markdown: str, user_id: uuid.UUID) -> None:
+async def instance_guide_state(session: AsyncSession) -> InstanceGuide:
+    """The guide of the instance and its last change, read together: a save in between
+    never pairs one guide with the change of another."""
+    rows = await session.execute(
+        select(InstanceSetting.key, InstanceSetting.value).where(
+            InstanceSetting.key.in_((INSTANCE_KEY, INSTANCE_EDITED_KEY))
+        )
+    )
+    values = dict(rows.tuples().all())
+    markdown = values.get(INSTANCE_KEY)
+    return InstanceGuide(
+        markdown if isinstance(markdown, str) else "", *_edited(values.get(INSTANCE_EDITED_KEY))
+    )
+
+
+async def set_instance_guide(
+    session: AsyncSession, markdown: str, user_id: uuid.UUID
+) -> InstanceGuide:
+    """Keep ``markdown`` as the guide of the instance, changed now by ``user_id``."""
     if markdown:
         await instance_settings.set_value(session, INSTANCE_KEY, markdown)
     else:
         await instance_settings.delete_value(session, INSTANCE_KEY)
-    edited = {"user_id": str(user_id), "at": datetime.now(UTC).isoformat()}
+    at = datetime.now(UTC)
+    edited = {"user_id": str(user_id), "at": at.isoformat()}
     await instance_settings.set_value(session, INSTANCE_EDITED_KEY, edited)
+    return InstanceGuide(markdown, at, user_id)
