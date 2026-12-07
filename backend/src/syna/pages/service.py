@@ -2187,6 +2187,8 @@ class AgentRevision:
     # Who the agent is: its token (none for the assistant) and the client it named.
     token_id: uuid.UUID | None = None
     client_name: str | None = None
+    # Written through the API with an access token rather than through MCP.
+    through_api: bool = False
 
     @classmethod
     def for_token(cls, principal: Principal) -> "AgentRevision | None":
@@ -2197,6 +2199,7 @@ class AgentRevision:
             None,
             token_id=principal.token_id,
             client_name=principal.token_name,
+            through_api=True,
         )
 
     def writer(self, user_id: uuid.UUID | None, level_rank: int) -> dict[str, Any] | None:

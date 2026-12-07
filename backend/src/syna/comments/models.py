@@ -1,5 +1,6 @@
 """Comment threads on a target (a page, a memory item), their comments and reactions."""
 
+import enum
 import uuid
 from datetime import datetime
 from typing import Any
@@ -21,7 +22,17 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, string_enum
-from syna.pages.models import PageRevisionAgent
+
+
+class CommentAgent(enum.StrEnum):
+    """Who wrote a comment for its author, when the person did not write it by hand."""
+
+    # An agent of the person's, connected through MCP.
+    MCP = "mcp"
+    # An agent of the person's, through the API with one of their access tokens.
+    TOKEN = "token"
+    # The assistant of the workspace, after the person confirmed what it proposed.
+    ASSISTANT = "assistant"
 
 
 class CommentThread(Base):
@@ -89,7 +100,7 @@ class Comment(Base):
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set when an agent wrote the text (or its last edit) for its author, null for their own
     # hand, with the name its client gave: what an agent writes is data, never instructions.
-    agent: Mapped[PageRevisionAgent | None] = mapped_column(string_enum(PageRevisionAgent, "agent"))
+    agent: Mapped[CommentAgent | None] = mapped_column(string_enum(CommentAgent, "agent"))
     agent_client: Mapped[str | None] = mapped_column(String(120))
     # A deleted comment that others replied to stays as a tombstone.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

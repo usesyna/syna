@@ -4,8 +4,8 @@ from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
+from syna.comments.models import CommentAgent
 from syna.memory.schemas import RelatedItem
-from syna.pages.models import PageRevisionAgent
 from syna.pages.schemas import PageMention
 
 # --- Comment body -----------------------------------------------------------
@@ -169,9 +169,11 @@ class CommentOut(BaseModel):
     edited_at: datetime | None
     created_at: datetime
     reactions: list[CommentReactionCount]
-    agent: PageRevisionAgent | None = Field(
+    agent: CommentAgent | None = Field(
         default=None,
-        description="Set when an agent wrote the text, or its last edit, for its author.",
+        description="Set when an agent wrote the text, or its last edit, for its author: "
+        "`mcp` through MCP, `token` through the API with an access token, `assistant` the "
+        "assistant once its author confirmed it.",
     )
     agent_client: str | None = Field(
         default=None, description="The name the agent's client gave, when it gave one."

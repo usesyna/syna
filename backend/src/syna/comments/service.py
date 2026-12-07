@@ -32,7 +32,13 @@ from sqlalchemy.orm import aliased
 from syna import events, permissions, realtime
 from syna.auth.models import User
 from syna.comments import targets
-from syna.comments.models import Comment, CommentReaction, CommentThread, CommentThreadRead
+from syna.comments.models import (
+    Comment,
+    CommentAgent,
+    CommentReaction,
+    CommentThread,
+    CommentThreadRead,
+)
 from syna.comments.schemas import (
     CommentCitedItem,
     CommentCount,
@@ -877,7 +883,8 @@ def _writer(session: AsyncSession) -> dict[str, Any]:
     agent = session.info.get(AgentRevision)
     if agent is None or agent.agent is None:
         return {"agent": None, "agent_client": None}
-    return {"agent": agent.agent, "agent_client": agent.client_name}
+    channel = CommentAgent.TOKEN if agent.through_api else CommentAgent(agent.agent.value)
+    return {"agent": channel, "agent_client": agent.client_name}
 
 
 def _new_comment(

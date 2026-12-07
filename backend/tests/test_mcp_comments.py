@@ -210,3 +210,9 @@ async def test_comments_an_agent_writes_are_marked_as_written_by_an_agent(
     )
     assert edited.status_code == 200, edited.text
     assert await marks() == [("mcp", True), (None, False)]
+    # Through the API with an access token, it says so, apart from MCP.
+    rest, _ = await api.token(world.viewer)
+    async with rest:
+        written = await rest.post(url, json={"body": [{"type": "text", "text": "Via the API"}]})
+    assert written.status_code == 201, written.text
+    assert await marks() == [("mcp", True), (None, False), ("token", True)]
