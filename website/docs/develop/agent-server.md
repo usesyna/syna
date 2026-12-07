@@ -1,13 +1,13 @@
 ---
 title: Agent server
-description: Connect an external agent to Syna over the Model Context Protocol. It works in four areas (knowledge, databases, whiteboards, conversations) as the person whose token it uses, and never beyond their access.
+description: Connect an external agent to Syna over the Model Context Protocol. The token’s scope and the person’s role determine what the agent can read and change.
 ---
 
 Syna serves the Model Context Protocol at `/mcp`, over Streamable HTTP. An agent connected to it searches and reads the company's knowledge, asks questions with sources, and, when its token allows it, writes notes and pages, changes databases, draws on whiteboards and takes part in conversations. Every call goes through the same services and checks as the web app: a tool does exactly what the API lets the same token do.
 
 ## What an agent can and cannot do
 
-An agent acts as the person whose token it uses, in four areas:
+An agent acts as the person whose token it uses, within the scope of that token:
 
 | Area | What it does |
 | --- | --- |
@@ -19,13 +19,13 @@ An agent acts as the person whose token it uses, in four areas:
 Which token each needs:
 
 - **Reading**: any token.
-- **Writing**: a read-write token, and the editor role or above where it writes.
+- **Writing**: a read-write token and the role required for the action. Viewers can comment. Editors can raise the level of uploaded files within their clearance in company workspaces. Project admins can permanently delete pages and rows listed in the trash.
 - **Conversations**: a token created with the conversations option. Without it the conversation tools are not even listed.
 
 What an agent can never do, whatever its token:
 
 - **Reach beyond the person's access.** It acts as them, and its token can only narrow that. Something out of reach is answered exactly like something that does not exist.
-- **Change who can read something.** Levels, project and channel members, making a channel public or private, guests, bots, webhooks, public links and invitations stay with a person at a browser. A move that would let more people read a page or a board is refused.
+- **Widen access.** Lowering levels, changing project and channel membership, making a channel public or private, guests, bots, webhooks, public links and invitations stay with a person at a browser. A move that would let more people read a page or a board is refused.
 - **Act for the person's own account.** Inviting anyone (one by one, in bulk, or a new link for an invitation), pausing or resuming notifications, setting a status and arranging favourites need a signed-in browser session; with a token, the API answers `403` with `auth.session_required`.
 - **Create tokens**, or change what its own token reaches.
 - **Change systems outside Syna.** Write-back to sources such as Jira or GitHub happens only through connections.

@@ -8,11 +8,23 @@ import { join } from 'node:path';
 
 const MCP = ['backend', 'src', 'syna', 'mcp'];
 
-/** The four areas, in the order the reference lists them, with the module of each. */
+/** The areas, in the order the reference lists them, with the module of each. */
 export const AREAS = [
   { key: 'knowledge', title: 'Knowledge', file: 'tools.py' },
   { key: 'databases', title: 'Databases', file: 'databases.py' },
   { key: 'whiteboards', title: 'Whiteboards', file: 'whiteboards.py' },
+  { key: 'pages', title: 'Pages', file: 'pages.py' },
+  { key: 'html_pages', title: 'HTML pages', file: 'html_pages.py' },
+  { key: 'files', title: 'Files', file: 'files.py' },
+  { key: 'comments', title: 'Comments', file: 'comments.py' },
+  { key: 'notifications', title: 'Notifications', file: 'notifications.py' },
+  { key: 'favourites', title: 'Favourites', file: 'favourites.py' },
+  { key: 'automations', title: 'Automations', file: 'automations.py' },
+  { key: 'organisation', title: 'Organisation', file: 'organisation.py' },
+  { key: 'guides', title: 'Guides', file: 'guides.py' },
+  { key: 'feedback', title: 'Feedback', file: 'feedback.py' },
+  { key: 'review', title: 'Review', file: 'review.py' },
+  { key: 'sources', title: 'Sources', file: 'sources.py' },
   { key: 'conversations', title: 'Conversations', file: 'conversations.py' },
 ];
 
@@ -30,6 +42,9 @@ function pythonStrings(source, constants) {
 
 /** Every tool of the agent server, by area. */
 export function agentTools(repo) {
+  const registry = readFileSync(join(repo, ...MCP, 'tools.py'), 'utf8');
+  const [, sessionTools] = registry.match(/ASSISTANT_ONLY = frozenset\(\s*\{([^}]+)\}/);
+  const sessionOnly = new Set([...sessionTools.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]));
   return AREAS.map((area) => {
     const source = readFileSync(join(repo, ...MCP, area.file), 'utf8');
     const constants = Object.fromEntries([...source.matchAll(/^([A-Z_][A-Z0-9_]*) = (\d+)$/gm)].map((m) => [m[1], m[2]]));
@@ -44,6 +59,7 @@ export function agentTools(repo) {
       if (!name || !description) throw new Error(`agent tools: a tool of ${area.file} could not be read`);
       tools.push({
         name,
+        sessionOnly: sessionOnly.has(name),
         writes: /\bwrites=True\b/.test(call),
         conversations: /\bconversations=True\b/.test(call),
         description: pythonStrings(description, constants).trim(),
@@ -61,14 +77,15 @@ export function agentToolsReference(repo) {
   const areas = agentTools(repo);
   const total = areas.reduce((sum, area) => sum + area.tools.length, 0);
   const lines = [
-    `The server offers ${total} tools in ${areas.length} areas: ${areas.map((a) => `${a.title.toLowerCase()} (${a.tools.length})`).join(', ')}. ` +
-      'A client sees only the tools its token may call. This reference is generated from the code of the server; the descriptions are the ones the agent reads.',
+    `Syna registers ${total} tools in ${areas.length} areas: ${areas.map((a) => `${a.title.toLowerCase()} (${a.tools.length})`).join(', ')}. ` +
+      'A client sees only the tools its token may call. The table summarises their descriptions. Use tools/list for the full descriptions and input schemas.',
   ];
   for (const area of areas) {
     const ordered = [...area.tools.filter((t) => !t.writes), ...area.tools.filter((t) => t.writes)];
     lines.push('', `### ${area.title}`, '', '| Tool | Token | What it does |', '| --- | --- | --- |');
     for (const tool of ordered) {
-      const token = [tool.writes ? 'read-write' : 'any', tool.conversations ? 'conversations option' : ''].filter(Boolean).join(', ');
+      const grants = [tool.writes ? 'read-write' : 'any', tool.conversations ? 'conversations option' : ''];
+      const token = tool.sessionOnly ? 'Ask Syna (browser session)' : grants.filter(Boolean).join(', ');
       lines.push(`| \`${tool.name}\` | ${token} | ${cell(tool.description)} |`);
     }
   }
