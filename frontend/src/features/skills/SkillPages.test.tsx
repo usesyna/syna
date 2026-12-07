@@ -334,6 +334,38 @@ describe('the usage of a skill', () => {
 })
 
 describe('the agents page', () => {
+  it('leads with the skills extension and names each fallback apart', async () => {
+    stubApi({})
+    renderAt('/w/lume/p/ops/skills/agents', [
+      { path: '/w/:workspace/p/:project/skills/agents', Component: SkillAgentsPage },
+    ])
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Clients with the skills extension load them from Syna',
+      }),
+    ).toBeInTheDocument()
+    const table = screen.getByRole('table')
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((cell) => cell.textContent),
+    ).toEqual([
+      '',
+      'Claude Code and the skills extension',
+      'ChatGPT and other MCP clients',
+      'Sync client',
+      'Claude.ai',
+    ])
+    const scripts = within(table).getByRole('row', { name: /^Scripts/ })
+    expect(
+      within(scripts)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Yes, as approved files', 'No', 'Yes, pinned on disk', 'Yes, as files'])
+    fireEvent.click(screen.getByRole('button', { name: /Sync client/ }))
+    expect(screen.getByText(/such as claude -p, the Agent SDK or CI/)).toBeInTheDocument()
+  })
+
   it('downloads the published version as a zip and records only the download', async () => {
     const created: Blob[] = []
     URL.createObjectURL = (blob: Blob) => {

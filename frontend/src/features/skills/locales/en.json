@@ -230,7 +230,7 @@
     "scriptsLabel": "Scripts in this version",
     "scriptsTitle_one": "This version changes a script",
     "scriptsTitle_other": "This version changes {{count}} scripts",
-    "scriptsBody": "Once approved, Claude Code runs them on the computers of the people who use this skill, from their next sync and without another check. ChatGPT and other MCP clients only receive the text. Read them line by line and mark them as seen.",
+    "scriptsBody": "Once approved, they reach the computers of the people who use this skill, through Claude Code and other clients with the skills extension or through the sync client, and agents run them there without another check. Clients that receive the skill as a prompt get only the instructions. Read them line by line and mark them as seen.",
     "scriptsNetwork": "Opens network connections, by its text: {{files}}.",
     "scriptsPrograms": "Runs other programs, by its text: {{files}}.",
     "files": "Changed files",
@@ -262,7 +262,7 @@
       "unseen_count_other": "Mark every changed file as seen first: {{count}} are still to see, in the list of files."
     },
     "approved": "v{{number}} approved and published",
-    "approvedBody": "Claude Code receives it at the next sync, MCP clients at their next request. A zip on Claude.ai stays as it is until it is uploaded again.",
+    "approvedBody": "Clients with the skills extension and those that use it as a prompt get it at their next request, the sync client at its next sync. A zip on Claude.ai stays as it is until it is uploaded again.",
     "changesSent": "Sent back to the authors",
     "withdraw": "Withdraw the proposal",
     "withdrawn": "v{{number}} withdrawn",
@@ -318,7 +318,7 @@
     "renamed": "Renamed from “{{from}}” to “{{to}}”.",
     "same": "The two sides have the same content.",
     "suspendTitle": "Suspend v{{number}}?",
-    "suspendBody": "Every client stops receiving this skill at its next sync: Claude Code removes it, MCP clients no longer see it. It needs no approval, because removing runs nothing.",
+    "suspendBody": "Every client stops receiving this skill: clients with the skills extension and those that use it as a prompt no longer see it, the sync client removes it at its next sync. It needs no approval, because removing runs nothing.",
     "suspendAfter": "Nothing older comes back in its place. To publish again, bring back a version or propose a new one: both need a second admin.",
     "suspended": "Suspended. Clients drop it at their next sync."
   },
@@ -352,37 +352,47 @@
     "noZipsMine": "You have not downloaded a zip of this skill.",
     "downloaded": "Downloaded on {{date}}",
     "limitsTitle": "What this page cannot see",
-    "limitsCode": "Only Claude Code reports the version it has, when it syncs through Syna.",
-    "limitsMcp": "ChatGPT and other MCP clients get the published version at each request, so they are never behind; they do not appear here.",
+    "limitsCode": "Only the sync client reports the version a computer has, when it syncs through Syna.",
+    "limitsMcp": "Clients with the skills extension, and those that use a skill as a prompt, get the published version at each request, so they are never behind; they do not appear here.",
     "limitsZip": "For Claude.ai we only know who downloaded which zip, not whether it was uploaded or is in use.",
     "limitsAdmin": "As an admin you see everyone in the project.",
     "limitsMember": "You see only your own computers; admins of the project see everyone."
   },
   "agents": {
     "title": "Use them in your agents",
-    "lead": "The published skills of this project reach your agents in three ways. Drafts and versions in review never leave Syna.",
+    "lead": "The published skills of this project reach your agents through the skills extension of MCP, or through a fallback where it does not reach. Drafts and versions in review never leave Syna.",
     "clients": "Agents",
     "connect": "Connect an agent",
     "mcpOff": "Agents are turned off on this server. Ask its administrator.",
     "code": {
-      "name": "Claude Code",
-      "short": "Instructions and scripts · updates itself",
-      "title": "Claude Code receives them on its own",
-      "body": "Once Syna is connected, Claude Code lists the published skills of the projects you read, with their scripts, and keeps them up to date: a new version arrives at the next start, a suspended one goes away.",
-      "step1": "Connect Claude Code to Syna, once per computer.",
-      "step2": "Start Claude Code: the skills of this project are there, each with who approved it and when.",
-      "step3": "Each file is checked against the approved version: a file changed by hand is put back.",
-      "note": "Leave the project and the skills go away at the next start."
+      "name": "Claude Code and the skills extension",
+      "short": "Instructions and scripts · always current",
+      "title": "Clients with the skills extension load them from Syna",
+      "body": "Claude Code, and every MCP client that supports the skills extension, lists the published skills of the projects you read straight from Syna, with their scripts. Each file comes with the digest of the approved version, so the client loads exactly what was approved.",
+      "step1": "Connect the client to Syna, once.",
+      "step2": "The skills of this project are there, each with who approved it and when.",
+      "step3": "A new version arrives at the next listing, a suspended one goes away.",
+      "note": "This is the way to choose wherever it is supported. Leave the project and its skills go away from the next listing."
     },
     "mcp": {
       "name": "ChatGPT and other MCP clients",
-      "short": "Text only, as a prompt",
-      "title": "Other MCP clients receive the instructions",
-      "body": "Every MCP client connected to Syna, ChatGPT included, can use each published skill as a prompt with its instructions. Scripts never travel this way.",
+      "short": "Without the extension · text only, as a prompt",
+      "title": "Clients without the extension receive the instructions",
+      "body": "An MCP client that does not support the skills extension, ChatGPT included, can use each published skill as a prompt with its instructions. Scripts never travel this way.",
       "step1": "Connect the client to Syna with the address shown when you connect an agent.",
       "step2": "Pick the skill among the client’s prompts.",
       "step3": "It always gets the version published at that moment.",
-      "note": "What tools return stays plain data: only this channel carries instructions, marked with who approved them."
+      "note": "What tools return stays plain data: only the approved skills carry instructions, marked with who approved them."
+    },
+    "sync": {
+      "name": "Sync client",
+      "short": "Files pinned on disk · where the extension does not reach",
+      "title": "The sync client writes them to disk",
+      "body": "For what the extension does not reach, such as claude -p, the Agent SDK or CI, or for scripts that have to stay pinned on disk, the Syna install client copies the published skills you read into the skills folder, each file pinned to the approved hash.",
+      "step1": "Install the Syna client on the computer and connect it, once.",
+      "step2": "Each sync writes the published version and reports which version the computer has.",
+      "step3": "A file changed by hand is put back at the next sync, the local edit kept as a copy.",
+      "note": "Leave the project and the skills go away at the next sync."
     },
     "zip": {
       "name": "Claude.ai",
@@ -409,15 +419,21 @@
       "usage": "In Usage",
       "code": {
         "instructions": "Yes",
-        "scripts": "Yes, as files",
-        "updates": "Automatic, at the next start",
-        "usage": "The version it has"
+        "scripts": "Yes, as approved files",
+        "updates": "At the next listing",
+        "usage": "Not shown: never behind"
       },
       "mcp": {
         "instructions": "Yes, as a prompt",
         "scripts": "No",
         "updates": "Always the published version",
         "usage": "Not shown: never behind"
+      },
+      "sync": {
+        "instructions": "Yes",
+        "scripts": "Yes, pinned on disk",
+        "updates": "At the next sync",
+        "usage": "The version each computer has"
       },
       "zip": {
         "instructions": "Yes",

@@ -230,7 +230,7 @@
     "scriptsLabel": "Script in questa versione",
     "scriptsTitle_one": "Questa versione cambia uno script",
     "scriptsTitle_other": "Questa versione cambia {{count}} script",
-    "scriptsBody": "Dopo l’approvazione Claude Code li esegue sui computer di chi usa questa skill, dalla sincronizzazione successiva e senza altri controlli. ChatGPT e gli altri client MCP ricevono solo il testo. Leggili riga per riga e segnali come visti.",
+    "scriptsBody": "Dopo l’approvazione arrivano sui computer di chi usa questa skill, tramite Claude Code e gli altri client con l’estensione per le skill o tramite il client di sincronizzazione, e lì gli agenti li eseguono senza altri controlli. I client che ricevono la skill come prompt hanno solo le istruzioni. Leggili riga per riga e segnali come visti.",
     "scriptsNetwork": "Apre connessioni di rete, a leggerne il testo: {{files}}.",
     "scriptsPrograms": "Avvia altri programmi, a leggerne il testo: {{files}}.",
     "files": "File cambiati",
@@ -262,7 +262,7 @@
       "unseen_count_other": "Prima segna come visto ogni file cambiato: ne mancano {{count}}, nell’elenco dei file."
     },
     "approved": "v{{number}} approvata e pubblicata",
-    "approvedBody": "Claude Code la riceve alla prossima sincronizzazione, i client MCP alla prossima richiesta. Uno ZIP su Claude.ai resta com’è finché non lo si carica di nuovo.",
+    "approvedBody": "I client con l’estensione per le skill e quelli che la usano come prompt la ricevono alla prossima richiesta, il client di sincronizzazione alla prossima sincronizzazione. Uno ZIP su Claude.ai resta com’è finché non lo si carica di nuovo.",
     "changesSent": "Rimandata a chi l’ha scritta",
     "withdraw": "Ritira la proposta",
     "withdrawn": "v{{number}} ritirata",
@@ -318,7 +318,7 @@
     "renamed": "Rinominata da «{{from}}» a «{{to}}».",
     "same": "I due lati hanno lo stesso contenuto.",
     "suspendTitle": "Sospendere la v{{number}}?",
-    "suspendBody": "Ogni client smette di ricevere questa skill alla sincronizzazione successiva: Claude Code la toglie, i client MCP non la vedono più. Non serve un’approvazione, perché togliere non esegue niente.",
+    "suspendBody": "Ogni client smette di ricevere questa skill: i client con l’estensione per le skill e quelli che la usano come prompt non la vedono più, il client di sincronizzazione la toglie alla sincronizzazione successiva. Non serve un’approvazione, perché togliere non esegue niente.",
     "suspendAfter": "Al suo posto non torna niente di più vecchio. Per pubblicare di nuovo ripristina una versione o proponine una nuova: in entrambi i casi serve un secondo amministratore.",
     "suspended": "Sospesa. I client la tolgono alla sincronizzazione successiva."
   },
@@ -352,37 +352,47 @@
     "noZipsMine": "Non hai scaricato uno ZIP di questa skill.",
     "downloaded": "Scaricato il {{date}}",
     "limitsTitle": "Cosa questa pagina non vede",
-    "limitsCode": "Solo Claude Code riporta la versione che ha, quando si sincronizza con Syna.",
-    "limitsMcp": "ChatGPT e gli altri client MCP ricevono la versione pubblicata a ogni richiesta, quindi non sono mai indietro; qui non compaiono.",
+    "limitsCode": "Solo il client di sincronizzazione riporta la versione che ha un computer, quando si sincronizza con Syna.",
+    "limitsMcp": "I client con l’estensione per le skill, e quelli che usano una skill come prompt, ricevono la versione pubblicata a ogni richiesta, quindi non sono mai indietro; qui non compaiono.",
     "limitsZip": "Per Claude.ai sappiamo solo chi ha scaricato quale ZIP, non se l’ha caricato o se è in uso.",
     "limitsAdmin": "Come amministratore vedi tutte le persone del progetto.",
     "limitsMember": "Vedi solo i tuoi computer; gli amministratori del progetto vedono tutti."
   },
   "agents": {
     "title": "Usale nei tuoi agenti",
-    "lead": "Le skill pubblicate di questo progetto arrivano ai tuoi agenti in tre modi. Bozze e versioni in revisione non escono mai da Syna.",
+    "lead": "Le skill pubblicate di questo progetto arrivano ai tuoi agenti tramite l’estensione MCP per le skill, o con un’alternativa dove l’estensione non arriva. Bozze e versioni in revisione non escono mai da Syna.",
     "clients": "Agenti",
     "connect": "Collega un agente",
     "mcpOff": "Gli agenti sono spenti su questo server. Chiedi a chi lo amministra.",
     "code": {
-      "name": "Claude Code",
-      "short": "Istruzioni e script · si aggiorna da sola",
-      "title": "Claude Code le riceve da solo",
-      "body": "Una volta collegato Syna, Claude Code elenca le skill pubblicate dei progetti che leggi, con i loro script, e le tiene aggiornate: una nuova versione arriva all’avvio successivo, una sospesa se ne va.",
-      "step1": "Collega Claude Code a Syna, una volta per computer.",
-      "step2": "Avvia Claude Code: le skill di questo progetto ci sono, ognuna con chi l’ha approvata e quando.",
-      "step3": "Ogni file viene confrontato con la versione approvata: un file cambiato a mano viene rimesso a posto.",
-      "note": "Se esci dal progetto le skill se ne vanno all’avvio successivo."
+      "name": "Claude Code e l’estensione per le skill",
+      "short": "Istruzioni e script · sempre aggiornate",
+      "title": "I client con l’estensione per le skill le caricano da Syna",
+      "body": "Claude Code, e ogni client MCP che supporta l’estensione per le skill, elenca le skill pubblicate dei progetti che leggi direttamente da Syna, con i loro script. Ogni file arriva con l’impronta della versione approvata, così il client carica esattamente quello che è stato approvato.",
+      "step1": "Collega il client a Syna, una volta.",
+      "step2": "Le skill di questo progetto ci sono, ognuna con chi l’ha approvata e quando.",
+      "step3": "Una nuova versione arriva all’elenco successivo, una sospesa se ne va.",
+      "note": "È la strada da scegliere ovunque sia supportata. Se esci dal progetto le sue skill se ne vanno dall’elenco successivo."
     },
     "mcp": {
       "name": "ChatGPT e altri client MCP",
-      "short": "Solo testo, come prompt",
-      "title": "Gli altri client MCP ricevono le istruzioni",
-      "body": "Ogni client MCP collegato a Syna, ChatGPT compreso, può usare ogni skill pubblicata come prompt con le sue istruzioni. Gli script non viaggiano mai in questo modo.",
+      "short": "Senza l’estensione · solo testo, come prompt",
+      "title": "I client senza l’estensione ricevono le istruzioni",
+      "body": "Un client MCP che non supporta l’estensione per le skill, ChatGPT compreso, può usare ogni skill pubblicata come prompt con le sue istruzioni. Gli script non viaggiano mai in questo modo.",
       "step1": "Collega il client a Syna con l’indirizzo che vedi quando colleghi un agente.",
       "step2": "Scegli la skill tra i prompt del client.",
       "step3": "Riceve sempre la versione pubblicata in quel momento.",
-      "note": "Quello che restituiscono gli strumenti resta un dato: solo questo canale porta istruzioni, con l’indicazione di chi le ha approvate."
+      "note": "Quello che restituiscono gli strumenti resta un dato: solo le skill approvate portano istruzioni, con l’indicazione di chi le ha approvate."
+    },
+    "sync": {
+      "name": "Client di sincronizzazione",
+      "short": "File fissati su disco · dove l’estensione non arriva",
+      "title": "Il client di sincronizzazione le scrive su disco",
+      "body": "Per quello che l’estensione non raggiunge, come claude -p, l’Agent SDK o la CI, o per script che devono restare fissati su disco, il client di installazione di Syna copia le skill pubblicate che leggi nella cartella delle skill, ogni file legato all’impronta approvata.",
+      "step1": "Installa il client di Syna sul computer e collegalo, una volta.",
+      "step2": "Ogni sincronizzazione scrive la versione pubblicata e riporta quale versione ha il computer.",
+      "step3": "Un file cambiato a mano viene rimesso a posto alla sincronizzazione successiva, e la modifica locale resta come copia.",
+      "note": "Se esci dal progetto le skill se ne vanno alla sincronizzazione successiva."
     },
     "zip": {
       "name": "Claude.ai",
@@ -409,15 +419,21 @@
       "usage": "In Utilizzo",
       "code": {
         "instructions": "Sì",
-        "scripts": "Sì, come file",
-        "updates": "Automatici, all’avvio successivo",
-        "usage": "La versione che ha"
+        "scripts": "Sì, come file approvati",
+        "updates": "All’elenco successivo",
+        "usage": "Non compare: mai indietro"
       },
       "mcp": {
         "instructions": "Sì, come prompt",
         "scripts": "No",
         "updates": "Sempre la versione pubblicata",
         "usage": "Non compare: mai indietro"
+      },
+      "sync": {
+        "instructions": "Sì",
+        "scripts": "Sì, fissati su disco",
+        "updates": "Alla sincronizzazione successiva",
+        "usage": "La versione di ogni computer"
       },
       "zip": {
         "instructions": "Sì",

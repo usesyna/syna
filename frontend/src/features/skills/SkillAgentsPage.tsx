@@ -1,4 +1,10 @@
-import { Download, MessageSquareText, SquareTerminal, Upload } from 'lucide-react'
+import {
+  Download,
+  HardDriveDownload,
+  MessageSquareText,
+  SquareTerminal,
+  Upload,
+} from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -20,11 +26,14 @@ import { ProjectSkillsRefused, refused, saveBlob, useSkillError } from './parts'
 import { skillPaths } from './paths'
 import { portablePath, portableSegment, zipFiles } from './zip'
 
-type Client = 'code' | 'mcp' | 'zip'
+// The skills extension first, wherever a client supports it; then the fallbacks: the
+// instructions as a prompt, files pinned by the sync client, a zip uploaded by hand.
+type Client = 'code' | 'mcp' | 'sync' | 'zip'
 
 const CLIENTS: { id: Client; icon: LucideIcon }[] = [
   { id: 'code', icon: SquareTerminal },
   { id: 'mcp', icon: MessageSquareText },
+  { id: 'sync', icon: HardDriveDownload },
   { id: 'zip', icon: Upload },
 ]
 
@@ -111,7 +120,7 @@ export function SkillAgentsPage() {
   )
 }
 
-function ConnectPanel({ client }: { client: 'code' | 'mcp' }) {
+function ConnectPanel({ client }: { client: Exclude<Client, 'zip'> }) {
   const { t } = useTranslation('skills')
   const workspace = useCurrentWorkspace()
   const agentsOn = hasCapability(useInstance().data, 'mcp')
@@ -230,7 +239,7 @@ function Comparison() {
         {t('agents.compare.title')}
       </h3>
       <div className="mt-2 overflow-x-auto">
-        <table className="w-full min-w-120 text-left text-sm">
+        <table className="w-full min-w-150 text-left text-sm">
           <thead className="text-xs text-fg-subtle">
             <tr className="border-b border-border">
               <th className="py-2 pr-4 font-semibold" />
