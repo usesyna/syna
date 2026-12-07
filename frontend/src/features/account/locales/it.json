@@ -359,16 +359,16 @@
       "onlyProjects_one": "Solo nel progetto {{names}}: il resto dello spazio di lavoro resta fuori dalla sua vista.",
       "onlyProjects_other": "Solo nei progetti {{names}}: il resto dello spazio di lavoro resta fuori dalla sua vista.",
       "ask": "Fare domande e ricevere risposte con le loro fonti.",
-      "write": "Salvare note e fatti, e creare o aggiornare pagine dove puoi scrivere. Ciò che aggiunge è segnato come scritto da un agente.",
-      "conversations": "Leggere le conversazioni di cui fai parte, vedere chi c'è e scriverci."
+      "write": "Salvare note e fatti, e creare o aggiornare pagine dove puoi scrivere. Ciò che aggiunge è segnato come scritto da un agente. Negli spazi di lavoro aziendali, chi ha il ruolo di editor può alzare il livello dei file caricati entro il proprio limite di accesso. Chi amministra il progetto può eliminare definitivamente le pagine e le righe di database che compaiono nel cestino.",
+      "conversations": "Leggere le conversazioni accessibili e vedere chi ne fa parte. Con accesso in scrittura può anche inviare messaggi."
     },
     "cannot": {
       "title": "Non potrà mai",
       "beyondYou": "Raggiungere qualcosa che non puoi raggiungere tu.",
-      "admin": "Vedere chi sono i membri, creare altri token o cambiare protezioni e impostazioni.",
-      "manage": "Vedere l'elenco dei membri, creare altri token o cambiare protezioni e impostazioni.",
+      "admin": "Creare token, modificare le appartenenze o cambiare le impostazioni di sicurezza.",
+      "manage": "Gestire i membri, creare token o cambiare le impostazioni di sicurezza.",
       "changeAnything": "Modificare, creare o eliminare qualsiasi cosa.",
-      "deleteOrShare": "Eliminare qualsiasi cosa o cambiare chi può vedere cosa.",
+      "deleteOrShare": "Abbassare i livelli di riservatezza, concedere accesso o cambiare le impostazioni di condivisione.",
       "otherWorkspaces": "Raggiungere i tuoi altri spazi di lavoro.",
       "aboveLevel": "Vedere qualcosa sopra {{level}}.",
       "conversations": "Ricevere testo di conversazioni di qualsiasi tipo, compreso ciò che i canali pubblici contribuiscono alla memoria."

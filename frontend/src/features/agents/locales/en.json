@@ -105,14 +105,14 @@
     "needs": {
       "title": "Which token it needs",
       "read": "Reading: any token.",
-      "write": "Writing: a read-write token, and the editor role where it writes.",
+      "write": "Writes require a read-write token and the role needed for the action. Editors can raise an uploaded file’s level within their clearance in company workspaces. Admins can permanently delete pages and database rows listed in the trash.",
       "conversations": "Conversations: a token created with the conversations option."
     }
   },
   "limits": {
     "title": "What an agent can never do",
     "beyond": "Reach beyond your access: it acts as you, and its token can only narrow that.",
-    "audience": "Change who can read something. Levels, members, guests, bots, webhooks, public links and invitations stay with a person at a browser.",
+    "audience": "Lower confidentiality levels, grant access or change sharing settings.",
     "tokens": "Create other tokens, or change what this one reaches.",
     "scheduled": "A message it schedules is sent only while its token still works.",
     "audit": "Everything it writes is recorded in the activity log, with the token and the client.",

@@ -35,15 +35,15 @@
       "ask": "Ask questions and get answers with their sources.",
       "members": "See the names and roles of the people in the workspaces and projects it reaches.",
       "feedback": "Send feedback about its tools to the administrator of this Syna.",
-      "write": "Create and change notes, facts, pages, databases, whiteboards and HTML pages where you can write, upload files, approve or reject facts waiting for review and, where you administer them, create and rename projects and set icons. What it adds is marked as written by an agent.",
-      "delete": "Move pages, database rows and whiteboards to the trash and restore them, and delete database properties, views and whiteboard elements.",
+      "write": "Create and change notes, facts, pages, databases, whiteboards and HTML pages where you can write, upload files, approve or reject facts waiting for review and, where you administer them, create and rename projects and set icons. What it adds is marked as written by an agent. Editors can raise an uploaded file’s level within their clearance in company workspaces.",
+      "delete": "Move pages, database rows and whiteboards to the trash and restore them, and delete database properties, views and whiteboard elements. Admins can permanently delete pages and database rows listed in the trash.",
       "readConversations": "Read and search the conversations you are part of, and see who is in them.",
       "postConversations": "Post, edit and delete your own messages, react, pin, save and schedule messages, mark conversations read, open direct conversations, join and leave channels, and create and manage the channels you manage."
     },
     "cannot": {
       "title": "It will never be able to",
       "beyondYou": "Reach anything you can't reach yourself.",
-      "share": "Change who can read something: levels, sharing and members stay with you.",
+      "share": "Lower confidentiality levels, grant access or change sharing settings.",
       "changeAnything": "Create, change or delete anything in your workspaces.",
       "conversations": "Read any conversation, including what public channels contribute to memory.",
       "postConversations": "Post, react or change anything in conversations.",

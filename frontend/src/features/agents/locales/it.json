@@ -105,14 +105,14 @@
     "needs": {
       "title": "Quale token serve",
       "read": "Per leggere: qualsiasi token.",
-      "write": "Per scrivere: un token di lettura e scrittura, e il ruolo di editor dove scrive.",
+      "write": "Per scrivere servono un token in lettura e scrittura e il ruolo richiesto per l’azione. Negli spazi di lavoro aziendali, chi ha il ruolo di editor può alzare il livello dei file caricati entro il proprio limite di accesso. Chi amministra il progetto può eliminare definitivamente le pagine e le righe di database che compaiono nel cestino.",
       "conversations": "Per le conversazioni: un token creato con l'opzione delle conversazioni."
     }
   },
   "limits": {
     "title": "Cosa non può mai fare un agente",
     "beyond": "Andare oltre il tuo accesso: agisce a nome tuo, e il suo token può solo restringerlo.",
-    "audience": "Cambiare chi può leggere qualcosa. Livelli, membri, ospiti, bot, webhook, link pubblici e inviti li gestisce solo una persona, dal browser.",
+    "audience": "Abbassare i livelli di riservatezza, concedere accesso o cambiare le impostazioni di condivisione.",
     "tokens": "Creare altri token o cambiare cosa raggiunge questo.",
     "scheduled": "Un messaggio che programma parte solo se il suo token funziona ancora.",
     "audit": "Tutto ciò che scrive finisce nel registro attività, con il token e il client.",

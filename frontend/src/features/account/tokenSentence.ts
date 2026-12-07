@@ -132,7 +132,6 @@ export function tokenReview(shape: TokenShape, names: string): Review {
   if (!shape.readOnly) can.push({ key: 'can.write' })
   if (shape.conversations) can.push({ key: 'can.conversations' })
 
-  // With conversations it does learn who is in the ones it reads: only the list of members stays out.
   const cannot: ReviewLine[] = [
     { key: 'cannot.beyondYou' },
     { key: shape.conversations ? 'cannot.manage' : 'cannot.admin' },

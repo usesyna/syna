@@ -359,16 +359,16 @@
       "onlyProjects_one": "Only in the project {{names}}: the rest of the workspace stays out of sight.",
       "onlyProjects_other": "Only in the projects {{names}}: the rest of the workspace stays out of sight.",
       "ask": "Ask questions and get answers with their sources.",
-      "write": "Save notes and facts, and create or update pages where you can write. What it adds is marked as written by an agent.",
-      "conversations": "Read the conversations you are part of, see who is in them, and post in them."
+      "write": "Save notes and facts, and create or update pages where you can write. What it adds is marked as written by an agent. Editors can raise an uploaded file’s level within their clearance in company workspaces. Admins can permanently delete pages and database rows listed in the trash.",
+      "conversations": "Read accessible conversations and see their members. With write access it can also post."
     },
     "cannot": {
       "title": "It will never be able to",
       "beyondYou": "Reach anything you can't reach yourself.",
-      "admin": "See who the members are, create other tokens, or change protections and settings.",
-      "manage": "See the list of members, create other tokens, or change protections and settings.",
+      "admin": "Create tokens, change membership or change security settings.",
+      "manage": "Manage members, create tokens or change security settings.",
       "changeAnything": "Change, create or delete anything.",
-      "deleteOrShare": "Delete anything, or change who can see what.",
+      "deleteOrShare": "Lower confidentiality levels, grant access or change sharing settings.",
       "otherWorkspaces": "Reach your other workspaces.",
       "aboveLevel": "See anything above {{level}}.",
       "conversations": "Receive conversation text of any kind, including what public channels contribute to memory."
