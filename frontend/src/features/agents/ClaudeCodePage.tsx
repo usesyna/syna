@@ -29,15 +29,17 @@ import type { useClientConfig } from './api'
 import { ClaudeApproval } from './ClaudeApproval'
 import { ClaudeInstall } from './ClaudeInstall'
 
-export type ClaudeOptions = Schemas['InstallOptions']
-type Hook = ClaudeOptions['hooks'][number]
+type Hook = Schemas['InstallOptions']['hooks'][number] | 'skills'
+export type ClaudeOptions = Omit<Schemas['InstallOptions'], 'hooks'> & { hooks: Hook[] }
 const EVENTS: Record<Hook, string> = {
   context: 'SessionStart',
+  skills: 'SessionStart',
   save: 'SessionEnd',
   diary: 'SessionEnd',
   tasks: 'Stop',
 }
 const HOOKS = Object.keys(EVENTS) as Hook[]
+const writesToProject = (hook: Hook) => hook !== 'context' && hook !== 'skills'
 const canWrite = (role: string) => ['editor', 'admin', 'owner'].includes(role)
 const heading = 'font-display text-lg font-semibold tracking-heading'
 const link = 'font-medium text-secondary-text underline underline-offset-2'
@@ -118,7 +120,7 @@ function Setup({
   const [scope, setScope] = useState<ClaudeOptions['scope']>(binding?.scope ?? 'repository')
   const [hooks, setHooks] = useState<Hook[]>(binding?.hooks ?? ['context', 'save', 'diary'])
   const [channel, setChannel] = useState(binding?.channel_id ?? '')
-  const writes = hooks.some((hook) => hook !== 'context')
+  const writes = hooks.some(writesToProject)
   const workspace = workspaces.find((item) => item.id === workspaceId) ?? workspaces[0]
   const projects = useProjects(workspace?.id)
   const levels = useLevels(workspace?.id)
@@ -278,8 +280,8 @@ function Setup({
                     label={
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="font-semibold">{t(`claude.hook.${hook}.title`)}</span>
-                        <Badge tone={hook === 'context' ? 'info' : 'warning'}>
-                          {t(hook === 'context' ? 'claude.read' : 'claude.write')}
+                        <Badge tone={writesToProject(hook) ? 'warning' : 'info'}>
+                          {t(writesToProject(hook) ? 'claude.write' : 'claude.read')}
                         </Badge>
                         <code className="text-xs text-fg-subtle">{EVENTS[hook]}</code>
                       </span>

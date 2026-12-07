@@ -16,7 +16,10 @@ type Mode = 'command' | 'files'
 type Preview = Schemas['InstallPreview']
 
 function prepare(body: ClaudeOptions) {
-  return unwrap(api.POST('/api/v1/mcp/claude-code/install', { body }))
+  // The generated API types will include the skills hook on the next schema refresh.
+  return unwrap(
+    api.POST('/api/v1/mcp/claude-code/install', { body: body as Schemas['InstallOptions'] }),
+  )
 }
 
 function installCommand(url: string) {

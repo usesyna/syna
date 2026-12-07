@@ -252,6 +252,11 @@
         "body": "Get key decisions, pinned pages, and open tasks when Claude Code opens. Up to 1,500 words within the token’s access.",
         "sends": "Reads project context; sends no repository data."
       },
+      "skills": {
+        "title": "Sync skills to disk (fallback)",
+        "body": "The MCP Skills extension is the primary channel. Enable disk sync for headless sessions, the Agent SDK, or CI.",
+        "sends": "Downloads approved files and reports the installed skill versions."
+      },
       "save": {
         "title": "Save at the end",
         "body": "Save a session note in the project when Claude Code closes.",

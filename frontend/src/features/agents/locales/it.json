@@ -252,6 +252,11 @@
         "body": "All’apertura ricevi le decisioni chiave, le pagine fissate e i task aperti. Al massimo 1.500 parole, dentro l’accesso del token.",
         "sends": "Legge il contesto del progetto senza inviare dati del repository."
       },
+      "skills": {
+        "title": "Sincronizza le skill su disco (fallback)",
+        "body": "L’estensione MCP Skills è il canale principale. Attiva la sincronizzazione su disco per le sessioni senza interfaccia, l’Agent SDK o la CI.",
+        "sends": "Scarica i file approvati e comunica le versioni delle skill installate."
+      },
       "save": {
         "title": "Salva a fine lavoro",
         "body": "Salva una nota nel progetto quando chiudi Claude Code.",
