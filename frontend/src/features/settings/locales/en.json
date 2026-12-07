@@ -100,8 +100,6 @@
       "claudeDatabase_diary": "Both projects have a Claude Code session database at level {{level}}. Choose a different project.",
       "claudeDatabase_tasks": "Both projects have a Claude Code task database at level {{level}}. Choose a different project.",
       "claudeReceipts": "Matching Claude Code receipts refer to different content. Choose a different project.",
-      "skills": "Both projects have a skill with the same agent name, or more than 100 skills together. Choose a different project.",
-      "skillsClearance": "Ask someone who reads every confidentiality level of the destination project to move its skills.",
       "busy": "Project content is being updated. Try again.",
       "tree": "You need access to the entire page tree to move this project."
     },
@@ -128,8 +126,6 @@
       "project.merge_questions": "Choose a destination without matching knowledge health entries.",
       "project.merge_claude_database": "Choose a destination without conflicting Claude Code database configurations.",
       "project.merge_claude_receipts": "Choose a destination without conflicting Claude Code receipts.",
-      "project.merge_skills": "Choose a destination without a skill of the same agent name, and with room for the skills.",
-      "project.merge_skills_clearance": "Ask someone who reads every confidentiality level of the destination project to move its skills.",
       "unknown": "Choose another destination or try again."
     }
   },

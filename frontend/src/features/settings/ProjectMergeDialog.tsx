@@ -58,8 +58,6 @@ const errors = {
   'project.merge_personal_connections': 'personalConnections',
   'project.merge_claude_database': 'claudeDatabase',
   'project.merge_claude_receipts': 'claudeReceipts',
-  'project.merge_skills': 'skills',
-  'project.merge_skills_clearance': 'skillsClearance',
   'project.merge_busy': 'busy',
   'page.tree_forbidden': 'tree',
 } as const

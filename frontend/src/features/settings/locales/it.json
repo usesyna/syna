@@ -100,8 +100,6 @@
       "claudeDatabase_diary": "Entrambi i progetti hanno un database delle sessioni Claude Code al livello {{level}}. Scegli un altro progetto.",
       "claudeDatabase_tasks": "Entrambi i progetti hanno un database delle attività Claude Code al livello {{level}}. Scegli un altro progetto.",
       "claudeReceipts": "Le ricevute Claude Code corrispondenti fanno riferimento a contenuti diversi. Scegli un altro progetto.",
-      "skills": "I due progetti hanno una skill con lo stesso nome agente, oppure più di 100 skill insieme. Scegli un altro progetto.",
-      "skillsClearance": "Chiedi a una persona che legge ogni livello di riservatezza del progetto di destinazione di spostarne le skill.",
       "busy": "I contenuti del progetto sono in fase di aggiornamento. Riprova.",
       "tree": "Per spostare il progetto devi avere accesso a tutte le pagine e sottopagine."
     },
@@ -128,8 +126,6 @@
       "project.merge_questions": "Scegli una destinazione senza voci corrispondenti nel controllo delle conoscenze.",
       "project.merge_claude_database": "Scegli una destinazione senza configurazioni di database Claude Code in conflitto.",
       "project.merge_claude_receipts": "Scegli una destinazione senza ricevute Claude Code in conflitto.",
-      "project.merge_skills": "Scegli una destinazione senza skill con lo stesso nome agente e con spazio per le skill.",
-      "project.merge_skills_clearance": "Chiedi a una persona che legge ogni livello di riservatezza del progetto di destinazione di spostarne le skill.",
       "unknown": "Scegli un’altra destinazione o riprova."
     }
   },
