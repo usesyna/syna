@@ -1528,3 +1528,21 @@ async def test_unlinking_a_source_saved_with_the_same_text_keeps_the_page_curren
     assert removed.json()["possibly_stale"] is False
     await run_job(source["id"])
     assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is False
+
+
+async def test_an_icon_set_after_a_redo_does_not_do_it(world: World) -> None:
+    database = await create_database(world.owner, world.general, "Events", level_rank=0)
+    notes = await add_property(world.owner, database, "Notes", "text")
+    row = await create_row(world.owner, database, "Spring fair")
+    await run_job(row["id"])
+    # A value changes, a redo is asked, then the icon is set, all before the job runs.
+    await update_row(world.owner, row, {notes["id"]: "Budget is 4000 euros."})
+    asked = await world.editor.client.post(f"/pages/{row['id']}/summary/redo", json={})
+    assert asked.status_code == 200, asked.text
+    await update_row(world.owner, row, {}, icon="🎪")
+    await run_job(row["id"])
+    assert (await summary(world.viewer.client, row["id"]))["needs_redo"] is True
+
+    await update_row(world.owner, row, {notes["id"]: "Budget is 5000 euros."})
+    await run_job(row["id"])
+    assert (await summary(world.viewer.client, row["id"]))["needs_redo"] is False

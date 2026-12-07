@@ -50,7 +50,9 @@ async def _on_row_change(session: AsyncSession, event: events.Event) -> None:
     if event.action == "database_row.update" and "title" in event.payload:
         # Renamed with these values: the rename refreshed the mirror with them already.
         return
-    await mirror.request_sync(session, _uuid(event.target_id))
+    # No value changed (an icon): the text of the row is as it was, its mark stays.
+    same_text = event.action == "database_row.update" and not event.payload.get("values")
+    await mirror.request_sync(session, _uuid(event.target_id), same_text=same_text)
 
 
 async def _on_rows_change(session: AsyncSession, event: events.Event) -> None:
