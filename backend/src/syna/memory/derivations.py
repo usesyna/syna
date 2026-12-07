@@ -51,7 +51,6 @@ from syna.memory.models import (
     MemoryItem,
     MemoryKind,
 )
-from syna.pages.models import Page
 from syna.permissions import Principal
 
 __all__ = [
@@ -295,6 +294,8 @@ async def _state(session: AsyncSession, item_id: uuid.UUID) -> tuple[str, dict[u
         and item.source_type != WHITEBOARD_SOURCE_TYPE
     ):
         # The page text is stored before its mirror follows: a stored rewrite counts at once.
+        from syna.pages.models import Page  # the pages domain imports the memory
+
         pending = await session.scalar(
             select(Page.memory_sync_requested_at).where(cast(Page.id, String) == item.external_id)
         )
