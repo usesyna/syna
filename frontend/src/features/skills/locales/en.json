@@ -1,0 +1,430 @@
+{
+  "title": "Skills",
+  "actions": {
+    "cancel": "Cancel"
+  },
+  "people": {
+    "gone": "A former member"
+  },
+  "state": {
+    "version": "v{{number}}",
+    "inReview": "v{{number}} in review",
+    "reviewer": "{{name}} approves",
+    "anyAdmin": "Any other admin approves",
+    "changesRequested": "Changes requested",
+    "onVersion": "on v{{number}}",
+    "draft": "Draft",
+    "notProposed": "Changes not proposed yet",
+    "neverProposed": "Never proposed",
+    "nothing": "Nothing in progress",
+    "suspended": "Suspended",
+    "neverPublished": "Never published"
+  },
+  "list": {
+    "lead": "How the team does things, written for agents. Each version is published by an admin other than the person who wrote it.",
+    "audience": "Everyone who reads this project reads its skills. Whoever leaves the project loses them at their next sync.",
+    "audienceLevel": "Everyone who reads this project reads its skills, up to",
+    "audienceLeave": ". Whoever leaves the project loses them at their next sync.",
+    "useInAgents": "Use them in your agents",
+    "new": "New skill",
+    "search": "Search skills",
+    "filter": "Show",
+    "filters": {
+      "all": "All",
+      "review": "In review",
+      "drafts": "Drafts and changes"
+    },
+    "loading": "Loading skills",
+    "columns": {
+      "skill": "Skill",
+      "published": "Published",
+      "progress": "In progress",
+      "updated": "Changed"
+    },
+    "noDescription": "No description yet",
+    "noMatch": "No skill matches “{{query}}”",
+    "noMatchBody": "The search looks at the name, the description and the instructions of the skills in this project. ⌘K searches the whole workspace.",
+    "noneHere": "Nothing to show here",
+    "noneHereBody": "No skill of this project is in this state right now.",
+    "showAll": "Show all skills",
+    "more": "More for {{name}}",
+    "trash": "Move to trash",
+    "trashed": "“{{name}}” moved to the trash"
+  },
+  "empty": {
+    "title": "No skills in this project yet",
+    "body": "A skill tells agents how the team does one thing, such as writing release notes for a client. It has instructions and can carry scripts.",
+    "steps": {
+      "write": {
+        "title": "Write it.",
+        "body": "When to use it, the instructions, and any file or script it needs."
+      },
+      "approve": {
+        "title": "Have it approved.",
+        "body": "Another admin of the project reads every file and approves the version."
+      },
+      "arrive": {
+        "title": "It reaches your agents.",
+        "body": "Claude Code and other MCP clients receive it on their own; Claude.ai takes a zip."
+      }
+    },
+    "action": "Write the first skill",
+    "reader": "Editors of this project can write skills."
+  },
+  "create": {
+    "title": "New skill",
+    "lead": "It starts as a draft: nobody receives it until another admin approves a version.",
+    "name": "Name",
+    "nameHelp": "What people see. Agents know it by a name derived from this one.",
+    "namePlaceholder": "Release notes",
+    "nameRequired": "Give the skill a name.",
+    "submit": "Create draft"
+  },
+  "duplicate": {
+    "action": "Duplicate to another project",
+    "title": "Duplicate “{{name}}”",
+    "lead": "The copy starts as a draft in the other project and is approved there. From then on the two are independent: fixes to one do not reach the other.",
+    "target": "Project",
+    "choose": "Choose a project",
+    "noTarget": "There is no other project where you can write.",
+    "what": "the copy of this skill",
+    "submit": "Duplicate",
+    "confirmWidening": "Duplicate and share",
+    "done": "Copied to {{project}} as a draft"
+  },
+  "header": {
+    "back": "Skills of {{project}}",
+    "published": "v{{number}} published",
+    "more": "More for this skill",
+    "trashed": "This skill is in the trash. Clients no longer receive it.",
+    "restore": "Restore"
+  },
+  "tabs": {
+    "label": "Sections of {{name}}",
+    "draft": "Draft",
+    "review": "Review",
+    "versions": "Versions",
+    "usage": "Usage"
+  },
+  "editor": {
+    "saved": "Saved in the draft",
+    "pending": "Unsaved changes",
+    "saving": "Saving…",
+    "failed": "Not saved: {{reason}} Your changes stay in this tab.",
+    "conflict": "Someone else saved this draft in the meantime. Load their version to go on.",
+    "readonly": "You can read this draft. Editors of the project change it.",
+    "loadLatest": "Load the latest draft",
+    "retry": "Try again",
+    "propose": "Propose for review",
+    "revise": "Update the proposal",
+    "openProposal": "v{{number}} is in review. Clients keep the published version until it is approved.",
+    "nothingNew": "The draft is the published version: change something to propose a new one.",
+    "files": "Files",
+    "addFile": "Add a file",
+    "name": "Name",
+    "description": "When to use it",
+    "descriptionHelp": "The only sentence an agent reads to decide whether to open the skill. Say when to use it, and when not to.",
+    "descriptionPlaceholder": "Use it when you write the release notes of a site for a client, starting from CHANGELOG.md.",
+    "limit": "{{count}} of {{limit}} characters",
+    "body": "Instructions",
+    "bodyPlaceholder": "# Release notes\n\nWrite for the people who use the product…",
+    "bodyHelp": "Markdown. Mention each script by its path, so agents know when to run it.",
+    "fileContent": "Content of {{path}}",
+    "removeFile": "Remove {{path}}",
+    "removeConfirm": "Remove from the draft?",
+    "remove": "Remove",
+    "scriptTitle": "Code that will run",
+    "scriptBody": "Agents run this file on the computers of the team, but only once another admin has approved the version that contains it."
+  },
+  "issues": {
+    "blocking": "Fix these before proposing",
+    "warnings": "Worth a look before proposing",
+    "name_missing": "The skill has no name.",
+    "description_missing": "“When to use it” is empty: agents would never know when to open it.",
+    "description_too_long": "“When to use it” is longer than 1024 characters.",
+    "description_markup": "“When to use it” cannot contain tags such as <b>.",
+    "body_missing": "The instructions are empty.",
+    "script_not_mentioned": "{{path}} is a script that the instructions never mention."
+  },
+  "addFile": {
+    "title": "Add a file",
+    "lead": "A reference, a template or a script the instructions point to.",
+    "path": "Path",
+    "pathHelp": "Relative to the skill folder, for example references/tone.md or scripts/check.py.",
+    "upload": "Or take it from your computer",
+    "script": "This will be a script: code that runs once approved.",
+    "invalid": "Use a relative path such as scripts/check.py, without .. or a leading /.",
+    "taken": "A file with this path is already in the skill.",
+    "submit": "Add"
+  },
+  "propose": {
+    "title": "Propose for review",
+    "reviseTitle": "Update the proposal of v{{number}}",
+    "lead": "An admin of the project who did not write it reads every changed file and approves it. Until then clients keep the published version.",
+    "scripts_one": "One script changes: the reviewer has to mark it as seen.",
+    "scripts_other": "{{count}} scripts change: the reviewer has to mark each as seen.",
+    "note": "What changes",
+    "noteHelp": "For the reviewer and the history.",
+    "submit": "Propose"
+  },
+  "file": {
+    "status": {
+      "added": "new",
+      "modified": "changed",
+      "removed": "removed",
+      "unchanged": "unchanged"
+    },
+    "runs": "runs on the team’s computers",
+    "unchanged_one": "{{count}} unchanged line",
+    "unchanged_other": "{{count}} unchanged lines",
+    "added": "Added: ",
+    "removed": "Removed: "
+  },
+  "hints": {
+    "lead": "Automatic reading, not a guarantee:",
+    "at": "line {{line}}: {{match}}",
+    "lines": "line {{lines}}",
+    "notGuarantee": "Read from the text of the script: a hint, not a guarantee.",
+    "files": {
+      "yes": "touches files",
+      "no": "no files"
+    },
+    "network": {
+      "yes": "opens network connections",
+      "no": "no network"
+    },
+    "programs": {
+      "yes": "runs other programs",
+      "no": "no other programs"
+    }
+  },
+  "review": {
+    "loading": "Loading the review",
+    "none": "Nothing waiting for review",
+    "noneBody": "When someone proposes a version, it is read here file by file before it reaches anyone.",
+    "state": {
+      "in_review": "In review",
+      "changes_requested": "Changes requested",
+      "approved": "Approved",
+      "withdrawn": "Withdrawn"
+    },
+    "revision": "revision {{revision}}",
+    "title": "v{{number}} to approve",
+    "rollbackTitle": "v{{number}} brings back v{{of}}",
+    "proposedBy": "Proposed by {{name}} on {{date}}",
+    "comparedWith": "compared with the published v{{number}}",
+    "comparedWithNothing": "nothing published to compare with",
+    "reviewer": "{{name}} approves",
+    "reviewerYou": "you approve",
+    "anyAdmin": "any other admin approves",
+    "noteFrom": "Note from {{name}} for the reviewer",
+    "changesRequestedBy": "{{name}} asked for changes",
+    "reviseDraft": "Revise the draft",
+    "changed_one": "{{count}} file changes",
+    "changed_other": "{{count}} files change",
+    "scriptCount_one": "{{count}} script",
+    "scriptCount_other": "{{count}} scripts",
+    "unchangedFiles": "unchanged: {{files}}",
+    "scriptsLabel": "Scripts in this version",
+    "scriptsTitle_one": "This version changes a script",
+    "scriptsTitle_other": "This version changes {{count}} scripts",
+    "scriptsBody": "Once approved, Claude Code runs them on the computers of the people who use this skill, from their next sync and without another check. ChatGPT and other MCP clients only receive the text. Read them line by line and mark them as seen.",
+    "scriptsNetwork": "Opens network connections, by its text: {{files}}.",
+    "scriptsPrograms": "Runs other programs, by its text: {{files}}.",
+    "files": "Changed files",
+    "filesCount": "Changed files · {{count}}",
+    "seen": "Seen",
+    "seenMark": "Marked as seen",
+    "decision": "Your decision",
+    "seenProgress": "Seen {{seen}} of {{total}}",
+    "decisionNote": "Note for the authors",
+    "decisionNotePlaceholder": "A note for the authors. Needed if you ask for changes.",
+    "approve": "Approve and publish v{{number}}",
+    "requestChanges": "Ask for changes",
+    "blockers": {
+      "not_open": "This proposal is no longer open.",
+      "author": "You wrote this version: another admin of the project approves it.",
+      "authorAlone": "You wrote this version and no other admin can approve it. Add a second admin to the project.",
+      "not_admin": "Only an admin of the project who did not write it approves.",
+      "browser_session_required": "Approving needs a signed-in browser, not an access token.",
+      "unseen_files": "Mark every changed file as seen first. Still to see: {{files}}."
+    },
+    "approved": "v{{number}} approved and published",
+    "approvedBody": "Claude Code receives it at the next sync, MCP clients at their next request. A zip on Claude.ai stays as it is until it is uploaded again.",
+    "changesSent": "Sent back to the authors",
+    "withdraw": "Withdraw the proposal",
+    "withdrawn": "v{{number}} withdrawn",
+    "keysFiles": "files",
+    "keysSeen": "seen",
+    "commentLine": "Comment on line {{line}}",
+    "commentFile": "Comment on the whole file",
+    "commentPlaceholder": "What should change, and why",
+    "sendComment": "Comment",
+    "deleteComment": "Delete",
+    "noFiles": "No file changes in this version."
+  },
+  "versions": {
+    "loading": "Loading versions",
+    "none": "No versions yet",
+    "noneBody": "A version appears here when the draft is proposed for review.",
+    "history": "Version history",
+    "state": {
+      "published": "Published",
+      "suspended": "Suspended",
+      "retired": "Replaced",
+      "in_review": "In review",
+      "changes_requested": "Changes requested",
+      "withdrawn": "Withdrawn"
+    },
+    "bringsBack": "brings back v{{number}}",
+    "proposed": "Proposed by {{name}} on {{date}}",
+    "approvedBy": "approved by {{name}} on {{date}}",
+    "suspendedBy": "suspended by {{name}} on {{date}}",
+    "compareThis": "Compare",
+    "openReview": "Open the review",
+    "suspend": "Suspend",
+    "rollback": "Bring back",
+    "compare": "Compare",
+    "from": "Older side",
+    "to": "Newer side",
+    "nothing": "Nothing",
+    "draft": "The draft",
+    "optionPublished": "v{{number}} (published)",
+    "compareAction": "Compare",
+    "back": "Back to the versions",
+    "comparing": "Comparing",
+    "summary_one": "{{count}} file changed · {{unchanged}} unchanged ·",
+    "summary_other": "{{count}} files changed · {{unchanged}} unchanged ·",
+    "scriptsChange_one": "Changes a script",
+    "scriptsChange_other": "Changes {{count}} scripts",
+    "renamed": "Renamed from “{{from}}” to “{{to}}”.",
+    "same": "The two sides have the same content.",
+    "suspendTitle": "Suspend v{{number}}?",
+    "suspendBody": "Every client stops receiving this skill at its next sync: Claude Code removes it, MCP clients no longer see it. It needs no approval, because removing runs nothing.",
+    "suspendAfter": "Nothing older comes back in its place. To publish again, bring back a version or propose a new one: both need a second admin.",
+    "suspended": "Suspended. Clients drop it at their next sync."
+  },
+  "rollback": {
+    "title": "Bring back v{{number}}",
+    "lead": "This proposes v{{number}} again as a new version, identical to it.",
+    "why": "Another admin approves it like any version: it may bring back a script that was retired for a reason.",
+    "meanwhile": "Until then clients keep v{{number}}.",
+    "suspendNow": "Suspend v{{number}} now",
+    "note": "Why it comes back",
+    "submit": "Propose for review"
+  },
+  "usage": {
+    "loading": "Loading usage",
+    "code": "Claude Code",
+    "nothingPublished": "No version is published, so nobody receives this skill.",
+    "noReports": "No Claude Code installation has reported this skill yet.",
+    "noReportsMine": "None of your Claude Code installations has reported this skill yet.",
+    "sentence_one": "{{people}} people on {{count}} computer: {{current}} on v{{number}}, {{behind}} behind.",
+    "sentence_other": "{{people}} people on {{count}} computers: {{current}} on v{{number}}, {{behind}} behind.",
+    "barLabel_one": "{{version}}: {{count}} computer",
+    "barLabel_other": "{{version}}: {{count}} computers",
+    "unknownVersion": "Unknown version",
+    "behind": "Behind",
+    "synced": "Synced on {{date}}",
+    "zip": "Claude.ai",
+    "zipSentence_one": "{{count}} zip downloaded from Syna. We do not know whether it is in use.",
+    "zipSentence_other": "{{count}} zips downloaded from Syna. We do not know whether they are in use.",
+    "noZips": "Nobody has downloaded a zip of this skill.",
+    "downloaded": "Downloaded on {{date}}",
+    "limitsTitle": "What this page cannot see",
+    "limitsCode": "Only Claude Code reports the version it has, when it syncs through Syna.",
+    "limitsMcp": "ChatGPT and other MCP clients get the published version at each request, so they are never behind; they do not appear here.",
+    "limitsZip": "For Claude.ai we only know who downloaded which zip, not whether it was uploaded or is in use.",
+    "limitsAdmin": "As an admin you see everyone in the project.",
+    "limitsMember": "You see only your own computers; admins of the project see everyone."
+  },
+  "agents": {
+    "title": "Use them in your agents",
+    "lead": "The published skills of this project reach your agents in three ways. Drafts and versions in review never leave Syna.",
+    "clients": "Agents",
+    "connect": "Connect an agent",
+    "mcpOff": "Agents are turned off on this server. Ask its administrator.",
+    "code": {
+      "name": "Claude Code",
+      "short": "Instructions and scripts · updates itself",
+      "title": "Claude Code receives them on its own",
+      "body": "Once Syna is connected, Claude Code lists the published skills of the projects you read, with their scripts, and keeps them up to date: a new version arrives at the next start, a suspended one goes away.",
+      "step1": "Connect Claude Code to Syna, once per computer.",
+      "step2": "Start Claude Code: the skills of this project are there, each with who approved it and when.",
+      "step3": "Each file is checked against the approved version: a file changed by hand is put back.",
+      "note": "Leave the project and the skills go away at the next start."
+    },
+    "mcp": {
+      "name": "ChatGPT and other MCP clients",
+      "short": "Text only, as a prompt",
+      "title": "Other MCP clients receive the instructions",
+      "body": "Every MCP client connected to Syna, ChatGPT included, can use each published skill as a prompt with its instructions. Scripts never travel this way.",
+      "step1": "Connect the client to Syna with the address shown when you connect an agent.",
+      "step2": "Pick the skill among the client’s prompts.",
+      "step3": "It always gets the version published at that moment.",
+      "note": "What tools return stays plain data: only this channel carries instructions, marked with who approved them."
+    },
+    "zip": {
+      "name": "Claude.ai",
+      "short": "A zip to upload by hand",
+      "title": "Claude.ai takes a zip",
+      "body": "Download the published version as a zip in the skill format and upload it to Claude.ai yourself.",
+      "step1": "Download the zip of the skill below.",
+      "step2": "In Claude.ai open Settings, then Capabilities, and upload it under Skills.",
+      "step3": "When a new version is published, download it again and replace the old one.",
+      "note": "An uploaded zip stays on your Claude.ai account until you remove it there: Syna cannot update or remove it.",
+      "list": "Published skills",
+      "none": "No skill of this project is published yet.",
+      "version": "v{{number}} · published {{date}}",
+      "download": "Download zip"
+    },
+    "compare": {
+      "title": "What each one gets",
+      "instructions": "Instructions",
+      "scripts": "Scripts",
+      "updates": "Updates",
+      "usage": "In Usage",
+      "code": {
+        "instructions": "Yes",
+        "scripts": "Yes, as files",
+        "updates": "Automatic, at the next start",
+        "usage": "The version it has"
+      },
+      "mcp": {
+        "instructions": "Yes, as a prompt",
+        "scripts": "No",
+        "updates": "Always the published version",
+        "usage": "Not shown: never behind"
+      },
+      "zip": {
+        "instructions": "Yes",
+        "scripts": "Yes, as files",
+        "updates": "By hand, with a new zip",
+        "usage": "Who downloaded which zip"
+      }
+    }
+  },
+  "errors": {
+    "skill_draft_conflict": "Someone else saved this draft in the meantime.",
+    "skill_content_changed": "The proposal changed since you opened it. Read it again.",
+    "skill_unseen_files": "Mark every changed file as seen before approving.",
+    "skill_author_cannot_approve": "You wrote this version: another admin approves it.",
+    "skill_no_changes": "Nothing changed since the last proposal or the published version.",
+    "skill_invalid": "The draft has problems to fix before it can be proposed.",
+    "skill_limit_reached": "This project already has 100 skills, the most it can hold.",
+    "skill_file_too_large": "A file is larger than 100 KB.",
+    "skill_too_large": "The skill is larger than 400 KB in all.",
+    "skill_too_many_files": "The skill has too many files.",
+    "skill_file_type_not_allowed": "Only text files go in a skill: no archives or binaries.",
+    "skill_file_path_invalid": "A file path is not valid.",
+    "skill_file_path_conflict": "Two files clash: same path with different case, or a file where a folder is.",
+    "skill_slug_taken": "Another skill of this project already uses this name.",
+    "skill_slug_locked": "The name agents know it by is fixed once a version is approved.",
+    "skill_widening_confirmation_required": "More people would read the copy: confirm it in the dialog.",
+    "skill_not_in_review": "This version is not waiting for a review any more.",
+    "skill_nothing_published": "No version is published.",
+    "skill_proposal_open": "Withdraw or decide the open proposal first.",
+    "skill_line_out_of_range": "That line is not in the file any more.",
+    "auth_session_required": "This needs a signed-in browser, not an access token."
+  }
+}

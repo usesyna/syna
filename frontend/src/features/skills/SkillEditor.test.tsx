@@ -1,0 +1,116 @@
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import i18n from '@/i18n'
+import { project, renderAt, skill, stubApi } from './fixtures'
+import { SkillEditor } from './SkillEditor'
+import { SkillLayout } from './SkillLayout'
+
+vi.mock('@/api/hooks', async (original) => ({
+  ...(await original<typeof import('@/api/hooks')>()),
+  useLevels: () => ({ data: [] }),
+  useProjects: () => ({ data: [project], isPending: false }),
+}))
+
+const routes = [
+  {
+    path: '/w/:workspace/p/:project/skills/:skillId',
+    Component: SkillLayout,
+    children: [{ index: true, Component: SkillEditor }],
+  },
+  { path: '/w/:workspace/p/:project/skills/:skillId/review', Component: () => <p>review</p> },
+]
+
+afterEach(async () => {
+  cleanup()
+  vi.useRealTimers()
+  await i18n.changeLanguage('en')
+})
+
+describe('the skill editor', () => {
+  it('saves the draft after a pause, from the revision it started at', async () => {
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'PATCH /api/v1/skills/s1': skill({ draft_revision: 4, description: 'Use it for briefs.' }),
+    })
+    renderAt('/w/lume/p/ops/skills/s1', routes)
+    const field = await screen.findByLabelText('When to use it')
+    fireEvent.change(field, { target: { value: 'Use it for briefs.' } })
+    expect(screen.getByRole('status')).toHaveTextContent('Unsaved changes')
+    await waitFor(
+      () => expect(screen.getByRole('status')).toHaveTextContent('Saved in the draft'),
+      {
+        timeout: 3000,
+      },
+    )
+    expect(sent('PATCH', '/api/v1/skills/s1')).toEqual([
+      { description: 'Use it for briefs.', expected_revision: 3 },
+    ])
+  })
+
+  it('lists what blocks a proposal instead of sending it', async () => {
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill({
+        has_unproposed_changes: true,
+        description: '',
+        issues: [
+          { code: 'description.missing', severity: 'error', path: null },
+          { code: 'script.not_mentioned', severity: 'warning', path: 'scripts/other.py' },
+        ],
+      }),
+    })
+    renderAt('/w/lume/p/ops/skills/s1', routes)
+    fireEvent.click(await screen.findByRole('button', { name: 'Propose for review' }))
+    const alert = await screen.findByRole('alert')
+    expect(within(alert).getByText('Fix these before proposing')).toBeInTheDocument()
+    expect(
+      within(alert).getByText(
+        '“When to use it” is empty: agents would never know when to open it.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(alert).getByText('scripts/other.py is a script that the instructions never mention.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(sent('POST', '/api/v1/skills/s1/propose')).toEqual([])
+  })
+
+  it('proposes a valid draft with a note and opens its review', async () => {
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill({ has_unproposed_changes: true }),
+      'POST /api/v1/skills/s1/propose': {},
+    })
+    const { router } = renderAt('/w/lume/p/ops/skills/s1', routes)
+    fireEvent.click(await screen.findByRole('button', { name: 'Propose for review' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText(/What changes/), {
+      target: { value: 'Checks links' },
+    })
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Propose' }))
+    })
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/w/lume/p/ops/skills/s1/review'),
+    )
+    expect(sent('POST', '/api/v1/skills/s1/propose')).toEqual([
+      { expected_revision: 3, note: 'Checks links' },
+    ])
+  })
+
+  it('marks a script in coral and says when the instructions never mention it', async () => {
+    stubApi({
+      'GET /api/v1/skills/s1': skill({ body: 'No mention here.' }),
+    })
+    renderAt('/w/lume/p/ops/skills/s1', routes)
+    expect(await screen.findByRole('button', { name: 'Propose for review' })).toBeDisabled()
+    expect(
+      screen.getByText(
+        'The draft is the published version: change something to propose a new one.',
+      ),
+    ).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: /scripts\/check\.py/ }))
+    expect(screen.getByText('Code that will run')).toHaveClass('text-accent-text')
+    expect(
+      screen.getByText('scripts/check.py is a script that the instructions never mention.'),
+    ).toBeInTheDocument()
+  })
+})

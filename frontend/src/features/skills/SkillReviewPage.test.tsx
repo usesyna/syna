@@ -1,0 +1,126 @@
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import i18n from '@/i18n'
+import { davide, project, proposal, renderAt, review, sara, skill, stubApi } from './fixtures'
+import { SkillLayout } from './SkillLayout'
+import { SkillReviewPage } from './SkillReviewPage'
+
+let me = davide.user_id
+vi.mock('@/api/hooks', async (original) => ({
+  ...(await original<typeof import('@/api/hooks')>()),
+  useLevels: () => ({ data: [] }),
+  useProjects: () => ({ data: [project], isPending: false }),
+  useMe: () => ({ data: { user: { id: me } } }),
+}))
+
+const routes = [
+  {
+    path: '/w/:workspace/p/:project/skills/:skillId',
+    Component: SkillLayout,
+    children: [{ path: 'review', Component: SkillReviewPage }],
+  },
+  { path: '/w/:workspace/p/:project/skills/:skillId/versions', Component: () => null },
+]
+
+function show(data = review()) {
+  const api = stubApi({
+    'GET /api/v1/skills/s1': skill({ open_proposal: proposal() }),
+    'GET /api/v1/skill-versions/v5/review': data,
+    'PUT /api/v1/skill-versions/v5/seen': review({
+      files: data.files.map((file) => ({ ...file, seen: true })),
+      can_approve: true,
+      blockers: [],
+      unseen: [],
+    }),
+    'POST /api/v1/skill-versions/v5/approve': { ...proposal({ state: 'approved' }) },
+    'POST /api/v1/skill-versions/v5/comments': {
+      id: 'c1',
+      version_id: 'v5',
+      revision: 1,
+      path: 'scripts/check_links.py',
+      line: 2,
+      body: 'Add a timeout',
+      author: davide,
+      created_at: '2026-11-27T09:00:00Z',
+    },
+  })
+  return { ...renderAt('/w/lume/p/ops/skills/s1/review', routes), ...api }
+}
+
+afterEach(async () => {
+  cleanup()
+  me = davide.user_id
+  await i18n.changeLanguage('en')
+})
+
+describe('the review of a skill version', () => {
+  it('puts scripts first in coral, with what they seem to touch', async () => {
+    show()
+    expect(await screen.findByRole('heading', { name: 'v5 to approve' })).toBeInTheDocument()
+    const callout = screen.getByRole('region', { name: 'Scripts in this version' })
+    expect(within(callout).getByText('This version changes a script')).toBeInTheDocument()
+    expect(within(callout).getByText(/scripts\/check_links\.py/)).toBeInTheDocument()
+    const file = screen.getByRole('region', { name: 'scripts/check_links.py' })
+    expect(within(file).getByText('opens network connections')).toBeInTheDocument()
+    expect(within(file).getByText('runs on the team’s computers')).toBeInTheDocument()
+  })
+
+  it('keeps approval until every changed file is seen, then approves the exact content', async () => {
+    const { sent } = show()
+    const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
+    expect(approve).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(approve)
+    expect(
+      screen.getByText(
+        'Mark every changed file as seen first. Still to see: scripts/check_links.py.',
+      ),
+    ).toHaveClass('text-danger-text')
+    expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Seen' }))
+    await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
+    expect(sent('PUT', '/api/v1/skill-versions/v5/seen')).toEqual([
+      { path: 'scripts/check_links.py', sha256: 'e'.repeat(64), old_sha256: null, seen: true },
+    ])
+    fireEvent.click(approve)
+    await waitFor(() =>
+      expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([
+        { content_hash: 'a'.repeat(64), note: '' },
+      ]),
+    )
+  })
+
+  it('shows the author why approval is not theirs', async () => {
+    me = sara.user_id
+    show(review({ blockers: ['author', 'unseen_files'] }))
+    const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
+    expect(approve).toHaveAttribute('aria-disabled', 'true')
+    expect(
+      screen.getByText('You wrote this version: another admin of the project approves it.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Seen' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Withdraw the proposal' })).toBeInTheDocument()
+  })
+
+  it('says when no second admin exists', async () => {
+    me = sara.user_id
+    show(review({ blockers: ['author'], needs_another_admin: true, eligible_reviewers: [] }))
+    expect(
+      await screen.findByText(/no other admin can approve it\. Add a second admin/),
+    ).toBeInTheDocument()
+  })
+
+  it('comments on a line of the proposed file', async () => {
+    const { sent } = show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Comment on line 2' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Comment on line 2' }), {
+      target: { value: 'Add a timeout' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    await waitFor(() =>
+      expect(sent('POST', '/api/v1/skill-versions/v5/comments')).toEqual([
+        { revision: 1, path: 'scripts/check_links.py', line: 2, body: 'Add a timeout' },
+      ]),
+    )
+  })
+})

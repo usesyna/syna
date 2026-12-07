@@ -1,0 +1,115 @@
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import i18n from '@/i18n'
+import { project, proposal, renderAt, stubApi, summary } from './fixtures'
+import { SkillsPage } from './SkillsPage'
+
+vi.mock('@/api/hooks', async (original) => ({
+  ...(await original<typeof import('@/api/hooks')>()),
+  useLevels: () => ({ data: [{ rank: 10, name: 'Internal', color: null }] }),
+  useProjects: () => ({ data: [project], isPending: false }),
+}))
+
+const listPath = `/api/v1/projects/${project.id}/skills`
+
+function show() {
+  return renderAt('/w/lume/p/ops/skills', [
+    { path: '/w/:workspace/p/:project/skills', Component: SkillsPage },
+    { path: '/w/:workspace/p/:project/skills/:skillId', Component: () => null },
+  ])
+}
+
+afterEach(async () => {
+  cleanup()
+  await i18n.changeLanguage('en')
+})
+
+describe('the skills of a project', () => {
+  it('separates what clients receive from what is on its way', async () => {
+    stubApi({
+      [`GET ${listPath}`]: [
+        summary({ open_proposal: proposal() }),
+        summary({
+          id: 's2',
+          name: 'Client brief',
+          published_number: null,
+          published_at: null,
+          has_unproposed_changes: true,
+        }),
+        summary({
+          id: 's3',
+          name: 'Figma handoff',
+          open_proposal: proposal({ id: 'v3', number: 3, state: 'changes_requested' }),
+        }),
+      ],
+    })
+    show()
+    const list = await screen.findByRole('list', { name: 'Skills' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows).toHaveLength(3)
+    expect(within(rows[0]!).getByText('v4')).toBeInTheDocument()
+    expect(within(rows[0]!).getByText('v5 in review')).toBeInTheDocument()
+    expect(within(rows[0]!).getByText('Davide Conti approves')).toBeInTheDocument()
+    expect(within(rows[1]!).getByText('Never published')).toBeInTheDocument()
+    expect(within(rows[1]!).getByText('Draft')).toBeInTheDocument()
+    expect(within(rows[2]!).getByText('Changes requested')).toBeInTheDocument()
+    expect(within(rows[0]!).getByRole('link', { name: /Release notes/ })).toHaveAttribute(
+      'href',
+      '/w/lume/p/ops/skills/s1',
+    )
+
+    fireEvent.click(screen.getByRole('radio', { name: /In review/ }))
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+  })
+
+  it('explains the cycle when there is no skill yet, in Italian too', async () => {
+    await i18n.changeLanguage('it')
+    stubApi({ [`GET ${listPath}`]: [] })
+    show()
+    expect(
+      await screen.findByRole('heading', { name: 'Ancora nessuna skill in questo progetto' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Falla approvare.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Scrivi la prima skill' })).toBeInTheDocument()
+  })
+
+  it('says when a search finds nothing and offers the way back', async () => {
+    stubApi({
+      [`GET ${listPath}`]: [summary()],
+      [`GET ${listPath}?q=zebra`]: [],
+    })
+    show()
+    await screen.findByRole('list', { name: 'Skills' })
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search skills' }), {
+      target: { value: 'zebra' },
+    })
+    expect(await screen.findByText('No skill matches “zebra”')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show all skills' }))
+    expect(await screen.findByRole('list', { name: 'Skills' })).toBeInTheDocument()
+  })
+
+  it('shows a loading state, then the rows', async () => {
+    let answer!: (value: Response) => void
+    stubApi({ [`GET ${listPath}`]: () => new Promise<Response>((done) => (answer = done)) })
+    show()
+    expect(await screen.findByText('Loading skills')).toBeInTheDocument()
+    await act(async () => answer(Response.json([summary()])))
+    await waitFor(() => expect(screen.queryByText('Loading skills')).not.toBeInTheDocument())
+  })
+
+  it('creates a draft and opens it', async () => {
+    const { sent } = stubApi({
+      [`GET ${listPath}`]: [],
+      [`POST ${listPath}`]: { ...summary({ id: 'new' }) },
+    })
+    const { router } = show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Write the first skill' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create draft' }))
+    expect(within(dialog).getByText('Give the skill a name.')).toBeInTheDocument()
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Release notes' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create draft' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/w/lume/p/ops/skills/new'))
+    expect(sent('POST', listPath)).toEqual([{ name: 'Release notes' }])
+  })
+})

@@ -1,0 +1,430 @@
+{
+  "title": "Skill",
+  "actions": {
+    "cancel": "Annulla"
+  },
+  "people": {
+    "gone": "Un ex membro"
+  },
+  "state": {
+    "version": "v{{number}}",
+    "inReview": "v{{number}} in revisione",
+    "reviewer": "approva {{name}}",
+    "anyAdmin": "approva un altro amministratore",
+    "changesRequested": "Modifiche richieste",
+    "onVersion": "sulla v{{number}}",
+    "draft": "Bozza",
+    "notProposed": "Modifiche non ancora proposte",
+    "neverProposed": "Mai proposta",
+    "nothing": "Niente in corso",
+    "suspended": "Sospesa",
+    "neverPublished": "Mai pubblicata"
+  },
+  "list": {
+    "lead": "Come il team fa le cose, scritto per gli agenti. Ogni versione la pubblica un amministratore diverso da chi l’ha scritta.",
+    "audience": "Chi legge questo progetto ne legge le skill. Chi esce dal progetto le perde alla sincronizzazione successiva.",
+    "audienceLevel": "Chi legge questo progetto ne legge le skill, fino al livello",
+    "audienceLeave": ". Chi esce dal progetto le perde alla sincronizzazione successiva.",
+    "useInAgents": "Usale nei tuoi agenti",
+    "new": "Nuova skill",
+    "search": "Cerca nelle skill",
+    "filter": "Mostra",
+    "filters": {
+      "all": "Tutte",
+      "review": "In revisione",
+      "drafts": "Bozze e modifiche"
+    },
+    "loading": "Caricamento delle skill",
+    "columns": {
+      "skill": "Skill",
+      "published": "Pubblicata",
+      "progress": "In corso",
+      "updated": "Modificata"
+    },
+    "noDescription": "Ancora senza descrizione",
+    "noMatch": "Nessuna skill corrisponde a «{{query}}»",
+    "noMatchBody": "La ricerca guarda nome, descrizione e istruzioni delle skill di questo progetto. Con ⌘K cerchi in tutto lo spazio.",
+    "noneHere": "Niente da mostrare qui",
+    "noneHereBody": "Nessuna skill di questo progetto è in questo stato adesso.",
+    "showAll": "Mostra tutte le skill",
+    "more": "Altro per {{name}}",
+    "trash": "Sposta nel cestino",
+    "trashed": "«{{name}}» spostata nel cestino"
+  },
+  "empty": {
+    "title": "Ancora nessuna skill in questo progetto",
+    "body": "Una skill dice agli agenti come il team fa una cosa, per esempio scrivere le note di rilascio per un cliente. Ha delle istruzioni e può portare degli script.",
+    "steps": {
+      "write": {
+        "title": "Scrivila.",
+        "body": "Quando usarla, le istruzioni e i file o gli script che le servono."
+      },
+      "approve": {
+        "title": "Falla approvare.",
+        "body": "Un altro amministratore del progetto legge ogni file e approva la versione."
+      },
+      "arrive": {
+        "title": "Arriva ai tuoi agenti.",
+        "body": "Claude Code e gli altri client MCP la ricevono da soli; Claude.ai prende uno ZIP."
+      }
+    },
+    "action": "Scrivi la prima skill",
+    "reader": "Chi modifica questo progetto può scrivere le skill."
+  },
+  "create": {
+    "title": "Nuova skill",
+    "lead": "Parte come bozza: nessuno la riceve finché un altro amministratore non ne approva una versione.",
+    "name": "Nome",
+    "nameHelp": "Quello che vedono le persone. Gli agenti la conoscono con un nome ricavato da questo.",
+    "namePlaceholder": "Note di rilascio",
+    "nameRequired": "Dai un nome alla skill.",
+    "submit": "Crea la bozza"
+  },
+  "duplicate": {
+    "action": "Duplica in un altro progetto",
+    "title": "Duplica «{{name}}»",
+    "lead": "La copia parte come bozza nell’altro progetto e si approva lì. Da quel momento le due sono indipendenti: le correzioni di una non arrivano all’altra.",
+    "target": "Progetto",
+    "choose": "Scegli un progetto",
+    "noTarget": "Non c’è un altro progetto in cui puoi scrivere.",
+    "what": "la copia di questa skill",
+    "submit": "Duplica",
+    "confirmWidening": "Duplica e condividi",
+    "done": "Copiata in {{project}} come bozza"
+  },
+  "header": {
+    "back": "Skill di {{project}}",
+    "published": "v{{number}} pubblicata",
+    "more": "Altro per questa skill",
+    "trashed": "Questa skill è nel cestino. I client non la ricevono più.",
+    "restore": "Ripristina"
+  },
+  "tabs": {
+    "label": "Sezioni di {{name}}",
+    "draft": "Bozza",
+    "review": "Revisione",
+    "versions": "Versioni",
+    "usage": "Utilizzo"
+  },
+  "editor": {
+    "saved": "Salvata nella bozza",
+    "pending": "Modifiche non salvate",
+    "saving": "Salvataggio…",
+    "failed": "Non salvata: {{reason}} Le modifiche restano in questa scheda.",
+    "conflict": "Qualcun altro ha salvato questa bozza nel frattempo. Carica la sua versione per andare avanti.",
+    "readonly": "Puoi leggere questa bozza. La modifica chi scrive nel progetto.",
+    "loadLatest": "Carica l’ultima bozza",
+    "retry": "Riprova",
+    "propose": "Invia in revisione",
+    "revise": "Aggiorna la proposta",
+    "openProposal": "La v{{number}} è in revisione. I client tengono la versione pubblicata finché non viene approvata.",
+    "nothingNew": "La bozza è uguale alla versione pubblicata: cambia qualcosa per proporne una nuova.",
+    "files": "File",
+    "addFile": "Aggiungi un file",
+    "name": "Nome",
+    "description": "Quando usarla",
+    "descriptionHelp": "È l’unica frase che l’agente legge per decidere se aprire la skill. Di’ quando usarla, e quando no.",
+    "descriptionPlaceholder": "Usala quando scrivi le note di rilascio di un sito per un cliente, partendo da CHANGELOG.md.",
+    "limit": "{{count}} di {{limit}} caratteri",
+    "body": "Istruzioni",
+    "bodyPlaceholder": "# Note di rilascio\n\nScriviamo per chi usa il prodotto…",
+    "bodyHelp": "Markdown. Cita ogni script con il suo percorso, così l’agente sa quando eseguirlo.",
+    "fileContent": "Contenuto di {{path}}",
+    "removeFile": "Togli {{path}}",
+    "removeConfirm": "Togliere dalla bozza?",
+    "remove": "Togli",
+    "scriptTitle": "Codice che verrà eseguito",
+    "scriptBody": "Gli agenti eseguono questo file sui computer del team, ma solo dopo che un altro amministratore ha approvato la versione che lo contiene."
+  },
+  "issues": {
+    "blocking": "Da sistemare prima dell’invio",
+    "warnings": "Da guardare prima dell’invio",
+    "name_missing": "La skill non ha un nome.",
+    "description_missing": "«Quando usarla» è vuoto: l’agente non saprebbe mai quando aprirla.",
+    "description_too_long": "«Quando usarla» supera i 1024 caratteri.",
+    "description_markup": "«Quando usarla» non può contenere tag come <b>.",
+    "body_missing": "Le istruzioni sono vuote.",
+    "script_not_mentioned": "{{path}} è uno script che le istruzioni non citano mai."
+  },
+  "addFile": {
+    "title": "Aggiungi un file",
+    "lead": "Un riferimento, un modello o uno script a cui rimandano le istruzioni.",
+    "path": "Percorso",
+    "pathHelp": "Relativo alla cartella della skill, per esempio references/tono.md o scripts/check.py.",
+    "upload": "Oppure prendilo dal tuo computer",
+    "script": "Sarà uno script: codice che gira dopo l’approvazione.",
+    "invalid": "Usa un percorso relativo come scripts/check.py, senza .. né / iniziale.",
+    "taken": "Nella skill c’è già un file con questo percorso.",
+    "submit": "Aggiungi"
+  },
+  "propose": {
+    "title": "Invia in revisione",
+    "reviseTitle": "Aggiorna la proposta della v{{number}}",
+    "lead": "Un amministratore del progetto che non l’ha scritta legge ogni file cambiato e la approva. Fino ad allora i client tengono la versione pubblicata.",
+    "scripts_one": "Cambia uno script: chi approva deve segnarlo come visto.",
+    "scripts_other": "Cambiano {{count}} script: chi approva deve segnarli tutti come visti.",
+    "note": "Cosa cambia",
+    "noteHelp": "Per chi approva e per la cronologia.",
+    "submit": "Invia"
+  },
+  "file": {
+    "status": {
+      "added": "nuovo",
+      "modified": "modificato",
+      "removed": "tolto",
+      "unchanged": "invariato"
+    },
+    "runs": "gira sui computer del team",
+    "unchanged_one": "{{count}} riga invariata",
+    "unchanged_other": "{{count}} righe invariate",
+    "added": "Aggiunta: ",
+    "removed": "Tolta: "
+  },
+  "hints": {
+    "lead": "Lettura automatica, non una garanzia:",
+    "at": "riga {{line}}: {{match}}",
+    "lines": "riga {{lines}}",
+    "notGuarantee": "Ricavato dal testo dello script: un indizio, non una garanzia.",
+    "files": {
+      "yes": "tocca dei file",
+      "no": "nessun file"
+    },
+    "network": {
+      "yes": "apre connessioni di rete",
+      "no": "niente rete"
+    },
+    "programs": {
+      "yes": "avvia altri programmi",
+      "no": "nessun altro programma"
+    }
+  },
+  "review": {
+    "loading": "Caricamento della revisione",
+    "none": "Niente da rivedere",
+    "noneBody": "Quando qualcuno propone una versione, la si legge qui file per file prima che arrivi a qualcuno.",
+    "state": {
+      "in_review": "In revisione",
+      "changes_requested": "Modifiche richieste",
+      "approved": "Approvata",
+      "withdrawn": "Ritirata"
+    },
+    "revision": "revisione {{revision}}",
+    "title": "v{{number}} da approvare",
+    "rollbackTitle": "La v{{number}} riporta la v{{of}}",
+    "proposedBy": "Proposta da {{name}} il {{date}}",
+    "comparedWith": "confrontata con la v{{number}} pubblicata",
+    "comparedWithNothing": "nessuna versione pubblicata con cui confrontarla",
+    "reviewer": "approva {{name}}",
+    "reviewerYou": "approvi tu",
+    "anyAdmin": "approva un altro amministratore",
+    "noteFrom": "Nota di {{name}} per chi approva",
+    "changesRequestedBy": "{{name}} ha chiesto modifiche",
+    "reviseDraft": "Rivedi la bozza",
+    "changed_one": "Cambia {{count}} file",
+    "changed_other": "Cambiano {{count}} file",
+    "scriptCount_one": "{{count}} script",
+    "scriptCount_other": "{{count}} script",
+    "unchangedFiles": "invariati: {{files}}",
+    "scriptsLabel": "Script in questa versione",
+    "scriptsTitle_one": "Questa versione cambia uno script",
+    "scriptsTitle_other": "Questa versione cambia {{count}} script",
+    "scriptsBody": "Dopo l’approvazione Claude Code li esegue sui computer di chi usa questa skill, dalla sincronizzazione successiva e senza altri controlli. ChatGPT e gli altri client MCP ricevono solo il testo. Leggili riga per riga e segnali come visti.",
+    "scriptsNetwork": "Apre connessioni di rete, a leggerne il testo: {{files}}.",
+    "scriptsPrograms": "Avvia altri programmi, a leggerne il testo: {{files}}.",
+    "files": "File cambiati",
+    "filesCount": "File cambiati · {{count}}",
+    "seen": "Visto",
+    "seenMark": "Segnato come visto",
+    "decision": "La tua decisione",
+    "seenProgress": "Visti {{seen}} di {{total}}",
+    "decisionNote": "Nota per chi l’ha scritta",
+    "decisionNotePlaceholder": "Una nota per chi l’ha scritta. Serve se chiedi modifiche.",
+    "approve": "Approva e pubblica la v{{number}}",
+    "requestChanges": "Chiedi modifiche",
+    "blockers": {
+      "not_open": "Questa proposta non è più aperta.",
+      "author": "Hai scritto tu questa versione: la approva un altro amministratore del progetto.",
+      "authorAlone": "Hai scritto tu questa versione e nessun altro amministratore può approvarla. Aggiungi un secondo amministratore al progetto.",
+      "not_admin": "Approva solo un amministratore del progetto che non l’ha scritta.",
+      "browser_session_required": "Per approvare serve un browser con l’accesso fatto, non un token.",
+      "unseen_files": "Prima segna come visto ogni file cambiato. Mancano: {{files}}."
+    },
+    "approved": "v{{number}} approvata e pubblicata",
+    "approvedBody": "Claude Code la riceve alla prossima sincronizzazione, i client MCP alla prossima richiesta. Uno ZIP su Claude.ai resta com’è finché non lo si carica di nuovo.",
+    "changesSent": "Rimandata a chi l’ha scritta",
+    "withdraw": "Ritira la proposta",
+    "withdrawn": "v{{number}} ritirata",
+    "keysFiles": "file",
+    "keysSeen": "visto",
+    "commentLine": "Commenta la riga {{line}}",
+    "commentFile": "Commenta tutto il file",
+    "commentPlaceholder": "Cosa andrebbe cambiato, e perché",
+    "sendComment": "Commenta",
+    "deleteComment": "Elimina",
+    "noFiles": "Nessun file cambia in questa versione."
+  },
+  "versions": {
+    "loading": "Caricamento delle versioni",
+    "none": "Ancora nessuna versione",
+    "noneBody": "Una versione compare qui quando la bozza viene inviata in revisione.",
+    "history": "Cronologia delle versioni",
+    "state": {
+      "published": "Pubblicata",
+      "suspended": "Sospesa",
+      "retired": "Sostituita",
+      "in_review": "In revisione",
+      "changes_requested": "Modifiche richieste",
+      "withdrawn": "Ritirata"
+    },
+    "bringsBack": "riporta la v{{number}}",
+    "proposed": "Proposta da {{name}} il {{date}}",
+    "approvedBy": "approvata da {{name}} il {{date}}",
+    "suspendedBy": "sospesa da {{name}} il {{date}}",
+    "compareThis": "Confronta",
+    "openReview": "Apri la revisione",
+    "suspend": "Sospendi",
+    "rollback": "Ripristina",
+    "compare": "Confronta",
+    "from": "Lato più vecchio",
+    "to": "Lato più recente",
+    "nothing": "Niente",
+    "draft": "La bozza",
+    "optionPublished": "v{{number}} (pubblicata)",
+    "compareAction": "Confronta",
+    "back": "Torna alle versioni",
+    "comparing": "Confronto in corso",
+    "summary_one": "{{count}} file cambiato · {{unchanged}} invariati ·",
+    "summary_other": "{{count}} file cambiati · {{unchanged}} invariati ·",
+    "scriptsChange_one": "Cambia uno script",
+    "scriptsChange_other": "Cambia {{count}} script",
+    "renamed": "Rinominata da «{{from}}» a «{{to}}».",
+    "same": "I due lati hanno lo stesso contenuto.",
+    "suspendTitle": "Sospendere la v{{number}}?",
+    "suspendBody": "Ogni client smette di ricevere questa skill alla sincronizzazione successiva: Claude Code la toglie, i client MCP non la vedono più. Non serve un’approvazione, perché togliere non esegue niente.",
+    "suspendAfter": "Al suo posto non torna niente di più vecchio. Per pubblicare di nuovo ripristina una versione o proponine una nuova: in entrambi i casi serve un secondo amministratore.",
+    "suspended": "Sospesa. I client la tolgono alla sincronizzazione successiva."
+  },
+  "rollback": {
+    "title": "Ripristina la v{{number}}",
+    "lead": "Propone di nuovo la v{{number}} come una nuova versione, identica a lei.",
+    "why": "Un altro amministratore la approva come ogni versione: potrebbe riportare uno script tolto per un buon motivo.",
+    "meanwhile": "Fino ad allora i client tengono la v{{number}}.",
+    "suspendNow": "Sospendi subito la v{{number}}",
+    "note": "Perché torna",
+    "submit": "Invia in revisione"
+  },
+  "usage": {
+    "loading": "Caricamento dell’utilizzo",
+    "code": "Claude Code",
+    "nothingPublished": "Nessuna versione è pubblicata, quindi nessuno riceve questa skill.",
+    "noReports": "Nessuna installazione di Claude Code ha ancora segnalato questa skill.",
+    "noReportsMine": "Nessuna delle tue installazioni di Claude Code ha ancora segnalato questa skill.",
+    "sentence_one": "{{people}} persone su {{count}} computer: {{current}} sulla v{{number}}, {{behind}} indietro.",
+    "sentence_other": "{{people}} persone su {{count}} computer: {{current}} sulla v{{number}}, {{behind}} indietro.",
+    "barLabel_one": "{{version}}: {{count}} computer",
+    "barLabel_other": "{{version}}: {{count}} computer",
+    "unknownVersion": "Versione sconosciuta",
+    "behind": "Indietro",
+    "synced": "Sincronizzata il {{date}}",
+    "zip": "Claude.ai",
+    "zipSentence_one": "{{count}} ZIP scaricato da Syna. Non sappiamo se è in uso.",
+    "zipSentence_other": "{{count}} ZIP scaricati da Syna. Non sappiamo se sono in uso.",
+    "noZips": "Nessuno ha scaricato uno ZIP di questa skill.",
+    "downloaded": "Scaricato il {{date}}",
+    "limitsTitle": "Cosa questa pagina non vede",
+    "limitsCode": "Solo Claude Code riporta la versione che ha, quando si sincronizza con Syna.",
+    "limitsMcp": "ChatGPT e gli altri client MCP ricevono la versione pubblicata a ogni richiesta, quindi non sono mai indietro; qui non compaiono.",
+    "limitsZip": "Per Claude.ai sappiamo solo chi ha scaricato quale ZIP, non se l’ha caricato o se è in uso.",
+    "limitsAdmin": "Come amministratore vedi tutte le persone del progetto.",
+    "limitsMember": "Vedi solo i tuoi computer; gli amministratori del progetto vedono tutti."
+  },
+  "agents": {
+    "title": "Usale nei tuoi agenti",
+    "lead": "Le skill pubblicate di questo progetto arrivano ai tuoi agenti in tre modi. Bozze e versioni in revisione non escono mai da Syna.",
+    "clients": "Agenti",
+    "connect": "Collega un agente",
+    "mcpOff": "Gli agenti sono spenti su questo server. Chiedi a chi lo amministra.",
+    "code": {
+      "name": "Claude Code",
+      "short": "Istruzioni e script · si aggiorna da sola",
+      "title": "Claude Code le riceve da solo",
+      "body": "Una volta collegato Syna, Claude Code elenca le skill pubblicate dei progetti che leggi, con i loro script, e le tiene aggiornate: una nuova versione arriva all’avvio successivo, una sospesa se ne va.",
+      "step1": "Collega Claude Code a Syna, una volta per computer.",
+      "step2": "Avvia Claude Code: le skill di questo progetto ci sono, ognuna con chi l’ha approvata e quando.",
+      "step3": "Ogni file viene confrontato con la versione approvata: un file cambiato a mano viene rimesso a posto.",
+      "note": "Se esci dal progetto le skill se ne vanno all’avvio successivo."
+    },
+    "mcp": {
+      "name": "ChatGPT e altri client MCP",
+      "short": "Solo testo, come prompt",
+      "title": "Gli altri client MCP ricevono le istruzioni",
+      "body": "Ogni client MCP collegato a Syna, ChatGPT compreso, può usare ogni skill pubblicata come prompt con le sue istruzioni. Gli script non viaggiano mai in questo modo.",
+      "step1": "Collega il client a Syna con l’indirizzo che vedi quando colleghi un agente.",
+      "step2": "Scegli la skill tra i prompt del client.",
+      "step3": "Riceve sempre la versione pubblicata in quel momento.",
+      "note": "Quello che restituiscono gli strumenti resta un dato: solo questo canale porta istruzioni, con l’indicazione di chi le ha approvate."
+    },
+    "zip": {
+      "name": "Claude.ai",
+      "short": "ZIP da caricare a mano",
+      "title": "Claude.ai prende uno ZIP",
+      "body": "Scarica la versione pubblicata come ZIP nel formato delle skill e caricala tu su Claude.ai.",
+      "step1": "Scarica qui sotto lo ZIP della skill.",
+      "step2": "Su Claude.ai apri Impostazioni, poi Funzionalità, e caricalo sotto Skill.",
+      "step3": "Quando esce una nuova versione, scaricala di nuovo e sostituisci quella vecchia.",
+      "note": "Uno ZIP caricato resta sul tuo account Claude.ai finché non lo togli tu: Syna non può aggiornarlo né toglierlo.",
+      "list": "Skill pubblicate",
+      "none": "Nessuna skill di questo progetto è ancora pubblicata.",
+      "version": "v{{number}} · pubblicata il {{date}}",
+      "download": "Scarica lo ZIP"
+    },
+    "compare": {
+      "title": "Cosa riceve ognuno",
+      "instructions": "Istruzioni",
+      "scripts": "Script",
+      "updates": "Aggiornamenti",
+      "usage": "In Utilizzo",
+      "code": {
+        "instructions": "Sì",
+        "scripts": "Sì, come file",
+        "updates": "Automatici, all’avvio successivo",
+        "usage": "La versione che ha"
+      },
+      "mcp": {
+        "instructions": "Sì, come prompt",
+        "scripts": "No",
+        "updates": "Sempre la versione pubblicata",
+        "usage": "Non compare: mai indietro"
+      },
+      "zip": {
+        "instructions": "Sì",
+        "scripts": "Sì, come file",
+        "updates": "A mano, con un nuovo ZIP",
+        "usage": "Chi ha scaricato quale ZIP"
+      }
+    }
+  },
+  "errors": {
+    "skill_draft_conflict": "Qualcun altro ha salvato questa bozza nel frattempo.",
+    "skill_content_changed": "La proposta è cambiata da quando l’hai aperta. Rileggila.",
+    "skill_unseen_files": "Segna come visto ogni file cambiato prima di approvare.",
+    "skill_author_cannot_approve": "Hai scritto tu questa versione: la approva un altro amministratore.",
+    "skill_no_changes": "Non è cambiato niente rispetto all’ultima proposta o alla versione pubblicata.",
+    "skill_invalid": "La bozza ha dei problemi da sistemare prima dell’invio.",
+    "skill_limit_reached": "Questo progetto ha già 100 skill, il massimo.",
+    "skill_file_too_large": "Un file supera i 100 KB.",
+    "skill_too_large": "La skill supera i 400 KB in totale.",
+    "skill_too_many_files": "La skill ha troppi file.",
+    "skill_file_type_not_allowed": "In una skill vanno solo file di testo: niente archivi o binari.",
+    "skill_file_path_invalid": "Il percorso di un file non è valido.",
+    "skill_file_path_conflict": "Due file si scontrano: stesso percorso con maiuscole diverse, o un file dove c’è una cartella.",
+    "skill_slug_taken": "Un’altra skill di questo progetto usa già questo nome.",
+    "skill_slug_locked": "Il nome con cui la conoscono gli agenti non cambia dopo la prima approvazione.",
+    "skill_widening_confirmation_required": "La copia la leggerebbero più persone: confermalo nel dialogo.",
+    "skill_not_in_review": "Questa versione non aspetta più una revisione.",
+    "skill_nothing_published": "Nessuna versione è pubblicata.",
+    "skill_proposal_open": "Prima ritira o decidi la proposta aperta.",
+    "skill_line_out_of_range": "Quella riga non c’è più nel file.",
+    "auth_session_required": "Serve un browser con l’accesso fatto, non un token."
+  }
+}

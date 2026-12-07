@@ -1,0 +1,495 @@
+import { Check, MessageSquareReply, SquareTerminal, Undo2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router'
+import { isAdminRole, useMe } from '@/api/hooks'
+import { FormAlert } from '@/components/FormAlert'
+import { LoadError } from '@/components/LoadError'
+import { Button } from '@/components/ui/Button'
+import { Checkbox } from '@/components/ui/Checkbox'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { Textarea } from '@/components/ui/Input'
+import { Kbd } from '@/components/ui/Kbd'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { fullDate } from '@/features/pages/time'
+import { cn } from '@/lib/cn'
+import { useToast } from '@/lib/toast'
+import type { Decision, SkillReview, SkillReviewFile } from './api'
+import {
+  useAddComment,
+  useDecide,
+  useDeleteComment,
+  useMarkSeen,
+  useSkillReview,
+  useWithdraw,
+} from './api'
+import { FileDiff } from './FileDiff'
+import { FileGlyph, usePersonName, useSkillError } from './parts'
+import { skillPaths } from './paths'
+import { useSkillScope } from './SkillLayout'
+
+/** `…/skills/:skillId/review`: the open proposal, file by file, scripts first. */
+export function SkillReviewPage() {
+  const { t } = useTranslation('skills')
+  const { skill, workspace, project } = useSkillScope()
+  const proposal = skill.open_proposal
+  const review = useSkillReview(proposal?.id)
+
+  if (!proposal) {
+    return (
+      <div className="px-4 pt-8 sm:px-8">
+        <EmptyState
+          title={t('review.none')}
+          description={t('review.noneBody')}
+          actions={
+            <Button asChild>
+              <Link to={skillPaths.versions(workspace.slug, project.slug, skill.id)}>
+                {t('tabs.versions')}
+              </Link>
+            </Button>
+          }
+        />
+      </div>
+    )
+  }
+  if (review.isPending) {
+    return (
+      <div aria-busy className="grid gap-3 px-4 pt-6 sm:px-8">
+        <span className="sr-only">{t('review.loading')}</span>
+        <Skeleton className="h-6 w-60" />
+        <Skeleton className="h-4 w-96 max-w-full" />
+        <Skeleton className="mt-4 h-64 w-full max-w-260" />
+      </div>
+    )
+  }
+  if (review.isError) return <LoadError error={review.error} onRetry={review.refetch} />
+  return (
+    <ReviewBody
+      key={`${review.data.version.id}:${review.data.version.revision}`}
+      review={review.data}
+    />
+  )
+}
+
+function ReviewBody({ review }: { review: SkillReview }) {
+  const { t, i18n } = useTranslation('skills')
+  const { skill, workspace, project } = useSkillScope()
+  const me = useMe().data?.user.id
+  const name = usePersonName()
+  const toast = useToast()
+  const navigate = useNavigate()
+  const skillError = useSkillError()
+  const version = review.version
+  const language = i18n.resolvedLanguage ?? 'en'
+  const [selected, setSelected] = useState(review.files[0]?.path ?? null)
+  const [note, setNote] = useState('')
+  const [tried, setTried] = useState(false)
+  const seen = useMarkSeen(version.id)
+  const addComment = useAddComment(version.id)
+  const deleteComment = useDeleteComment(version.id)
+  const decide = useDecide(version.id)
+  const withdraw = useWithdraw(version.id)
+  const open = version.state === 'in_review' || version.state === 'changes_requested'
+  const scripts = review.files.filter((file) => file.script)
+  const current = review.files.find((file) => file.path === selected) ?? review.files[0]
+  const seenCount = review.files.filter((file) => file.seen).length
+  const author = review.blockers.includes('author')
+  const canWithdraw = open && (author || isAdminRole(skill.role))
+  const reviewer = isAdminRole(skill.role) && !author
+
+  const toggleSeen = (file: SkillReviewFile) =>
+    seen.mutate(
+      { path: file.path, sha256: file.sha256, old_sha256: file.old_sha256, seen: !file.seen },
+      { onError: (error) => toast({ tone: 'error', title: skillError(error) }) },
+    )
+
+  // J and K move between the files, V marks the open one as seen.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [role=dialog], [contenteditable=true]')) return
+      if (event.metaKey || event.ctrlKey || event.altKey || !current) return
+      const index = review.files.indexOf(current)
+      if (event.key === 'j' || event.key === 'k') {
+        const next = review.files[index + (event.key === 'j' ? 1 : -1)]
+        if (next) {
+          event.preventDefault()
+          setSelected(next.path)
+        }
+      } else if (event.key === 'v' && reviewer && version.state === 'in_review') {
+        event.preventDefault()
+        toggleSeen(current)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  // Once decided the proposal closes and this page goes with it: follow up on the promise,
+  // which settles after the skill was read again.
+  const send = (decision: Decision) =>
+    decide.mutateAsync({ decision, contentHash: version.content_hash, note }).then(
+      () => {
+        if (decision === 'approve') {
+          toast({
+            title: t('review.approved', { number: version.number }),
+            description: t('review.approvedBody'),
+          })
+          void navigate(skillPaths.versions(workspace.slug, project.slug, skill.id))
+        } else {
+          toast({ title: t('review.changesSent') })
+        }
+      },
+      () => undefined,
+    )
+
+  const approveReason = review.can_approve ? null : blockerText(review, t)
+
+  return (
+    <div className="px-4 pt-6 pb-28 sm:px-8 md:pb-16">
+      <div className="max-w-260">
+        <header>
+          <p className="text-sm text-fg-subtle">
+            {t(`review.state.${version.state}` as 'review.state.in_review')}
+            {version.revision > 1
+              ? ` · ${t('review.revision', { revision: version.revision })}`
+              : ''}
+          </p>
+          <h2 className="mt-1 font-display text-2xl leading-tight font-bold tracking-display">
+            {version.rollback_of_number
+              ? t('review.rollbackTitle', {
+                  number: version.number,
+                  of: version.rollback_of_number,
+                })
+              : t('review.title', { number: version.number })}
+          </h2>
+          <p className="mt-2 text-sm text-fg-muted">
+            {t('review.proposedBy', {
+              name: name(version.proposed_by),
+              date: fullDate(version.proposed_at, language),
+            })}
+            {' · '}
+            {version.base_number
+              ? t('review.comparedWith', { number: version.base_number })
+              : t('review.comparedWithNothing')}
+            {' · '}
+            {version.reviewer
+              ? version.reviewer.user_id === me
+                ? t('review.reviewerYou')
+                : t('review.reviewer', { name: name(version.reviewer) })
+              : t('review.anyAdmin')}
+          </p>
+          {version.note ? (
+            <blockquote className="mt-3 max-w-(--measure) border-l-2 border-border-strong pl-3 text-sm whitespace-pre-wrap text-fg">
+              <span className="block text-xs text-fg-subtle">
+                {t('review.noteFrom', { name: name(version.proposed_by) })}
+              </span>
+              {version.note}
+            </blockquote>
+          ) : null}
+          {version.state === 'changes_requested' ? (
+            <div className="mt-4 max-w-(--measure) rounded-md border border-border bg-subtle px-4 py-3 text-sm">
+              <p className="font-semibold text-danger-text">
+                {t('review.changesRequestedBy', { name: name(version.decided_by) })}
+              </p>
+              {version.decision_note ? (
+                <p className="mt-1 whitespace-pre-wrap">{version.decision_note}</p>
+              ) : null}
+              <Button asChild size="sm" className="mt-3">
+                <Link to={skillPaths.skill(workspace.slug, project.slug, skill.id)}>
+                  {t('review.reviseDraft')}
+                </Link>
+              </Button>
+            </div>
+          ) : null}
+        </header>
+
+        <p className="mt-6 flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-4 text-sm text-fg-muted">
+          <span className="font-semibold text-fg">
+            {t('review.changed', { count: review.files.length })}
+          </span>
+          {scripts.length ? (
+            <span>{t('review.scriptCount', { count: scripts.length })}</span>
+          ) : null}
+          {review.unchanged.length ? (
+            <span className="min-w-0 truncate">
+              {t('review.unchangedFiles', { files: review.unchanged.join(', ') })}
+            </span>
+          ) : null}
+        </p>
+
+        {scripts.length ? <ScriptCallout scripts={scripts} /> : null}
+
+        <div className="mt-5 grid gap-6 md:grid-cols-[18rem_minmax(0,1fr)]">
+          <aside className="grid min-w-0 content-start gap-4">
+            <nav aria-label={t('review.files')}>
+              <h3 className="mb-2 text-xs font-semibold text-fg-subtle">
+                {t('review.filesCount', { count: review.files.length })}
+              </h3>
+              <ul className="grid gap-0.5">
+                {review.files.map((file) => (
+                  <li key={file.path} className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-current={current?.path === file.path ? 'true' : undefined}
+                      onClick={() => setSelected(file.path)}
+                      className={cn(
+                        'flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-glass-hover focus-visible:shadow-focus focus-visible:outline-none',
+                        current?.path === file.path && 'bg-glass-active font-semibold',
+                      )}
+                    >
+                      <FileGlyph script={file.script} />
+                      <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem]">
+                        {file.path}
+                      </span>
+                      <span className="shrink-0 text-xs tabular-nums">
+                        <span className="text-success-text">+{file.added}</span>{' '}
+                        <span className="text-danger-text">−{file.removed}</span>
+                      </span>
+                    </button>
+                    {file.seen ? (
+                      <Check
+                        aria-label={t('review.seenMark')}
+                        className="size-4 shrink-0 text-success-text"
+                      />
+                    ) : (
+                      <span className="size-4 shrink-0" />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            {open ? (
+              <Decision
+                review={review}
+                seenCount={seenCount}
+                note={note}
+                onNote={setNote}
+                tried={tried}
+                reason={approveReason}
+                pending={decide.isPending ? (decide.variables?.decision ?? null) : null}
+                error={decide.error ? skillError(decide.error) : null}
+                reviewer={reviewer}
+                onApprove={() => {
+                  setTried(true)
+                  if (review.can_approve) void send('approve')
+                }}
+                onRequestChanges={() => void send('request-changes')}
+              />
+            ) : null}
+            {canWithdraw ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="justify-self-start"
+                loading={withdraw.isPending}
+                onClick={() =>
+                  withdraw.mutateAsync().then(
+                    () => {
+                      toast({ title: t('review.withdrawn', { number: version.number }) })
+                      void navigate(skillPaths.skill(workspace.slug, project.slug, skill.id))
+                    },
+                    (error: unknown) => toast({ tone: 'error', title: skillError(error) }),
+                  )
+                }
+              >
+                <Undo2 aria-hidden />
+                {t('review.withdraw')}
+              </Button>
+            ) : null}
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-fg-subtle max-md:hidden">
+              <Kbd>J</Kbd>
+              <Kbd>K</Kbd>
+              {t('review.keysFiles')}
+              {reviewer ? (
+                <>
+                  <Kbd>V</Kbd>
+                  {t('review.keysSeen')}
+                </>
+              ) : null}
+            </p>
+          </aside>
+          <div className="min-w-0">
+            {current ? (
+              <FileDiff
+                key={current.path}
+                change={current}
+                aside={
+                  reviewer && version.state === 'in_review' ? (
+                    <Checkbox
+                      label={t('review.seen')}
+                      checked={current.seen}
+                      disabled={seen.isPending}
+                      onCheckedChange={() => toggleSeen(current)}
+                      className="rounded-sm border border-border-strong bg-raised px-2 py-1 text-sm"
+                    />
+                  ) : current.seen ? (
+                    <span className="text-xs text-success-text">{t('review.seenMark')}</span>
+                  ) : null
+                }
+                commenting={{
+                  comments: review.comments.filter((comment) => comment.path === current.path),
+                  onComment: open
+                    ? (line, body) =>
+                        addComment.mutateAsync(
+                          { revision: version.revision, path: current.path, line, body },
+                          {
+                            onError: (error) => toast({ tone: 'error', title: skillError(error) }),
+                          },
+                        )
+                    : null,
+                  onDelete: open
+                    ? (comment) =>
+                        deleteComment.mutate(comment.id, {
+                          onError: (error) => toast({ tone: 'error', title: skillError(error) }),
+                        })
+                    : undefined,
+                  myId: me,
+                }}
+              />
+            ) : (
+              <p className="text-sm text-fg-muted">{t('review.noFiles')}</p>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function blockerText(review: SkillReview, t: ReturnType<typeof useTranslation<'skills'>>['t']) {
+  const blockers = review.blockers
+  if (blockers.includes('not_open')) return t('review.blockers.not_open')
+  if (blockers.includes('author')) {
+    return review.needs_another_admin
+      ? t('review.blockers.authorAlone')
+      : t('review.blockers.author')
+  }
+  if (blockers.includes('not_admin')) return t('review.blockers.not_admin')
+  if (blockers.includes('browser_session_required')) {
+    return t('review.blockers.browser_session_required')
+  }
+  if (blockers.includes('unseen_files')) {
+    return t('review.blockers.unseen_files', { files: review.unseen.join(', ') })
+  }
+  return null
+}
+
+function ScriptCallout({ scripts }: { scripts: SkillReviewFile[] }) {
+  const { t } = useTranslation('skills')
+  const network = scripts.filter((file) => file.hints.some((hint) => hint.kind === 'network'))
+  const programs = scripts.filter((file) => file.hints.some((hint) => hint.kind === 'programs'))
+  return (
+    <section
+      aria-label={t('review.scriptsLabel')}
+      className="mt-4 flex gap-3 rounded-md border border-[color-mix(in_srgb,var(--color-accent)_45%,transparent)] border-l-[3px] border-l-accent bg-accent-soft px-4 py-3 text-sm"
+    >
+      <SquareTerminal aria-hidden className="mt-0.5 size-4 shrink-0 text-accent-text" />
+      <div className="grid gap-1">
+        <p className="font-semibold text-fg">
+          {t('review.scriptsTitle', { count: scripts.length })}
+        </p>
+        <p className="text-fg-muted">{t('review.scriptsBody')}</p>
+        {network.length ? (
+          <p className="text-fg-muted">
+            {t('review.scriptsNetwork', { files: network.map((file) => file.path).join(', ') })}
+          </p>
+        ) : null}
+        {programs.length ? (
+          <p className="text-fg-muted">
+            {t('review.scriptsPrograms', { files: programs.map((file) => file.path).join(', ') })}
+          </p>
+        ) : null}
+      </div>
+    </section>
+  )
+}
+
+function Decision({
+  review,
+  seenCount,
+  note,
+  onNote,
+  tried,
+  reason,
+  pending,
+  error,
+  reviewer,
+  onApprove,
+  onRequestChanges,
+}: {
+  review: SkillReview
+  seenCount: number
+  note: string
+  onNote: (note: string) => void
+  tried: boolean
+  reason: string | null
+  pending: Decision | null
+  error: string | null
+  reviewer: boolean
+  onApprove: () => void
+  onRequestChanges: () => void
+}) {
+  const { t } = useTranslation('skills')
+  const total = review.files.length
+  const inReview = review.version.state === 'in_review'
+  return (
+    <section
+      aria-labelledby="skill-decision"
+      className="grid gap-3 rounded-md border border-border bg-surface p-3 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-(--z-float) max-md:rounded-none max-md:border-x-0 max-md:border-b-0 max-md:shadow-pop"
+    >
+      <h3 id="skill-decision" className="text-xs font-semibold text-fg-subtle max-md:sr-only">
+        {t('review.decision')}
+      </h3>
+      <div className="grid gap-1 text-sm">
+        <div aria-hidden className="h-1 overflow-hidden rounded-full bg-muted">
+          <div
+            className="h-full bg-secondary transition-[width]"
+            style={{ width: `${total ? (seenCount / total) * 100 : 100}%` }}
+          />
+        </div>
+        <p className="text-fg-muted">{t('review.seenProgress', { seen: seenCount, total })}</p>
+      </div>
+      {reviewer && inReview ? (
+        <Textarea
+          rows={2}
+          value={note}
+          maxLength={4000}
+          aria-label={t('review.decisionNote')}
+          placeholder={t('review.decisionNotePlaceholder')}
+          onChange={(event) => onNote(event.target.value)}
+          className="max-md:hidden"
+        />
+      ) : null}
+      {inReview ? (
+        <div className="grid gap-2 max-md:grid-cols-2">
+          <Button
+            variant="primary"
+            aria-disabled={!review.can_approve || undefined}
+            loading={pending === 'approve'}
+            onClick={onApprove}
+            aria-describedby={reason ? 'skill-approve-reason' : undefined}
+          >
+            <Check aria-hidden />
+            {t('review.approve', { number: review.version.number })}
+          </Button>
+          {reviewer ? (
+            <Button loading={pending === 'request-changes'} onClick={onRequestChanges}>
+              <MessageSquareReply aria-hidden />
+              {t('review.requestChanges')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {reason ? (
+        <p
+          id="skill-approve-reason"
+          className={cn('text-xs', tried ? 'text-danger-text' : 'text-fg-subtle')}
+        >
+          {reason}
+        </p>
+      ) : null}
+      {error ? <FormAlert>{error}</FormAlert> : null}
+    </section>
+  )
+}

@@ -1,0 +1,231 @@
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import i18n from '@/i18n'
+import { davide, project, proposal, renderAt, sara, skill, stubApi, summary } from './fixtures'
+import { SkillAgentsPage } from './SkillAgentsPage'
+import { SkillLayout } from './SkillLayout'
+import { SkillUsagePage } from './SkillUsagePage'
+import { SkillVersionsPage } from './SkillVersionsPage'
+
+vi.mock('@/api/hooks', async (original) => ({
+  ...(await original<typeof import('@/api/hooks')>()),
+  useLevels: () => ({ data: [] }),
+  useProjects: () => ({ data: [project], isPending: false }),
+  useInstance: () => ({ data: { capabilities: ['mcp'] } }),
+}))
+
+const routes = [
+  {
+    path: '/w/:workspace/p/:project/skills/:skillId',
+    Component: SkillLayout,
+    children: [
+      { path: 'versions', Component: SkillVersionsPage },
+      { path: 'usage', Component: SkillUsagePage },
+    ],
+  },
+  { path: '/w/:workspace/p/:project/skills/:skillId/review', Component: () => <p>review</p> },
+]
+
+const v4 = proposal({
+  id: 'v4',
+  number: 4,
+  state: 'approved',
+  published: true,
+  decided_by: davide,
+  decided_at: '2026-11-18T09:00:00Z',
+  note: 'Stop on changelog problems',
+})
+const v3 = proposal({
+  id: 'v3',
+  number: 3,
+  state: 'approved',
+  decided_by: davide,
+  decided_at: '2026-10-29T09:00:00Z',
+  note: 'Note problems at the end',
+})
+
+afterEach(async () => {
+  cleanup()
+  await i18n.changeLanguage('en')
+})
+
+describe('a skill out of reach', () => {
+  it('answers like something that does not exist', async () => {
+    stubApi({
+      'GET /api/v1/skills/s1': Response.json(
+        { detail: 'Not found', code: 'skill.not_found' },
+        { status: 404 },
+      ),
+    })
+    renderAt('/w/lume/p/ops/skills/s1/versions', routes)
+    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(screen.queryByText('Release notes')).not.toBeInTheDocument()
+  })
+})
+
+describe('the versions of a skill', () => {
+  it('suspends the published version at once, without an approval', async () => {
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'GET /api/v1/skills/s1/versions': [v4, v3],
+      'POST /api/v1/skills/s1/suspend': skill({ suspended: true }),
+    })
+    renderAt('/w/lume/p/ops/skills/s1/versions', routes)
+    const history = await screen.findByRole('list', { name: 'Version history' })
+    expect(within(history).getByText('Published')).toBeInTheDocument()
+    expect(within(history).getByText('Replaced')).toBeInTheDocument()
+    fireEvent.click(within(history).getByRole('button', { name: 'Suspend' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Suspend v4?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Suspend' }))
+    await waitFor(() => expect(sent('POST', '/api/v1/skills/s1/suspend')).toEqual([null]))
+  })
+
+  it('brings an old version back only through a new proposal', async () => {
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'GET /api/v1/skills/s1/versions': [v4, v3],
+      'POST /api/v1/skills/s1/rollback': proposal({ id: 'v5', rollback_of_number: 3 }),
+    })
+    const { router } = renderAt('/w/lume/p/ops/skills/s1/versions', routes)
+    fireEvent.click(await screen.findByRole('button', { name: 'Bring back' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Bring back v3' })
+    expect(
+      within(dialog).getByText(/Another admin approves it like any version/),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Suspend v4 now' })).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Propose for review' }))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/w/lume/p/ops/skills/s1/review'),
+    )
+    expect(sent('POST', '/api/v1/skills/s1/rollback')).toEqual([{ version_id: 'v3', note: '' }])
+  })
+
+  it('compares two versions file by file', async () => {
+    stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'GET /api/v1/skills/s1/versions': [v4, v3],
+      'GET /api/v1/skills/s1/diff': {
+        from_number: 3,
+        to_number: 4,
+        from_name: 'Release notes',
+        to_name: 'Release notes',
+        files: [
+          {
+            path: 'scripts/check.py',
+            status: 'modified',
+            sha256: 'a'.repeat(64),
+            old_sha256: 'b'.repeat(64),
+            script: true,
+            added: 1,
+            removed: 1,
+            diff: '@@ -1 +1 @@\n-print(1)\n+print(2)\n',
+            hints: [],
+          },
+          {
+            path: 'SKILL.md',
+            status: 'unchanged',
+            sha256: 'c'.repeat(64),
+            old_sha256: 'c'.repeat(64),
+            script: false,
+            added: 0,
+            removed: 0,
+            diff: '',
+            hints: [],
+          },
+        ],
+      },
+    })
+    renderAt('/w/lume/p/ops/skills/s1/versions?from=v3&to=v4', routes)
+    expect(await screen.findByRole('heading', { name: 'v3 → v4' })).toBeInTheDocument()
+    expect(screen.getByText('Changes a script')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'scripts/check.py' })).toHaveTextContent('print(2)')
+  })
+})
+
+describe('the usage of a skill', () => {
+  it('tells who is behind and states what it cannot see', async () => {
+    stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'GET /api/v1/skills/s1/usage': {
+        published_number: 4,
+        entries: [
+          {
+            user: sara,
+            client: 'claude_code',
+            installation_id: 'mac-1',
+            version_number: 4,
+            reported_at: '2026-12-01T09:00:00Z',
+            behind: false,
+          },
+          {
+            user: davide,
+            client: 'claude_code',
+            installation_id: 'mac-2',
+            version_number: 3,
+            reported_at: '2026-11-20T09:00:00Z',
+            behind: true,
+          },
+          {
+            user: davide,
+            client: 'claude_ai',
+            installation_id: '',
+            version_number: 4,
+            reported_at: '2026-11-21T09:00:00Z',
+            behind: false,
+          },
+        ],
+      },
+    })
+    renderAt('/w/lume/p/ops/skills/s1/usage', routes)
+    expect(
+      await screen.findByText('2 people on 2 computers: 1 on v4, 1 behind.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Behind')).toBeInTheDocument()
+    expect(
+      screen.getByText('1 zip downloaded from Syna. We do not know whether it is in use.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'What this page cannot see' })).toBeInTheDocument()
+  })
+})
+
+describe('the agents page', () => {
+  it('downloads the published version as a zip and records only the download', async () => {
+    const created: Blob[] = []
+    URL.createObjectURL = (blob: Blob) => {
+      created.push(blob)
+      return 'blob:zip'
+    }
+    URL.revokeObjectURL = () => {}
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const { sent } = stubApi({
+      'GET /api/v1/projects/p1/skills': [
+        summary(),
+        summary({ id: 's2', name: 'Draft only', published_number: null }),
+      ],
+      'GET /api/v1/skills/s1/versions': [v4, v3],
+      'GET /api/v1/skill-versions/v4': {
+        ...v4,
+        slug: 'release-notes',
+        skill_md: '---\nname: "release-notes"\n---\n',
+        files: [{ path: 'scripts/check.py', content: 'print(1)\n', script: true }],
+      },
+      'POST /api/v1/skills/s1/usage': null,
+    })
+    renderAt('/w/lume/p/ops/skills/agents?client=zip', [
+      { path: '/w/:workspace/p/:project/skills/agents', Component: SkillAgentsPage },
+    ])
+    const list = await screen.findByRole('list', { name: 'Published skills' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+    fireEvent.click(within(list).getByRole('button', { name: 'Download zip' }))
+    await waitFor(() =>
+      expect(sent('POST', '/api/v1/skills/s1/usage')).toEqual([
+        { client: 'claude_ai', content_hash: 'a'.repeat(64) },
+      ]),
+    )
+    expect(click).toHaveBeenCalled()
+    const text = new TextDecoder().decode(await created[0]!.arrayBuffer())
+    expect(text).toContain('release-notes/SKILL.md')
+    expect(text).toContain('release-notes/scripts/check.py')
+    click.mockRestore()
+  })
+})

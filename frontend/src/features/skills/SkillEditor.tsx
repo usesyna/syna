@@ -1,0 +1,774 @@
+import { CircleAlert, FilePlus, Send, Trash2, TriangleAlert } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
+import { isApiError } from '@/api/client'
+import { FormAlert } from '@/components/FormAlert'
+import { Button, IconButton } from '@/components/ui/Button'
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+} from '@/components/ui/Dialog'
+import { FormField } from '@/components/ui/FormField'
+import { iconSm } from '@/components/ui/icon'
+import { Input, Select, Textarea } from '@/components/ui/Input'
+import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
+import { canEditIn } from '@/features/pages/roles'
+import { cn } from '@/lib/cn'
+import type { Skill, SkillIssue } from './api'
+import { usePropose, useSaveDraft } from './api'
+import type { DraftState } from './draft'
+import {
+  changesBetween,
+  DESCRIPTION_LIMIT,
+  draftOf,
+  looksLikeScript,
+  SKILL_FILE,
+  validPath,
+} from './draft'
+import { FileGlyph, useSkillError } from './parts'
+import { skillPaths } from './paths'
+import { useSkillScope } from './SkillLayout'
+
+const SAVE_DELAY = 800
+
+type SaveState = 'saved' | 'pending' | 'saving' | 'failed' | 'conflict'
+
+/** The draft of a skill: its instructions and files, saved as they are typed. */
+export function SkillEditor() {
+  const { skill, project } = useSkillScope()
+  const editable = canEditIn(project) && !skill.trashed_at
+  // A fresh editor for another skill, or once the latest draft is loaded after a conflict.
+  const [generation, setGeneration] = useState(0)
+  return (
+    <DraftEditor
+      key={`${skill.id}:${generation}`}
+      skill={skill}
+      editable={editable}
+      onReload={() => setGeneration((value) => value + 1)}
+    />
+  )
+}
+
+function DraftEditor({
+  skill,
+  editable,
+  onReload,
+}: {
+  skill: Skill
+  editable: boolean
+  onReload: () => void
+}) {
+  const { t } = useTranslation('skills')
+  const { workspace, project } = useSkillScope()
+  const navigate = useNavigate()
+  const skillError = useSkillError()
+  const [draft, setDraft] = useState<DraftState>(() => draftOf(skill))
+  // The last saved draft and its revision: refs for the saves, state for what is shown.
+  const saved = useRef<DraftState>(draftOf(skill))
+  const revision = useRef(skill.draft_revision)
+  const [savedDraft, setSavedDraft] = useState<DraftState>(() => draftOf(skill))
+  const [savedRevision, setSavedRevision] = useState(skill.draft_revision)
+  const [state, setState] = useState<SaveState>('saved')
+  const [saveError, setSaveError] = useState<unknown>(null)
+  const [selected, setSelected] = useState(SKILL_FILE)
+  const [adding, setAdding] = useState(false)
+  const [proposing, setProposing] = useState(false)
+  const [issues, setIssues] = useState<SkillIssue[] | null>(null)
+  const [checking, setChecking] = useState(false)
+  const save = useSaveDraft(skill.id)
+  const latest = useRef(draft)
+  useEffect(() => {
+    latest.current = draft
+  }, [draft])
+  // The draft a save failed with: it is tried again on the next change or on request.
+  const failed = useRef<DraftState | null>(null)
+
+  const flush = useCallback(async (): Promise<Skill | null> => {
+    const sending = latest.current
+    const update = changesBetween(saved.current, sending)
+    if (!update) return null
+    setState('saving')
+    try {
+      const result = await save.mutateAsync({ ...update, expected_revision: revision.current })
+      saved.current = sending
+      revision.current = result.draft_revision
+      setSavedDraft(sending)
+      setSavedRevision(result.draft_revision)
+      setSaveError(null)
+      failed.current = null
+      setState(changesBetween(sending, latest.current) ? 'pending' : 'saved')
+      return result
+    } catch (error) {
+      setSaveError(error)
+      failed.current = sending
+      setState(
+        isApiError(error, 409) && error.code === 'skill.draft_conflict' ? 'conflict' : 'failed',
+      )
+      throw error
+    }
+    // `save.mutateAsync` is stable for this skill.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Autosave: a short pause after the last change, never while a save is on its way.
+  useEffect(() => {
+    if (!editable || state === 'conflict' || state === 'saving') return
+    if (!changesBetween(saved.current, draft) || failed.current === draft) return
+    setState((current) => (current === 'failed' ? current : 'pending'))
+    const timer = setTimeout(() => void flush().catch(() => undefined), SAVE_DELAY)
+    return () => clearTimeout(timer)
+  }, [draft, editable, flush, state])
+
+  // Unsaved changes stay in the tab: warn before it closes.
+  useEffect(() => {
+    const onLeave = (event: BeforeUnloadEvent) => {
+      if (changesBetween(saved.current, latest.current)) event.preventDefault()
+    }
+    window.addEventListener('beforeunload', onLeave)
+    return () => window.removeEventListener('beforeunload', onLeave)
+  }, [])
+
+  const startProposal = async () => {
+    let fresh: Skill | null
+    setChecking(true)
+    try {
+      fresh = await flush()
+    } catch {
+      return
+    } finally {
+      setChecking(false)
+    }
+    const found = (fresh ?? skill).issues
+    setIssues(found)
+    if (found.some((issue) => issue.severity === 'error')) return
+    setProposing(true)
+  }
+
+  // ⌘↵ proposes the draft, from anywhere in the editor.
+  useEffect(() => {
+    if (!editable) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !proposing) {
+        const target = event.target as HTMLElement | null
+        if (target?.closest('[role=dialog]')) return
+        event.preventDefault()
+        void startProposal()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const change = (patch: Partial<DraftState>) => {
+    setIssues(null)
+    setDraft((current) => ({ ...current, ...patch }))
+  }
+  const paths = Object.keys(draft.files).sort()
+  const statusOf = (path: string) => {
+    const known = skill.file_changes.find((item) => item.path === path)
+    if (!known) return 'added'
+    if (path !== SKILL_FILE && savedDraft.files[path] !== draft.files[path]) return 'modified'
+    return known.status
+  }
+  const removedPaths = skill.file_changes
+    .filter((item) => item.status === 'removed' && !(item.path in draft.files))
+    .map((item) => item.path)
+  const isScript = (path: string) =>
+    skill.files.find((file) => file.path === path && file.content === draft.files[path])?.script ??
+    looksLikeScript(path, draft.files[path] ?? '')
+  const hasErrors = issues?.some((issue) => issue.severity === 'error')
+  // Nothing new to propose: the draft is what is in review or published already.
+  const blocked =
+    state === 'saved' &&
+    !skill.has_unproposed_changes &&
+    skill.open_proposal?.state !== 'changes_requested'
+
+  return (
+    <div className="px-4 pt-5 pb-16 sm:px-8">
+      <div className="max-w-260">
+        <div className="flex flex-wrap items-center gap-3">
+          <SaveIndicator state={editable ? state : 'readonly'} error={saveError} />
+          {state === 'conflict' ? (
+            <Button size="sm" onClick={onReload}>
+              {t('editor.loadLatest')}
+            </Button>
+          ) : null}
+          {state === 'failed' ? (
+            <Button size="sm" onClick={() => void flush().catch(() => undefined)}>
+              {t('editor.retry')}
+            </Button>
+          ) : null}
+          {editable ? (
+            <span className="ml-auto flex items-center gap-2">
+              <Kbd aria-hidden className="max-sm:hidden">
+                {modKeyLabel()}↵
+              </Kbd>
+              <Button
+                variant="primary"
+                disabled={blocked || state === 'conflict'}
+                loading={checking}
+                onClick={() => void startProposal()}
+              >
+                <Send aria-hidden />
+                {skill.open_proposal ? t('editor.revise') : t('editor.propose')}
+              </Button>
+            </span>
+          ) : null}
+        </div>
+        {skill.open_proposal?.state === 'in_review' ? (
+          <p className="mt-2 text-sm text-fg-subtle">
+            {t('editor.openProposal', { number: skill.open_proposal.number })}
+          </p>
+        ) : editable && blocked && skill.published_number ? (
+          <p className="mt-2 text-sm text-fg-subtle">{t('editor.nothingNew')}</p>
+        ) : null}
+        {issues && issues.length > 0 ? (
+          <IssueSummary
+            issues={issues}
+            blocking={Boolean(hasErrors)}
+            onGo={(issue) => {
+              setSelected(issue.path ?? SKILL_FILE)
+              requestAnimationFrame(() =>
+                document.getElementById(issueTarget(issue))?.focus({ preventScroll: false }),
+              )
+            }}
+          />
+        ) : null}
+
+        <div className="mt-5 grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
+          <aside aria-label={t('editor.files')} className="min-w-0">
+            <div className="md:hidden">
+              <Select
+                aria-label={t('editor.files')}
+                value={selected}
+                onChange={(event) => setSelected(event.target.value)}
+              >
+                {[SKILL_FILE, ...paths].map((path) => (
+                  <option key={path} value={path}>
+                    {path}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="max-md:hidden">
+              <h2 className="mb-2 text-xs font-semibold text-fg-subtle">{t('editor.files')}</h2>
+              <ul className="grid gap-0.5">
+                {[SKILL_FILE, ...paths].map((path) => (
+                  <li key={path}>
+                    <button
+                      type="button"
+                      aria-current={selected === path ? 'true' : undefined}
+                      onClick={() => setSelected(path)}
+                      className={cn(
+                        'flex w-full min-w-0 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-glass-hover focus-visible:shadow-focus focus-visible:outline-none',
+                        selected === path && 'bg-glass-active font-semibold',
+                      )}
+                    >
+                      <FileGlyph script={path !== SKILL_FILE && isScript(path)} />
+                      <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem]">
+                        {path}
+                      </span>
+                      <FileStatus status={statusOf(path)} />
+                    </button>
+                  </li>
+                ))}
+                {removedPaths.map((path) => (
+                  <li
+                    key={path}
+                    className="flex items-center gap-2 px-2 py-1.5 text-sm text-fg-subtle"
+                  >
+                    <FileGlyph script={false} />
+                    <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem] line-through">
+                      {path}
+                    </span>
+                    <FileStatus status="removed" />
+                  </li>
+                ))}
+              </ul>
+              {editable ? (
+                <Button variant="ghost" size="sm" className="mt-2" onClick={() => setAdding(true)}>
+                  <FilePlus aria-hidden />
+                  {t('editor.addFile')}
+                </Button>
+              ) : null}
+            </div>
+            {editable ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="mt-2 md:hidden"
+                onClick={() => setAdding(true)}
+              >
+                <FilePlus aria-hidden />
+                {t('editor.addFile')}
+              </Button>
+            ) : null}
+          </aside>
+
+          <div className="min-w-0">
+            {selected === SKILL_FILE || !(selected in draft.files) ? (
+              <InstructionsForm
+                draft={draft}
+                editable={editable}
+                issues={issues}
+                onChange={change}
+              />
+            ) : (
+              <FileForm
+                path={selected}
+                content={draft.files[selected] ?? ''}
+                script={isScript(selected)}
+                hints={skill.file_changes.find((item) => item.path === selected)?.hints ?? []}
+                mentioned={draft.body.includes(selected)}
+                editable={editable}
+                onChange={(content) => change({ files: { ...draft.files, [selected]: content } })}
+                onRemove={() => {
+                  const files = { ...draft.files }
+                  delete files[selected]
+                  change({ files })
+                  setSelected(SKILL_FILE)
+                }}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+      {adding ? (
+        <AddFileDialog
+          taken={paths}
+          onClose={() => setAdding(false)}
+          onAdd={(path, content) => {
+            change({ files: { ...draft.files, [path]: content } })
+            setSelected(path)
+            setAdding(false)
+          }}
+        />
+      ) : null}
+      {proposing ? (
+        <ProposeDialog
+          skill={skill}
+          revision={savedRevision}
+          warnings={(issues ?? []).filter((issue) => issue.severity === 'warning')}
+          onClose={() => setProposing(false)}
+          onDone={() => {
+            setProposing(false)
+            navigate(skillPaths.review(workspace.slug, project.slug, skill.id))
+          }}
+          errorText={skillError}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function issueTarget(issue: SkillIssue): string {
+  if (issue.code.startsWith('name')) return 'skill-name'
+  if (issue.code.startsWith('description')) return 'skill-description'
+  if (issue.code.startsWith('body')) return 'skill-body'
+  return 'skill-file'
+}
+
+function SaveIndicator({ state, error }: { state: SaveState | 'readonly'; error: unknown }) {
+  const { t } = useTranslation('skills')
+  const skillError = useSkillError()
+  return (
+    <p
+      role="status"
+      className={cn(
+        'flex items-center gap-1.5 text-sm',
+        state === 'failed' || state === 'conflict' ? 'text-danger-text' : 'text-fg-subtle',
+      )}
+    >
+      {state === 'failed' || state === 'conflict' ? (
+        <CircleAlert aria-hidden className={iconSm} />
+      ) : null}
+      {state === 'readonly'
+        ? t('editor.readonly')
+        : state === 'conflict'
+          ? t('editor.conflict')
+          : state === 'failed'
+            ? t('editor.failed', { reason: skillError(error) })
+            : t(`editor.${state}`)}
+    </p>
+  )
+}
+
+function FileStatus({ status }: { status: string }) {
+  const { t } = useTranslation('skills')
+  if (status === 'unchanged') return null
+  const label = t(`file.status.${status}` as 'file.status.added')
+  return (
+    <span title={label} className="flex shrink-0 items-center">
+      <span
+        aria-hidden
+        className={cn(
+          'size-1.5 rounded-full',
+          status === 'added' && 'bg-success',
+          status === 'modified' && 'bg-warning',
+          status === 'removed' && 'bg-danger',
+        )}
+      />
+      <span className="sr-only">{label}</span>
+    </span>
+  )
+}
+
+function IssueSummary({
+  issues,
+  blocking,
+  onGo,
+}: {
+  issues: SkillIssue[]
+  blocking: boolean
+  onGo: (issue: SkillIssue) => void
+}) {
+  const { t } = useTranslation('skills')
+  return (
+    <div
+      role="alert"
+      className={cn(
+        'mt-4 rounded-md border px-4 py-3 text-sm',
+        blocking
+          ? 'border-[color-mix(in_srgb,var(--color-danger-text)_20%,transparent)] bg-danger-soft'
+          : 'border-[color-mix(in_srgb,var(--color-warning-text)_20%,transparent)] bg-warning-soft',
+      )}
+    >
+      <p className="font-semibold">{blocking ? t('issues.blocking') : t('issues.warnings')}</p>
+      <ul className="mt-1.5 grid gap-1">
+        {issues.map((issue) => (
+          <li key={`${issue.code}:${issue.path ?? ''}`} className="flex items-start gap-2">
+            <TriangleAlert
+              aria-hidden
+              className={cn(
+                iconSm,
+                'mt-0.5 shrink-0',
+                issue.severity === 'error' ? 'text-danger-text' : 'text-warning-text',
+              )}
+            />
+            <button
+              type="button"
+              className="text-left underline-offset-2 hover:underline"
+              onClick={() => onGo(issue)}
+            >
+              {t(`issues.${issue.code.replace('.', '_')}` as 'issues.name_missing', {
+                path: issue.path ?? '',
+              })}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function InstructionsForm({
+  draft,
+  editable,
+  issues,
+  onChange,
+}: {
+  draft: DraftState
+  editable: boolean
+  issues: SkillIssue[] | null
+  onChange: (patch: Partial<DraftState>) => void
+}) {
+  const { t } = useTranslation('skills')
+  const error = (prefix: string) => {
+    const issue = issues?.find((item) => item.code.startsWith(prefix) && item.severity === 'error')
+    return issue ? t(`issues.${issue.code.replace('.', '_')}` as 'issues.name_missing') : undefined
+  }
+  const length = draft.description.length
+  return (
+    <div className="grid gap-5">
+      <FormField id="skill-name" label={t('editor.name')} error={error('name')}>
+        <Input
+          value={draft.name}
+          readOnly={!editable}
+          maxLength={120}
+          onChange={(event) => onChange({ name: event.target.value })}
+        />
+      </FormField>
+      <FormField
+        id="skill-description"
+        label={t('editor.description')}
+        error={error('description')}
+        help={t('editor.descriptionHelp')}
+      >
+        <Textarea
+          rows={3}
+          value={draft.description}
+          readOnly={!editable}
+          placeholder={t('editor.descriptionPlaceholder')}
+          onChange={(event) => onChange({ description: event.target.value })}
+        />
+      </FormField>
+      <p
+        className={cn(
+          '-mt-3 text-right text-xs tabular-nums',
+          length > DESCRIPTION_LIMIT ? 'text-danger-text' : 'text-fg-subtle',
+        )}
+      >
+        {t('editor.limit', { count: length, limit: DESCRIPTION_LIMIT })}
+      </p>
+      <div className="grid gap-1.5">
+        <label htmlFor="skill-body" className="flex items-baseline gap-2 text-sm font-semibold">
+          {t('editor.body')}
+          <code className="font-mono text-xs font-normal text-fg-subtle">{SKILL_FILE}</code>
+        </label>
+        <Textarea
+          id="skill-body"
+          rows={18}
+          spellCheck={false}
+          value={draft.body}
+          readOnly={!editable}
+          placeholder={t('editor.bodyPlaceholder')}
+          className="font-mono text-[0.8125rem] leading-relaxed"
+          onChange={(event) => onChange({ body: event.target.value })}
+        />
+        <p className="text-xs text-fg-subtle">{t('editor.bodyHelp')}</p>
+      </div>
+    </div>
+  )
+}
+
+function FileForm({
+  path,
+  content,
+  script,
+  hints,
+  mentioned,
+  editable,
+  onChange,
+  onRemove,
+}: {
+  path: string
+  content: string
+  script: boolean
+  hints: Skill['file_changes'][number]['hints']
+  mentioned: boolean
+  editable: boolean
+  onChange: (content: string) => void
+  onRemove: () => void
+}) {
+  const { t } = useTranslation('skills')
+  const [confirming, setConfirming] = useState(false)
+  return (
+    <div className="grid gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <FileGlyph script={script} />
+        <h2 className="min-w-0 flex-1 truncate font-mono text-sm font-semibold">{path}</h2>
+        {editable ? (
+          confirming ? (
+            <span className="flex items-center gap-2 text-sm">
+              {t('editor.removeConfirm')}
+              <Button size="sm" variant="destructive" onClick={onRemove}>
+                {t('editor.remove')}
+              </Button>
+              <Button size="sm" onClick={() => setConfirming(false)}>
+                {t('actions.cancel')}
+              </Button>
+            </span>
+          ) : (
+            <IconButton
+              variant="ghost"
+              size="sm"
+              label={t('editor.removeFile', { path })}
+              icon={<Trash2 aria-hidden />}
+              onClick={() => setConfirming(true)}
+            />
+          )
+        ) : null}
+      </div>
+      {script ? (
+        <div className="rounded-md border border-[color-mix(in_srgb,var(--color-accent)_40%,transparent)] bg-accent-soft px-4 py-3 text-sm">
+          <p className="font-semibold text-accent-text">{t('editor.scriptTitle')}</p>
+          <p className="mt-1 text-fg-muted">{t('editor.scriptBody')}</p>
+          {hints.length ? (
+            <ul className="mt-2 grid gap-0.5 text-xs text-fg-muted">
+              {hints.map((hint) => (
+                <li key={`${hint.kind}:${hint.line}`}>
+                  {t(`hints.${hint.kind}.yes`)}{' '}
+                  <span className="text-fg-subtle">
+                    {t('hints.at', { line: hint.line, match: hint.match })}
+                  </span>
+                </li>
+              ))}
+              <li className="text-fg-subtle">{t('hints.notGuarantee')}</li>
+            </ul>
+          ) : null}
+          {!mentioned ? (
+            <p className="mt-2 text-warning-text">{t('issues.script_not_mentioned', { path })}</p>
+          ) : null}
+        </div>
+      ) : null}
+      <Textarea
+        id="skill-file"
+        aria-label={t('editor.fileContent', { path })}
+        rows={22}
+        spellCheck={false}
+        value={content}
+        readOnly={!editable}
+        className="font-mono text-[0.8125rem] leading-relaxed"
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
+  )
+}
+
+function AddFileDialog({
+  taken,
+  onClose,
+  onAdd,
+}: {
+  taken: string[]
+  onClose: () => void
+  onAdd: (path: string, content: string) => void
+}) {
+  const { t } = useTranslation('skills')
+  const [path, setPath] = useState('')
+  const [content, setContent] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+  const clean = path.trim()
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogContent>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!validPath(clean)) setProblem(t('addFile.invalid'))
+            else if (taken.some((item) => item.toLowerCase() === clean.toLowerCase())) {
+              setProblem(t('addFile.taken'))
+            } else onAdd(clean, content)
+          }}
+        >
+          <DialogHeader title={t('addFile.title')} />
+          <DialogBody className="grid gap-4">
+            <DialogDescription>{t('addFile.lead')}</DialogDescription>
+            <FormField label={t('addFile.path')} help={t('addFile.pathHelp')} error={problem}>
+              <Input
+                autoFocus
+                value={path}
+                className="font-mono"
+                placeholder="scripts/check.py"
+                onChange={(event) => {
+                  setPath(event.target.value)
+                  setProblem(null)
+                }}
+              />
+            </FormField>
+            <FormField label={t('addFile.upload')} optional>
+              <input
+                type="file"
+                className="text-sm"
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  if (!file) return
+                  void file.text().then((text) => {
+                    setContent(text)
+                    if (!path.trim()) setPath(file.name)
+                  })
+                }}
+              />
+            </FormField>
+            {looksLikeScript(clean, content) && clean ? (
+              <p className="text-sm text-accent-text">{t('addFile.script')}</p>
+            ) : null}
+          </DialogBody>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button">{t('actions.cancel')}</Button>
+            </DialogClose>
+            <Button type="submit" variant="primary">
+              {t('addFile.submit')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ProposeDialog({
+  skill,
+  revision,
+  warnings,
+  onClose,
+  onDone,
+  errorText,
+}: {
+  skill: Skill
+  revision: number
+  warnings: SkillIssue[]
+  onClose: () => void
+  onDone: () => void
+  errorText: (error: unknown) => string
+}) {
+  const { t } = useTranslation('skills')
+  const [note, setNote] = useState('')
+  const propose = usePropose(skill.id)
+  const scripts = skill.file_changes.filter(
+    (item) => item.script && item.status !== 'unchanged',
+  ).length
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogContent className="w-130">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            propose.mutate({ expected_revision: revision, note }, { onSuccess: onDone })
+          }}
+        >
+          <DialogHeader
+            title={
+              skill.open_proposal
+                ? t('propose.reviseTitle', { number: skill.open_proposal.number })
+                : t('propose.title')
+            }
+          />
+          <DialogBody className="grid gap-4">
+            <DialogDescription>{t('propose.lead')}</DialogDescription>
+            {scripts > 0 ? (
+              <p className="rounded-md bg-accent-soft px-3 py-2 text-sm text-accent-text">
+                {t('propose.scripts', { count: scripts })}
+              </p>
+            ) : null}
+            {warnings.length ? (
+              <ul className="grid gap-1 text-sm text-warning-text">
+                {warnings.map((issue) => (
+                  <li key={`${issue.code}:${issue.path ?? ''}`}>
+                    {t(`issues.${issue.code.replace('.', '_')}` as 'issues.name_missing', {
+                      path: issue.path ?? '',
+                    })}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <FormField label={t('propose.note')} help={t('propose.noteHelp')} optional>
+              <Textarea
+                rows={3}
+                value={note}
+                maxLength={4000}
+                onChange={(event) => setNote(event.target.value)}
+              />
+            </FormField>
+            {propose.error ? <FormAlert>{errorText(propose.error)}</FormAlert> : null}
+          </DialogBody>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button">{t('actions.cancel')}</Button>
+            </DialogClose>
+            <Button type="submit" variant="primary" loading={propose.isPending}>
+              {t('propose.submit')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
