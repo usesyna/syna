@@ -837,12 +837,28 @@ async def test_skills_follow_their_project_when_it_is_merged_or_moved(
     )
     assert (refused.status_code, refused.json()["code"]) == (409, "project.merge_skills")
     await save(world.owner, moved, slug="studio-notes")
+    published = await publish(world.owner, world.admin, moved)
     merged = await world.owner.client.post(
         url, json={"target_project_id": world.general, "confirm_name": "Studio"}
     )
     assert merged.status_code == 200, merged.text
     out = (await world.owner.client.get(f"/skills/{moved['id']}")).json()
     assert out["project_id"] == world.general
+    # What it published was approved for the other project: it is suspended until an admin
+    # here who did not write it approves it again. The decision stays in the history.
+    assert (out["published_number"], out["suspended"]) == (None, True)
+    history = (await world.owner.client.get(f"/skills/{moved['id']}/versions")).json()
+    assert (history[0]["state"], history[0]["decided_by"]["user_id"]) == (
+        "approved",
+        str(world.admin.id),
+    )
+    assert history[0]["suspended_by"]["user_id"] == str(world.owner.id)
+    again = await propose(world.owner, moved)
+    assert (again["base_number"], again["content_hash"]) == (None, published["content_hash"])
+    await see_all(world.owner, again)
+    assert (await approve(world.owner, again)).status_code == 403
+    await see_all(world.admin, again)
+    assert (await approve(world.admin, again)).status_code == 200
 
     # Moved to another workspace, it takes the level its project maps to there.
     other = await api.create_project(world.owner, world.acme, "Elsewhere")

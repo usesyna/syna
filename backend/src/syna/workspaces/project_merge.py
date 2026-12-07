@@ -31,6 +31,7 @@ from syna.pages import service as pages
 from syna.pages.models import ContentDependency, Page, PageKind, PurgedTarget
 from syna.sites import service as sites
 from syna.sites.models import PublicSite
+from syna.skills import service as skills
 from syna.skills.content import MAX_SKILLS_PER_PROJECT
 from syna.skills.models import Skill
 from syna.storage.models import Attachment
@@ -751,6 +752,9 @@ async def merge_project(
             await _move_tree(session, principal, target.id, roots, root_boards, container.id)
         finally:
             session.info.pop("project_merge")
+        await skills.leave_project(
+            session, source.workspace_id, source.id, actor_id=principal.user_id
+        )
         await session.execute(
             update(Skill)
             .where(Skill.project_id == source.id, Skill.level_rank < target.default_level_rank)
@@ -907,6 +911,7 @@ async def _apply_transfer(
         session, source.workspace_id, source.id, target.id, cross_workspace=True
     )
     await _deduplicate_receipts(session, source.id, target.id, plan.ranks)
+    await skills.leave_project(session, source.workspace_id, source.id, actor_id=principal.user_id)
     moved_ids = await project_transfer.move_content(
         session, source, target, plan.ranks, container_id
     )

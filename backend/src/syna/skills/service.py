@@ -1439,6 +1439,53 @@ async def suspend(session: AsyncSession, found: SkillAccess) -> SkillVersion:
     return latest
 
 
+async def leave_project(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID,
+    *,
+    actor_id: uuid.UUID,
+) -> None:
+    """Before the skills of a project join another project, by a merge or a move: what they
+    publish is suspended. Its approval was given by an admin here, and the person moving
+    them may have written it: it comes back only once an admin of the project it joins, who
+    did not write it, approves it again. The decision stays in the history."""
+    latest = (
+        select(SkillVersion.id)
+        .join(Skill, Skill.id == SkillVersion.skill_id)
+        .where(Skill.project_id == project_id, SkillVersion.state == SkillVersionState.APPROVED)
+        .distinct(SkillVersion.skill_id)
+        .order_by(SkillVersion.skill_id, SkillVersion.number.desc())
+    )
+    suspended = await session.execute(
+        update(SkillVersion)
+        .where(SkillVersion.id.in_(latest), SkillVersion.suspended_at.is_(None))
+        .values(suspended_at=func.now(), suspended_by_id=actor_id)
+        .returning(
+            SkillVersion.skill_id,
+            SkillVersion.id,
+            SkillVersion.number,
+            SkillVersion.revision,
+            SkillVersion.content_hash,
+        )
+    )
+    for skill_id, version_id, number, revision, content_hash in suspended.all():
+        await events.emit(
+            session,
+            "skill.suspend",
+            workspace_id=workspace_id,
+            target_type="skill",
+            target_id=skill_id,
+            metadata={
+                "version": number,
+                "version_id": version_id,
+                "revision": revision,
+                "content_hash": content_hash,
+                "reason": "project_moved",
+            },
+        )
+
+
 # --- Review -------------------------------------------------------------------
 
 
