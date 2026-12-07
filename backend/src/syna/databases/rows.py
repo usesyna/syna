@@ -1182,10 +1182,11 @@ async def update_row(
     row.version += 1
     await session.flush()
     await _sync_two_way(session, schema, row.id, before, after, related)
+    # Before a rename: the mirror it refreshes then shows the row as it is left.
+    await _touch(session, [row.id], found.access.user_id, found.page.level_rank)
     if page_changes:
         # The version moved on above, once for the values and the title together.
         await pages.update_page(session, found.page_access, page_changes, advance_row_version=False)
-    await _touch(session, [row.id], found.access.user_id, found.page.level_rank)
     version = await session.scalar(select(DatabaseRow.version).where(DatabaseRow.id == row.id))
     await events.emit(
         session,

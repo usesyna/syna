@@ -1277,6 +1277,26 @@ async def test_an_edit_after_a_refresh_in_one_transaction_is_pending(world: Worl
         await session.rollback()
 
 
+async def test_a_row_renamed_with_new_values_is_mirrored_as_it_is_left(
+    world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.owner, world.general, "Events", level_rank=0)
+    notes = await add_property(world.owner, database, "Notes", "text")
+    row = await create_row(world.owner, database, "Spring fair")
+    await run_job(row["id"])
+    await update_row(world.owner, row, {notes["id"]: "Budget is 5000 euros."}, title="Fair")
+    updated_at, mirrored_at = (
+        await db.execute(
+            text(
+                "SELECT p.updated_at, m.source_updated_at FROM pages p JOIN memory_items m"
+                " ON m.external_id = p.id::text AND m.kind = 'page' WHERE p.id = :i"
+            ),
+            {"i": row["id"]},
+        )
+    ).one()
+    assert mirrored_at == updated_at
+
+
 async def test_pages_marked_together_share_their_mark(world: World) -> None:
     first = await create(world.owner, world.general, "Budget page", level_rank=0)
     second = await create(world.owner, world.general, "Venue page", level_rank=0)
