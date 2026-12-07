@@ -16,9 +16,10 @@ import {
 } from '@/components/ui/Popover'
 import { sourceInfo, sourceVars } from '@/features/memories/describe'
 import { ItemIcon, ItemLevel, useSourceName } from '@/features/memories/marks'
+import { DerivedFrom, OutdatedMark, isOutdated } from '@/features/memories/summary'
 import { cn } from '@/lib/cn'
 import { formatDate } from '@/lib/format'
-import { sourceTitle } from './answer'
+import { originalOf, sourceTitle } from './answer'
 import type { AskSource } from './api'
 import { answerPlugin, settled } from './markdown'
 import { useSourceTargets } from './sourceLinks'
@@ -283,6 +284,30 @@ function SourcePreview({
           footnote: source.occurred_at ? formatDate(source.occurred_at, i18n.language) : undefined,
         }}
         icon={<ItemIcon item={source} className={cn(iconSm, 'shrink-0')} />}
+        notice={
+          isOutdated(source) || source.derived_from?.length ? (
+            <>
+              <OutdatedMark item={source} unverified />
+              <DerivedFrom
+                sources={source.derived_from}
+                link={(derived, title) => {
+                  const original = originalOf(source, derived)
+                  return target(original).kind !== 'none' ? (
+                    <PopoverClose
+                      type="button"
+                      onClick={() => onOpen(original)}
+                      className="max-w-48 cursor-pointer truncate rounded-xs font-medium text-secondary-text hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+                    >
+                      {title}
+                    </PopoverClose>
+                  ) : (
+                    <span className="max-w-48 truncate">{title}</span>
+                  )
+                }}
+              />
+            </>
+          ) : null
+        }
         badge={
           source.level_rank != null && source.workspace_id && !isPersonal(source) ? (
             <ItemLevel workspaceId={source.workspace_id} rank={source.level_rank} />

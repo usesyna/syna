@@ -71,6 +71,48 @@ describe('AnswerText', () => {
     expect(screen.getByRole('button', { name: 'Source 2' })).toBeInTheDocument()
   })
 
+  it('says in the preview that a flagged summary may be outdated, with its sources', async () => {
+    const user = userEvent.setup()
+    const openPanel = vi.fn()
+    const digest: AskSource = {
+      ...release,
+      kind: 'page',
+      verification_state: 'unverified',
+      needs_redo: true,
+      derived_from: [
+        {
+          item_id: 'census',
+          kind: 'source',
+          workspace_id: 'workspace',
+          project_id: 'atlas',
+          title: 'Release calendar',
+          source_type: 'manual',
+          item_type: 'note',
+          url: null,
+          page_id: null,
+          whiteboard_id: null,
+        },
+      ],
+    }
+    render(
+      <AnswerText
+        text="Releases ship every second Tuesday [1]."
+        sources={new Map([[1, digest]])}
+        active={null}
+        onActive={vi.fn()}
+        onOpen={openPanel}
+      />,
+    )
+    await user.click(citation())
+    const card = within(preview())
+    expect(card.getByText('Unverified, may be outdated')).toBeVisible()
+    expect(card.getByText('Derived from')).toBeVisible()
+    await user.click(card.getByRole('button', { name: 'Release calendar' }))
+    expect(openPanel).toHaveBeenCalledWith(
+      expect.objectContaining({ item_id: 'census', title: 'Release calendar' }),
+    )
+  })
+
   it.each(['{Enter}', ' '])('opens with %j and returns focus on Escape', async (key) => {
     const user = userEvent.setup()
     view('Releases ship every second Tuesday [1].')

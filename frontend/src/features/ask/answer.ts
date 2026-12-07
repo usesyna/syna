@@ -1,5 +1,6 @@
 /** Reading an answer: Markdown whose citations, like [1] or [2, 3], name its sources. */
 import { itemLabel } from '@/features/memories/describe'
+import type { DerivedSource } from '@/features/memories/summary'
 import type { AskSource } from './api'
 
 export type Segment = { text: string } | { cite: number[] }
@@ -63,4 +64,25 @@ export function plainAnswer(
   return listed.length
     ? `${answer.trim()}\n\n${labels.sources}\n${listed.join('\n')}`
     : answer.trim()
+}
+
+/** A source a cited summary was derived from, as a source of the answer to open. */
+export function originalOf(source: AskSource, derived: DerivedSource): AskSource {
+  return {
+    ...source,
+    item_id: derived.item_id,
+    kind: derived.kind,
+    workspace_id: derived.workspace_id,
+    project_id: derived.project_id,
+    page_id: derived.page_id,
+    whiteboard_id: derived.whiteboard_id,
+    conversation_id: null,
+    title: derived.title,
+    url: derived.url,
+    source_type: derived.source_type,
+    excerpt: null,
+    derived_from: [],
+    needs_redo: false,
+    possibly_stale: false,
+  }
 }

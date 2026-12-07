@@ -137,6 +137,8 @@ interface CitationPreviewProps {
   icon?: ReactNode
   badge?: ReactNode
   action?: ReactNode
+  /** Said under the excerpt, for example that it may be outdated. */
+  notice?: ReactNode
   embedded?: boolean
   className?: string
 }
@@ -147,6 +149,7 @@ export function CitationPreview({
   icon,
   badge,
   action,
+  notice,
   embedded = false,
   className,
 }: CitationPreviewProps) {
@@ -190,6 +193,7 @@ export function CitationPreview({
           {memory.title}
         </div>
         {memory.excerpt ? <p className="mt-1 text-fg-muted">{memory.excerpt}</p> : null}
+        {notice ? <div className="mt-2 grid gap-1">{notice}</div> : null}
       </div>
       {memory.footnote || memory.autoExtracted || level || action ? (
         <div className="flex flex-wrap items-center gap-2 border-t border-glass-divider px-3.5 py-2 text-xs text-fg-subtle">

@@ -10,7 +10,7 @@ import { plainText } from '@/features/memories/describe'
 import { ItemIcon, useSourceName } from '@/features/memories/marks'
 import { cn } from '@/lib/cn'
 import { formatDate } from '@/lib/format'
-import { sourceTitle } from './answer'
+import { originalOf, sourceTitle } from './answer'
 import { VerificationMark } from '@/features/pages/VerificationMark'
 import { DerivedFrom, OutdatedMark, isOutdated } from '@/features/memories/summary'
 import type { AskSource } from './api'
@@ -250,23 +250,7 @@ function SourceRow({
           <DerivedFrom
             sources={source.derived_from ?? []}
             link={(derived, derivedTitle) => {
-              const original: AskSource = {
-                ...source,
-                item_id: derived.item_id,
-                kind: derived.kind,
-                workspace_id: derived.workspace_id,
-                project_id: derived.project_id,
-                page_id: derived.page_id,
-                whiteboard_id: derived.whiteboard_id,
-                conversation_id: null,
-                title: derived.title,
-                url: derived.url,
-                source_type: derived.source_type,
-                excerpt: null,
-                derived_from: [],
-                needs_redo: false,
-                possibly_stale: false,
-              }
+              const original = originalOf(source, derived)
               const goes = target(original)
               const classes =
                 'max-w-48 truncate rounded-xs font-medium text-secondary-text hover:underline focus-visible:shadow-focus focus-visible:outline-none'
