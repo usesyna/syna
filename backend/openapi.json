@@ -20170,10 +20170,16 @@
             "format": "uuid",
             "title": "Skill Id",
             "type": "string"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
           }
         },
         "required": [
           "skill_id",
+          "version_id",
           "content_hash"
         ],
         "title": "InstalledSkill",
@@ -42157,10 +42163,16 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
           }
         },
         "required": [
           "id",
+          "version_id",
           "slug",
           "name",
           "version",
@@ -72285,6 +72297,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A concurrent change is in progress. Retry after the `Retry-After` delay."
           }
         },
         "security": [
@@ -92655,6 +92677,14 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "401": {

@@ -19692,6 +19692,11 @@ export interface components {
        * Format: uuid
        */
       skill_id: string
+      /**
+       * Version Id
+       * Format: uuid
+       */
+      version_id: string
     }
     /** InstanceConnectionCreate */
     InstanceConnectionCreate: {
@@ -28925,6 +28930,11 @@ export interface components {
       slug: string
       /** Version */
       version: number
+      /**
+       * Version Id
+       * Format: uuid
+       */
+      version_id: string
     }
     /** SyncedSkillFile */
     SyncedSkillFile: {
@@ -48028,6 +48038,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description A concurrent change is in progress. Retry after the `Retry-After` delay. */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
     }
   }
   claude_code_skill_files: {
@@ -60877,7 +60896,9 @@ export interface operations {
         headers: {
           [name: string]: unknown
         }
-        content?: never
+        content: {
+          'application/zip': string
+        }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
