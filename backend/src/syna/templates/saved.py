@@ -895,6 +895,34 @@ def _file_targets(content: Json | None) -> set[str]:
 
 _GROUP_KEYS = ("group_order", "hidden_groups")
 _CHART_PROPERTIES = ("axis", "split", "value", "comparison_date")
+# The properties whose filter operands name a row, a page or a person.
+_NAMING = frozenset(
+    {
+        PropertyType.RELATION,
+        PropertyType.PAGE,
+        PropertyType.PERSON,
+        PropertyType.CREATED_BY,
+        PropertyType.LAST_EDITED_BY,
+    }
+)
+
+
+def _names(leaf: Json, types: dict[str, Any]) -> bool:
+    """Whether the operand of a filter condition names a row, a page or a person: by the type
+    of its property, or, for one awaiting repair, whenever it has the form of an id. Any other
+    operand is the text, number or date it reads as."""
+    return leaf.get("needs_repair") is True or types.get(leaf.get("property")) in _NAMING
+
+
+def _remap_filter(node: Any, types: dict[str, Any], ids: dict[str, str]) -> Any:
+    if not isinstance(node, dict):
+        return node
+    for join in ("and", "or"):
+        if isinstance(node.get(join), list):
+            return {**node, join: [_remap_filter(child, types, ids) for child in node[join]]}
+    if _names(node, types):
+        return {**node, "value": _remap(node.get("value"), ids)}
+    return node
 
 
 def _view_config(config: Json, properties: list[Json], ids: dict[str, str]) -> Json | None:
@@ -904,13 +932,18 @@ def _view_config(config: Json, properties: list[Json], ids: dict[str, str]) -> J
     out in its filter or chart. Without it, the view would show what it was meant to leave
     out. The other options of a property left out go, as when a property is deleted."""
     retained = {prop["id"] for prop in properties}
-    named = {key: value for key, value in config.items() if key not in _GROUP_KEYS}
-    if any(item not in ids for item in _uuids(named)):
-        return None
+    types = {prop["id"]: prop.get("type") for prop in properties}
+    leaves = database_views._filter_leaves(config.get("filter"))
+    named = {key: value for key, value in config.items() if key not in (*_GROUP_KEYS, "filter")}
     if any(
-        leaf.get("property") not in retained
-        for leaf in database_views._filter_leaves(config.get("filter"))
+        item not in ids
+        for item in [
+            *_uuids(named),
+            *(item for leaf in leaves if _names(leaf, types) for item in _uuids(leaf.get("value"))),
+        ]
     ):
+        return None
+    if any(leaf.get("property") not in retained for leaf in leaves):
         return None
     chart = config.get("chart")
     if isinstance(chart, dict) and any(
@@ -925,7 +958,10 @@ def _view_config(config: Json, properties: list[Json], ids: dict[str, str]) -> J
             for item in kept.get(key) or []
             if not (isinstance(item, str) and _UUID.fullmatch(item)) or item.lower() in ids
         ]
-    return _remap(kept, ids)
+    return {
+        key: _remap_filter(value, types, ids) if key == "filter" else _remap(value, ids)
+        for key, value in kept.items()
+    }
 
 
 def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json:

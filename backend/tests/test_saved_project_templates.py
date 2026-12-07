@@ -1082,6 +1082,36 @@ async def test_views_naming_what_the_copy_lacks_are_left_out(
     assert "By vault" in shown
 
 
+async def test_text_filters_that_look_like_ids_are_kept_as_written(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    # Text that happens to be the id of a part of the template.
+    written = parts["clients"]["id"].upper()
+    response = await world.owner.client.post(
+        f"/databases/{parts['deals']['id']}/views",
+        json={
+            "name": "Order code",
+            "layout": "table",
+            "config": {"filter": {"property": "title", "operator": "contains", "value": written}},
+        },
+    )
+    assert response.status_code == 201, response.text
+    template = await save(world.owner, project, "Studio kit")
+
+    offered = (await gallery(world.admin, world.acme))[template["id"]]
+    deals = next(item for item in offered["databases"] if item["title"] == "Deals")
+    assert "Order code" in [item["name"] for item in deals["views"]]
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    view = await db.scalar(
+        select(DatabaseView).where(
+            DatabaseView.database_id == pages["Deals"].id, DatabaseView.name == "Order code"
+        )
+    )
+    assert view is not None
+    assert view.config["filter"]["value"] == written
+
+
 async def test_the_plan_counts_rows_built_from_other_content_as_an_estimate(
     world: World, api: Api, db: AsyncSession
 ) -> None:
