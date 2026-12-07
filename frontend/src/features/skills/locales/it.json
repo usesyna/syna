@@ -288,6 +288,7 @@
     "openReview": "Apri la revisione",
     "suspend": "Sospendi",
     "rollback": "Ripristina",
+    "rollbackBlocked": "C’è già una versione in revisione: ritirala o decidi su quella prima.",
     "compare": "Confronta",
     "from": "Lato più vecchio",
     "to": "Lato più recente",
@@ -382,6 +383,7 @@
       "version": "v{{number}} · pubblicata il {{date}}",
       "download": "Scarica lo ZIP"
     },
+    "zipGone": "Questa skill non ha più una versione pubblicata.",
     "compare": {
       "title": "Cosa riceve ognuno",
       "instructions": "Istruzioni",

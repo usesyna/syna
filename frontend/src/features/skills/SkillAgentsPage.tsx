@@ -36,6 +36,8 @@ export async function skillZip(skill: Pick<SkillSummary, 'id' | 'slug'>) {
   const published = versions.find((version) => version.published)
   if (!published) return null
   const version = await fetchSkillVersion(published.id)
+  // Suspended between the two reads: nothing is published to package.
+  if (!version.published) return null
   const blob = zipFiles([
     { path: `${version.slug}/SKILL.md`, content: version.skill_md },
     ...version.files.map((file) => ({
@@ -138,7 +140,11 @@ function ZipPanel() {
     setBusy(skill.id)
     try {
       const zip = await skillZip(skill)
-      if (!zip) return
+      if (!zip) {
+        toast({ tone: 'error', title: t('agents.zipGone') })
+        void skills.refetch()
+        return
+      }
       saveBlob(zip.blob, `${zip.version.slug}.zip`)
       // Only who downloaded which version is known: nothing says it is in use.
       await reportZipDownload(skill.id, zip.version.content_hash).catch(() => undefined)

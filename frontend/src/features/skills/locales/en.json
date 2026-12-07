@@ -288,6 +288,7 @@
     "openReview": "Open the review",
     "suspend": "Suspend",
     "rollback": "Bring back",
+    "rollbackBlocked": "A version is already in review: withdraw it or decide on it first.",
     "compare": "Compare",
     "from": "Older side",
     "to": "Newer side",
@@ -382,6 +383,7 @@
       "version": "v{{number}} · published {{date}}",
       "download": "Download zip"
     },
+    "zipGone": "This skill has no published version any more.",
     "compare": {
       "title": "What each one gets",
       "instructions": "Instructions",

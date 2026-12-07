@@ -100,6 +100,20 @@ describe('the versions of a skill', () => {
     expect(sent('POST', '/api/v1/skills/s1/rollback')).toEqual([{ version_id: 'v3', note: '' }])
   })
 
+  it('holds a rollback back while another version is in review', async () => {
+    stubApi({
+      'GET /api/v1/skills/s1': skill({ open_proposal: proposal() }),
+      'GET /api/v1/skills/s1/versions': [proposal(), v4, v3],
+    })
+    renderAt('/w/lume/p/ops/skills/s1/versions', routes)
+    const back = await screen.findByRole('button', { name: 'Bring back' })
+    expect(back).toBeDisabled()
+    expect(back).toHaveAttribute(
+      'title',
+      'A version is already in review: withdraw it or decide on it first.',
+    )
+  })
+
   it('answers not found when the versions are refused after the skill loaded', async () => {
     stubApi({
       'GET /api/v1/skills/s1': skill(),
@@ -238,6 +252,33 @@ describe('the agents page', () => {
     const text = new TextDecoder().decode(await created[0]!.arrayBuffer())
     expect(text).toContain('release-notes/SKILL.md')
     expect(text).toContain('release-notes/scripts/check.py')
+    click.mockRestore()
+  })
+
+  it('downloads nothing when the version was suspended in between', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const { sent } = stubApi({
+      'GET /api/v1/projects/p1/skills': [summary()],
+      'GET /api/v1/skills/s1/versions': [v4],
+      'GET /api/v1/skill-versions/v4': {
+        ...v4,
+        published: false,
+        suspended_at: '2026-11-27T09:00:00Z',
+        slug: 'release-notes',
+        skill_md: '',
+        files: [],
+      },
+    })
+    renderAt('/w/lume/p/ops/skills/agents?client=zip', [
+      { path: '/w/:workspace/p/:project/skills/agents', Component: SkillAgentsPage },
+    ])
+    const list = await screen.findByRole('list', { name: 'Published skills' })
+    fireEvent.click(within(list).getByRole('button', { name: 'Download zip' }))
+    expect(
+      await screen.findByText('This skill has no published version any more.'),
+    ).toBeInTheDocument()
+    expect(click).not.toHaveBeenCalled()
+    expect(sent('POST', '/api/v1/skills/s1/usage')).toEqual([])
     click.mockRestore()
   })
 })

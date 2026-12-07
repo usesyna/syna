@@ -230,7 +230,12 @@ function VersionList({
                 </Button>
               ) : null}
               {version.state === 'approved' && !version.published && editor ? (
-                <Button size="sm" onClick={() => onRollback(version)}>
+                <Button
+                  size="sm"
+                  disabled={Boolean(skill.open_proposal)}
+                  title={skill.open_proposal ? t('versions.rollbackBlocked') : undefined}
+                  onClick={() => onRollback(version)}
+                >
                   <History aria-hidden />
                   {t('versions.rollback')}
                 </Button>
