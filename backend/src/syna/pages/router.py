@@ -219,6 +219,10 @@ async def verify_page(
 
 
 async def _summary(session: SessionDep, principal: Principal, page_id: uuid.UUID) -> SummaryOut:
+    """The page as a summary, read in one snapshot under the caller's access as it is then:
+    after a write, access may have changed since it was checked."""
+    await derivations.snapshot(session)
+    await service.get_page(session, principal, page_id)
     mirror_id = (await derivations.mirror_ids(session, [page_id])).get(page_id)
     if mirror_id is None:
         return SummaryOut()

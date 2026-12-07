@@ -51,6 +51,7 @@ __all__ = [
     "set_sources",
     "shown",
     "signals",
+    "snapshot",
 ]
 
 MAX_SOURCES = 20
@@ -209,6 +210,13 @@ async def shown(
         )
         for item_id, entry in found.items()
     }
+
+
+async def snapshot(session: AsyncSession) -> None:
+    """End the transaction of the caller (a write is committed) and start one that reads
+    a single snapshot: who may read a summary and what it shows are read together."""
+    await session.commit()
+    await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
 
 
 async def mirror_ids(

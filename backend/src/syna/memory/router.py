@@ -306,6 +306,8 @@ async def set_memory_item_verified(
 async def _fact_summary(
     session: AsyncSession, principal: permissions.Principal, item_id: uuid.UUID
 ) -> SummaryOut:
+    """The fact as a summary, read in one snapshot under the caller's access as it is then."""
+    await derivations.snapshot(session)
     item = await access.get_readable(session, principal, item_id, review=True)
     if item.kind is not MemoryKind.FACT:
         raise RuleViolation("Only a fact is read here: read a page's from the page")

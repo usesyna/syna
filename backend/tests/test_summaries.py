@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
+from syna.memory import derivations
 
 from .ask_support import ask, ask_stream, install_models
 from .conftest import Api, World
@@ -447,3 +448,47 @@ async def test_mcp_names_the_level_of_each_source(api: Api, world: World) -> Non
     assert ranks == {"Event budget table": 0, "Board minutes": 20}
     assert f"Board minutes [{levels[20]}] syna://" in read.text
     assert f"Event budget table [{levels[0]}] syna://" in read.text
+
+
+@pytest.mark.parametrize("target", ["page", "fact"])
+async def test_a_summary_answer_rereads_access_after_its_write(
+    world: World, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    source = await note(world.owner, world.general, "Event budget table")
+    page = await summary_page(world)
+    if target == "page":
+        url = f"/pages/{page['id']}/summary/redo"
+        revoke = (f"/pages/{page['id']}/level", {"level_rank": 20})
+    else:
+        fact = await world.owner.client.post(
+            "/memory/items",
+            json={"kind": "fact", "body": "Budget is 4000.", "evidence_ids": [source["id"]]},
+        )
+        assert fact.status_code == 201, fact.text
+        url = f"/memory/items/{fact.json()['id']}/redo"
+        revoke = (f"/memory/items/{fact.json()['id']}/level", {"level_rank": 20})
+    # The page or the fact is raised above the editor's clearance once the flag is stored,
+    # before the answer is read.
+    armed = False
+    request_redo = derivations.request_redo
+    commit = AsyncSession.commit
+
+    def arm(*args, **kwargs) -> None:
+        nonlocal armed
+        request_redo(*args, **kwargs)
+        armed = True
+
+    async def commit_then_revoke(self: AsyncSession) -> None:
+        nonlocal armed
+        await commit(self)
+        if armed:
+            armed = False
+            path, body = revoke
+            raised = await world.owner.client.put(path, json=body)
+            assert raised.status_code == 200, raised.text
+
+    monkeypatch.setattr(derivations, "request_redo", arm)
+    monkeypatch.setattr(AsyncSession, "commit", commit_then_revoke)
+    response = await world.editor.client.post(url, json={"note": "Check the table."})
+    assert response.status_code == 404, response.text
+    assert "Check the table" not in response.text
