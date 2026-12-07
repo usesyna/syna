@@ -91,6 +91,7 @@ describe('the Sources tab', () => {
     expect(sourcesTab(company('editor'), [], [support], support)).toEqual({
       shown: true,
       attention: false,
+      sorting: 0,
       canAdd: true,
     })
   })
@@ -101,11 +102,12 @@ describe('the Sources tab', () => {
     expect(sourcesTab(company('viewer'), [failing], [sales], sales)).toEqual({
       shown: true,
       attention: true,
+      sorting: 0,
       canAdd: false,
     })
     // A source of another project neither shows the tab nor marks it.
     expect(sourcesTab(company('viewer'), [connection({ state: 'error' })], [sales], sales)).toEqual(
-      { shown: false, attention: false, canAdd: false },
+      { shown: false, attention: false, sorting: 0, canAdd: false },
     )
   })
 
@@ -114,6 +116,7 @@ describe('the Sources tab', () => {
     expect(sourcesTab(company('viewer'), [failing], [support, sales])).toEqual({
       shown: true,
       attention: true,
+      sorting: 0,
       canAdd: false,
     })
     expect(sourcesTab(company('editor'), [], [support, sales]).canAdd).toBe(true)
@@ -144,7 +147,10 @@ describe('what waits to be sorted', () => {
   it('marks the tab of the project whose source has items to sort', () => {
     const source = connection({ project_id: 'p2' })
     const waiting = waitingIn(counts, 'w1')
-    expect(sourcesTab(company('admin'), [source], [sales], sales, waiting).attention).toBe(true)
+    expect(sourcesTab(company('admin'), [source], [sales], sales, waiting)).toMatchObject({
+      attention: true,
+      sorting: 240,
+    })
     expect(sourcesTab(company('admin'), [source], [support], support, waiting).attention).toBe(
       false,
     )
@@ -153,6 +159,7 @@ describe('what waits to be sorted', () => {
     expect(sourcesTab(company('admin'), [], [sales], undefined, waitingIn(counts, 'w1'))).toEqual({
       shown: true,
       attention: true,
+      sorting: 242,
       canAdd: false,
     })
   })

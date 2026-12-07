@@ -124,7 +124,9 @@
     "settings": "Settings",
     "reviewWaiting_one": "{{count}} waiting",
     "reviewWaiting_other": "{{count}} waiting",
-    "sourcesAttention": "A source needs attention"
+    "sourcesAttention": "A source needs attention",
+    "sourcesSorting_one": "{{count}} to sort",
+    "sourcesSorting_other": "{{count}} to sort"
   },
   "all": {
     "title": "All projects",

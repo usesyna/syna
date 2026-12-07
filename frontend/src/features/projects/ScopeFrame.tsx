@@ -21,6 +21,8 @@ interface ScopeFrameProps {
   tabs: ScopeTab[]
   /** One of the sources here is failing: the Sources tab carries a quiet dot. */
   sourcesAttention?: boolean
+  /** Items of its sources waiting to be sorted: counted on the tab. */
+  sourcesSorting?: number
   /** The project the tabs belong to; none for "All projects". */
   project?: { id: string; slug: string }
   /** The tool fills the sheet below the tabs (the graph) instead of scrolling with them. */
@@ -40,6 +42,7 @@ export function ScopeFrame({
   actions,
   tabs,
   sourcesAttention = false,
+  sourcesSorting = 0,
   project,
   fill = false,
   children,
@@ -57,7 +60,7 @@ export function ScopeFrame({
     bar.current
       ?.querySelector('[aria-current=page]')
       ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-  }, [pathname, reviewCount, sourcesAttention, tabs.length])
+  }, [pathname, reviewCount, sourcesAttention, sourcesSorting, tabs.length])
 
   return (
     <div className={cn('flex flex-col', fill ? 'h-full min-h-0' : 'min-h-full')}>
@@ -100,7 +103,14 @@ export function ScopeFrame({
                   <span className="sr-only">{t('tabs.reviewWaiting', { count: reviewCount })}</span>
                 </>
               ) : null}
-              {tab === 'sources' && sourcesAttention ? (
+              {tab === 'sources' && sourcesSorting ? (
+                <>
+                  <Count aria-hidden value={sourcesSorting} />
+                  <span className="sr-only">
+                    {t('tabs.sourcesSorting', { count: sourcesSorting })}
+                  </span>
+                </>
+              ) : tab === 'sources' && sourcesAttention ? (
                 <>
                   <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-danger" />
                   <span className="sr-only">{t('tabs.sourcesAttention')}</span>

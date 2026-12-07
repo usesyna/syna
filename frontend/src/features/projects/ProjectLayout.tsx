@@ -106,6 +106,7 @@ export function ProjectLayout() {
           !isPersonal,
         )}
         sourcesAttention={sources.attention}
+        sourcesSorting={sources.sorting}
         project={project}
         fill={onGraph}
       >

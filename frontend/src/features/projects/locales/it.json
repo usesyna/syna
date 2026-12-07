@@ -124,7 +124,9 @@
     "settings": "Impostazioni",
     "reviewWaiting_one": "{{count}} in attesa",
     "reviewWaiting_other": "{{count}} in attesa",
-    "sourcesAttention": "Una fonte richiede attenzione"
+    "sourcesAttention": "Una fonte richiede attenzione",
+    "sourcesSorting_one": "{{count}} da smistare",
+    "sourcesSorting_other": "{{count}} da smistare"
   },
   "all": {
     "title": "Tutti i progetti",

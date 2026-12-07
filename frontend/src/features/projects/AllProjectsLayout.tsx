@@ -37,6 +37,7 @@ function WorkspaceToolsLayout() {
       }
       tabs={workspaceTabs(workspace, projects.data ?? [], sources.shown)}
       sourcesAttention={sources.attention}
+      sourcesSorting={sources.sorting}
       fill={onGraph}
     >
       <Outlet />
