@@ -55,6 +55,11 @@ function show(items: UnroutedItem[]) {
   )
 }
 
+it('says once why items like these have no suggestion', () => {
+  show([waiting('a', false), waiting('b', false), waiting('c', false)])
+  expect(screen.getAllByText(/No suggestion/)).toHaveLength(1)
+})
+
 it('starts the project menu on the suggested project', () => {
   show([waiting('a', true)])
   expect(screen.getByRole('combobox', { name: 'Project to file it in' })).toHaveValue('eng')

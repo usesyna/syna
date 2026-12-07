@@ -1016,6 +1016,15 @@ export function UnroutedSection({
   ruleHref?: (item: UnroutedItem) => string | undefined
 }) {
   const { t } = useTranslation('sources')
+  // Why there is no suggestion is said once for each kind of item, not on every row.
+  const explained = new Set<string>()
+  const said = new Set<string>()
+  for (const item of items) {
+    if (item.suggestion) continue
+    const field = Object.keys(item.fields)[0] ?? ''
+    if (!said.has(field)) explained.add(item.id)
+    said.add(field)
+  }
   return (
     <section aria-labelledby="unrouted-title">
       <Heading id="unrouted-title" title={t('unrouted.title')} lead={lead} />
@@ -1028,7 +1037,12 @@ export function UnroutedSection({
       ) : (
         <ul className="border-t border-border">
           {items.map((item) => (
-            <UnroutedRow key={item.id} item={item} ruleHref={ruleHref?.(item)} />
+            <UnroutedRow
+              key={item.id}
+              item={item}
+              ruleHref={ruleHref?.(item)}
+              explained={explained.has(item.id)}
+            />
           ))}
         </ul>
       )}
@@ -1088,12 +1102,20 @@ function useSuggestedLevel(item: UnroutedItem): number | undefined {
  * Where the item might go and why: a project where the items sharing its repository (or
  * channel...) already are. It only proposes; without a pattern it says so.
  */
-export function SuggestionNote({ item }: { item: UnroutedItem }) {
+export function SuggestionNote({
+  item,
+  explained = true,
+}: {
+  item: UnroutedItem
+  /** False when a row above already said why items like it have no suggestion. */
+  explained?: boolean
+}) {
   const { t } = useTranslation('sources')
   const { suggestion } = item
   const level = useSuggestedLevel(item)
   if (item.awaiting_parent || item.restricted) return null
   if (!suggestion) {
+    if (!explained) return null
     const field = Object.keys(item.fields)[0]
     return (
       <p className="text-xs text-fg-subtle">
@@ -1204,11 +1226,19 @@ export function WaitingActions({
   )
 }
 
-function UnroutedRow({ item, ruleHref }: { item: UnroutedItem; ruleHref?: string }) {
+function UnroutedRow({
+  item,
+  ruleHref,
+  explained,
+}: {
+  item: UnroutedItem
+  ruleHref?: string
+  explained: boolean
+}) {
   return (
     <li className="grid gap-2 border-b border-border py-3">
       <UnroutedTitle item={item} />
-      <SuggestionNote item={item} />
+      <SuggestionNote item={item} explained={explained} />
       <WaitingActions item={item} ruleHref={ruleHref} />
     </li>
   )
