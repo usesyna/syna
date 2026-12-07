@@ -177,7 +177,8 @@ class SkillVersion(Base):
 
 class SkillRevision(Base):
     """A revision of a proposal, kept as it was proposed so that what was reviewed and
-    commented on stays readable. The version holds a copy of its current revision."""
+    commented on stays readable, with who wrote it and what was decided on it. The version
+    holds a copy of its current revision."""
 
     __tablename__ = "skill_revisions"
     __table_args__ = (UniqueConstraint("version_id", "revision"),)
@@ -191,9 +192,24 @@ class SkillRevision(Base):
     description: Mapped[str] = mapped_column(Text)
     body: Mapped[str] = mapped_column(Text)
     content_hash: Mapped[str] = mapped_column(String(64))
+    note: Mapped[str] = mapped_column(Text, server_default="")
+    author_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid()), server_default=text("'{}'"))
     proposed_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    proposed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    # Where the review of this revision stood when the next one replaced it; None while
+    # it is the current one (the version says).
+    state: Mapped[SkillVersionState | None] = mapped_column(
+        string_enum(SkillVersionState, "state", length=24)
+    )
+    decided_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str] = mapped_column(Text, server_default="")
 
 
 class SkillVersionFile(Base):

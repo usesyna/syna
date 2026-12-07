@@ -517,6 +517,19 @@ async def test_changes_requested_with_line_comments(world: World) -> None:
     assert (late.status_code, late.json()["code"]) == (409, "skill.content_changed")
     first = await world.admin.client.get(f"/skill-versions/{version['id']}", params={"revision": 1})
     assert (first.json()["shown_revision"], first.json()["body"]) == (1, BODY)
+    # It says where its own review stood, not where the current revision is.
+    assert (first.json()["state"], first.json()["decision_note"]) == (
+        "changes_requested",
+        "See line 6.",
+    )
+    assert first.json()["decided_by"]["user_id"] == str(world.admin.id)
+    assert first.json()["published"] is False
+    current = (await world.admin.client.get(f"/skill-versions/{version['id']}")).json()
+    assert (current["state"], current["decision_note"], current["decided_by"]) == (
+        "in_review",
+        "",
+        None,
+    )
     # It carries the hash of what it shows, which no decision on the proposal accepts.
     assert first.json()["content_hash"] == version["content_hash"] != revised["content_hash"]
     assert (await world.admin.client.get(f"/skill-versions/{version['id']}")).json()[

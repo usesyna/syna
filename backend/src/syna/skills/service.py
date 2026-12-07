@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import ColumnElement, Select, Text, cast, delete, func, select
+from sqlalchemy import ColumnElement, Select, Text, cast, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -243,25 +243,25 @@ async def version_snapshot(session: AsyncSession, version: SkillVersion) -> Snap
     )
 
 
-async def revision_snapshot(
+async def _kept_revision(
     session: AsyncSession, version: SkillVersion, revision: int
-) -> Snapshot | None:
-    """The content of a revision of a version as it was proposed, None when it has none."""
-    if revision == version.revision:
-        return await version_snapshot(session, version)
-    kept = await session.scalar(
+) -> SkillRevision | None:
+    return await session.scalar(
         select(SkillRevision).where(
             SkillRevision.version_id == version.id, SkillRevision.revision == revision
         )
     )
-    if kept is None:
-        return None
+
+
+async def _revision_snapshot(
+    session: AsyncSession, version: SkillVersion, kept: SkillRevision
+) -> Snapshot:
     return Snapshot(
         kept.slug,
         kept.name,
         kept.description,
         kept.body,
-        await _version_files(session, version.id, revision),
+        await _version_files(session, version.id, kept.revision),
     )
 
 
@@ -586,6 +586,37 @@ async def list_versions(session: AsyncSession, found: SkillAccess) -> list[Skill
     return [_summary(version, numbers, people, published_id) for version in versions]
 
 
+async def _revision_summary(
+    session: AsyncSession,
+    version: SkillVersion,
+    kept: SkillRevision,
+    numbers: dict[uuid.UUID, int],
+) -> SkillVersionSummary:
+    """An earlier revision of a proposal as it stood when the next one replaced it: never
+    approved, so never published."""
+    people = await _people(session, [kept.proposed_by_id, version.reviewer_id, kept.decided_by_id])
+    return SkillVersionSummary(
+        id=version.id,
+        number=version.number,
+        revision=kept.revision,
+        state=kept.state or SkillVersionState.IN_REVIEW,
+        content_hash=kept.content_hash,
+        note=kept.note,
+        rollback_of_number=None,
+        base_number=numbers.get(version.base_version_id) if version.base_version_id else None,
+        proposed_by=_person(people, kept.proposed_by_id),
+        proposed_at=kept.proposed_at,
+        reviewer=_person(people, version.reviewer_id),
+        decided_by=_person(people, kept.decided_by_id),
+        decided_at=kept.decided_at,
+        decision_note=kept.decision_note,
+        approved_hash=None,
+        suspended_at=None,
+        suspended_by=None,
+        published=False,
+    )
+
+
 async def version_out(
     session: AsyncSession, found: SkillAccess, version: SkillVersion, revision: int | None = None
 ) -> SkillVersionOut:
@@ -593,19 +624,21 @@ async def version_out(
     versions = await _versions(session, found.skill.id)
     version = next(v for v in versions if v.id == version.id)
     numbers = {v.id: v.number for v in versions}
-    people = await _people(session, _version_people(version))
     published = await _published(session, found.skill, versions)
-    snapshot = (
-        await version_snapshot(session, version)
-        if revision is None
-        else await revision_snapshot(session, version, revision)
-    )
-    if snapshot is None:
-        raise _version_not_found()
-    summary = _summary(version, numbers, people, published.id if published else None)
-    if revision is not None:
+    if revision is None or revision == version.revision:
+        snapshot = await version_snapshot(session, version)
+        people = await _people(session, _version_people(version))
+        summary = _summary(version, numbers, people, published.id if published else None)
+        authors = list(version.author_ids)
+    else:
+        kept = await _kept_revision(session, version, revision)
+        if kept is None:
+            raise _version_not_found()
+        snapshot = await _revision_snapshot(session, version, kept)
+        summary = await _revision_summary(session, version, kept, numbers)
         # What was shown is what a decision on it names: an earlier revision has its own hash.
         summary.content_hash = content.content_hash(snapshot)
+        authors = list(kept.author_ids)
     return SkillVersionOut(
         **summary.model_dump(),
         skill_id=version.skill_id,
@@ -616,7 +649,7 @@ async def version_out(
         body=snapshot.body,
         skill_md=content.render_skill_md(snapshot.slug, snapshot.description, snapshot.body),
         files=_files_out(dict(snapshot.files)),
-        author_ids=list(version.author_ids),
+        author_ids=authors,
     )
 
 
@@ -903,13 +936,10 @@ async def _check_reviewer(
 
 
 async def _take_snapshot(
-    session: AsyncSession,
-    version: SkillVersion,
-    snapshot: Snapshot,
-    content_hash: str,
-    proposed_by_id: uuid.UUID,
+    session: AsyncSession, version: SkillVersion, snapshot: Snapshot, content_hash: str
 ) -> None:
-    """Store the snapshot as the current revision of the version, keeping earlier ones."""
+    """Store the snapshot as the current revision of the version, keeping earlier ones, with
+    who proposed and wrote it as the version now says."""
     version.slug = snapshot.slug
     version.name = snapshot.name
     version.description = snapshot.description
@@ -927,7 +957,10 @@ async def _take_snapshot(
             description=snapshot.description,
             body=snapshot.body,
             content_hash=content_hash,
-            proposed_by_id=proposed_by_id,
+            note=version.note,
+            author_ids=list(version.author_ids),
+            proposed_by_id=version.proposed_by_id,
+            proposed_at=version.proposed_at,
         )
     )
     session.add_all(
@@ -995,8 +1028,21 @@ async def propose(
             proposal.reviewer_id = reviewer_id
         elif proposal.reviewer_id in authors:
             proposal.reviewer_id = None
+        # The revision it replaces keeps where its review stood.
+        await session.execute(
+            update(SkillRevision)
+            .where(
+                SkillRevision.version_id == proposal.id,
+                SkillRevision.revision == proposal.revision,
+            )
+            .values(
+                state=proposal.state,
+                decided_by_id=proposal.decided_by_id,
+                decided_at=proposal.decided_at,
+                decision_note=proposal.decision_note,
+            )
+        )
         proposal.revision += 1
-        await _take_snapshot(session, proposal, snapshot, draft_hash, user_id)
         proposal.state = SkillVersionState.IN_REVIEW
         proposal.rollback_of_id = None
         proposal.author_ids = authors
@@ -1007,6 +1053,7 @@ async def propose(
         proposal.decision_note = ""
         if note:
             proposal.note = note
+        await _take_snapshot(session, proposal, snapshot, draft_hash)
         version = proposal
         action = "skill.revise"
     else:
@@ -1025,7 +1072,7 @@ async def propose(
             proposed_at=_now(),
             reviewer_id=reviewer_id,
         )
-        await _take_snapshot(session, version, snapshot, draft_hash, user_id)
+        await _take_snapshot(session, version, snapshot, draft_hash)
         action = "skill.propose"
     # The editors are authors of the proposal now; a withdrawal gives them back to the draft.
     skill.draft_editor_ids = []
@@ -1096,7 +1143,7 @@ async def rollback(
         # than what clients received, and nobody saves it in between.
         draft_revision=skill.draft_revision if skill.draft_hash == latest.content_hash else None,
     )
-    await _take_snapshot(session, version, snapshot, content_hash, found.principal.user_id)
+    await _take_snapshot(session, version, snapshot, content_hash)
     await session.flush()
     await events.emit(
         session,
