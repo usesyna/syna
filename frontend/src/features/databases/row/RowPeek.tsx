@@ -25,6 +25,7 @@ import { PageBody } from '@/features/pages/page/PageBody'
 import { LevelControl } from '@/features/pages/page/LevelControl'
 import { PageDisplayMenu } from '@/features/pages/page/PageDisplayMenu'
 import { PageSections } from '@/features/pages/page/PageSections'
+import { PageSummary } from '@/features/pages/page/PageSummary'
 import { SyncIndicator } from '@/features/pages/page/SyncIndicator'
 import { isStopped } from '@/features/pages/page/syncStatus'
 import type { SyncStatus } from '@/features/pages/page/syncStatus'
@@ -57,6 +58,8 @@ export default function RowPeek({
   const me = useMe().data!.user
   const row = useRow(rowId)
   const page = usePage(rowId)
+  // A row as a summary: the warning and its sources, as on its page.
+  const [editingSources, setEditingSources] = useState(false)
   const updatePage = useUpdatePage()
   useRealtime<{ database_id: string; row_id: string }>('page.renamed', (event) => {
     if (event.database_id !== database.id || event.row_id !== rowId) return
@@ -290,6 +293,17 @@ export default function RowPeek({
                   }
                 />
               </div>
+              {page.data.trashed_at ? null : (
+                <PageSummary
+                  page={page.data}
+                  workspace={workspace}
+                  canEdit={editable}
+                  editingSources={editingSources}
+                  onEditingSourcesChange={setEditingSources}
+                  askingRedo={false}
+                  onAskingRedoChange={() => {}}
+                />
+              )}
               <div className="mt-4 border-b border-border pb-4">
                 <RowProperties row={row.data} editable={editable} showAddProperty />
               </div>
