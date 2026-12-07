@@ -8,6 +8,9 @@ import type { AskSource } from './api'
 import { ScopePlacesContext } from './scope'
 import type { ScopePlaces } from './scope'
 
+/** The source type of what a person asked Syna to remember about themselves. */
+const PERSONAL_MEMORY = 'personal'
+
 /**
  * Where a source opens: a page or whiteboard of this workspace opens as itself, any other
  * item of this workspace in the memory panel, and an item of another workspace
@@ -73,7 +76,10 @@ export function useSourceTargets(places?: ScopePlaces) {
     return null
   }
 
+  // Shown without a level: a source of a personal workspace, or the person's own memory, which
+  // takes the lowest level yet is read by them alone.
   const isPersonal = (source: AskSource) =>
+    source.source_type === PERSONAL_MEMORY ||
     workspaces.find((item) => item.id === source.workspace_id)?.kind === 'personal'
 
   return { target, place, shareLink, isPersonal }
