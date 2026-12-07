@@ -192,7 +192,9 @@ async def _decide(
         "search, chat and agents can see it, at its level. Pass the review_revision from "
         "list_review_items (read a changed fact again first). It stays unverified until a "
         "person verifies it. Errors: fact.not_pending (already decided), fact.self_review "
-        "(written by this token or another agent acting for the same person)."
+        "(written by this token or another agent acting for the same person), "
+        "fact.person_review_required (an agent changed its evidence, or a redo was asked of "
+        "it: a person approves it)."
     ),
 )
 async def approve_fact(call: Call, args: ApproveFact) -> Outcome:

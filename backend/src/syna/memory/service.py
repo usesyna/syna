@@ -1573,6 +1573,13 @@ async def review_fact(
                 "fact.self_review",
                 "You cannot approve this fact with your token.",
             )
+        if await _needs_person(session, fact):
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN,
+                "fact.person_review_required",
+                "A person must approve this fact: an agent changed its evidence or a redo "
+                "was asked of it.",
+            )
     if decision is ReviewDecision.APPROVE:
         # The inbox binds an approval to the version it listed instead.
         if review_revision is None and expected_updated_at is None:
@@ -1600,6 +1607,20 @@ async def review_fact(
         await session.flush()
         await _emit(session, decision.value, fact, previous=previous, edited=changed)
     return fact
+
+
+async def _needs_person(session: AsyncSession, fact: MemoryItem) -> bool:
+    """Whether only a person may approve the fact: a token changed its evidence (whoever's),
+    or someone asked for a redo of it. An agent never approves what an agent reworked."""
+    if any(
+        writer.startswith("evidence:") and "token_id" in author
+        for writer, author in (fact.fact_text_authors or {}).items()
+    ):
+        return True
+    redo = await session.scalar(
+        select(MemoryItem.redo_requested_at).where(MemoryItem.id == fact.id)
+    )
+    return redo is not None
 
 
 async def _require_safe_approval(

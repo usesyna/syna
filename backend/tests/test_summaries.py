@@ -955,6 +955,64 @@ async def test_an_agent_never_approves_a_fact_after_changing_its_evidence(
     assert response.status_code == 200, response.text
 
 
+async def test_only_a_person_approves_a_fact_an_agent_reworked(api: Api, world: World) -> None:
+    queue = await api.create_project(
+        world.owner, world.acme, "Queue", fact_review_mode="queue", level_rank=0
+    )
+    budget = await note(world.owner, queue["id"], "Event budget table")
+    venue = await note(world.owner, queue["id"], "Venue table")
+    created = await world.owner.client.post(
+        "/memory/items",
+        json={
+            "kind": "fact",
+            "project_id": queue["id"],
+            "body": "Budget is 4000.",
+            "evidence_ids": [budget["id"]],
+        },
+    )
+    assert created.status_code == 201, created.text
+    fact_id = created.json()["id"]
+    _, editor_token = await api.token(world.editor, read_only=False)
+    other, admin_token = await api.token(world.admin, read_only=False)
+    async with connect(editor_token["token"]) as mcp:
+        await ok(mcp, "set_derived_from", fact_id=fact_id, source_ids=[venue["id"]])
+
+    # Another editor's agent cannot approve it back, over MCP or the API.
+    waiting = (await world.owner.client.get(f"/memory/items/{fact_id}")).json()
+    assert waiting["review_status"] == "pending"
+    decision = {"decision": "approve", "review_revision": waiting["review_revision"]}
+    async with connect(admin_token["token"]) as mcp:
+        refused = await call(
+            mcp, "approve_fact", id=fact_id, **{"review_revision": waiting["review_revision"]}
+        )
+    assert refused.error["code"] == "fact.person_review_required"
+    response = await other.post(f"/memory/items/{fact_id}/review", json=decision)
+    assert response.status_code == 403, response.text
+    assert (await world.viewer.client.get(f"/memory/items/{fact_id}")).status_code == 404
+    response = await world.admin.client.post(f"/memory/items/{fact_id}/review", json=decision)
+    assert response.status_code == 200, response.text
+
+    # A fact waiting with a redo asked of it waits for a person too.
+    async with connect(editor_token["token"]) as mcp:
+        added = await ok(
+            mcp,
+            "add_fact",
+            project_id=queue["id"],
+            text="Venue holds 300.",
+            evidence_ids=[venue["id"]],
+        )
+    added_id = added.data["item"]["id"]
+    asked = await world.owner.client.post(f"/memory/items/{added_id}/redo", json={})
+    assert asked.status_code == 200, asked.text
+    pending = (await world.owner.client.get(f"/memory/items/{added_id}")).json()
+    response = await other.post(
+        f"/memory/items/{added_id}/review",
+        json={"decision": "approve", "review_revision": pending["review_revision"]},
+    )
+    assert response.status_code == 403, response.text
+    assert response.json()["code"] == "fact.person_review_required"
+
+
 async def test_a_fact_corrected_while_reviewed_is_set_against_its_evidence_as_it_is(
     api: Api, world: World
 ) -> None:
