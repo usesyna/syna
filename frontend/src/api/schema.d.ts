@@ -4745,7 +4745,8 @@ export interface paths {
     /**
      * Get Instance Agent Guide
      * @description What the instance admins tell every agent: the MCP server sends it with its
-     *     instructions. Anyone signed in reads it.
+     *     instructions, after the base guide. Anyone signed in reads it; who changed it last is
+     *     told only to an instance admin.
      */
     get: operations['get_instance_agent_guide']
     /**
@@ -4753,6 +4754,68 @@ export interface paths {
      * @description Replace the guide of the instance; an empty one removes it.
      */
     put: operations['update_instance_agent_guide']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/instance/agent-guide/base': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Base Agent Guide
+     * @description The base guide, the same on every instance: agents get it before the guide of the
+     *     instance. It ships with Syna and is not changed here.
+     */
+    get: operations['get_base_agent_guide']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/instance/agent-guide/preview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Preview Agent Guide
+     * @description A guide as agents would read it, without keeping it: the Markdown of a draft of the
+     *     editor and its length, or the document of some Markdown. Its length is not checked.
+     */
+    post: operations['preview_agent_guide']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/instance/agent-guide/projects': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Project Agent Guides
+     * @description The projects with a guide of their own, among those the admin reaches.
+     */
+    get: operations['list_project_agent_guides']
+    put?: never
     post?: never
     delete?: never
     options?: never
@@ -11856,6 +11919,19 @@ export interface components {
         [key: string]: number
       }
     }
+    /** AgentGuideEditor */
+    AgentGuideEditor: {
+      /**
+       * Name
+       * @description Null when the account no longer exists.
+       */
+      name: string | null
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
     /** AgentGuideOut */
     AgentGuideOut: {
       /**
@@ -11865,6 +11941,13 @@ export interface components {
       content: {
         [key: string]: unknown
       }
+      /**
+       * Edited At
+       * @description When the guide last changed; null when that is not known.
+       */
+      edited_at: string | null
+      /** @description Who changed it last: only for those who may change it. */
+      edited_by: components['schemas']['AgentGuideEditor'] | null
       /**
        * Markdown
        * @description The guide as agents read it; empty when there is none.
@@ -11876,6 +11959,60 @@ export interface components {
        * @default 8000
        */
       max_length: number
+    }
+    /**
+     * AgentGuideProject
+     * @description A project with a guide of its own.
+     */
+    AgentGuideProject: {
+      /** Edited At */
+      edited_at: string | null
+      /**
+       * Length
+       * @description The characters of its guide.
+       */
+      length: number
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Project Name */
+      project_name: string
+      /** Project Slug */
+      project_slug: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+      /** Workspace Name */
+      workspace_name: string
+      /** Workspace Slug */
+      workspace_slug: string
+    }
+    /**
+     * AgentGuideText
+     * @description A guide that is not kept as it is shown: the base guide, or a draft converted.
+     */
+    AgentGuideText: {
+      /**
+       * Content
+       * @description The same text as ProseMirror JSON.
+       */
+      content: {
+        [key: string]: unknown
+      }
+      /**
+       * Length
+       * @description The characters of the Markdown.
+       */
+      length: number
+      /**
+       * Markdown
+       * @description The text as agents read it.
+       */
+      markdown: string
     }
     /**
      * AgentGuideUpdate
@@ -46675,6 +46812,124 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_base_agent_guide: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentGuideText']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  preview_agent_guide: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AgentGuideUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentGuideText']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_project_agent_guides: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AgentGuideProject'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }

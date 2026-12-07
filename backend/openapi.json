@@ -629,6 +629,33 @@
         "title": "AgentActivity",
         "type": "object"
       },
+      "AgentGuideEditor": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the account no longer exists.",
+            "title": "Name"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name"
+        ],
+        "title": "AgentGuideEditor",
+        "type": "object"
+      },
       "AgentGuideOut": {
         "properties": {
           "content": {
@@ -636,6 +663,30 @@
             "description": "The same guide as ProseMirror JSON, for the editor.",
             "title": "Content",
             "type": "object"
+          },
+          "edited_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the guide last changed; null when that is not known.",
+            "title": "Edited At"
+          },
+          "edited_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentGuideEditor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who changed it last: only for those who may change it."
           },
           "markdown": {
             "description": "The guide as agents read it; empty when there is none.",
@@ -652,9 +703,99 @@
         "required": [
           "markdown",
           "content",
-          "max_length"
+          "max_length",
+          "edited_at",
+          "edited_by"
         ],
         "title": "AgentGuideOut",
+        "type": "object"
+      },
+      "AgentGuideProject": {
+        "description": "A project with a guide of its own.",
+        "properties": {
+          "edited_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited At"
+          },
+          "length": {
+            "description": "The characters of its guide.",
+            "title": "Length",
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "project_slug": {
+            "title": "Project Slug",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          },
+          "workspace_name": {
+            "title": "Workspace Name",
+            "type": "string"
+          },
+          "workspace_slug": {
+            "title": "Workspace Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "project_name",
+          "project_slug",
+          "workspace_id",
+          "workspace_name",
+          "workspace_slug",
+          "length",
+          "edited_at"
+        ],
+        "title": "AgentGuideProject",
+        "type": "object"
+      },
+      "AgentGuideText": {
+        "description": "A guide that is not kept as it is shown: the base guide, or a draft converted.",
+        "properties": {
+          "content": {
+            "additionalProperties": true,
+            "description": "The same text as ProseMirror JSON.",
+            "title": "Content",
+            "type": "object"
+          },
+          "length": {
+            "description": "The characters of the Markdown.",
+            "title": "Length",
+            "type": "integer"
+          },
+          "markdown": {
+            "description": "The text as agents read it.",
+            "title": "Markdown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "markdown",
+          "content",
+          "length"
+        ],
+        "title": "AgentGuideText",
         "type": "object"
       },
       "AgentGuideUpdate": {
@@ -70078,7 +70219,7 @@
     },
     "/api/v1/instance/agent-guide": {
       "get": {
-        "description": "What the instance admins tell every agent: the MCP server sends it with its\ninstructions. Anyone signed in reads it.",
+        "description": "What the instance admins tell every agent: the MCP server sends it with its\ninstructions, after the base guide. Anyone signed in reads it; who changed it last is\ntold only to an instance admin.",
         "operationId": "get_instance_agent_guide",
         "responses": {
           "200": {
@@ -70179,6 +70320,170 @@
           }
         ],
         "summary": "Update Instance Agent Guide",
+        "tags": [
+          "instance"
+        ]
+      }
+    },
+    "/api/v1/instance/agent-guide/base": {
+      "get": {
+        "description": "The base guide, the same on every instance: agents get it before the guide of the\ninstance. It ships with Syna and is not changed here.",
+        "operationId": "get_base_agent_guide",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentGuideText"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Base Agent Guide",
+        "tags": [
+          "instance"
+        ]
+      }
+    },
+    "/api/v1/instance/agent-guide/preview": {
+      "post": {
+        "description": "A guide as agents would read it, without keeping it: the Markdown of a draft of the\neditor and its length, or the document of some Markdown. Its length is not checked.",
+        "operationId": "preview_agent_guide",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentGuideUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentGuideText"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Preview Agent Guide",
+        "tags": [
+          "instance"
+        ]
+      }
+    },
+    "/api/v1/instance/agent-guide/projects": {
+      "get": {
+        "description": "The projects with a guide of their own, among those the admin reaches.",
+        "operationId": "list_project_agent_guides",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentGuideProject"
+                  },
+                  "title": "Response List Project Agent Guides",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Project Agent Guides",
         "tags": [
           "instance"
         ]
