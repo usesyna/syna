@@ -688,6 +688,39 @@ async def test_originals_stay_as_read_until_the_project_is_made(
     assert (await tree(db, created))["Brief"].level_rank == 0
 
 
+async def test_the_caller_access_stays_as_read_until_the_project_is_made(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, _ = await source_project(api, world)
+    template = await save(world.owner, project, "Studio full", include_content=True)
+    address = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+    tried: list[str] = []
+
+    def meanwhile(_conn, _cursor, statement: str, *_args: object) -> None:
+        # Right after the template is read, someone lowers the admin's clearance.
+        if tried or "project_templates" not in statement or "FOR SHARE" not in statement:
+            return
+        with psycopg.connect(address) as other:
+            other.execute("SET lock_timeout = '300ms'")
+            try:
+                other.execute(
+                    "UPDATE workspace_members SET clearance_rank = 0"
+                    " WHERE workspace_id = %s AND user_id = %s",
+                    (world.acme, world.admin.id),
+                )
+                tried.append("lowered")
+            except psycopg.errors.LockNotAvailable:
+                tried.append("waited")
+
+    event.listen(engine.sync_engine, "after_cursor_execute", meanwhile)
+    try:
+        await start(world.admin, world.acme, template["id"])
+    finally:
+        event.remove(engine.sync_engine, "after_cursor_execute", meanwhile)
+    # The change waits for the project, made with the access it was read with.
+    assert tried == ["waited"]
+
+
 async def test_titles_built_from_other_content_go_only_where_its_sources_are_read(
     world: World, api: Api, db: AsyncSession
 ) -> None:

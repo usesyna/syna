@@ -1422,6 +1422,12 @@ async def apply_saved_template(
 ) -> SavedProjectTemplate:
     """Fill a new project with what the caller receives of a saved template."""
     permissions.ensure_role(access, Role.EDITOR)
+    # The caller's role and clearance stay as they are read now until the project is made:
+    # a change of their membership waits for it.
+    await permissions.lock_membership(session, principal, access.workspace_id)
+    access = await permissions.require_project_access(
+        session, principal, access.project_id, Role.EDITOR
+    )
     workspace = await permissions.require_workspace_access(
         session, principal, access.workspace_id, Role.ADMIN
     )
