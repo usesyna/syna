@@ -276,8 +276,6 @@
     "seenMark": "Marked as read",
     "decision": "Your decision",
     "seenProgress": "Read {{seen}} of {{total}}",
-    "decisionNote": "Note for the authors",
-    "decisionNotePlaceholder": "A note for the authors. Needed if you ask for changes.",
     "approve": "Approve and publish v{{number}}",
     "requestChanges": "Ask for changes",
     "changes": {
@@ -305,6 +303,8 @@
     "withdrawn": "v{{number}} withdrawn",
     "keysFiles": "files",
     "keysSeen": "read",
+    "keysApprove": "approve",
+    "keysChanges": "changes",
     "commentLine": "Comment on line {{line}}",
     "commentFile": "Comment on the whole file",
     "commentPlaceholder": "What should change, and why",

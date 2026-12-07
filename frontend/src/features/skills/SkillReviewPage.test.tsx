@@ -142,7 +142,7 @@ describe('the review of a skill version', () => {
     )
   })
 
-  it('keeps approval until every changed file is seen, then approves the exact content', async () => {
+  it('keeps approval until every changed file is read, then approves the exact content', async () => {
     const { sent } = show()
     const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
     expect(approve).toHaveAttribute('aria-disabled', 'true')
@@ -208,21 +208,106 @@ describe('the review of a skill version', () => {
     expect(sent('POST', '/api/v1/skill-versions/v5/request-changes')).toEqual([])
   })
 
-  it('sends a change request at once with the note written beside the decision', async () => {
+  it('keeps the decision in the bar at the bottom, with its keys', async () => {
+    show()
+    const bar = await screen.findByRole('region', { name: 'Your decision' })
+    expect(bar).toHaveClass('sticky', 'bottom-0')
+    expect(within(bar).getByText('Read 1 of 2')).toBeInTheDocument()
+    expect(within(bar).getByRole('button', { name: 'Approve and publish v5' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'A',
+    )
+    expect(within(bar).getByRole('button', { name: 'Ask for changes' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'R',
+    )
+    expect(screen.queryByRole('textbox', { name: /Note for the authors/ })).not.toBeInTheDocument()
+  })
+
+  it('approves with A only once every changed file is read', async () => {
     const { sent } = show()
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Note for the authors' }), {
-      target: { value: 'Add a timeout.' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Ask for changes' }))
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
+    fireEvent.keyDown(document.body, { key: 'a' })
+    expect(
+      screen
+        .getByText('Mark every changed file as read first. Still to read: scripts/check_links.py.')
+        .closest('p'),
+    ).toHaveClass('text-danger-text')
+    expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
+
+    fireEvent.keyDown(document.body, { key: 'v' })
+    await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
+    fireEvent.keyDown(document.body, { key: 'a' })
     await waitFor(() =>
-      expect(sent('POST', '/api/v1/skill-versions/v5/request-changes')).toEqual([
-        { content_hash: 'a'.repeat(64), note: 'Add a timeout.' },
+      expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([
+        { content_hash: 'a'.repeat(64), note: '' },
       ]),
     )
   })
 
-  it('keeps the phone decision bar to a count of the files still to see', async () => {
+  it('asks for changes with R, starting in the note', async () => {
+    const { sent } = show()
+    await screen.findByRole('region', { name: 'Your decision' })
+    fireEvent.keyDown(document.body, { key: 'r' })
+    const dialog = await screen.findByRole('dialog', { name: 'Ask for changes' })
+    await waitFor(() => expect(within(dialog).getByLabelText('What needs to change')).toHaveFocus())
+    // Typed in the note, the keys are text: nothing is approved or sent.
+    fireEvent.keyDown(within(dialog).getByLabelText('What needs to change'), { key: 'a' })
+    expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
+    expect(sent('POST', '/api/v1/skill-versions/v5/request-changes')).toEqual([])
+  })
+
+  it('leaves A and R to the text while typing a line comment', async () => {
+    const { sent } = show(
+      review({
+        files: review().files.map((file) => ({ ...file, seen: true })),
+        can_approve: true,
+        blockers: [],
+        unseen: [],
+      }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Comment on line 2' }))
+    const field = screen.getByRole('textbox', { name: 'Comment on line 2' })
+    fireEvent.keyDown(field, { key: 'a' })
+    fireEvent.keyDown(field, { key: 'r' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
+    // With a modifier the key is someone else's shortcut.
+    fireEvent.keyDown(document.body, { key: 'a', metaKey: true })
+    expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
+  })
+
+  it('keeps A and R from the author, as their buttons are', async () => {
+    me = sara.user_id
+    const { sent } = show(review({ blockers: ['author'], can_approve: false }))
+    const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
+    expect(approve).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.queryByRole('button', { name: 'Ask for changes' })).not.toBeInTheDocument()
+    fireEvent.keyDown(document.body, { key: 'a' })
+    fireEvent.keyDown(document.body, { key: 'r' })
+    expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(
+      screen
+        .getByText('You wrote this version: another admin of the project approves it.')
+        .closest('p'),
+    ).toHaveClass('text-danger-text')
+  })
+
+  it('keeps A from the author who is the only admin, saying a second one is needed', async () => {
+    me = sara.user_id
+    const { sent } = show(
+      review({ blockers: ['author'], needs_another_admin: true, eligible_reviewers: [] }),
+    )
+    await screen.findByRole('button', { name: 'Approve and publish v5' })
+    fireEvent.keyDown(document.body, { key: 'a' })
+    expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
+    expect(
+      screen.getByText(/no other admin can approve it\. Add a second admin/).closest('p'),
+    ).toHaveClass('text-danger-text')
+  })
+
+  it('keeps the phone decision bar to a count of the files still to read', async () => {
     const paths = Array.from({ length: 12 }, (_, index) => `references/part-${index}.md`)
     show(
       review({

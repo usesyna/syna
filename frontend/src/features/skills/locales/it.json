@@ -276,8 +276,6 @@
     "seenMark": "Segnato come letto",
     "decision": "La tua decisione",
     "seenProgress": "Letti {{seen}} di {{total}}",
-    "decisionNote": "Nota per chi l’ha scritta",
-    "decisionNotePlaceholder": "Una nota per chi l’ha scritta. Serve se chiedi modifiche.",
     "approve": "Approva e pubblica la v{{number}}",
     "requestChanges": "Chiedi modifiche",
     "changes": {
@@ -305,6 +303,8 @@
     "withdrawn": "v{{number}} ritirata",
     "keysFiles": "file",
     "keysSeen": "letto",
+    "keysApprove": "approva",
+    "keysChanges": "modifiche",
     "commentLine": "Commenta la riga {{line}}",
     "commentFile": "Commenta tutto il file",
     "commentPlaceholder": "Cosa andrebbe cambiato, e perché",
