@@ -664,6 +664,29 @@ async def test_a_preview_converts_a_draft_without_keeping_it(world: World) -> No
         "/instance/agent-guide/preview", json={"content": {"type": "doc", "content": [1]}}
     )
     assert broken.status_code == 422
+
+    # A table is written with every row as wide as the widest: refused before it is.
+    def row(cells: int) -> dict:
+        cell = {"type": "tableCell", "content": [{"type": "tableParagraph"}]}
+        return {"type": "tableRow", "content": [cell] * cells}
+
+    table = {"type": "table", "content": [row(2_000), *[row(1)] * 2_000]}
+    wide = {
+        "type": "doc",
+        "content": [
+            {"type": "blockGroup", "content": [{"type": "blockContainer", "content": [table]}]}
+        ],
+    }
+    padded = await world.editor.client.post("/instance/agent-guide/preview", json={"content": wide})
+    assert padded.status_code == 422
+    assert padded.json()["code"] == "agent_guide.too_long"
+    # Nor is a preview longer than any guide could be read back into a document.
+    # (each underscore is written back escaped).
+    huge = "x_" * (agent_guides.MAX_INPUT_LENGTH // 2)
+    longer = await world.editor.client.post(
+        "/instance/agent-guide/preview", json={"markdown": huge}
+    )
+    assert longer.status_code == 422
     assert (await world.owner.client.get("/instance/agent-guide")).json()["markdown"] == ""
 
 

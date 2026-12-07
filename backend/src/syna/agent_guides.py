@@ -181,11 +181,19 @@ def _mark_characters(marks: Any) -> int:
     return characters
 
 
+def _table_cells(table: dict[str, Any]) -> int:
+    """The cells a table is written with: every row as wide as the widest one."""
+    rows = [row for row in table.get("content", []) if isinstance(row, dict)]
+    widths = [len(row["content"]) for row in rows if isinstance(row.get("content"), list)]
+    return len(rows) * max(widths, default=0)
+
+
 def check_content(content: Any) -> int:
     """Refuse a document that is not one of the page editor, or is too large to convert:
     a block outside a group, or text that is not a text node, would read as nothing and
-    clear the guide. Returns the characters of its text."""
-    nodes = characters = written = 0
+    clear the guide. A table counts every cell it is written with, since its rows are
+    padded to the widest. Returns the characters of its text."""
+    nodes = characters = written = cells = 0
     stack: list[tuple[Any, str | None, int]] = [(content, None, 1)]
     while stack:
         node, parent, depth = stack.pop()
@@ -209,7 +217,9 @@ def check_content(content: Any) -> int:
             written += len(text.strip())
         elif "text" in node:
             raise _invalid()
-        if characters > MAX_CONTENT_CHARACTERS:
+        if kind == "table":
+            cells += _table_cells(node)
+        if characters > MAX_CONTENT_CHARACTERS or cells > MAX_CONTENT_NODES:
             raise _too_long()
         if parent is None and kind != "doc":
             raise _invalid()
@@ -227,7 +237,8 @@ def check_content(content: Any) -> int:
 
 
 def converted(update: AgentGuideUpdate) -> str:
-    """The Markdown ``update`` reads as, whatever its length: what a preview shows."""
+    """The Markdown ``update`` reads as, up to :data:`MAX_INPUT_LENGTH`: what a preview shows,
+    and read again into a document only when it is that short."""
     if update.markdown is not None:
         if len(update.markdown) > MAX_INPUT_LENGTH:
             raise _too_long(len(update.markdown))
@@ -244,6 +255,8 @@ def converted(update: AgentGuideUpdate) -> str:
     if written and not markdown:
         # Text that reads as nothing: a document the conversion does not understand.
         raise _invalid()
+    if len(markdown) > MAX_INPUT_LENGTH:
+        raise _too_long(len(markdown))
     return markdown
 
 
