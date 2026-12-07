@@ -152,6 +152,9 @@
       "trash_page": "Proposto di spostare una pagina nel cestino",
       "trash_rows": "Proposto di spostare delle righe nel cestino",
       "trash_whiteboard": "Proposto di spostare una lavagna nel cestino",
+      "add_favourite": "Proposta l’aggiunta di un preferito",
+      "remove_favourite": "Proposta la rimozione di un preferito",
+      "reorder_favourites": "Proposto un nuovo ordine dei preferiti",
       "remember_about_me": "Proposto di ricordare qualcosa di te"
     }
   },
@@ -172,6 +175,9 @@
       "trash_page": "Sposta nel cestino:",
       "trash_rows": "Sposta delle righe nel cestino in",
       "trash_whiteboard": "Sposta nel cestino:",
+      "add_favourite": "Aggiungi ai preferiti",
+      "remove_favourite": "Rimuovi dai preferiti",
+      "reorder_favourites": "Riordina i preferiti",
       "remember_about_me": "Ricorda di te:"
     },
     "in": "in {{place}}",

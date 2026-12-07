@@ -152,6 +152,9 @@
       "trash_page": "Proposed moving a page to the trash",
       "trash_rows": "Proposed moving rows to the trash",
       "trash_whiteboard": "Proposed moving a whiteboard to the trash",
+      "add_favourite": "Proposed adding a favourite",
+      "remove_favourite": "Proposed removing a favourite",
+      "reorder_favourites": "Proposed reordering favourites",
       "remember_about_me": "Proposed remembering something about you"
     }
   },
@@ -172,6 +175,9 @@
       "trash_page": "Move to the trash:",
       "trash_rows": "Move rows to the trash in",
       "trash_whiteboard": "Move to the trash:",
+      "add_favourite": "Pin to favourites",
+      "remove_favourite": "Remove from favourites",
+      "reorder_favourites": "Reorder favourites",
       "remember_about_me": "Remember about you:"
     },
     "in": "in {{place}}",

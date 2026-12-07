@@ -2702,6 +2702,39 @@ async def test_saved_excerpt_of_withdrawn_living_block(world, db, agent, monkeyp
     assert saved.sources[0]["excerpt"] == ""
 
 
+async def test_favourite_changes_require_ask_confirmation(
+    world: World, agent: ScriptedAgent
+) -> None:
+    plan = await create_page(world.editor, world.general, "Plan")
+    project = {"kind": "project", "target_id": world.general}
+    document = {"kind": "page", "target_id": plan["id"]}
+
+    async def pins():
+        result = await world.editor.client.get(f"/workspaces/{world.acme}/favourites")
+        return [row["target_id"] for row in result.json()["items"]]
+
+    for tool, args, expected in [
+        ("add_favourite", project, [world.general]),
+        ("add_favourite", document, [world.general, plan["id"]]),
+        ("reorder_favourites", {"items": [document, project]}, [plan["id"], world.general]),
+        ("remove_favourite", document, [world.general]),
+    ]:
+        before = await pins()
+        agent.script = [("", [(tool, {"workspace_id": world.acme, **args})]), "Proposed."]
+        events = await ask_stream(
+            world.editor.client, "Update my favourites", workspace_id=world.acme
+        )
+        assert tool in {t["function"]["name"] for t in agent.requests[-1]["tools"]}
+        [proposal] = _events(events, "proposal")
+        assert proposal["status"] == "pending"
+        assert await pins() == before
+        confirmed = await world.editor.client.post(
+            f"/ask/conversations/{_result(events)['conversation_id']}/proposals/{proposal['id']}/apply"
+        )
+        assert confirmed.status_code == 200, confirmed.text
+        assert await pins() == expected
+
+
 async def test_what_the_asker_says_about_themselves_is_remembered_once_they_confirm(
     world: World, agent: ScriptedAgent
 ) -> None:

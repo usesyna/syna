@@ -91,6 +91,9 @@ const KNOWN_TOOLS = [
   'trash_page',
   'trash_rows',
   'trash_whiteboard',
+  'add_favourite',
+  'remove_favourite',
+  'reorder_favourites',
   'remember_about_me',
 ]
 

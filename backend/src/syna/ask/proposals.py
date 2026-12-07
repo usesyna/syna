@@ -83,6 +83,7 @@ from syna.databases.access import get_database
 from syna.databases.models import DatabaseRow
 from syna.databases.properties import PropertyType, Schema
 from syna.errors import ApiError
+from syna.favourites import router as favourites
 from syna.mcp import content
 from syna.memory import personal
 from syna.memory.access import readable_items
@@ -124,6 +125,7 @@ __all__ = [
 # The writes the assistant may propose. Everything else that writes (purges, levels,
 # moves, database structure, channels and their members, scheduling, editing or deleting
 # messages) stays with a person in Syna.
+FAVOURITE_TOOLS = frozenset({"add_favourite", "remove_favourite", "reorder_favourites"})
 WRITE_TOOLS = frozenset(
     {
         "create_page",
@@ -140,6 +142,7 @@ WRITE_TOOLS = frozenset(
         "trash_rows",
         "trash_whiteboard",
         "remember_about_me",
+        *FAVOURITE_TOOLS,
     }
 )
 # Kept for the person alone (``syna.memory.personal``): its only reader is the person.
@@ -197,13 +200,19 @@ def _unreachable() -> ProposalRefused:
 # --- The target -----------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class _Sidebar:
+    workspace_id: uuid.UUID
+    level_rank: int
+
+
 @dataclass
 class _Resolved:
     """Where a write goes, as the person can reach it now."""
 
     workspace_id: uuid.UUID
     project_id: uuid.UUID | None
-    target: Target
+    target: Target | _Sidebar
     # The level of the existing target, or the default level of new content.
     level_rank: int | None
     # New content: the lowest level it may take (its parent's, its evidence's).
@@ -222,6 +231,7 @@ class _Resolved:
     row_version: int | None = None
     # Something kept for the person alone: its one reader, whoever reads its project.
     only_reader: uuid.UUID | None = None
+    pins: list[favourites.FavouriteOut] = field(default_factory=list)
 
 
 async def _editable_page(
@@ -370,6 +380,29 @@ async def _new_fact(session: AsyncSession, principal: Principal, args: Any) -> _
 
 async def _resolve(session: AsyncSession, principal: Principal, tool: str, args: Any) -> _Resolved:
     """Where the write of ``tool`` with ``args`` goes; refused unless the person can edit it."""
+    if tool in FAVOURITE_TOOLS:
+        if (
+            args.workspace_id != principal.workspace_id
+            or not await permissions.get_workspace_access(session, principal, args.workspace_id)
+        ):
+            raise _unreachable()
+        entries = args.items if tool == "reorder_favourites" else [args]
+        expected = (args.expected_items or []) if tool == "reorder_favourites" else []
+        wanted = [(entry.kind, entry.target_id) for entry in [*entries, *expected]]
+        pins = await favourites.resolve_targets(session, principal, args.workspace_id, wanted)
+        if len(pins) != len(wanted):
+            raise _unreachable()
+        # Each pin is visible at its target's level, including in token-scoped lists.
+        changed = pins[: len(entries)]
+        floor = min((pin.level_rank or 0 for pin in changed), default=0)
+        return _Resolved(
+            args.workspace_id,
+            None,
+            _Sidebar(args.workspace_id, floor),
+            None,
+            only_reader=principal.user_id,
+            pins=changed,
+        )
     match tool:
         case "create_page" | "create_whiteboard":
             return await _new_in_project(session, principal, args.project_id, args.parent_id)
@@ -451,7 +484,7 @@ async def _thread(
     )
 
 
-def _placed(resolved: _Resolved, level_rank: int | None) -> Target:
+def _placed(resolved: _Resolved, level_rank: int | None) -> Target | _Sidebar:
     if isinstance(resolved.target, Place) and level_rank is not None:
         return dataclasses.replace(resolved.target, level_rank=level_rank)
     return resolved.target
@@ -459,7 +492,7 @@ def _placed(resolved: _Resolved, level_rank: int | None) -> Target:
 
 async def _target(
     session: AsyncSession, principal: Principal, tool: str, model: Any
-) -> tuple[_Resolved, int | None, Target]:
+) -> tuple[_Resolved, int | None, Target | _Sidebar]:
     """Where a confirmed write goes, as the person reaches it now, and at which level."""
     resolved = await _resolve(session, principal, tool, model)
     level = resolved.level_rank
@@ -475,12 +508,12 @@ async def _target(
     return resolved, level, _placed(resolved, level)
 
 
-def _for_the_person(provenance: Provenance, target: Target) -> Refusal | None:
+def _for_the_person(provenance: Provenance, target: Target | _Sidebar) -> Refusal | None:
     """Why something kept for the person alone cannot be derived from ``provenance``: they
     read every input, so only where the inputs are and their level count. An input of
     another workspace, of a conversation without a level or above the target's level
     would reach that workspace's model, or be held lower than it was read."""
-    assert isinstance(target, Place)
+    assert isinstance(target, (Place, _Sidebar))
     for source in provenance.sources.values():
         if source.workspace_id != target.workspace_id:
             return Refusal("workspace", frozenset({source.key}))
@@ -495,7 +528,7 @@ async def _check(
     session: AsyncSession,
     principal: Principal,
     provenance: Provenance,
-    target: Target,
+    target: Target | _Sidebar,
     *,
     personal: bool = False,
 ) -> None:
@@ -619,6 +652,7 @@ _ACTIONS: dict[str, Literal["create", "update", "trash", "post"]] = {
     "add_whiteboard_diagram": "update",
     "post_message": "post",
     "remember_about_me": "create",
+    **dict.fromkeys(FAVOURITE_TOOLS, "update"),
     "trash_page": "trash",
     "trash_rows": "trash",
     "trash_whiteboard": "trash",
@@ -647,6 +681,8 @@ async def _preview(
         reader_ids = await _reader_ids(session, target, level_rank)
     subject = resolved.subject
     title = args.get("title")
+    if tool in FAVOURITE_TOOLS:
+        title = ", ".join(pin.title or str(pin.target_id) for pin in resolved.pins)
     if title is None and subject is not None:
         title = subject[2]
     preview = AskProposalPreview(
@@ -739,6 +775,9 @@ def _summary(tool: str, preview: Mapping[str, Any], args: Mapping[str, Any]) -> 
     title = preview.get("title") or "(untitled)"
     count = len(args.get("rows") or args.get("row_ids") or [])
     what = {
+        "add_favourite": "add a sidebar favourite",
+        "remove_favourite": "remove a sidebar favourite",
+        "reorder_favourites": "reorder sidebar favourites",
         "create_page": f"create the page “{title}”",
         "create_note": "save a note",
         "add_fact": "record a fact",
@@ -1003,7 +1042,7 @@ def _edited(proposal: AskProposal, edits: AskProposalEdits) -> Json:
 async def _lock_grants(
     session: AsyncSession,
     stored: Provenance,
-    target: Target,
+    target: Target | _Sidebar,
     *,
     save_artifact: bool,
     room_write: bool,
@@ -1029,6 +1068,8 @@ async def _lock_grants(
     if isinstance(target, Place):
         workspace_id: uuid.UUID | None = target.workspace_id
         project_ids.add(target.project_id)
+    elif isinstance(target, _Sidebar):
+        workspace_id = target.workspace_id
     else:
         found = (
             await session.execute(
@@ -1075,7 +1116,11 @@ async def _lock_grants(
 
 
 def _hold(
-    stored: Provenance, tool: str, model: Any, confirmed: Target, readers: Collection[str]
+    stored: Provenance,
+    tool: str,
+    model: Any,
+    confirmed: Target | _Sidebar,
+    readers: Collection[str],
 ) -> Callable[["tools.Call"], Awaitable[None]]:
     """Inside the tool's call, then again with each of its final checks (in the write's
     critical section, right before anything is stored, under its locks): the inputs read
@@ -1274,7 +1319,8 @@ async def apply(
         before=_hold(stored, proposal.tool, model, target, shown.get("reader_ids", [])),
     )
     if invocation.error is None and invocation.outcome is not None:
-        await _settle(session, proposal, "applied", _result(invocation.outcome.data))
+        result = {} if proposal.tool in FAVOURITE_TOOLS else _result(invocation.outcome.data)
+        await _settle(session, proposal, "applied", result)
         return proposal
     error = invocation.error
     assert error is not None
@@ -1345,6 +1391,14 @@ async def _targets_readable(
 ) -> bool:
     """Whether the person still reads every place and target the proposal names (in the
     trash or not)."""
+    if proposal.tool in FAVOURITE_TOOLS:
+        try:
+            await _resolve(
+                session, principal, proposal.tool, _validated(proposal.tool, proposal.arguments)
+            )
+        except ProposalRefused:
+            return False
+        return True
     preview = proposal.preview
     project = preview.get("project")
     if (

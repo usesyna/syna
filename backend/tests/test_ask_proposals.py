@@ -262,6 +262,21 @@ async def test_a_page_changed_since_the_preview_makes_the_proposal_stale(
     assert content["text"].strip() == "Someone else's draft"
 
 
+async def test_favourite_proposal_keeps_the_level_of_its_inputs(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    source = await _note(db, world.editor, world.general, 10)
+    with pytest.raises(proposals.ProposalRefused) as refused:
+        await _propose(
+            world.editor,
+            conversation,
+            "add_favourite",
+            {"workspace_id": world.acme, "kind": "project", "target_id": world.general},
+            [(MemoryItem, source.id)],
+        )
+    assert refused.value.params["reason"] == "level"
+
+
 async def test_rows_are_added_to_a_database(
     db: AsyncSession, world: World, conversation: AskConversation
 ) -> None:

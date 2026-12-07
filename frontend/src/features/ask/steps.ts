@@ -53,6 +53,9 @@ const KINDS: Record<string, StepKind> = {
   trash_page: 'propose',
   trash_rows: 'propose',
   trash_whiteboard: 'propose',
+  add_favourite: 'propose',
+  remove_favourite: 'propose',
+  reorder_favourites: 'propose',
   remember_about_me: 'propose',
 }
 
