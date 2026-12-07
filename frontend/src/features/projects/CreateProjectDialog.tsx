@@ -766,11 +766,14 @@ function PlanDetail({ item, withContent }: { item: PlanItem; withContent: boolea
             </p>
           ))}
         <p>
-          {database.rows
-            ? t(database.estimate ? 'create.detail.rowsUpTo' : 'create.detail.rows', {
-                count: database.rows,
-              })
-            : t('create.detail.noRows')}
+          {/* Built from other content: what it starts with is known once the project is made. */}
+          {database.conditional
+            ? t('create.detail.conditional')
+            : database.rows
+              ? t(database.estimate ? 'create.detail.rowsUpTo' : 'create.detail.rows', {
+                  count: database.rows,
+                })
+              : t('create.detail.noRows')}
         </p>
       </>
     )

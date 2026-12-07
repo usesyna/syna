@@ -58,6 +58,7 @@
       "fields": "Colonne: {{fields}}.",
       "options": "Opzioni di {{field}}: {{options}}.",
       "noRows": "Il database parte senza righe.",
+      "conditional": "Costruito da altri contenuti: dove le persone del nuovo progetto leggono le sue fonti, arriva con le sue colonne, viste e righe; altrimenti, come questa semplice tabella.",
       "automation": "Viene creata in pausa. Puoi attivarla dalle automazioni del database.",
       "savedText": "La pagina parte con il testo salvato nel modello.",
       "rows_one": "Il database parte con {{count}} riga.",

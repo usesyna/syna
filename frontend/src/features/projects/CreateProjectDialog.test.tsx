@@ -92,6 +92,7 @@ const client: components['schemas']['ProjectTemplateOut'] = {
     automations: ['On the review date, notify the decision maker.'],
     rows: 0,
     estimate: false,
+    conditional: false,
     depth: 0,
     position: 0,
   },
@@ -123,6 +124,7 @@ const studio: components['schemas']['ProjectTemplateOut'] = {
       automations: [],
       rows: 2,
       estimate: true,
+      conditional: false,
       depth: 1,
       position: 1,
     },
@@ -309,6 +311,27 @@ describe('the new project dialog', () => {
     ).toBeVisible()
     await user.click(preview.getByText('On the review date, notify the decision maker.'))
     expect(preview.getByText(/Created paused/)).toBeVisible()
+  })
+
+  it('says that a database built from other content may come whole', async () => {
+    const user = userEvent.setup()
+    const [clients] = studio.databases ?? []
+    // The plan shows the table it starts as where its sources are not read.
+    const derived: Template = {
+      ...studio,
+      databases: [{ ...clients!, title: '', rows: 0, estimate: false, conditional: true }],
+    }
+    open(undefined, [derived])
+    const gallery = within(screen.getByRole('dialog', { name: 'New project from a template' }))
+    await user.click(gallery.getByRole('button', { name: /Studio kit/ }))
+    await user.click(gallery.getByText('Untitled'))
+    expect(
+      gallery.getByText(
+        'Built from other content: where the people of the new project read its sources, it ' +
+          'comes with its own fields, views and rows; elsewhere, as this plain table.',
+      ),
+    ).toBeVisible()
+    expect(gallery.queryByText('The database starts with no rows.')).toBeNull()
   })
 
   it('shows every condition of a saved view filter, groups and ranges included', async () => {

@@ -58,6 +58,7 @@
       "fields": "Fields: {{fields}}.",
       "options": "{{field}} options: {{options}}.",
       "noRows": "The database starts with no rows.",
+      "conditional": "Built from other content: where the people of the new project read its sources, it comes with its own fields, views and rows; elsewhere, as this plain table.",
       "automation": "Created paused. You can turn it on from the automations of the database.",
       "savedText": "The page starts with the text saved in the template.",
       "rows_one": "The database starts with {{count}} row.",
