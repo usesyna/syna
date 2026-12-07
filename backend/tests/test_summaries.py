@@ -305,3 +305,25 @@ async def test_renaming_a_flagged_fact_keeps_the_redo(api: Api, world: World) ->
     )
     assert response.status_code == 200, response.text
     assert (await fact_summary(world.viewer.client, fact_id))["needs_redo"] is False
+
+
+async def test_rewriting_a_fact_takes_its_evidence_as_it_is_now(world: World) -> None:
+    source = await note(world.owner, world.general, "Event budget table")
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={"kind": "fact", "body": "The budget is 4000 euros.", "evidence_ids": [source["id"]]},
+    )
+    assert fact.status_code == 201, fact.text
+    fact_id = fact.json()["id"]
+    await edit(world.owner.client, source["id"], "Budget for the event is 5000 euros.")
+    assert (await fact_summary(world.viewer.client, fact_id))["possibly_stale"] is True
+
+    await edit(world.owner.client, fact_id, "The budget is 5000 euros.")
+    assert (await fact_summary(world.viewer.client, fact_id))["possibly_stale"] is False
+    item = (await world.viewer.client.get(f"/memory/items/{fact_id}")).json()
+    assert item["evidence_changed"] is False
+    assert [entry["changed"] for entry in item["evidence"]] == [False]
+
+    # A change of the evidence after the rewrite flags it again.
+    await edit(world.owner.client, source["id"], "Budget for the event is 6000 euros.")
+    assert (await fact_summary(world.viewer.client, fact_id))["possibly_stale"] is True

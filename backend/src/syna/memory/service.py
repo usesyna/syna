@@ -1122,6 +1122,8 @@ async def update_item(
         changed.append("review_status")
     if "labels" in changed:
         _track_labels(item, before, user_id=principal.user_id)
+    if item.kind is MemoryKind.FACT and "body" in changed:
+        await derivations.rebase_evidence(session, item)
     if changed:
         writer = Provenance.of(principal)
         _record_changer(item, writer)

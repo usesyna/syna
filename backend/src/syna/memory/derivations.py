@@ -44,6 +44,7 @@ __all__ = [
     "confirm",
     "mirror_ids",
     "page_mirror",
+    "rebase_evidence",
     "request_redo",
     "rewritten",
     "set_sources",
@@ -354,6 +355,19 @@ async def rewritten(
     await session.flush()
 
 
+async def rebase_evidence(session: AsyncSession, fact: MemoryItem) -> None:
+    """The text of a fact was written again: it is now set against its evidence as it is,
+    and a later change of the evidence flags it again."""
+    source = aliased(MemoryItem)
+    await session.execute(
+        update(FactEvidence)
+        .where(FactEvidence.fact_id == fact.id, FactEvidence.source_id == source.id)
+        .values(content_hash=source.content_hash)
+        .execution_options(synchronize_session=False)
+    )
+    fact.evidence_changed = fact.evidence_needs_confirmation
+
+
 async def confirm(session: AsyncSession, item: MemoryItem) -> None:
     """A person confirms the summary as it is, against its sources as they are now.
 
@@ -361,15 +375,8 @@ async def confirm(session: AsyncSession, item: MemoryItem) -> None:
     _ensure_summary(item)
     clear_redo(item)
     if item.kind is MemoryKind.FACT:
-        item.evidence_changed = False
         item.evidence_needs_confirmation = False
-        source = aliased(MemoryItem)
-        await session.execute(
-            update(FactEvidence)
-            .where(FactEvidence.fact_id == item.id, FactEvidence.source_id == source.id)
-            .values(content_hash=source.content_hash)
-            .execution_options(synchronize_session=False)
-        )
+        await rebase_evidence(session, item)
     else:
         await _pin_sources(session, item.id)
     await session.flush()
