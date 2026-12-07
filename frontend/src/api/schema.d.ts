@@ -15664,7 +15664,7 @@ export interface components {
     ContentMoveChange: {
       /**
        * Files Staying
-       * @description Files the moved pages show that stay in the project they leave, because pages that stay or other content there use them. The others move with the pages.
+       * @description Files the moved pages show that stay in the project they leave, because pages that stay or other content there use them, or because moving them would show them to more people; each says why. The others move with the pages.
        */
       files_staying: components['schemas']['StayingFile'][]
       /**
@@ -28773,6 +28773,12 @@ export interface components {
        * @description Null for a file the mover cannot open or kept to the audience of its source.
        */
       name: string | null
+      /**
+       * Reason
+       * @description Why it stays: `used` by pages or sources outside the move, or `widening` because moving it would show it to more people.
+       * @enum {string}
+       */
+      reason: 'used' | 'widening'
     }
     /** StorageUsage */
     StorageUsage: {

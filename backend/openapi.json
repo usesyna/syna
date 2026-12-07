@@ -9910,7 +9910,7 @@
         "description": "Who gains access when content moves to another project (pages, whiteboards).",
         "properties": {
           "files_staying": {
-            "description": "Files the moved pages show that stay in the project they leave, because pages that stay or other content there use them. The others move with the pages.",
+            "description": "Files the moved pages show that stay in the project they leave, because pages that stay or other content there use them, or because moving them would show them to more people; each says why. The others move with the pages.",
             "items": {
               "$ref": "#/components/schemas/StayingFile"
             },
@@ -41496,11 +41496,21 @@
             ],
             "description": "Null for a file the mover cannot open or kept to the audience of its source.",
             "title": "Name"
+          },
+          "reason": {
+            "description": "Why it stays: `used` by pages or sources outside the move, or `widening` because moving it would show it to more people.",
+            "enum": [
+              "used",
+              "widening"
+            ],
+            "title": "Reason",
+            "type": "string"
           }
         },
         "required": [
           "id",
-          "name"
+          "name",
+          "reason"
         ],
         "title": "StayingFile",
         "type": "object"
