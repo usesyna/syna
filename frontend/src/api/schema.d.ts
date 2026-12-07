@@ -5469,7 +5469,9 @@ export interface paths {
     /**
      * Upload Through Link
      * @description The raw bytes of a file sent to a link from ``create_upload_link``, added to its page
-     *     by ``upload_file`` as the token that asked for the link, with every check of a call.
+     *     by ``upload_file`` as the token that asked for the link, with every check of a call; a
+     *     skill zip is imported by ``import_skill_zip`` instead (422 ``skill.import_invalid`` with
+     *     every problem in ``params.errors``).
      */
     put: operations['upload_through_link']
     post?: never
@@ -8574,6 +8576,33 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/projects/{project_id}/skills/import': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Import Skill
+     * @description Create a skill from a zip, as a draft that goes through the usual review. Its agent
+     *     name is the `name` of the front matter for whoever may choose one (as on create).
+     *
+     *     A zip that breaks a rule is 422 ``skill.import_invalid`` with every problem in
+     *     ``params.errors`` (``code``, ``detail``, ``path``): the limits of the editor (100 KB per
+     *     file, 400 KB per skill, text only), paths that stay inside the skill (no absolute path,
+     *     ``..``, backslash, link, or two paths equal but for case), and the archive itself (at most
+     *     1 MB and 512 entries, sizes as declared, no encryption, stored or deflated).
+     */
+    post: operations['import_skill']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}/trash': {
     parameters: {
       query?: never
@@ -9326,6 +9355,29 @@ export interface paths {
      *     ``skill.widening_confirmation_required`` with ``params.move_change``).
      */
     post: operations['duplicate_skill']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skills/{skill_id}/import': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Import Skill Draft
+     * @description Replace the draft with a zip, as a new draft version to propose: its description,
+     *     instructions and every file; files the zip lacks leave the draft. The skill keeps its
+     *     name and agent name. Errors as for ``import_skill``; 409 ``skill.draft_conflict`` when
+     *     the draft was saved since ``expected_revision``.
+     */
+    post: operations['import_skill_draft']
     delete?: never
     options?: never
     head?: never
@@ -13623,6 +13675,27 @@ export interface components {
        * @description A doc page of the project; the root when left out.
        */
       parent_page_id?: string | null
+    }
+    /** Body_import_skill */
+    Body_import_skill: {
+      /**
+       * File
+       * @description A zip in the Agent Skills format: SKILL.md with `name` and `description` front matter, at the root or in one folder, and the files beside it. At most 1 MB.
+       */
+      file: string
+    }
+    /** Body_import_skill_draft */
+    Body_import_skill_draft: {
+      /**
+       * Expected Revision
+       * @description The `draft_revision` the import replaces, as for a save.
+       */
+      expected_revision?: number | null
+      /**
+       * File
+       * @description A zip in the Agent Skills format: SKILL.md with `name` and `description` front matter, at the root or in one folder, and the files beside it. At most 1 MB.
+       */
+      file: string
     }
     /** Body_raise_project_file_level */
     Body_raise_project_file_level: {
@@ -19151,6 +19224,33 @@ export interface components {
       level_rank?: number | null
       /** Parent Page Id */
       parent_page_id?: string | null
+    }
+    /**
+     * ImportedSkill
+     * @description A skill zip sent to an upload link, imported as a draft by ``import_skill_zip``.
+     */
+    ImportedSkill: {
+      /**
+       * Created
+       * @description A new skill, rather than a new draft of one.
+       */
+      created: boolean
+      /** Draft Revision */
+      draft_revision: number
+      /** Name */
+      name: string
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Skill Id
+       * Format: uuid
+       */
+      skill_id: string
+      /** Slug */
+      slug: string
     }
     /** InboundAck */
     InboundAck: {
@@ -48670,7 +48770,9 @@ export interface operations {
         }
         content: {
           'application/json':
-            components['schemas']['UploadedToPage'] | components['schemas']['UploadedToCell']
+            | components['schemas']['UploadedToPage']
+            | components['schemas']['UploadedToCell']
+            | components['schemas']['ImportedSkill']
         }
       }
       /** @description The upload was refused: see `code`. */
@@ -59225,6 +59327,86 @@ export interface operations {
       }
     }
   }
+  import_skill: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['Body_import_skill']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_trashed_pages: {
     parameters: {
       query?: never
@@ -61625,6 +61807,86 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  import_skill_draft: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['Body_import_skill_draft']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SkillOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
         headers: {
           [name: string]: unknown
         }

@@ -5367,6 +5367,48 @@
         "title": "Body_create_import",
         "type": "object"
       },
+      "Body_import_skill": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "A zip in the Agent Skills format: SKILL.md with `name` and `description` front matter, at the root or in one folder, and the files beside it. At most 1 MB.",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_skill",
+        "type": "object"
+      },
+      "Body_import_skill_draft": {
+        "properties": {
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `draft_revision` the import replaces, as for a save.",
+            "title": "Expected Revision"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "A zip in the Agent Skills format: SKILL.md with `name` and `description` front matter, at the root or in one folder, and the files beside it. At most 1 MB.",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_skill_draft",
+        "type": "object"
+      },
       "Body_raise_project_file_level": {
         "properties": {
           "level_rank": {
@@ -18847,6 +18889,48 @@
           }
         },
         "title": "ImportTargetUpdate",
+        "type": "object"
+      },
+      "ImportedSkill": {
+        "description": "A skill zip sent to an upload link, imported as a draft by ``import_skill_zip``.",
+        "properties": {
+          "created": {
+            "description": "A new skill, rather than a new draft of one.",
+            "title": "Created",
+            "type": "boolean"
+          },
+          "draft_revision": {
+            "title": "Draft Revision",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "skill_id": {
+            "format": "uuid",
+            "title": "Skill Id",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill_id",
+          "project_id",
+          "slug",
+          "name",
+          "draft_revision",
+          "created"
+        ],
+        "title": "ImportedSkill",
         "type": "object"
       },
       "InboundAck": {
@@ -73101,7 +73185,7 @@
     },
     "/api/v1/mcp/uploads/{link}": {
       "put": {
-        "description": "The raw bytes of a file sent to a link from ``create_upload_link``, added to its page\nby ``upload_file`` as the token that asked for the link, with every check of a call.",
+        "description": "The raw bytes of a file sent to a link from ``create_upload_link``, added to its page\nby ``upload_file`` as the token that asked for the link, with every check of a call; a\nskill zip is imported by ``import_skill_zip`` instead (422 ``skill.import_invalid`` with\nevery problem in ``params.errors``).",
         "operationId": "upload_through_link",
         "parameters": [
           {
@@ -73133,6 +73217,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/UploadedToCell"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ImportedSkill"
                     }
                   ],
                   "title": "Response Upload Through Link"
@@ -90035,6 +90122,118 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/skills/import": {
+      "post": {
+        "description": "Create a skill from a zip, as a draft that goes through the usual review. Its agent\nname is the `name` of the front matter for whoever may choose one (as on create).\n\nA zip that breaks a rule is 422 ``skill.import_invalid`` with every problem in\n``params.errors`` (``code``, ``detail``, ``path``): the limits of the editor (100 KB per\nfile, 400 KB per skill, text only), paths that stay inside the skill (no absolute path,\n``..``, backslash, link, or two paths equal but for case), and the archive itself (at most\n1 MB and 512 entries, sizes as declared, no encryption, stored or deflated).",
+        "operationId": "import_skill",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_skill"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Import Skill",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/trash": {
       "get": {
         "description": "Trashed pages of the project, newest first: one entry per subtree trashed together.",
@@ -93784,6 +93983,118 @@
           }
         ],
         "summary": "Duplicate Skill",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/v1/skills/{skill_id}/import": {
+      "post": {
+        "description": "Replace the draft with a zip, as a new draft version to propose: its description,\ninstructions and every file; files the zip lacks leave the draft. The skill keeps its\nname and agent name. Errors as for ``import_skill``; 409 ``skill.draft_conflict`` when\nthe draft was saved since ``expected_revision``.",
+        "operationId": "import_skill_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Skill Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_skill_draft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Import Skill Draft",
         "tags": [
           "skills"
         ]
