@@ -62,6 +62,7 @@ export function agentTools(repo) {
         sessionOnly: sessionOnly.has(name),
         writes: /\bwrites=True\b/.test(call),
         conversations: /\bconversations=True\b/.test(call),
+        feedback: /\bfeedback=True\b/.test(call),
         description: pythonStrings(description, constants).trim(),
       });
     }
@@ -84,7 +85,9 @@ export function agentToolsReference(repo) {
     const ordered = [...area.tools.filter((t) => !t.writes), ...area.tools.filter((t) => t.writes)];
     lines.push('', `### ${area.title}`, '', '| Tool | Token | What it does |', '| --- | --- | --- |');
     for (const tool of ordered) {
-      const grants = [tool.writes ? 'read-write' : 'any', tool.conversations ? 'conversations option' : ''];
+      // A feedback tool is withheld from strict read-only credentials (a context-only Claude Code token).
+      const access = tool.writes ? 'read-write' : tool.feedback ? 'any, except context-only Claude Code tokens' : 'any';
+      const grants = [access, tool.conversations ? 'conversations option' : ''];
       const token = tool.sessionOnly ? 'Ask Syna (browser session)' : grants.filter(Boolean).join(', ');
       lines.push(`| \`${tool.name}\` | ${token} | ${cell(tool.description)} |`);
     }

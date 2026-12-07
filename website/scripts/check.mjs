@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { envNames } from './env.mjs';
-import { agentToolNames } from './tools.mjs';
+import { agentToolNames, agentToolsReference } from './tools.mjs';
 
 const SITE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = join(SITE, '..');
@@ -117,6 +117,14 @@ for (const file of [...files(join(SITE, 'docs'), '.md'), join(SITE, 'src', 'land
   for (const [, name] of text.matchAll(TOOL)) {
     if (!tools.has(name)) problem(file, `mentions the agent tool ${name}, which the agent server does not have`);
   }
+}
+
+// The feedback tool is not offered to strict read-only credentials, and the reference must say so.
+const feedbackRow = agentToolsReference(REPO)
+  .split('\n')
+  .find((line) => line.startsWith('| `give_feedback` |'));
+if (!feedbackRow?.includes('except context-only Claude Code tokens')) {
+  problem(join(SITE, 'scripts', 'tools.mjs'), 'the give_feedback row must say it is withheld from context-only Claude Code tokens');
 }
 
 if (problems.length) {
