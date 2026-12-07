@@ -6,7 +6,17 @@ import { isAdminRole, useMe } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
 import { Checkbox } from '@/components/ui/Checkbox'
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+} from '@/components/ui/Dialog'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { FormField } from '@/components/ui/FormField'
 import { Textarea } from '@/components/ui/Input'
 import { Kbd } from '@/components/ui/Kbd'
 import { Skeleton } from '@/components/ui/Skeleton'
@@ -85,6 +95,8 @@ function ReviewBody({ review }: { review: SkillReview }) {
   const [selected, setSelected] = useState(review.files[0]?.path ?? null)
   const [note, setNote] = useState('')
   const [tried, setTried] = useState(false)
+  // A change request always tells the authors what to change: written here when empty.
+  const [asking, setAsking] = useState(false)
   const seen = useMarkSeen(version.id)
   const addComment = useAddComment(version.id)
   const deleteComment = useDeleteComment(version.id)
@@ -137,8 +149,8 @@ function ReviewBody({ review }: { review: SkillReview }) {
 
   // Once decided the proposal closes and this page goes with it: follow up on the promise,
   // which settles after the skill was read again.
-  const send = (decision: Decision) =>
-    decide.mutateAsync({ decision, contentHash: version.content_hash, note }).then(
+  const send = (decision: Decision): Promise<boolean> =>
+    decide.mutateAsync({ decision, contentHash: version.content_hash, note: note.trim() }).then(
       () => {
         if (decision === 'approve') {
           toast({
@@ -149,8 +161,9 @@ function ReviewBody({ review }: { review: SkillReview }) {
         } else {
           toast({ title: t('review.changesSent') })
         }
+        return true
       },
-      () => undefined,
+      () => false,
     )
 
   const approveReason = review.can_approve ? null : blockerText(review, t)
@@ -291,7 +304,25 @@ function ReviewBody({ review }: { review: SkillReview }) {
                   setTried(true)
                   if (review.can_approve) void send('approve')
                 }}
-                onRequestChanges={() => void send('request-changes')}
+                onRequestChanges={() => {
+                  if (note.trim()) void send('request-changes')
+                  else setAsking(true)
+                }}
+              />
+            ) : null}
+            {asking ? (
+              <ChangesDialog
+                number={version.number}
+                note={note}
+                onNote={setNote}
+                pending={decide.isPending}
+                error={decide.error ? skillError(decide.error) : null}
+                onSend={() =>
+                  void send('request-changes').then((sent) => {
+                    if (sent) setAsking(false)
+                  })
+                }
+                onClose={() => setAsking(false)}
               />
             ) : null}
             {canWithdraw ? (
@@ -516,5 +547,76 @@ function Decision({
       ) : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
     </section>
+  )
+}
+
+/** What the authors have to change, required before a change request goes. */
+function ChangesDialog({
+  number,
+  note,
+  onNote,
+  pending,
+  error,
+  onSend,
+  onClose,
+}: {
+  number: number
+  note: string
+  onNote: (note: string) => void
+  pending: boolean
+  error: string | null
+  onSend: () => void
+  onClose: () => void
+}) {
+  const { t } = useTranslation('skills')
+  const [missing, setMissing] = useState(false)
+  return (
+    <Dialog open onOpenChange={(open) => (open || pending ? undefined : onClose())}>
+      <DialogContent className="w-130">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!note.trim()) {
+              setMissing(true)
+              return
+            }
+            onSend()
+          }}
+        >
+          <DialogHeader title={t('review.changes.title')} />
+          <DialogBody className="grid gap-4">
+            <DialogDescription>{t('review.changes.lead', { number })}</DialogDescription>
+            <FormField
+              label={t('review.changes.label')}
+              help={t('review.changes.help')}
+              error={missing ? t('review.changes.required') : null}
+            >
+              <Textarea
+                autoFocus
+                rows={4}
+                value={note}
+                maxLength={4000}
+                placeholder={t('review.changes.placeholder')}
+                onChange={(event) => {
+                  onNote(event.target.value)
+                  setMissing(false)
+                }}
+              />
+            </FormField>
+            {error ? <FormAlert>{error}</FormAlert> : null}
+          </DialogBody>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" disabled={pending}>
+                {t('actions.cancel')}
+              </Button>
+            </DialogClose>
+            <Button type="submit" variant="primary" loading={pending}>
+              {t('review.requestChanges')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }

@@ -241,6 +241,14 @@
     "decisionNotePlaceholder": "Una nota per chi l’ha scritta. Serve se chiedi modifiche.",
     "approve": "Approva e pubblica la v{{number}}",
     "requestChanges": "Chiedi modifiche",
+    "changes": {
+      "title": "Chiedi modifiche",
+      "lead": "La v{{number}} torna come bozza a chi l’ha scritta. Quello che è pubblicato resta com’è.",
+      "label": "Cosa deve cambiare",
+      "placeholder": "Per esempio: limita le richieste di check_links.py",
+      "required": "Scrivi cosa deve cambiare: chi l’ha scritta lo legge come prima cosa.",
+      "help": "Puoi anche commentare una riga del diff, accanto al codice."
+    },
     "blockers": {
       "not_open": "Questa proposta non è più aperta.",
       "author": "Hai scritto tu questa versione: la approva un altro amministratore del progetto.",

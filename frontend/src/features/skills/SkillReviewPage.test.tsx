@@ -33,6 +33,9 @@ function show(data = review()) {
       unseen: [],
     }),
     'POST /api/v1/skill-versions/v5/approve': { ...proposal({ state: 'approved' }) },
+    'POST /api/v1/skill-versions/v5/request-changes': {
+      ...proposal({ state: 'changes_requested' }),
+    },
     'POST /api/v1/skill-versions/v5/comments': {
       id: 'c1',
       version_id: 'v5',
@@ -160,6 +163,46 @@ describe('the review of a skill version', () => {
     await waitFor(() =>
       expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([
         { content_hash: 'a'.repeat(64), note: '' },
+      ]),
+    )
+  })
+
+  it('asks what to change before sending a change request without a note', async () => {
+    const { sent } = show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask for changes' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Ask for changes' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ask for changes' }))
+    expect(
+      within(dialog).getByText('Write what needs to change: the authors read it first.'),
+    ).toBeInTheDocument()
+    fireEvent.change(within(dialog).getByLabelText('What needs to change'), {
+      target: { value: '   ' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ask for changes' }))
+    expect(sent('POST', '/api/v1/skill-versions/v5/request-changes')).toEqual([])
+
+    fireEvent.change(within(dialog).getByLabelText('What needs to change'), {
+      target: { value: 'Limit the requests.' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ask for changes' }))
+    await waitFor(() =>
+      expect(sent('POST', '/api/v1/skill-versions/v5/request-changes')).toEqual([
+        { content_hash: 'a'.repeat(64), note: 'Limit the requests.' },
+      ]),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('sends a change request at once with the note written beside the decision', async () => {
+    const { sent } = show()
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Note for the authors' }), {
+      target: { value: 'Add a timeout.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask for changes' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(sent('POST', '/api/v1/skill-versions/v5/request-changes')).toEqual([
+        { content_hash: 'a'.repeat(64), note: 'Add a timeout.' },
       ]),
     )
   })

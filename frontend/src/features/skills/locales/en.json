@@ -241,6 +241,14 @@
     "decisionNotePlaceholder": "A note for the authors. Needed if you ask for changes.",
     "approve": "Approve and publish v{{number}}",
     "requestChanges": "Ask for changes",
+    "changes": {
+      "title": "Ask for changes",
+      "lead": "v{{number}} goes back to its authors as a draft. What is published stays as it is.",
+      "label": "What needs to change",
+      "placeholder": "For example: limit the requests check_links.py makes",
+      "required": "Write what needs to change: the authors read it first.",
+      "help": "You can also comment on a line of the diff, next to the code."
+    },
     "blockers": {
       "not_open": "This proposal is no longer open.",
       "author": "You wrote this version: another admin of the project approves it.",
