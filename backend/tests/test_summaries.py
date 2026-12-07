@@ -423,6 +423,21 @@ async def test_a_rename_after_a_redo_does_not_do_it(world: World) -> None:
     assert (await summary(world.viewer.client, page["id"]))["needs_redo"] is False
 
 
+async def test_a_formatting_save_after_a_redo_does_not_do_it(world: World) -> None:
+    page = await summary_page(world)
+    # The text is stored, a redo is asked, then a save leaves the text as it is (formatting)
+    # before the mirror catches up: the text was still written before the redo was asked.
+    await store(page["id"], ["Budget for the event is 4500 euros."])
+    flagged = await world.editor.client.post(f"/pages/{page['id']}/summary/redo", json={})
+    assert flagged.status_code == 200, flagged.text
+    await store(page["id"], ["Budget for the event is 4500 euros."])
+    await run_job(page["id"])
+    assert (await summary(world.viewer.client, page["id"]))["needs_redo"] is True
+
+    await settle(page["id"], ["Budget for the event is 4600 euros."])
+    assert (await summary(world.viewer.client, page["id"]))["needs_redo"] is False
+
+
 async def test_removing_a_changed_source_keeps_the_page_stale(api: Api, world: World) -> None:
     source = await note(world.owner, world.general, "Event budget table")
     other = await note(world.owner, world.general, "Venue table")

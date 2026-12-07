@@ -239,23 +239,34 @@ async def _on_structure_change(session: AsyncSession, event: events.Event) -> No
     await _mirror_pages(session, [uuid.UUID(str(page_id)) for page_id in page_ids], writer)
 
 
-async def mark_for_sync(session: AsyncSession, page_ids: Collection[uuid.UUID]) -> None:
+async def mark_for_sync(
+    session: AsyncSession, page_ids: Collection[uuid.UUID], *, same_text: bool = False
+) -> None:
     """Mark pages whose mirror is out of date; the sweeper syncs them within minutes.
 
     Each statement marks at its own time, not the start of the transaction: a mirror
-    refreshed in between took in the marks before it only (``MemoryItem.synced_mark_at``)."""
+    refreshed in between took in the marks before it only (``MemoryItem.synced_mark_at``).
+    The mark dates the text the mirror takes in: with ``same_text`` (a save that changed the
+    formatting only), a page already marked keeps its mark."""
     if page_ids:
+        now = func.statement_timestamp()
         await session.execute(
             update(Page)
             .where(Page.id.in_(page_ids))
-            .values(memory_sync_requested_at=func.statement_timestamp())
+            .values(
+                memory_sync_requested_at=(
+                    func.coalesce(Page.memory_sync_requested_at, now) if same_text else now
+                )
+            )
             .execution_options(synchronize_session=False)
         )
 
 
-async def request_sync(session: AsyncSession, page_id: uuid.UUID) -> None:
+async def request_sync(
+    session: AsyncSession, page_id: uuid.UUID, *, same_text: bool = False
+) -> None:
     """Mark a page and enqueue the job that refreshes its mirror shortly."""
-    await mark_for_sync(session, [page_id])
+    await mark_for_sync(session, [page_id], same_text=same_text)
     await jobs.enqueue(
         session,
         SYNC_TASK,
@@ -268,7 +279,8 @@ async def request_sync(session: AsyncSession, page_id: uuid.UUID) -> None:
 async def _on_content_change(session: AsyncSession, event: events.Event) -> None:
     if event.target_type != "page":
         return
-    await request_sync(session, uuid.UUID(str(event.target_id)))
+    same_text = event.payload.get("text_changed") is False
+    await request_sync(session, uuid.UUID(str(event.target_id)), same_text=same_text)
 
 
 events.subscribe(_on_structure_change, actions=_STRUCTURE_ACTIONS)
