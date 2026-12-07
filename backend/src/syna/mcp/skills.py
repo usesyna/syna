@@ -51,9 +51,9 @@ EXTENSION = "io.modelcontextprotocol/skills"
 SCHEME = "skill://"
 # The most skills a client takes from one server.
 MAX_LISTED = 100
-# How long a listing or an entry may be taken as current: a suspension reaches the reads at
-# once, and the listings within this.
-TTL_MS = 60_000
+# How long a listing, an entry or a file may be taken as current: never, so that a suspension
+# or a loss of access reaches what a client holds at its next request.
+TTL_MS = 0
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 NOT_AUTHENTICATED = -32001

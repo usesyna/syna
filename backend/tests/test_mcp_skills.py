@@ -450,3 +450,20 @@ async def test_a_listing_made_while_a_skill_moves_out_of_reach_is_made_again(
     async with connect(await token(api, world.editor)) as client:
         assert await listed_names(client) == {kept["slug"]}
     assert calls == [2, 1]
+
+
+async def test_nothing_of_a_skill_may_be_cached_past_a_suspension(api: Api, world: World) -> None:
+    skill = await published(world)
+    uri = f"{root(world.general, skill)}/SKILL.md"
+    async with connect(await token(api, world.editor)) as client:
+        read = await client.read_resource(uri)
+        assert (read.ttl_ms, read.cache_scope) == (0, "private")
+        listing = await request(client, "skills/list")
+        assert listing["ttlMs"] == 0
+        assert (await request(client, "skills/get", uri=uri))["ttlMs"] == 0
+
+        response = await world.owner.client.post(f"/skills/{skill['id']}/suspend")
+        assert response.status_code == 200, response.text
+        with pytest.raises(MCPError) as refused:
+            await client.read_resource(uri)
+        assert refused.value.error.code == -32602
