@@ -55,9 +55,20 @@ function previewGuide(body: { content: Content } | { markdown: string }): Promis
 // How long the text rests before its Markdown is counted again.
 const COUNT_DELAY_MS = 400
 
-/** The Markdown of a draft, once typing pauses; null while there is no draft or it is counted. */
-function useDraftMarkdown(draft: Content | null): string | null {
-  const [counted, setCounted] = useState<{ draft: Content; markdown: string } | null>(null)
+/** A draft as agents would read it: its Markdown once counted, or why it could not be. */
+interface DraftCount {
+  /** Null while there is no draft, or it is still being counted. */
+  markdown: string | null
+  error: unknown
+  retry: () => void
+}
+
+/** The Markdown of a draft, once typing pauses. */
+function useDraftMarkdown(draft: Content | null): DraftCount {
+  const [counted, setCounted] = useState<
+    { draft: Content; markdown: string } | { draft: Content; error: unknown } | null
+  >(null)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (draft === null) return
     let current = true
@@ -66,14 +77,24 @@ function useDraftMarkdown(draft: Content | null): string | null {
         .then((text) => {
           if (current) setCounted({ draft, markdown: text.markdown })
         })
-        .catch(() => undefined)
+        .catch((error: unknown) => {
+          if (current) setCounted({ draft, error })
+        })
     }, COUNT_DELAY_MS)
     return () => {
       current = false
       clearTimeout(timer)
     }
-  }, [draft])
-  return draft !== null && counted?.draft === draft ? counted.markdown : null
+  }, [draft, attempt])
+  const mine = draft !== null && counted?.draft === draft ? counted : null
+  return {
+    markdown: mine && 'markdown' in mine ? mine.markdown : null,
+    error: mine && 'error' in mine ? mine.error : null,
+    retry: () => {
+      setCounted(null)
+      setAttempt((value) => value + 1)
+    },
+  }
 }
 
 function writeGuide(scope: GuideScope, content: Content): Promise<AgentGuide> {
@@ -153,7 +174,7 @@ export function AgentGuideSection({
 
   const saved = guide.data?.markdown ?? ''
   // The text as agents would read it now: the draft once counted, the saved guide otherwise.
-  const current = draft === null ? saved : counted
+  const current = draft === null ? saved : counted.markdown
   const length = current === null ? null : characters(current)
   const maxLength = guide.data?.max_length ?? 0
   const tooLong = length !== null && length > maxLength
@@ -234,15 +255,22 @@ export function AgentGuideSection({
             className={cn('text-xs tabular-nums', tooLong ? 'text-danger-text' : 'text-fg-muted')}
             aria-live="polite"
           >
-            {length === null
-              ? t('agentGuide.counting')
-              : t('agentGuide.count', {
-                  length: formatNumber(length, i18n.language),
-                  max: formatNumber(maxLength, i18n.language),
-                })}
+            {counted.error && draft !== null
+              ? t('agentGuide.countFailed')
+              : length === null
+                ? t('agentGuide.counting')
+                : t('agentGuide.count', {
+                    length: formatNumber(length, i18n.language),
+                    max: formatNumber(maxLength, i18n.language),
+                  })}
             {tooLong && ` ${t('agentGuide.tooLong')}`}
           </p>
           <div className="flex items-center gap-2">
+            {counted.error !== null && draft !== null && (
+              <Button variant="ghost" onClick={counted.retry}>
+                {t('agentGuide.countRetry')}
+              </Button>
+            )}
             {draft !== null && (
               <Button variant="ghost" disabled={save.isPending} onClick={discard}>
                 {t('agentGuide.discard')}
@@ -250,7 +278,7 @@ export function AgentGuideSection({
             )}
             <Button
               variant="primary"
-              disabled={draft === null || tooLong}
+              disabled={draft === null || length === null || tooLong}
               loading={save.isPending}
               onClick={() => draft && save.mutate(draft)}
             >

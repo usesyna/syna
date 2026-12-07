@@ -101,8 +101,11 @@ describe('AgentGuideSection', () => {
     expect(save).toBeDisabled()
     expect(screen.getByText('Saved')).toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: 'editor' }))
-    expect(save).toBeEnabled()
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+    // Saved only once the draft is counted, so that a guide too long is never sent.
+    expect(save).toBeDisabled()
+    expect(screen.getByText('Counting characters…')).toBeInTheDocument()
+    await waitFor(() => expect(save).toBeEnabled())
     fireEvent.click(save)
 
     await waitFor(() =>
@@ -184,6 +187,27 @@ describe('AgentGuideSection', () => {
     expect(screen.getByRole('button', { name: 'Save guide' })).toBeDisabled()
   })
 
+  it('says when a draft could not be counted, and counts it again', async () => {
+    const send = serve({})
+    const answer = send.getMockImplementation()!
+    let failing = true
+    send.mockImplementation(async (input) => {
+      const request = input as Request
+      if (failing && request.url.endsWith('/agent-guide/preview')) {
+        return json({ detail: 'Down', code: 'server.error', params: {} }, 500)
+      }
+      return answer(input)
+    })
+    show(PROJECT, true)
+    fireEvent.click(await screen.findByRole('button', { name: 'editor' }))
+    expect(await screen.findByText('The characters could not be counted.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save guide' })).toBeDisabled()
+    failing = false
+    fireEvent.click(screen.getByRole('button', { name: 'Count again' }))
+    expect(await screen.findByText('24 of 8,000 characters')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save guide' })).toBeEnabled()
+  })
+
   it('starts an empty guide from an outline that is saved only when the person saves', async () => {
     const send = serve({})
     show({ kind: 'instance' }, true)
@@ -208,7 +232,7 @@ describe('AgentGuideSection', () => {
     expect(sent(send, 'PUT', '/api/v1/instance/agent-guide')).toHaveLength(0)
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
     expect(within(outline).queryByRole('button', { name: 'Start from this outline' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Save guide' })).toBeEnabled()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save guide' })).toBeEnabled())
   })
 
   it('tells who changed the guide last', async () => {

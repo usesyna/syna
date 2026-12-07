@@ -817,6 +817,8 @@
     "characters_other": "{{formatted}} caratteri",
     "count": "{{length}} di {{max}} caratteri",
     "counting": "Conteggio dei caratteri…",
+    "countFailed": "Non è stato possibile contare i caratteri.",
+    "countRetry": "Conta di nuovo",
     "tooLong": "Accorciala per salvarla.",
     "editedBy": "Ultima modifica di {{name}}, {{when}}",
     "edited": "Ultima modifica {{when}}",

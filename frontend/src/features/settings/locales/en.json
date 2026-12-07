@@ -817,6 +817,8 @@
     "characters_other": "{{formatted}} characters",
     "count": "{{length}} of {{max}} characters",
     "counting": "Counting characters…",
+    "countFailed": "The characters could not be counted.",
+    "countRetry": "Count again",
     "tooLong": "Shorten it to save.",
     "editedBy": "Last changed by {{name}}, {{when}}",
     "edited": "Last changed {{when}}",
