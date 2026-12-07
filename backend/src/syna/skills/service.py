@@ -225,6 +225,20 @@ async def get_skill(
     return found
 
 
+async def _hold(session: AsyncSession, found: SkillAccess) -> SkillAccess:
+    """Before reading what a skill holds (versions, files, usage): share-lock it, so that it
+    neither moves nor changes until the transaction ends, and check access again as it is
+    now. What was checked before may be out of date: the skill may have moved to a project
+    the caller does not read, and been written there since."""
+    await session.execute(
+        select(Skill.id).where(Skill.id == found.skill.id).with_for_update(read=True)
+    )
+    fresh = await find_skill(session, found.principal, found.skill.id)
+    if fresh is None:
+        raise _not_found()
+    return fresh
+
+
 async def get_version(
     session: AsyncSession,
     principal: Principal,
@@ -549,6 +563,7 @@ def _summary_fields(
 
 
 async def skill_out(session: AsyncSession, found: SkillAccess) -> SkillOut:
+    found = await _hold(session, found)
     skill = found.skill
     versions = await _versions(session, skill.id)
     proposal = _open(versions)
@@ -640,6 +655,7 @@ async def list_skills(
 
 
 async def list_versions(session: AsyncSession, found: SkillAccess) -> list[SkillVersionSummary]:
+    found = await _hold(session, found)
     versions = await _versions(session, found.skill.id)
     numbers = {version.id: version.number for version in versions}
     people = await _people(session, [u for v in versions for u in _version_people(v)])
@@ -683,6 +699,7 @@ async def version_out(
     session: AsyncSession, found: SkillAccess, version: SkillVersion, revision: int | None = None
 ) -> SkillVersionOut:
     """A version with its content; ``revision`` an earlier revision of a proposal."""
+    found = await _hold(session, found)
     versions = await _versions(session, found.skill.id)
     version = next(v for v in versions if v.id == version.id)
     numbers = {v.id: v.number for v in versions}
@@ -723,6 +740,7 @@ async def diff(
 ) -> SkillDiff:
     """Two versions of the skill compared, or a version with the draft (``to_id`` None).
     A missing ``from_id`` compares with nothing."""
+    found = await _hold(session, found)
     versions = {version.id: version for version in await _versions(session, found.skill.id)}
     for version_id in (from_id, to_id):
         if version_id is not None and version_id not in versions:
@@ -1714,6 +1732,7 @@ async def review(session: AsyncSession, found: SkillAccess, version: SkillVersio
     """A proposal as its reviewer sees it: changed files scripts first, with their diff,
     what each script seems to touch and whether the caller saw it, the comments, and
     whether the caller can approve it now."""
+    found = await _hold(session, found)
     versions = await _versions(session, found.skill.id)
     version = next(v for v in versions if v.id == version.id)
     numbers = {v.id: v.number for v in versions}
@@ -1987,6 +2006,7 @@ async def report_usage(
 
 async def usage(session: AsyncSession, found: SkillAccess) -> SkillUsageOut:
     """Who has which version: everybody for the admins, only themselves for the others."""
+    found = await _hold(session, found)
     versions = await _versions(session, found.skill.id)
     numbers = {version.id: version.number for version in versions}
     current = await _published(session, found.skill, versions)
@@ -2022,6 +2042,7 @@ async def usage(session: AsyncSession, found: SkillAccess) -> SkillUsageOut:
 
 async def activity(session: AsyncSession, found: SkillAccess) -> list[SkillActivity]:
     """What happened to the skill, newest first, from the audit log."""
+    found = await _hold(session, found)
     rows = (
         await session.execute(
             select(AuditEvent, User.name)

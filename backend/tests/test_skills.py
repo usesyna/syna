@@ -654,6 +654,23 @@ async def test_restore_and_duplicate_hold_the_project_before_the_skill(
         assert (await request).status_code == 200
 
 
+async def test_a_read_waits_for_a_move_and_checks_access_again(
+    world: World, db: AsyncSession
+) -> None:
+    skill = await create(world.editor, world.general)
+    # Moved to a project the editor does not read, and written there, in one transaction.
+    await db.execute(
+        update(Skill)
+        .where(Skill.id == uuid.UUID(skill["id"]))
+        .values(project_id=uuid.UUID(world.secret), body="Written in the secret project.")
+    )
+    reading = asyncio.create_task(world.editor.client.get(f"/skills/{skill['id']}"))
+    await wait_until_blocked(reading)
+    await db.commit()
+    hidden = await reading
+    assert (hidden.status_code, hidden.json()["code"]) == (404, "skill.not_found")
+
+
 # --- Versions, rollback and suspension -------------------------------------------
 
 
