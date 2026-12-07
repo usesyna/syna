@@ -252,13 +252,18 @@ class MemoryItem(ChangeSequence, UpdatedAtMixin, Base):
 
     # Summaries (a fact or the mirror of a page): someone, a person or an agent, says it must
     # be written again. A signal, never a verification: rewriting the summary or a person
-    # confirming it clears it (``syna.memory.derivations``).
-    redo_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    redo_requested_by_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL")
+    # confirming it clears it (``syna.memory.derivations``). Deferred, like every column
+    # added later, so that earlier data migrations can still load an item.
+    redo_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), deferred=True, deferred_group="summary"
     )
-    redo_requested_by_agent: Mapped[bool | None] = mapped_column(Boolean)
-    redo_note: Mapped[str | None] = mapped_column(Text)
+    redo_requested_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), deferred=True, deferred_group="summary"
+    )
+    redo_requested_by_agent: Mapped[bool | None] = mapped_column(
+        Boolean, deferred=True, deferred_group="summary"
+    )
+    redo_note: Mapped[str | None] = mapped_column(Text, deferred=True, deferred_group="summary")
 
     @property
     def review_revision(self) -> str | None:

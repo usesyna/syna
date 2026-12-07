@@ -19,7 +19,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, false, select, update
+from sqlalchemy import delete, false, inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -54,6 +54,9 @@ __all__ = [
 MAX_SOURCES = 20
 MAX_NOTE_LENGTH = 500
 
+# The summary columns of an item, deferred (see ``MemoryItem``).
+_COLUMNS = ("redo_requested_at", "redo_requested_by_id", "redo_requested_by_agent", "redo_note")
+
 
 @dataclass(frozen=True, slots=True)
 class Signals:
@@ -63,6 +66,9 @@ class Signals:
     needs_redo: bool = False
     possibly_stale: bool = False
     source_ids: tuple[uuid.UUID, ...] = ()
+    redo_requested_at: datetime | None = None
+    redo_note: str | None = None
+    redo_requested_by_agent: bool | None = None
 
     @property
     def flagged(self) -> bool:
@@ -76,6 +82,9 @@ class Shown:
     needs_redo: bool = False
     possibly_stale: bool = False
     derived_from: tuple[MemoryItem, ...] = ()
+    redo_requested_at: datetime | None = None
+    redo_note: str | None = None
+    redo_requested_by_agent: bool | None = None
 
     @property
     def flagged(self) -> bool:
@@ -99,6 +108,8 @@ async def signals(
                 MemoryItem.kind,
                 MemoryItem.evidence_changed,
                 MemoryItem.redo_requested_at,
+                MemoryItem.redo_note,
+                MemoryItem.redo_requested_by_agent,
             ).where(MemoryItem.id.in_(ids))
         )
     ).all()
@@ -136,12 +147,15 @@ async def signals(
         if source_changed:
             changed.add(item_id)
     result = {}
-    for item_id, kind, evidence_changed, redo_requested_at in rows:
+    for item_id, kind, evidence_changed, redo_requested_at, note, by_agent in rows:
         stale = evidence_changed if kind is MemoryKind.FACT else item_id in changed
         found = Signals(
             needs_redo=redo_requested_at is not None,
             possibly_stale=bool(stale),
             source_ids=tuple(sources.get(item_id, ())),
+            redo_requested_at=redo_requested_at,
+            redo_note=note,
+            redo_requested_by_agent=by_agent,
         )
         if found != NOTHING:
             result[item_id] = found
@@ -173,6 +187,9 @@ async def shown(
             derived_from=tuple(
                 readable[source] for source in entry.source_ids if source in readable
             ),
+            redo_requested_at=entry.redo_requested_at,
+            redo_note=entry.redo_note,
+            redo_requested_by_agent=entry.redo_requested_by_agent,
         )
         for item_id, entry in found.items()
     }
@@ -207,6 +224,13 @@ async def page_mirror(session: AsyncSession, page_id: uuid.UUID) -> MemoryItem |
         .with_for_update()
         .execution_options(populate_existing=True)
     )
+
+
+async def _load(session: AsyncSession, item: MemoryItem) -> None:
+    """Load the deferred summary columns of an item that does not have them yet."""
+    missing = [name for name in _COLUMNS if name in inspect(item).unloaded]
+    if missing:
+        await session.refresh(item, missing)
 
 
 def _ensure_summary(item: MemoryItem) -> None:
@@ -321,6 +345,7 @@ async def rewritten(
 
     A redo asked after ``written_at`` (when the page was written, for a mirror refreshed
     later) is not done by it and stays, and a source changed after it stays possibly stale."""
+    await _load(session, item)
     if item.redo_requested_at is not None and (
         written_at is None or written_at >= item.redo_requested_at
     ):

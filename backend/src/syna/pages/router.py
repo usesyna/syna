@@ -18,7 +18,7 @@ from syna.html_pages import service as html_pages
 from syna.memory import derivations
 from syna.memory.access import get_readable
 from syna.memory.models import MemoryItem
-from syna.memory.schemas import RedoRequest, SummaryOut, SummarySignals, SummarySourcesUpdate
+from syna.memory.schemas import RedoRequest, SummaryOut, SummarySourcesUpdate
 from syna.pages import (
     document,
     duplicate,
@@ -222,15 +222,8 @@ async def _summary(session: SessionDep, principal: Principal, page_id: uuid.UUID
     mirror_id = (await derivations.mirror_ids(session, [page_id])).get(page_id)
     if mirror_id is None:
         return SummaryOut()
-    mirror = await session.get_one(MemoryItem, mirror_id, populate_existing=True)
     shown = (await derivations.shown(session, principal, [mirror_id])).get(mirror_id)
-    return SummaryOut(
-        item_id=mirror_id,
-        redo_note=mirror.redo_note,
-        redo_requested_by_agent=mirror.redo_requested_by_agent,
-        redo_requested_at=mirror.redo_requested_at,
-        **SummarySignals.fields(shown),
-    )
+    return SummaryOut.of(mirror_id, shown)
 
 
 async def _mirror(session: SessionDep, principal: Principal, found: PageAccess) -> MemoryItem:

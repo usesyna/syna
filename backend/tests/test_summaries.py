@@ -1,7 +1,14 @@
 """Summaries: what a page or a fact was derived from, a redo asked of it, a source changed since."""
 
+import uuid
+
 import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.audit.models import AuditEvent
 
 from .ask_support import ask, install_models
 from .conftest import Api, World
@@ -9,9 +16,23 @@ from .mcp_support import call, connect, ok
 from .search_support import run_jobs, search
 from .test_page_memory import create, note, run_job, settle, store
 
+# Added to memory items after the data migrations that load them.
+SUMMARY_COLUMNS = (
+    "redo_requested_at",
+    "redo_requested_by_id",
+    "redo_requested_by_agent",
+    "redo_note",
+)
+
 
 async def summary(client, page_id: str) -> dict:
     response = await client.get(f"/pages/{page_id}/summary")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def fact_summary(client, fact_id: str) -> dict:
+    response = await client.get(f"/memory/items/{fact_id}/summary")
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -123,14 +144,13 @@ async def test_an_agent_flags_a_redo_that_a_rewrite_or_a_person_clears(
     assert seen["needs_redo"] is True
     assert seen["redo_requested_by_agent"] is True
     assert seen["redo_note"] == "Contradicts the budget table."
-    item = (await world.viewer.client.get(f"/memory/items/{fact_id}")).json()
-    assert item["needs_redo"] is True
+    assert (await fact_summary(world.viewer.client, fact_id))["needs_redo"] is True
 
     # Rewriting the page and the fact does the redo.
     await settle(page["id"], ["Budget for the event is 5000 euros."])
     assert (await summary(world.viewer.client, page["id"]))["needs_redo"] is False
     await edit(world.owner.client, fact_id, "The budget is 5000 euros.")
-    assert (await world.viewer.client.get(f"/memory/items/{fact_id}")).json()["needs_redo"] is False
+    assert (await fact_summary(world.viewer.client, fact_id))["needs_redo"] is False
 
     # Asked again, a person confirms the fact as it is.
     flagged = await world.editor.client.post(f"/memory/items/{fact_id}/redo", json={"note": "x"})
@@ -141,7 +161,8 @@ async def test_an_agent_flags_a_redo_that_a_rewrite_or_a_person_clears(
     confirmed = await world.editor.client.post(f"/memory/items/{fact_id}/confirm")
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["needs_redo"] is False
-    assert confirmed.json()["verified"] is False
+    item = (await world.viewer.client.get(f"/memory/items/{fact_id}")).json()
+    assert item["verified"] is False
 
 
 async def test_search_and_ask_name_flagged_summaries_and_their_sources(
@@ -227,3 +248,35 @@ async def test_a_source_changed_before_the_mirror_caught_up_keeps_the_page_stale
     await edit(world.owner.client, source["id"], "Budget for the event is 4600 euros.")
     await run_job(page["id"])
     assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is True
+
+
+async def test_the_dependency_upgrade_loads_facts_from_before_summaries(
+    db: AsyncSession, world: World
+) -> None:
+    """An earlier data migration loads memory items with the model of today: the summary
+    columns, added later, must not be selected with them."""
+    source = await note(world.owner, world.general, "Event budget table")
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={"kind": "fact", "body": "The budget is 4000 euros.", "evidence_ids": [source["id"]]},
+    )
+    assert fact.status_code == 201, fact.text
+    db.add(
+        AuditEvent(
+            workspace_id=uuid.UUID(fact.json()["workspace_id"]),
+            actor_user_id=world.owner.id,
+            action="assistant.write",
+            target_type="memory_item",
+            target_id=fact.json()["id"],
+            outcome="success",
+            details={"tool": "add_fact"},
+        )
+    )
+    await db.flush()
+    for column in SUMMARY_COLUMNS:
+        await db.execute(text(f"ALTER TABLE memory_items DROP COLUMN {column}"))
+    migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision("afa05deda3c9")
+    try:
+        await migration.module._recover_writes(await db.connection())
+    finally:
+        await db.rollback()

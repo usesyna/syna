@@ -60,6 +60,7 @@ from syna.memory.schemas import (
     ReviewPage,
     ReviewRequest,
     ScopeFilters,
+    SummaryOut,
     VerifiedUpdate,
     rule_ids_of,
 )
@@ -302,33 +303,59 @@ async def set_memory_item_verified(
     return MemoryItemOut.of(fact)
 
 
+async def _fact_summary(
+    session: AsyncSession, principal: permissions.Principal, item_id: uuid.UUID
+) -> SummaryOut:
+    item = await access.get_readable(session, principal, item_id, review=True)
+    if item.kind is not MemoryKind.FACT:
+        raise RuleViolation("Only a fact is read here: read a page's from the page")
+    return SummaryOut.of(
+        item.id, (await derivations.shown(session, principal, [item.id])).get(item.id)
+    )
+
+
+async def _manageable_fact(
+    session: AsyncSession, principal: permissions.Principal, item_id: uuid.UUID, verb: str
+) -> MemoryItem:
+    item, _ = await access.get_manageable(session, principal, item_id)
+    if item.kind is not MemoryKind.FACT:
+        raise RuleViolation(f"Only a fact is {verb} here: do it from the page")
+    return item
+
+
+@router.get("/memory/items/{item_id}/summary")
+async def get_memory_item_summary(
+    item_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> SummaryOut:
+    """A fact as a summary: its evidence the caller reads, whether someone asked for a redo,
+    and whether the evidence changed after it was written. A page's is
+    `GET /pages/{page_id}/summary`."""
+    return await _fact_summary(session, principal, item_id)
+
+
 @router.post("/memory/items/{item_id}/redo")
 async def request_memory_item_redo(
     item_id: uuid.UUID, payload: RedoRequest, principal: PrincipalDep, session: SessionDep
-) -> MemoryItemOut:
+) -> SummaryOut:
     """Flag a fact as needing a redo (editors; agents may too). A signal, never a
     verification: every reader sees it until the fact is rewritten or a person confirms it.
     A page is flagged with `POST /pages/{page_id}/summary/redo`."""
-    item, _ = await access.get_manageable(session, principal, item_id)
-    if item.kind is not MemoryKind.FACT:
-        raise RuleViolation("Only a fact is flagged here: flag a page from the page")
+    item = await _manageable_fact(session, principal, item_id, "flagged")
     derivations.request_redo(item, principal, payload.note, agent=principal.token_id is not None)
     await session.commit()
-    return MemoryItemOut.of(item, rule_names=await _rule_names(session, principal, [item]))
+    return await _fact_summary(session, principal, item_id)
 
 
 @router.post("/memory/items/{item_id}/confirm", openapi_extra=openapi.SESSION_ONLY)
 async def confirm_memory_item(
     item_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
-) -> MemoryItemOut:
+) -> SummaryOut:
     """Confirm a fact still holds against its evidence as it is now (editors, browser
     session): the redo request and the changed evidence flag are cleared."""
-    item, _ = await access.get_manageable(session, principal, item_id)
-    if item.kind is not MemoryKind.FACT:
-        raise RuleViolation("Only a fact is confirmed here: confirm a page from the page")
+    item = await _manageable_fact(session, principal, item_id, "confirmed")
     await derivations.confirm(session, item)
     await session.commit()
-    return MemoryItemOut.of(item, rule_names=await _rule_names(session, principal, [item]))
+    return await _fact_summary(session, principal, item_id)
 
 
 @router.delete("/memory/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)

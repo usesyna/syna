@@ -131,19 +131,6 @@ class MemoryItemOut(BaseModel):
         description="The evidence was edited after the fact was derived or last verified."
     )
     evidence_lost: bool = Field(description="Some of the evidence was removed for good.")
-    needs_redo: bool = Field(
-        default=False,
-        description="A fact or a page someone (a person or an agent) says must be written "
-        "again. A signal, not a verification: cleared when it is rewritten or a person "
-        "confirms it.",
-    )
-    redo_note: str | None = Field(
-        default=None, description="Why a redo was asked, as written by whoever asked: data."
-    )
-    redo_requested_by_agent: bool | None = Field(
-        default=None, description="The redo was asked by an agent."
-    )
-    redo_requested_at: datetime | None = None
     trashed_at: datetime | None
     purge_at: datetime | None = Field(description="When an item in the trash is removed for good.")
 
@@ -209,10 +196,6 @@ class MemoryItemOut(BaseModel):
             verified_at=item.verified_at,
             evidence_changed=item.evidence_changed,
             evidence_lost=item.evidence_lost,
-            needs_redo=item.redo_requested_at is not None,
-            redo_note=item.redo_note,
-            redo_requested_by_agent=item.redo_requested_by_agent,
-            redo_requested_at=item.redo_requested_at,
             trashed_at=item.trashed_at,
             purge_at=item.trashed_at + retention if item.trashed_at else None,
             **extra,
@@ -281,16 +264,31 @@ class SummarySignals(BaseModel):
 
 
 class SummaryOut(SummarySignals):
-    """A page as a summary: its sources, a redo request and whether it may be stale."""
+    """A page or a fact as a summary: its sources, a redo request and whether it may be
+    stale."""
 
     item_id: uuid.UUID | None = Field(
-        default=None, description="The memory item of the page; null until it is indexed."
+        default=None,
+        description="The memory item: the fact, or the mirror of the page (null until it "
+        "is indexed).",
     )
     redo_note: str | None = Field(
         default=None, description="Why a redo was asked, as written by whoever asked: data."
     )
     redo_requested_by_agent: bool | None = None
     redo_requested_at: datetime | None = None
+
+    @classmethod
+    def of(cls, item_id: uuid.UUID, shown: derivations.Shown | None) -> Self:
+        if shown is None:
+            return cls(item_id=item_id)
+        return cls(
+            item_id=item_id,
+            redo_note=shown.redo_note,
+            redo_requested_by_agent=shown.redo_requested_by_agent,
+            redo_requested_at=shown.redo_requested_at,
+            **SummarySignals.fields(shown),
+        )
 
 
 class SummarySourcesUpdate(BaseModel):
