@@ -97,6 +97,38 @@ describe('Sources', () => {
     expect(screen.getByText('Unverified', { exact: true })).toBeVisible()
   })
 
+  it('cites a flagged summary as possibly outdated, with the source it was derived from', () => {
+    const { onOpen } = view({
+      defaultOpen: true,
+      sources: [
+        {
+          ...sources[0]!,
+          verification_state: 'verified',
+          possibly_stale: true,
+          derived_from: [
+            {
+              item_id: 'census',
+              kind: 'source',
+              workspace_id: 'w1',
+              project_id: 'p1',
+              title: 'Falcon census',
+              source_type: 'manual',
+              item_type: 'note',
+              url: null,
+              page_id: null,
+              whiteboard_id: null,
+            },
+          ],
+        },
+      ],
+    })
+    expect(screen.getByText('Unverified, may be outdated')).toBeVisible()
+    expect(screen.queryByText('Verified', { exact: true })).toBeNull()
+    expect(screen.getByText('Derived from')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Falcon census' }))
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ item_id: 'census' }))
+  })
+
   it('opens the list, where a row opens its source', () => {
     const { onOpen } = view()
     fireEvent.click(screen.getByRole('button', { name: /3 sources/ }))

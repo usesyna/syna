@@ -12,6 +12,7 @@ import { cn } from '@/lib/cn'
 import { formatDate } from '@/lib/format'
 import { sourceTitle } from './answer'
 import { VerificationMark } from '@/features/pages/VerificationMark'
+import { DerivedFrom, OutdatedMark, isOutdated } from '@/features/memories/summary'
 import type { AskSource } from './api'
 import { useLeavingRows } from './leaving'
 import { useSourceTargets } from './sourceLinks'
@@ -241,7 +242,52 @@ function SourceRow({
         <ItemIcon item={source} className={cn(iconXs, 'shrink-0')} />
         <span className="min-w-0 self-center py-1.5">
           <span className="flex min-w-0 items-center">{titleNode}</span>
-          <VerificationMark state={source.verification_state ?? 'unverified'} />
+          {isOutdated(source) ? (
+            <OutdatedMark item={source} unverified />
+          ) : (
+            <VerificationMark state={source.verification_state ?? 'unverified'} />
+          )}
+          <DerivedFrom
+            sources={source.derived_from ?? []}
+            link={(derived, derivedTitle) => {
+              const original: AskSource = {
+                ...source,
+                item_id: derived.item_id,
+                kind: derived.kind,
+                workspace_id: derived.workspace_id,
+                project_id: derived.project_id,
+                page_id: derived.page_id,
+                whiteboard_id: derived.whiteboard_id,
+                conversation_id: null,
+                title: derived.title,
+                url: derived.url,
+                source_type: derived.source_type,
+                excerpt: null,
+                derived_from: [],
+                needs_redo: false,
+                possibly_stale: false,
+              }
+              const goes = target(original)
+              const classes =
+                'max-w-48 truncate rounded-xs font-medium text-secondary-text hover:underline focus-visible:shadow-focus focus-visible:outline-none'
+              return goes.kind === 'link' ? (
+                <Link to={goes.href} className={classes}>
+                  {derivedTitle}
+                </Link>
+              ) : goes.kind === 'panel' ? (
+                <button
+                  type="button"
+                  onClick={() => onOpen(original)}
+                  className={cn(classes, 'cursor-pointer')}
+                  aria-haspopup="dialog"
+                >
+                  {derivedTitle}
+                </button>
+              ) : (
+                <span className="max-w-48 truncate">{derivedTitle}</span>
+              )
+            }}
+          />
         </span>
         <span className="flex min-w-0 items-center justify-end gap-1.5 text-xs text-fg-subtle max-sm:hidden">
           {/* The key that opens it, from the answer the keyboard is on. */}

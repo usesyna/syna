@@ -32,6 +32,9 @@ const release: AskSource = {
   verified: null,
   whiteboard_id: null,
   workspace_id: 'workspace',
+  derived_from: [],
+  needs_redo: false,
+  possibly_stale: false,
 }
 
 const citation = () => screen.getByRole('button', { name: 'Source 1: Release process' })

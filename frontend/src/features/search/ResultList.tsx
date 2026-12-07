@@ -14,6 +14,7 @@ import {
   useSourceName,
   useTypeName,
 } from '@/features/memories/marks'
+import { DerivedFrom, OutdatedMark } from '@/features/memories/summary'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { PageIcon } from '@/features/pages/PageIcon'
 import { VerificationMark } from '@/features/pages/VerificationMark'
@@ -37,6 +38,9 @@ interface ResultListProps {
   inputRef: RefObject<HTMLInputElement | null>
   listRef: RefObject<HTMLOListElement | null>
 }
+
+type HrefTarget = Pick<SearchHit, 'item_id'> &
+  Partial<Pick<SearchHit, 'page_id' | 'whiteboard_id' | 'project_id' | 'workspace_id'>>
 
 /** Moves the keyboard to a result by index. */
 export function focusResult(list: HTMLElement | null, index: number) {
@@ -83,9 +87,7 @@ export function ResultList({
           index={index}
           words={words}
           href={hrefFor(hit)}
-          hrefOf={(itemId) =>
-            hrefFor({ ...hit, item_id: itemId, page_id: null, whiteboard_id: null })
-          }
+          hrefOf={(target) => hrefFor({ ...hit, page_id: null, whiteboard_id: null, ...target })}
           selected={hit.item_id === selectedId}
           showWorkspace={showWorkspace}
           onOpen={onOpen}
@@ -109,8 +111,8 @@ function ResultRow({
   index: number
   words: string[]
   href: string | null
-  /** Where another fact of the same place leads. */
-  hrefOf: (itemId: string) => string | null
+  /** Where another item leads: a fact of the same place, or a source of this one. */
+  hrefOf: (target: HrefTarget) => string | null
   selected: boolean
   showWorkspace: boolean
   onOpen: () => void
@@ -224,13 +226,32 @@ function ResultRow({
             ) : (
               <TrustMark item={hit} />
             )}
+            <OutdatedMark item={hit} />
           </p>
+          <DerivedFrom
+            className="mt-1"
+            sources={hit.derived_from}
+            link={(source, sourceTitle) => {
+              const to = hrefOf(source)
+              return to ? (
+                <Link
+                  to={to}
+                  onClick={onOpen}
+                  className="pointer-events-auto relative max-w-64 truncate font-semibold text-secondary-text hover:underline"
+                >
+                  {sourceTitle}
+                </Link>
+              ) : (
+                <span className="max-w-64 truncate">{sourceTitle}</span>
+              )
+            }}
+          />
           {hit.contradictions.length ? (
             // Of two facts that disagree, the newer ranks first: each names the other, even
             // when it is on a page further down.
             <ul className="mt-1.5 grid gap-0.5 text-xs text-fg-muted">
               {hit.contradictions.map((entry) => {
-                const other = hrefOf(entry.item_id)
+                const other = hrefOf({ item_id: entry.item_id })
                 const side = entry.newer ? 'Newer' : 'Older'
                 return (
                   <li key={entry.item_id} className="flex flex-wrap items-center gap-x-1.5">
