@@ -53,6 +53,8 @@ export function ScopeFrame({
   const bar = useRef<HTMLElement>(null)
   const counted = tabs.includes('review')
   const reviewCount = useReviewCount(workspace.id, project?.id, counted).data
+  // Whether the tab carries a count, not the count itself: filing an item does not scroll.
+  const sorting = sourcesSorting > 0
 
   // On a phone the eight tabs scroll sideways: the current one stays in view, also once
   // the marks that arrive later (what waits for review, a source in trouble) widen the row.
@@ -60,7 +62,7 @@ export function ScopeFrame({
     bar.current
       ?.querySelector('[aria-current=page]')
       ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-  }, [pathname, reviewCount, sourcesAttention, sourcesSorting, tabs.length])
+  }, [pathname, reviewCount, sourcesAttention, sorting, tabs.length])
 
   return (
     <div className={cn('flex flex-col', fill ? 'h-full min-h-0' : 'min-h-full')}>
