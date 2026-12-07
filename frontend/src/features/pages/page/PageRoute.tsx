@@ -511,7 +511,7 @@ function PageView({
                       {t('templates.save')}
                     </DropdownMenuItem>
                   ) : null}
-                  {!closed && page.kind === 'doc' ? (
+                  {!closed ? (
                     <>
                       <DropdownMenuItem
                         icon={<Link2 aria-hidden />}
@@ -655,7 +655,7 @@ function PageView({
           ) : (
             <div className="mt-3">{metadata}</div>
           ))}
-        {page.kind === 'doc' && !trashed ? (
+        {!trashed ? (
           <PageSummary
             page={page}
             workspace={workspace}

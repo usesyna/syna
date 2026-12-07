@@ -1,4 +1,14 @@
-import { Download, Ellipsis, FolderInput, SmilePlus, Trash2, Upload, Zap } from 'lucide-react'
+import {
+  Download,
+  Ellipsis,
+  FolderInput,
+  Link2,
+  RotateCw,
+  SmilePlus,
+  Trash2,
+  Upload,
+  Zap,
+} from 'lucide-react'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +32,7 @@ import { DuplicateItems } from '@/features/pages/DuplicateItems'
 import { IconPicker } from '@/features/pages/IconPicker'
 import { PageDisplayMenu } from '@/features/pages/page/PageDisplayMenu'
 import { PageSections } from '@/features/pages/page/PageSections'
+import { PageSummary } from '@/features/pages/page/PageSummary'
 import { LevelControl } from '@/features/pages/page/LevelControl'
 import { pagePaths } from '@/features/pages/paths'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
@@ -127,6 +138,10 @@ function DatabaseView({
   const column = (page.full_width ?? true) ? 'max-w-full' : 'max-w-6xl'
   const [params, setParams] = useSearchParams()
   const [chartSettingsView, setChartSettingsView] = useState<string | null>(null)
+  // The database as a summary: what it was written from, a redo asked of it.
+  const [editingSources, setEditingSources] = useState(false)
+  const [askingRedo, setAskingRedo] = useState(false)
+  const { t: tMemories } = useTranslation('memories')
   const trashed = database.trashed_at !== null
   const canEdit = roleCanEdit(database.role) && !trashed
   useHistoryShortcut(databaseUndoScope(database.id), actions.historyAction, {
@@ -539,6 +554,18 @@ function DatabaseView({
                     >
                       {t('csv.import')}
                     </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon={<Link2 aria-hidden />}
+                      onSelect={() => requestAnimationFrame(() => setEditingSources(true))}
+                    >
+                      {tMemories('summary.sources.add')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon={<RotateCw aria-hidden />}
+                      onSelect={() => requestAnimationFrame(() => setAskingRedo(true))}
+                    >
+                      {tMemories('summary.askRedo')}
+                    </DropdownMenuItem>
                   </>
                 ) : null}
                 {!trashed && database.role !== 'guest' && (
@@ -610,6 +637,19 @@ function DatabaseView({
                     iconOpen={iconOpen}
                     onIconOpenChange={setIconOpen}
                   />
+                  {trashed ? null : (
+                    <div className="px-4 sm:px-12">
+                      <PageSummary
+                        page={page}
+                        workspace={workspace}
+                        canEdit={canEdit}
+                        editingSources={editingSources}
+                        onEditingSourcesChange={setEditingSources}
+                        askingRedo={askingRedo}
+                        onAskingRedoChange={setAskingRedo}
+                      />
+                    </div>
+                  )}
                   <div className="px-4 sm:px-12">
                     <div className="flex min-w-0 items-center gap-2">
                       <div className="min-w-0 flex-1">
