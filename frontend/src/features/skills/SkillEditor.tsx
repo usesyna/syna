@@ -848,6 +848,8 @@ function AddFileDialog({
                 <input
                   ref={picker}
                   type="file"
+                  // Reached through the button: no hidden stop for the keyboard.
+                  tabIndex={-1}
                   className="sr-only"
                   aria-label={t('addFile.choose')}
                   onChange={(event) => {

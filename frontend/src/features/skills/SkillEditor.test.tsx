@@ -462,6 +462,8 @@ describe('the skill editor', () => {
     renderAt('/w/lume/p/ops/skills/s1', routes)
     fireEvent.click((await screen.findAllByRole('button', { name: 'Add a file' }))[0]!)
     const dialog = await screen.findByRole('dialog')
+    // The keyboard reaches it through the button only.
+    expect(within(dialog).getByLabelText('Choose a file')).toHaveAttribute('tabindex', '-1')
     const upload = new File(['# Tone'], 'tone.md', { type: 'text/markdown' })
     fireEvent.change(within(dialog).getByLabelText('Choose a file'), {
       target: { files: [upload] },
