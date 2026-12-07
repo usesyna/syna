@@ -99,6 +99,35 @@ describe('a skill out of reach', () => {
     expect(screen.getByRole('navigation')).toBeInTheDocument()
   })
 
+  it('keeps a refused skill hidden on the next tab until it is read again', async () => {
+    let reads = 0
+    let answer: (value: Response) => void = () => {}
+    stubApi({
+      'GET /api/v1/skills/s1': () => {
+        reads += 1
+        if (reads === 1) return skill()
+        return new Promise<Response>((resolve) => {
+          answer = resolve
+        })
+      },
+      'GET /api/v1/skills/s1/versions': [v4, v3],
+      'GET /api/v1/skills/s1/usage': Response.json(
+        { detail: 'Not found', code: 'skill.not_found' },
+        { status: 403 },
+      ),
+    })
+    const { router } = renderAt('/w/lume/p/ops/skills/s1/usage', routes)
+    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    await waitFor(() => expect(reads).toBe(2))
+    await act(() => router.navigate('/w/lume/p/ops/skills/s1/versions'))
+    expect(screen.getByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Release notes/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+    await act(async () => answer(Response.json(skill())))
+    expect(await screen.findByRole('list', { name: 'Version history' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Release notes/ })).toBeInTheDocument()
+  })
+
   it('never puts the name of a skill from another project in the title', async () => {
     const titles: unknown[][] = []
     stubApi({ 'GET /api/v1/skills/s1': skill({ project_id: 'elsewhere' }) })

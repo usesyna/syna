@@ -150,7 +150,8 @@ export function saveBlob(blob: Blob, name: string) {
 
 /**
  * Set by the skill's layout: a tab whose read is refused calls it, and the whole skill,
- * its name and actions included, gives way to the not found page at once.
+ * its name and actions included, gives way to the not found page at once while the skill
+ * is read again.
  */
 export const SkillRefusal = createContext<(() => void) | null>(null)
 
@@ -176,8 +177,8 @@ export function SkillLoadError({
   // Before the browser paints: the name and actions of the skill never show beside it.
   useLayoutEffect(() => {
     if (!gone) return
-    refuse?.()
-    void queryClient.invalidateQueries({ queryKey: skillKeys.skill(skillId) })
+    if (refuse) refuse()
+    else void queryClient.invalidateQueries({ queryKey: skillKeys.skill(skillId) })
   }, [gone, queryClient, refuse, skillId])
   if (gone) return refuse ? null : <NotFoundPage />
   return <LoadError error={error} onRetry={onRetry} className={className} />

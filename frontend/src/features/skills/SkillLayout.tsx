@@ -1,7 +1,7 @@
 import { ArrowLeft, BookText, Copy, Ellipsis, Trash2 } from 'lucide-react'
-import { createContext, useCallback, useContext, useState } from 'react'
+import { createContext, useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router'
+import { Link, NavLink, Outlet, useParams } from 'react-router'
 import { isApiError } from '@/api/client'
 import { useProjects } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
@@ -18,6 +18,7 @@ import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { navTabClasses } from '@/components/ui/Tabs'
 import { canEditIn } from '@/features/pages/roles'
+import { useRefusal } from '@/features/projects/scope'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
@@ -52,24 +53,19 @@ export function SkillLayout() {
   const { t } = useTranslation('skills')
   const { t: shell } = useTranslation('shell')
   const { project: slug, skillId } = useParams()
-  // Each visit of an address has its own key: going back to the skill reads it afresh.
-  const { key: visit } = useLocation()
   const workspace = useCurrentWorkspace()
   const projects = useProjects(workspace.id)
   const project = projects.data?.find((item) => item.slug === slug)
   const skill = useSkill(project ? skillId : undefined)
-  // A tab whose read was refused: the skill is not found here until the next navigation.
-  const [refusedAt, setRefusedAt] = useState<string | null>(null)
-  const refuse = useCallback(() => setRefusedAt(visit), [visit])
+  // A tab whose read was refused: the skill, cached as it may be, is not found until the
+  // next navigation and a fresh read of it that succeeds.
+  const { refused, refuse } = useRefusal(skill)
   const status =
     projects.isPending || (project && skill.isPending)
       ? 'loading'
       : projects.isError
         ? 'error'
-        : !project ||
-            refusedAt === visit ||
-            isApiError(skill.error, 404) ||
-            isApiError(skill.error, 403)
+        : !project || refused || isApiError(skill.error, 404) || isApiError(skill.error, 403)
           ? 'gone'
           : skill.isError
             ? 'error'
