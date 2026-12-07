@@ -265,6 +265,23 @@ async def test_resources_out_of_reach_are_not_found(api: Api, world: World, corp
 # Every tool the server may list, by what it touches. None reaches an external
 # system: the README rules that external systems are never modified through MCP.
 INTERNAL_TOOLS = {
+    "add_favourite",
+    "remove_favourite",
+    "reorder_favourites",
+    "list_comment_threads",
+    "get_comment_thread",
+    "list_favourites",
+    "list_notifications",
+    "create_comment_thread",
+    "reply_to_comment_thread",
+    "edit_comment",
+    "resolve_comment_thread",
+    "react_to_comment",
+    "move_row",
+    "purge_rows",
+    "purge_page",
+    "set_file_level",
+    "mark_notifications_read",
     "ask",
     "list_page_templates",
     "list_project_templates",

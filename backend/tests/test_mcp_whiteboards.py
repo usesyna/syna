@@ -538,7 +538,10 @@ async def test_a_move_that_widens_the_audience_is_left_to_a_person(api: Api, wor
     assert refused.error["params"]["move_change"]["widening"] is True
     # Nothing that changes who reads a board is offered.
     assert "confirm_widening" not in tools["move_whiteboard"].input_schema["properties"]
-    assert not any("level" in name or "share" in name or "purge" in name for name in tools)
+    assert not any(
+        "whiteboard" in name and any(word in name for word in ("level", "share", "purge"))
+        for name in tools
+    )
     stored_board = (await world.owner.client.get(f"/whiteboards/{board['id']}")).json()
     assert stored_board["project_id"] == world.secret
 

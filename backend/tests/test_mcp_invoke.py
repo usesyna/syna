@@ -86,8 +86,8 @@ async def test_an_unknown_argument_is_answered_with_the_allowed_ones(
     assert wrong.error is not None
     assert wrong.error.code == "request.invalid"
     assert wrong.error.message.endswith(
-        "allowed: query, workspace_id, project_id, max_level, database_id, kinds, since, until, "
-        "limit, cursor)"
+        "allowed: query, workspace_id, project_id, max_level, database_id, kinds, source_types, "
+        "connection_id, author, author_user_id, verified, since, until, limit, cursor)"
     )
     none = await invoke(principal, tools.MCP, "list_workspaces", {"surprise": True})
     assert none.error is not None

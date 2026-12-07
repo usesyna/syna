@@ -316,7 +316,7 @@ async def list_project_templates(call: Call, args: ListProjectTemplates) -> Outc
         "confidentiality level is the workspace's default (the one of its General project) and "
         "its facts are saved approved. It is visible to the whole workspace, or, started from a "
         "template (list_project_templates), private until a person adds people, with the "
-        "template's automations paused. No tool changes visibility, level or fact review, which "
+        "template's automations paused. Project visibility, default level and fact review "
         "stay with a person in Syna. Projects have a name and an icon, no description."
     ),
 )

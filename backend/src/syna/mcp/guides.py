@@ -148,9 +148,10 @@ def worked_in(call: Call, arguments: Mapping[str, Any] | None) -> set[uuid.UUID]
     rows = [*call.authorization.loaded.values(), *call.authorization.seen.values()]
     projects = {row["project_id"] for row in rows if row.get("project_id") is not None}
     named = (arguments or {}).get("project_id")
-    if isinstance(named, str):
-        with contextlib.suppress(ValueError):
-            projects.add(uuid.UUID(named))
+    for project in named if isinstance(named, list) else [named]:
+        if isinstance(project, str):
+            with contextlib.suppress(ValueError):
+                projects.add(uuid.UUID(project))
     return projects
 
 
