@@ -1,0 +1,215 @@
+"""Summaries: what a page or a fact was derived from, a redo asked of it, a source changed since."""
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .ask_support import ask, install_models
+from .conftest import Api, World
+from .mcp_support import call, connect, ok
+from .search_support import run_jobs, search
+from .test_page_memory import create, note, run_job, settle, store
+
+
+async def summary(client, page_id: str) -> dict:
+    response = await client.get(f"/pages/{page_id}/summary")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def set_sources(client, page_id: str, *source_ids: str):
+    return await client.put(
+        f"/pages/{page_id}/summary/sources", json={"source_ids": list(source_ids)}
+    )
+
+
+async def edit(client, item_id: str, body: str) -> None:
+    response = await client.patch(f"/memory/items/{item_id}", json={"body": body})
+    assert response.status_code == 200, response.text
+
+
+async def summary_page(world: World, title: str = "Weekly digest") -> dict:
+    page = await create(world.owner, world.general, title, level_rank=0)
+    await settle(page["id"], ["Budget for the event is 4000 euros."])
+    return page
+
+
+async def test_page_sources_are_shown_only_to_who_reads_them(world: World) -> None:
+    page = await summary_page(world)
+    public = await note(world.owner, world.general, "Event budget table", level_rank=0)
+    confidential = await note(world.owner, world.general, "Board minutes", level_rank=20)
+
+    # An editor cannot link what they cannot read, and the refusal says nothing of it.
+    response = await set_sources(world.editor.client, page["id"], confidential["id"])
+    assert response.status_code == 404
+    response = await set_sources(world.viewer.client, page["id"], public["id"])
+    assert response.status_code == 403
+    mirror_id = (await summary(world.owner.client, page["id"]))["item_id"]
+    response = await set_sources(world.owner.client, page["id"], mirror_id)
+    assert response.status_code == 422
+
+    response = await set_sources(world.owner.client, page["id"], public["id"], confidential["id"])
+    assert response.status_code == 200, response.text
+    assert {s["item_id"] for s in response.json()["derived_from"]} == {
+        public["id"],
+        confidential["id"],
+    }
+    seen = await summary(world.viewer.client, page["id"])
+    assert [s["item_id"] for s in seen["derived_from"]] == [public["id"]]
+    assert seen["possibly_stale"] is False
+    assert seen["needs_redo"] is False
+
+    # Clearing the list removes what the editor reads and keeps the link they never saw.
+    response = await set_sources(world.editor.client, page["id"])
+    assert response.status_code == 200, response.text
+    assert response.json()["derived_from"] == []
+    kept = await summary(world.owner.client, page["id"])
+    assert [s["item_id"] for s in kept["derived_from"]] == [confidential["id"]]
+
+
+async def test_a_source_changed_after_the_page_makes_it_possibly_stale(
+    api: Api, world: World
+) -> None:
+    page = await summary_page(world)
+    source = await note(world.owner, world.general, "Event budget table")
+    assert (await set_sources(world.owner.client, page["id"], source["id"])).is_success
+
+    await edit(world.owner.client, source["id"], "Budget for the event is 5000 euros.")
+    assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is True
+
+    # Rewriting the page takes the sources as they are now.
+    await settle(page["id"], ["Budget for the event is 5000 euros."])
+    assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is False
+
+    await edit(world.owner.client, source["id"], "Budget for the event is 6000 euros.")
+    assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is True
+
+    # Only a person confirms: a token, even an editor's, is refused.
+    editor_token, _ = await api.token(world.editor, read_only=False)
+    refused = await editor_token.post(f"/pages/{page['id']}/summary/confirm")
+    assert refused.status_code == 403
+    assert (
+        await world.viewer.client.post(f"/pages/{page['id']}/summary/confirm")
+    ).status_code == 403
+    confirmed = await world.editor.client.post(f"/pages/{page['id']}/summary/confirm")
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["possibly_stale"] is False
+
+
+async def test_an_agent_flags_a_redo_that_a_rewrite_or_a_person_clears(
+    api: Api, world: World
+) -> None:
+    page = await summary_page(world)
+    source = await note(world.owner, world.general, "Event budget table")
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={"kind": "fact", "body": "The budget is 4000 euros.", "evidence_ids": [source["id"]]},
+    )
+    assert fact.status_code == 201, fact.text
+    fact_id = fact.json()["id"]
+
+    _, token = await api.token(world.editor, read_only=False)
+    async with connect(token["token"]) as mcp:
+        flagged = await ok(
+            mcp, "flag_needs_redo", page_id=page["id"], note="Contradicts the budget table."
+        )
+        assert flagged.data["needs_redo"] is True
+        assert "Unverified, may be outdated" in flagged.text
+        await ok(mcp, "flag_needs_redo", fact_id=fact_id)
+        both = await call(mcp, "flag_needs_redo", page_id=page["id"], fact_id=fact_id)
+        assert both.error["code"] == "request.invalid"
+
+    # Every reader sees the flag, with who asked.
+    seen = await summary(world.viewer.client, page["id"])
+    assert seen["needs_redo"] is True
+    assert seen["redo_requested_by_agent"] is True
+    assert seen["redo_note"] == "Contradicts the budget table."
+    item = (await world.viewer.client.get(f"/memory/items/{fact_id}")).json()
+    assert item["needs_redo"] is True
+
+    # Rewriting the page and the fact does the redo.
+    await settle(page["id"], ["Budget for the event is 5000 euros."])
+    assert (await summary(world.viewer.client, page["id"]))["needs_redo"] is False
+    await edit(world.owner.client, fact_id, "The budget is 5000 euros.")
+    assert (await world.viewer.client.get(f"/memory/items/{fact_id}")).json()["needs_redo"] is False
+
+    # Asked again, a person confirms the fact as it is.
+    flagged = await world.editor.client.post(f"/memory/items/{fact_id}/redo", json={"note": "x"})
+    assert flagged.status_code == 200, flagged.text
+    assert flagged.json()["needs_redo"] is True
+    editor_token, _ = await api.token(world.editor, read_only=False)
+    assert (await editor_token.post(f"/memory/items/{fact_id}/confirm")).status_code == 403
+    confirmed = await world.editor.client.post(f"/memory/items/{fact_id}/confirm")
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["needs_redo"] is False
+    assert confirmed.json()["verified"] is False
+
+
+async def test_search_and_ask_name_flagged_summaries_and_their_sources(
+    api: Api, db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat = install_models(monkeypatch)
+    page = await create(world.owner, world.general, "Falcon digest", level_rank=0)
+    await settle(page["id"], ["Falcon count in the north tower is twelve."])
+    source = await note(world.owner, world.general, "Falcon census")
+    await edit(
+        world.owner.client, source["id"], "Falcon census: the north tower counts ten falcons."
+    )
+    _, token = await api.token(world.owner, read_only=False)
+    async with connect(token["token"]) as mcp:
+        linked = await ok(mcp, "set_derived_from", page_id=page["id"], source_ids=[source["id"]])
+        assert [entry["id"] for entry in linked.data["derived_from"]] == [source["id"]]
+    await edit(
+        world.owner.client, source["id"], "Falcon census: the north tower counts nine falcons."
+    )
+    await run_jobs()
+
+    hits = (await search(world.viewer.client, "falcon north tower"))["hits"]
+    digest = next(hit for hit in hits if hit["page_id"] == page["id"])
+    assert digest["possibly_stale"] is True
+    assert [entry["item_id"] for entry in digest["derived_from"]] == [source["id"]]
+    census = next(hit for hit in hits if hit["item_id"] == source["id"])
+    assert census["possibly_stale"] is False
+    assert census["derived_from"] == []
+
+    chat.reply = "The north tower counts nine falcons [1, 2]."
+    turn = await ask(world.viewer.client, "How many falcons in the north tower?")
+    prompt = chat.prompts()[-1]
+    numbers = {title: number for number, title, _ in chat.sources_of(prompt)}
+    assert "Verification: unverified, may be outdated" in prompt
+    assert (
+        f"Source [{numbers['Falcon digest']}] was derived from source "
+        f"[{numbers['Falcon census']}]" in prompt
+    )
+    cited = {entry["title"]: entry for entry in turn["sources"]}
+    assert cited["Falcon digest"]["possibly_stale"] is True
+    assert [entry["item_id"] for entry in cited["Falcon digest"]["derived_from"]] == [source["id"]]
+
+    async with connect(token["token"]) as mcp:
+        found = await ok(mcp, "search", query="falcon north tower")
+        entry = next(hit for hit in found.data["hits"] if hit.get("page_id") == page["id"])
+        assert entry["possibly_stale"] is True
+        assert "Unverified, may be outdated" in found.text
+        read = await ok(mcp, "get_page", id=page["id"])
+        assert "Derived from: Falcon census" in read.text
+
+
+async def test_a_redo_asked_after_an_edit_waits_for_the_next_one(world: World) -> None:
+    page = await summary_page(world)
+    # The edit is stored, its mirror is refreshed later: a redo asked in between is not done.
+    await store(page["id"], ["Budget for the event is 4500 euros."])
+    flagged = await world.editor.client.post(
+        f"/pages/{page['id']}/summary/redo", json={"note": "Check the table."}
+    )
+    assert flagged.status_code == 200, flagged.text
+    assert flagged.json()["redo_requested_by_agent"] is False
+    await run_job(page["id"])
+    assert (await summary(world.viewer.client, page["id"]))["needs_redo"] is True
+
+    # A person verifying the page confirms it as a summary too.
+    source = await note(world.owner, world.general, "Event budget table")
+    assert (await set_sources(world.owner.client, page["id"], source["id"])).is_success
+    await edit(world.owner.client, source["id"], "Budget for the event is 4600 euros.")
+    assert (await world.owner.client.post(f"/pages/{page['id']}/verification")).is_success
+    verified = await summary(world.viewer.client, page["id"])
+    assert verified["needs_redo"] is False
+    assert verified["possibly_stale"] is False
