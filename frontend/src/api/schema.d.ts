@@ -5213,6 +5213,57 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/mcp/claude-code/hooks/skills': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Claude Code Skills */
+    get: operations['claude_code_skills']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/mcp/claude-code/hooks/skills/usage': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Report Synced Skills */
+    post: operations['report_synced_skills']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/mcp/claude-code/hooks/skills/{skill_id}/files': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Claude Code Skill Files */
+    get: operations['claude_code_skill_files']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/mcp/claude-code/hooks/tasks': {
     parameters: {
       query?: never
@@ -9043,6 +9094,26 @@ export interface paths {
      * @description Comment on a line of a file of an open proposal, or on the whole file.
      */
     post: operations['add_skill_comment']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/skill-versions/{version_id}/download': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Download Skill Version
+     * @description Download an approved Agent Skill and record the version for this user.
+     */
+    get: operations['download_skill_version']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -19612,6 +19683,16 @@ export interface components {
       /** Url */
       url: string | null
     }
+    /** InstalledSkill */
+    InstalledSkill: {
+      /** Content Hash */
+      content_hash: string
+      /**
+       * Skill Id
+       * Format: uuid
+       */
+      skill_id: string
+    }
     /** InstanceConnectionCreate */
     InstanceConnectionCreate: {
       /**
@@ -28813,6 +28894,56 @@ export interface components {
       lines?: string[]
       /** Title */
       title?: string
+    }
+    /** SyncedFileContent */
+    SyncedFileContent: {
+      /** Content */
+      content: string
+      /** Path */
+      path: string
+      /** Sha256 */
+      sha256: string
+    }
+    /** SyncedSkill */
+    SyncedSkill: {
+      /** Approved At */
+      approved_at: string | null
+      /** Approved By */
+      approved_by: string | null
+      /** Content Hash */
+      content_hash: string
+      /** Files */
+      files: components['schemas']['SyncedSkillFile'][]
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+      /** Slug */
+      slug: string
+      /** Version */
+      version: number
+    }
+    /** SyncedSkillFile */
+    SyncedSkillFile: {
+      /** Path */
+      path: string
+      /** Sha256 */
+      sha256: string
+      /** Size */
+      size: number
+    }
+    /** SyncedSkillFiles */
+    SyncedSkillFiles: {
+      /** Files */
+      files: components['schemas']['SyncedFileContent'][]
+    }
+    /** SyncedSkillUsage */
+    SyncedSkillUsage: {
+      /** Skills */
+      skills: components['schemas']['InstalledSkill'][]
     }
     /**
      * SystemEventOut
@@ -47794,6 +47925,171 @@ export interface operations {
       }
     }
   }
+  claude_code_skills: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SyncedSkill'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  report_synced_skills: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SyncedSkillUsage']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  claude_code_skill_files: {
+    parameters: {
+      query: {
+        content_hash: string
+      }
+      header?: never
+      path: {
+        skill_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SyncedSkillFiles']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   claude_code_tasks: {
     parameters: {
       query?: never
@@ -60547,6 +60843,62 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  download_skill_version: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        version_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
