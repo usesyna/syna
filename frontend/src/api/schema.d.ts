@@ -27687,7 +27687,7 @@ export interface components {
     SkillIssue: {
       /**
        * Code
-       * @description `name.missing`, `description.missing`, `description.too_long`, `description.markup`, `body.missing` or `script.not_mentioned`.
+       * @description `slug.unportable`, `name.missing`, `description.missing`, `description.too_long`, `description.markup`, `body.missing` or `script.not_mentioned`.
        */
       code: string
       /** Path */
