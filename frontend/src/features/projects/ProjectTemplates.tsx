@@ -238,7 +238,7 @@ function SavedTemplateList({
                       .join(' · ')}
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="ml-auto flex flex-wrap justify-end gap-1.5">
                   {deleted ? (
                     <Button
                       size="sm"
@@ -249,19 +249,7 @@ function SavedTemplateList({
                     </Button>
                   ) : (
                     <>
-                      {template.source_project_id ? (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={busy}
-                          onClick={() => change.mutate({ template, action: 'refresh' })}
-                        >
-                          {t('templates.refresh')}
-                        </Button>
-                      ) : null}
-                      <Button size="sm" variant="ghost" onClick={() => setRenaming(template)}>
-                        {t('templates.rename')}
-                      </Button>
+                      {/* First, as its label changes: the actions after it line up across rows. */}
                       {instanceAdmin || template.instance_wide ? (
                         <Button
                           size="sm"
@@ -281,6 +269,19 @@ function SavedTemplateList({
                           )}
                         </Button>
                       ) : null}
+                      {template.source_project_id ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => change.mutate({ template, action: 'refresh' })}
+                        >
+                          {t('templates.refresh')}
+                        </Button>
+                      ) : null}
+                      <Button size="sm" variant="ghost" onClick={() => setRenaming(template)}>
+                        {t('templates.rename')}
+                      </Button>
                       <Button
                         size="sm"
                         variant="ghost"
