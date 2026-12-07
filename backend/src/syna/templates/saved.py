@@ -27,9 +27,10 @@ project's, whichever is higher. An instance admin may make a template available 
 workspace: there only the parts at the lowest level of the template's workspace travel, and
 they take the new project's level. The text and rows of a private project never leave it: such
 a project is saved as structure only, and a project made private later keeps them back. Text
-built from other content keeps the restrictions of its original page: it is copied only in the
-template's workspace, while that page exists, where its readers may read every source. Rules
-are created paused.
+built from other content, and the title of its page, keep the restrictions of the original
+page: they are copied only in the template's workspace, while that page exists, where its
+readers may read every source; elsewhere the page comes untitled and empty. Rules are created
+paused, and a project being made holds the template and the originals as they were read.
 """
 
 import copy
