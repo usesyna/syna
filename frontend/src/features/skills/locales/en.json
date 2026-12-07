@@ -297,7 +297,6 @@
       "authorAlone": "You wrote this version and no other admin can approve it. Add a second admin to the project.",
       "not_admin": "Only an admin of the project who did not write it approves.",
       "browser_session_required": "Approving needs a signed-in browser, not an access token.",
-      "unseen_files": "Mark every changed file as read first. Still to read: {{files}}.",
       "unseen_count_one": "Mark every changed file as read first: one is still to read, in the list of files.",
       "unseen_count_other": "Mark every changed file as read first: {{count}} are still to read, in the list of files."
     },

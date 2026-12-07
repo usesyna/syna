@@ -148,9 +148,9 @@ describe('the review of a skill version', () => {
     expect(approve).toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(approve)
     expect(
-      screen
-        .getByText('Mark every changed file as read first. Still to read: scripts/check_links.py.')
-        .closest('p'),
+      screen.getByText(
+        'Mark every changed file as read first: one is still to read, in the list of files.',
+      ),
     ).toHaveClass('text-danger-text')
     expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
 
@@ -235,9 +235,9 @@ describe('the review of a skill version', () => {
     const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
     fireEvent.keyDown(document.body, { key: 'a' })
     expect(
-      screen
-        .getByText('Mark every changed file as read first. Still to read: scripts/check_links.py.')
-        .closest('p'),
+      screen.getByText(
+        'Mark every changed file as read first: one is still to read, in the list of files.',
+      ),
     ).toHaveClass('text-danger-text')
     expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
 
@@ -318,7 +318,7 @@ describe('the review of a skill version', () => {
     ).toHaveClass('text-danger-text')
   })
 
-  it('keeps the phone decision bar to a count of the files still to read', async () => {
+  it('keeps the decision bar to a count of the files still to read', async () => {
     const paths = Array.from({ length: 12 }, (_, index) => `references/part-${index}.md`)
     show(
       review({
@@ -338,13 +338,12 @@ describe('the review of a skill version', () => {
       }),
     )
     const decision = await screen.findByRole('region', { name: 'Your decision' })
-    const count = within(decision).getByText(
-      'Mark every changed file as read first: 12 are still to read, in the list of files.',
-    )
-    expect(count).toHaveClass('md:hidden')
-    expect(within(decision).getByText(/Still to read: references\/part-0\.md/)).toHaveClass(
-      'max-md:hidden',
-    )
+    expect(
+      within(decision).getByText(
+        'Mark every changed file as read first: 12 are still to read, in the list of files.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(decision).queryByText(/references\/part-0\.md/)).not.toBeInTheDocument()
     const list = screen.getByRole('navigation', { name: 'Changed files' }).querySelector('ul')
     expect(list).toHaveClass('max-md:overflow-y-auto')
     expect(within(list!).getAllByRole('listitem')).toHaveLength(12)

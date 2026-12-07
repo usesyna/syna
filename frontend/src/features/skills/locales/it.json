@@ -297,7 +297,6 @@
       "authorAlone": "Hai scritto tu questa versione e nessun altro amministratore può approvarla. Aggiungi un secondo amministratore al progetto.",
       "not_admin": "Approva solo un amministratore del progetto che non l’ha scritta.",
       "browser_session_required": "Per approvare serve un browser con l’accesso fatto, non un token.",
-      "unseen_files": "Prima segna come letto ogni file cambiato. Mancano: {{files}}.",
       "unseen_count_one": "Prima segna come letto ogni file cambiato: ne manca uno, nell’elenco dei file.",
       "unseen_count_other": "Prima segna come letto ogni file cambiato: ne mancano {{count}}, nell’elenco dei file."
     },

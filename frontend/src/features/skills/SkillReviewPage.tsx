@@ -192,11 +192,6 @@ function ReviewBody({ review }: { review: SkillReview }) {
   })
 
   const approveReason = review.can_approve ? null : blockerText(review, t)
-  // The bar fixed at the bottom of a phone stays short: a count, the paths are in the list.
-  const shortReason =
-    approveReason && blockerOf(review) === 'unseen_files'
-      ? t('review.blockers.unseen_count', { count: review.unseen.length })
-      : null
 
   return (
     <div>
@@ -396,7 +391,6 @@ function ReviewBody({ review }: { review: SkillReview }) {
           seenCount={seenCount}
           tried={tried}
           reason={approveReason}
-          shortReason={shortReason}
           pending={decide.isPending}
           reviewer={reviewer}
           onApprove={approve}
@@ -461,7 +455,8 @@ function blockerText(review: SkillReview, t: ReturnType<typeof useTranslation<'s
     case 'browser_session_required':
       return t('review.blockers.browser_session_required')
     case 'unseen_files':
-      return t('review.blockers.unseen_files', { files: review.unseen.join(', ') })
+      // A count: the paths are in the list of files, and the bar stays short over the diff.
+      return t('review.blockers.unseen_count', { count: review.unseen.length })
     default:
       return null
   }
@@ -506,7 +501,6 @@ function DecisionBar({
   seenCount,
   tried,
   reason,
-  shortReason,
   pending,
   reviewer,
   onApprove,
@@ -517,7 +511,6 @@ function DecisionBar({
   seenCount: number
   tried: boolean
   reason: string | null
-  shortReason: string | null
   pending: boolean
   reviewer: boolean
   onApprove: () => void
@@ -551,8 +544,7 @@ function DecisionBar({
               id="skill-approve-reason"
               className={cn('text-xs', tried ? 'text-danger-text' : 'text-fg-subtle')}
             >
-              <span className={cn(shortReason && 'max-md:hidden')}>{reason}</span>
-              {shortReason ? <span className="md:hidden">{shortReason}</span> : null}
+              {reason}
             </p>
           ) : null}
         </div>
