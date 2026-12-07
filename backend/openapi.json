@@ -22696,7 +22696,7 @@
                 "type": "null"
               }
             ],
-            "description": "The revision of the fact's title and body.",
+            "description": "The revision of the fact's title, body and a change of its evidence.",
             "title": "Review Revision"
           },
           "review_status": {
@@ -23033,7 +23033,7 @@
                 "type": "null"
               }
             ],
-            "description": "The revision of the fact's title and body.",
+            "description": "The revision of the fact's title, body and a change of its evidence.",
             "title": "Review Revision"
           },
           "review_status": {
@@ -27807,6 +27807,25 @@
           "can_verify"
         ],
         "title": "PageVerification",
+        "type": "object"
+      },
+      "PageVerify": {
+        "properties": {
+          "summary_revision": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `revision` of the page as a summary, as the person was shown it: verifying then confirms it too. Refused (409) when it changed since. Without it, the page keeps its redo request and possibly stale flag.",
+            "title": "Summary Revision"
+          }
+        },
+        "title": "PageVerify",
         "type": "object"
       },
       "PageWhiteboard": {
@@ -43954,6 +43973,19 @@
       },
       "VerifiedUpdate": {
         "properties": {
+          "summary_revision": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `revision` of the fact as a summary, as the person was shown it: verifying then confirms it too, and clears a redo asked of it. Refused (409) when it changed since. Without it, a redo request stays.",
+            "title": "Summary Revision"
+          },
           "verified": {
             "title": "Verified",
             "type": "boolean"
@@ -77393,6 +77425,16 @@
             },
             "description": "The caller is not allowed to do this."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -84165,6 +84207,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PageVerify"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

@@ -20697,7 +20697,7 @@ export interface components {
       purge_at: string | null
       /**
        * Review Revision
-       * @description The revision of the fact's title and body.
+       * @description The revision of the fact's title, body and a change of its evidence.
        */
       review_revision: string | null
       /** @description Facts only. */
@@ -20819,7 +20819,7 @@ export interface components {
       purge_at: string | null
       /**
        * Review Revision
-       * @description The revision of the fact's title and body.
+       * @description The revision of the fact's title, body and a change of its evidence.
        */
       review_revision: string | null
       /** @description Facts only. */
@@ -22770,6 +22770,14 @@ export interface components {
       verified_by_id: string | null
       /** Verified By Name */
       verified_by_name: string | null
+    }
+    /** PageVerify */
+    PageVerify: {
+      /**
+       * Summary Revision
+       * @description The `revision` of the page as a summary, as the person was shown it: verifying then confirms it too. Refused (409) when it changed since. Without it, the page keeps its redo request and possibly stale flag.
+       */
+      summary_revision?: string | null
     }
     /**
      * PageWhiteboard
@@ -29633,6 +29641,11 @@ export interface components {
     VerificationState: 'verified' | 'expired' | 'unverified'
     /** VerifiedUpdate */
     VerifiedUpdate: {
+      /**
+       * Summary Revision
+       * @description The `revision` of the fact as a summary, as the person was shown it: verifying then confirms it too, and clears a redo asked of it. Refused (409) when it changed since. Without it, a redo request stays.
+       */
+      summary_revision?: string | null
       /** Verified */
       verified: boolean
     }
@@ -50978,6 +50991,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -55434,7 +55456,11 @@ export interface operations {
       }
       cookie?: never
     }
-    requestBody?: never
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['PageVerify'] | null
+      }
+    }
     responses: {
       /** @description Successful Response */
       200: {
