@@ -1,5 +1,6 @@
 import { FileArchive } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { ApiError } from '@/api/client'
@@ -15,11 +16,12 @@ import {
   DialogFooter,
   DialogHeader,
 } from '@/components/ui/Dialog'
-import { FormField } from '@/components/ui/FormField'
+import { FormField, useFieldControl } from '@/components/ui/FormField'
+import { ProjectRefusal } from '@/features/projects/scope'
 import { useToast } from '@/lib/toast'
 import type { Skill } from './api'
 import { useImportDraft, useImportSkill } from './api'
-import { useSkillError } from './parts'
+import { refused, useSkillError } from './parts'
 import { skillPaths } from './paths'
 
 /** A problem of a refused zip, as the server lists it in `params.errors`. */
@@ -62,12 +64,15 @@ export function ImportZipDialog({
   workspace,
   project,
   skill,
+  onGone,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   workspace: Workspace
   project: Project
   skill?: Skill
+  /** The skill can no longer be read: it gives way to not found as a whole. */
+  onGone?: () => void
 }) {
   const { t } = useTranslation('skills')
   const navigate = useNavigate()
@@ -75,6 +80,8 @@ export function ImportZipDialog({
   const skillError = useSkillError()
   const problemText = useProblemText()
   const picker = useRef<HTMLInputElement>(null)
+  const chooser = useRef<HTMLButtonElement>(null)
+  const refuseProject = useContext(ProjectRefusal)
   const [file, setFile] = useState<File | null>(null)
   const [missing, setMissing] = useState(false)
   const create = useImportSkill(project.id)
@@ -83,6 +90,8 @@ export function ImportZipDialog({
   const problems = zipProblems(sending.error)
 
   const close = (next: boolean) => {
+    // An import on its way finishes in the dialog: once sent, it is not sent twice.
+    if (!next && sending.isPending) return
     onOpenChange(next)
     if (!next) {
       setFile(null)
@@ -92,9 +101,20 @@ export function ImportZipDialog({
     }
   }
 
+  // Refused or not found: access went away since the page was opened, and the skill or the
+  // project gives way to not found as a whole.
+  const onError = (error: unknown) => {
+    if (!refused(error)) return
+    onOpenChange(false)
+    if (skill) onGone?.()
+    else refuseProject?.()
+  }
+
   const submit = () => {
+    if (sending.isPending) return
     if (!file) {
       setMissing(true)
+      chooser.current?.focus()
       return
     }
     if (skill) {
@@ -102,18 +122,24 @@ export function ImportZipDialog({
         { file, expectedRevision: skill.draft_revision },
         {
           onSuccess: () => {
+            onOpenChange(false)
+            setFile(null)
+            replace.reset()
             toast({ title: t('import.doneVersion') })
-            close(false)
           },
+          onError,
         },
       )
     } else {
       create.mutate(file, {
         onSuccess: (created) => {
+          onOpenChange(false)
+          setFile(null)
+          create.reset()
           toast({ title: t('import.done', { name: created.name }) })
-          close(false)
           navigate(skillPaths.skill(workspace.slug, project.slug, created.id))
         },
+        onError,
       })
     }
   }
@@ -128,7 +154,7 @@ export function ImportZipDialog({
           }}
         >
           <DialogHeader title={skill ? t('import.titleVersion') : t('import.title')} />
-          <DialogBody className="grid gap-4">
+          <DialogBody className="grid max-h-[65vh] gap-4 overflow-y-auto">
             <DialogDescription>
               {skill ? t('import.leadVersion') : t('import.lead')}
             </DialogDescription>
@@ -137,34 +163,17 @@ export function ImportZipDialog({
               help={t('import.limits')}
               error={missing ? t('import.none') : undefined}
             >
-              <span className="flex min-w-0 items-center gap-3">
-                <input
-                  ref={picker}
-                  type="file"
-                  accept=".zip,application/zip"
-                  // Reached through the button: no hidden stop for the keyboard.
-                  tabIndex={-1}
-                  className="sr-only"
-                  aria-label={t('import.file')}
-                  onChange={(event) => {
-                    const chosen = event.target.files?.[0]
-                    event.target.value = ''
-                    if (!chosen) return
-                    setFile(chosen)
-                    setMissing(false)
-                    sending.reset()
-                  }}
-                />
-                <Button type="button" size="sm" onClick={() => picker.current?.click()}>
-                  <FileArchive aria-hidden />
-                  {file ? t('import.chooseAnother') : t('import.choose')}
-                </Button>
-                {file ? (
-                  <span className="min-w-0 truncate font-mono text-sm text-fg-subtle">
-                    {file.name}
-                  </span>
-                ) : null}
-              </span>
+              <ZipPicker
+                input={picker}
+                button={chooser}
+                file={file}
+                disabled={sending.isPending}
+                onChoose={(chosen) => {
+                  setFile(chosen)
+                  setMissing(false)
+                  sending.reset()
+                }}
+              />
             </FormField>
             {problems ? (
               <FormAlert>
@@ -173,7 +182,7 @@ export function ImportZipDialog({
                   {problems.map((problem, index) => (
                     <li key={`${problem.code}-${problem.path ?? ''}-${index}`}>
                       {problem.path ? (
-                        <code className="mr-1.5 font-mono text-xs">{problem.path}</code>
+                        <code className="mr-1.5 font-mono text-xs break-all">{problem.path}</code>
                       ) : null}
                       {problemText(problem)}
                     </li>
@@ -195,5 +204,61 @@ export function ImportZipDialog({
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** The file input, labelled by its field, and the button that opens it. */
+function ZipPicker({
+  input,
+  button,
+  file,
+  disabled,
+  onChoose,
+}: {
+  input: RefObject<HTMLInputElement | null>
+  button: RefObject<HTMLButtonElement | null>
+  file: File | null
+  disabled: boolean
+  onChoose: (file: File) => void
+}) {
+  const { t } = useTranslation('skills')
+  const control = useFieldControl()
+  const described = {
+    'aria-describedby': control?.['aria-describedby'],
+    'aria-invalid': control?.['aria-invalid'],
+  }
+  return (
+    <span className="flex min-w-0 items-center gap-3">
+      <input
+        ref={input}
+        id={control?.id}
+        {...described}
+        type="file"
+        accept=".zip,application/zip"
+        // Reached through the button: no hidden stop for the keyboard.
+        tabIndex={-1}
+        className="sr-only"
+        disabled={disabled}
+        onChange={(event) => {
+          const chosen = event.target.files?.[0]
+          event.target.value = ''
+          if (chosen) onChoose(chosen)
+        }}
+      />
+      <Button
+        ref={button}
+        type="button"
+        size="sm"
+        disabled={disabled}
+        {...described}
+        onClick={() => input.current?.click()}
+      >
+        <FileArchive aria-hidden />
+        {file ? t('import.chooseAnother') : t('import.choose')}
+      </Button>
+      {file ? (
+        <span className="min-w-0 truncate font-mono text-sm text-fg-subtle">{file.name}</span>
+      ) : null}
+    </span>
   )
 }

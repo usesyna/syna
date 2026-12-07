@@ -64,9 +64,12 @@ describe('importing a skill from a zip', () => {
     ])
     fireEvent.click(await screen.findByRole('button', { name: 'Import a zip' }))
     const dialog = screen.getByRole('dialog', { name: 'Import a skill from a zip' })
-    // Nothing chosen yet: the dialog says what is missing instead of sending.
+    // Nothing chosen yet: the dialog says what is missing, on the picker, instead of sending.
     fireEvent.click(within(dialog).getByRole('button', { name: 'Import as draft' }))
-    expect(within(dialog).getByText('Choose the zip to import.')).toBeInTheDocument()
+    const picker = within(dialog).getByRole('button', { name: 'Choose a zip' })
+    expect(picker).toHaveFocus()
+    expect(picker).toHaveAccessibleDescription('Choose the zip to import.')
+    expect(screen.getByLabelText('Zip file')).toHaveAttribute('aria-invalid', 'true')
 
     choose(zip())
     expect(within(dialog).getByText('release-notes.zip')).toBeInTheDocument()
@@ -140,6 +143,55 @@ describe('importing a skill from a zip', () => {
     )
     const [form] = sent('POST', '/api/v1/skills/s1/import') as string[]
     expect(form).toMatch(/name="expected_revision"\r\n\r\n3\r\n/)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('sends an import once, and holds the dialog until it is answered', async () => {
+    let answer: (response: Response) => void = () => {}
+    const { calls } = stubApi({
+      [`GET ${listPath}`]: [],
+      [`POST ${importPath}`]: () => new Promise<Response>((resolve) => (answer = resolve)),
+    })
+    renderAt('/w/lume/p/ops/skills', [
+      { path: '/w/:workspace/p/:project/skills', Component: SkillsPage },
+      { path: '/w/:workspace/p/:project/skills/:skillId', Component: () => <p>opened</p> },
+    ])
+    fireEvent.click(await screen.findByRole('button', { name: 'Import a zip' }))
+    choose(zip())
+    const submit = screen.getByRole('button', { name: 'Import as draft' })
+    fireEvent.click(submit)
+    await waitFor(() => expect(submit).toHaveAttribute('aria-busy', 'true'))
+    expect(screen.getByRole('button', { name: 'Choose another zip' })).toBeDisabled()
+    fireEvent.click(submit)
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    answer(Response.json(skill({ id: 's9' })))
+    expect(await screen.findByText('opened')).toBeInTheDocument()
+    expect(calls.filter((request) => request.method === 'POST')).toHaveLength(1)
+  })
+
+  it('gives the whole skill way to not found when it is no longer readable', async () => {
+    stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'POST /api/v1/skills/s1/import': Response.json(
+        { detail: 'Skill not found', code: 'skill.not_found' },
+        { status: 404 },
+      ),
+    })
+    renderAt('/w/lume/p/ops/skills/s1', [
+      {
+        path: '/w/:workspace/p/:project/skills/:skillId',
+        Component: SkillLayout,
+        children: [{ index: true, Component: () => <p>draft</p> }],
+      },
+    ])
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'More for this skill' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Import new version from zip' }))
+    choose(zip())
+    await user.click(screen.getByRole('button', { name: 'Import as draft' }))
+    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(screen.queryByText('Release notes')).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

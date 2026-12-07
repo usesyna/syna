@@ -94,7 +94,7 @@ export function SkillLayout() {
   return (
     <SkillContext.Provider value={{ skill: skill.data, project, workspace }}>
       <div className="flex min-h-full flex-col">
-        <SkillHeader skill={skill.data} project={project} workspace={workspace} />
+        <SkillHeader skill={skill.data} project={project} workspace={workspace} onGone={refuse} />
         <div className="flex-1">
           <SkillRefusal.Provider value={refuse}>
             <Outlet />
@@ -109,10 +109,12 @@ function SkillHeader({
   skill,
   project,
   workspace,
+  onGone,
 }: {
   skill: Skill
   project: Project
   workspace: Workspace
+  onGone: () => void
 }) {
   const { t } = useTranslation('skills')
   const [duplicating, setDuplicating] = useState(false)
@@ -252,6 +254,7 @@ function SkillHeader({
           workspace={workspace}
           project={project}
           skill={skill}
+          onGone={onGone}
         />
       ) : null}
       {duplicating ? (
