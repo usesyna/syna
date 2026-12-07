@@ -417,6 +417,13 @@ class Computer:
         self.consumed_pages: dict[uuid.UUID, tuple[uuid.UUID, int]] = {}
         self.consumed_files: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID | None, int | None]] = {}
         self.results: dict[tuple[uuid.UUID, str], tuple[bool, Any]] = {}
+        # An error met through a value still being computed (a circular or too deep reference)
+        # holds only while that value is: by its position in the chain, the results to forget
+        # once it is computed, and the position each of those results waits on.
+        self.pending: dict[int, list[tuple[uuid.UUID, str]]] = {}
+        self.waiting: dict[tuple[uuid.UUID, str], int] = {}
+        # The lowest position in the chain the computation under way met again.
+        self.reached = MAX_CHAIN
         # How many related values each rollup cell left out for being of the wrong type.
         self.ignored: dict[tuple[uuid.UUID, str], int] = {}
         self.parsed: dict[str, formula.Node | FormulaError] = {}
@@ -835,14 +842,19 @@ class Computer:
             return await self._stored_value(row, prop)
         key = (row.id, prop.id)
         if key in self.results:
+            self.reached = min(self.reached, self.waiting.get(key, MAX_CHAIN))
             ok, result = self.results[key]
             if ok:
                 return result
             raise FormulaError(result.message, code=result.code)
         if key in chain:
+            self.reached = min(self.reached, chain.index(key))
             raise FormulaError("Circular reference", code="circular_reference")
         if len(chain) >= MAX_CHAIN:
+            self.reached = 0
             raise FormulaError("Too many nested references", code="reference_depth")
+        depth = len(chain)
+        outer, self.reached = self.reached, depth
         try:
             if prop.type is T.FORMULA:
                 result = await self._formula(row, schema, prop, (*chain, key))
@@ -850,9 +862,20 @@ class Computer:
                 result = await self._rollup(row, schema, prop, (*chain, key))
         except FormulaError as error:
             self.results[key] = (False, error)
+            if self.reached < depth:
+                # Read from elsewhere once that value is computed, it may well succeed.
+                self.waiting[key] = self.reached
+                self.pending.setdefault(self.reached, []).append(key)
             raise
-        self.results[key] = (True, result)
-        return result
+        else:
+            # A value is only ever computed from values that succeeded: it holds for any chain.
+            self.results[key] = (True, result)
+            return result
+        finally:
+            for done in self.pending.pop(depth, ()):
+                self.results.pop(done, None)
+                self.waiting.pop(done, None)
+            self.reached = min(outer, self.reached)
 
     async def _formula(
         self,

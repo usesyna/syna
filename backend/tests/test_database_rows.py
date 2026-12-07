@@ -1,6 +1,7 @@
 """Database rows: values, concurrency, order, lifecycle, bulk changes, relations and rollups."""
 
 import asyncio
+import itertools
 import time
 import tracemalloc
 import uuid
@@ -1207,6 +1208,38 @@ async def test_formulas_read_related_rows_on_demand_and_across_relations(
         assert values[second["id"]] == {"type": "number", "value": 1}
     values = (await get_row(world.editor, alpha))["values"]
     assert values[first["id"]] == {"type": "number", "value": 1}
+
+
+async def test_related_values_do_not_depend_on_the_order_they_are_read_in(
+    world: World, db: AsyncSession, rollup_setup: dict
+) -> None:
+    tasks, projects = rollup_setup["tasks"], rollup_setup["projects"]
+    first = await add_property(
+        world.editor, projects, "First", "formula", expression='prop("Tasks").first().prop("V")'
+    )
+    # The second task reads the project value back: it is not a cycle, the project reads T1.
+    v = await add_property(
+        world.editor,
+        tasks,
+        "V",
+        "formula",
+        expression='if(prop("Name") == "T1", 7, prop("Project").first().prop("First"))',
+    )
+    rows = {
+        row["title"]: uuid.UUID(row["id"]) for row in (await run_query(world.editor, tasks))["rows"]
+    }
+    cells = [
+        (uuid.UUID(rollup_setup["alpha"]["id"]), projects, first),
+        (rows["T1"], tasks, v),
+        (rows["T2"], tasks, v),
+    ]
+    for order in itertools.permutations(cells):
+        computer = compute.Computer(db, compute.Reader(world.editor.principal))
+        await computer.load_rows([row_id for row_id, _, _ in cells])
+        for row_id, database, prop in order:
+            schema = await computer.schema(uuid.UUID(database["id"]))
+            cell = await computer.cell(computer.rows[row_id], schema, schema.require(prop["id"]))
+            assert cell == {"type": "number", "value": 7}, order
 
 
 async def test_renaming_a_property_follows_a_relation_to_the_same_database(
