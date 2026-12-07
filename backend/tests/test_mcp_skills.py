@@ -275,14 +275,23 @@ async def test_a_reader_who_loses_access_during_a_read_is_not_sent_the_skill(
         assert refused.value.error.code == mcp_skills.NOT_AUTHENTICATED
 
 
-async def test_only_the_first_skills_are_listed_and_any_is_reached_by_its_uri(
+async def test_skills_are_listed_a_page_at_a_time_and_any_is_reached_by_its_uri(
     api: Api, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first = await published(world, "Alpha")
     second = await published(world, "Beta")
     monkeypatch.setattr(mcp_skills, "MAX_LISTED", 1)
     async with connect(await token(api, world.editor)) as client:
-        assert await listed_names(client) == {first["slug"]}
+        # Every skill is listed, a page at a time.
+        listing = await request(client, "skills/list")
+        assert [entry["frontmatter"]["name"] for entry in listing["skills"]] == [first["slug"]]
+        listing = await request(client, "skills/list", cursor=listing["nextCursor"])
+        assert [entry["frontmatter"]["name"] for entry in listing["skills"]] == [second["slug"]]
+        assert "nextCursor" not in listing
+        for cursor in ("1", "", f"{world.general}/", f"{world.general}/Bad Name", "x" * 300):
+            with pytest.raises(MCPError) as refused:
+                await request(client, "skills/list", cursor=cursor)
+            assert refused.value.error.code == -32602
         # The prompts come a page at a time, every one of them.
         page = await client.list_prompts()
         assert ([prompt.name for prompt in page.prompts], page.next_cursor) == (
@@ -594,10 +603,18 @@ async def test_a_listing_reads_skills_in_batches_no_larger_than_its_page(
     monkeypatch.setattr(service, "_stored_files", counted)
     monkeypatch.setattr(mcp_skills, "MAX_LISTED", 2)
     async with connect(await token(api, world.editor)) as client:
-        listed = [
-            entry["frontmatter"]["name"]
-            for entry in (await request(client, "skills/list"))["skills"]
+        listing = await request(client, "skills/list")
+        assert [entry["frontmatter"]["name"] for entry in listing["skills"]] == [
+            skills[0]["slug"],
+            skills[3]["slug"],
         ]
-    assert listed == [skills[0]["slug"], skills[3]["slug"]]
-    # Alpha and Beta, then one more for the place Beta left: Delta, by agent name.
-    assert batches == [2, 1]
+        # A page and one more, to know there is a next page: Alpha, Beta and Delta, by agent
+        # name, then one for the place Beta left.
+        assert batches == [3, 1]
+        assert listing["nextCursor"] == f"{world.general}/{skills[3]['slug']}"
+        batches.clear()
+        listing = await request(client, "skills/list", cursor=listing["nextCursor"])
+        assert [entry["frontmatter"]["name"] for entry in listing["skills"]] == [skills[2]["slug"]]
+        assert "nextCursor" not in listing
+        # Only what comes after the cursor is read: Gamma.
+        assert batches == [1]

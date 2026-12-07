@@ -286,8 +286,11 @@ class GetSkillRequestParams(RequestParams):
     uri: str
 
 
-async def list_skills(ctx: ServerRequestContext, params: PaginatedRequestParams) -> dict[str, Any]:
-    return await skills.list_skills(_principal(ctx), _client_name(ctx))
+async def list_skills(
+    ctx: ServerRequestContext, params: PaginatedRequestParams | None
+) -> dict[str, Any]:
+    cursor = params.cursor if params is not None else None
+    return await skills.list_skills(_principal(ctx), _client_name(ctx), cursor)
 
 
 async def get_skill(ctx: ServerRequestContext, params: GetSkillRequestParams) -> dict[str, Any]:

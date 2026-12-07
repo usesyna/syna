@@ -9,9 +9,9 @@ gets the same answer as for one that does not exist.
   ``skills/get`` return the entry of a skill, its front matter and the SHA-256 digest and
   size of each file, and each file is a resource
   ``skill://<project id>/<agent name>/<path>`` read with ``resources/read``. The project is
-  named by its id, which no rename changes. At most :data:`MAX_LISTED` skills are listed,
-  the most a client takes from one server; ``skills/get`` and a read reach any other one by
-  its URI.
+  named by its id, which no rename changes. Skills are listed :data:`MAX_LISTED` a page,
+  the most a client takes from one server, each page naming the next; ``skills/get`` and a
+  read reach any one by its URI.
 * A prompt per skill, its instructions as text, for clients without the extension.
 * The ``get_skill`` tool, for clients with tools only: ``SKILL.md`` or another file.
 
@@ -228,15 +228,48 @@ async def _files(call: Call, served: Served) -> dict[str, str]:
     return content.all_files(published[1])
 
 
+def _cursor(served: Served) -> str:
+    """Where the page after this skill starts: its project and agent name, the order of the
+    listing, so that a skill added or taken away meanwhile moves no other one."""
+    return f"{served.found.skill.project_id}/{served.found.skill.slug}"
+
+
+def _after(cursor: str | None) -> tuple[str, uuid.UUID] | None:
+    """The (agent name, project) a cursor of :func:`_cursor` starts after; an invalid one
+    is refused."""
+    if cursor is None:
+        return None
+    project, _, slug = cursor.partition("/")
+    try:
+        project_id = uuid.UUID(project)
+    except ValueError:
+        project_id = None
+    if (
+        project_id is None
+        or str(project_id) != project
+        or len(slug) > content.MAX_SLUG_LENGTH
+        or not content.SLUG.fullmatch(slug)
+    ):
+        raise MCPError(INVALID_PARAMS, "Invalid cursor")
+    return slug, project_id
+
+
 async def _listing(
-    principal: Principal, client_name: str | None, label: str, limit: int
+    principal: Principal,
+    client_name: str | None,
+    label: str,
+    limit: int,
+    after: tuple[str, uuid.UUID] | None = None,
 ) -> list[Served]:
-    """The first ``limit`` skills the caller is served. What the listing was made from may
-    change while it is made (a skill trashed, raised above the caller's clearance,
-    suspended): it is made again once."""
+    """The first ``limit`` skills the caller is served (past ``after``). What the listing
+    was made from may change while it is made (a skill trashed, raised above the caller's
+    clearance, suspended): it is made again once."""
 
     async def listed(call: Call) -> list[Served]:
-        return _watch(call, await skills.served_skills(call.session, call.principal, limit=limit))
+        return _watch(
+            call,
+            await skills.served_skills(call.session, call.principal, after=after, limit=limit),
+        )
 
     for _ in range(2):
         try:
@@ -246,13 +279,25 @@ async def _listing(
     raise MCPError(INTERNAL_ERROR, "The skills changed while they were listed: list them again")
 
 
-async def list_skills(principal: Principal, client_name: str | None) -> Json:
-    served = await _listing(principal, client_name, "skills/list", MAX_LISTED)
-    return {
-        "skills": [entry(item) for item in served],
+async def _page(
+    principal: Principal, client_name: str | None, label: str, cursor: str | None
+) -> tuple[list[Served], str | None]:
+    """A page of :data:`MAX_LISTED` skills from ``cursor``, and the cursor of the next."""
+    served = await _listing(principal, client_name, label, MAX_LISTED + 1, _after(cursor))
+    page = served[:MAX_LISTED]
+    return page, _cursor(page[-1]) if len(served) > len(page) else None
+
+
+async def list_skills(principal: Principal, client_name: str | None, cursor: str | None) -> Json:
+    page, next_cursor = await _page(principal, client_name, "skills/list", cursor)
+    listing: Json = {
+        "skills": [entry(item) for item in page],
         "ttlMs": TTL_MS,
         "cacheScope": "private",
     }
+    if next_cursor is not None:
+        listing["nextCursor"] = next_cursor
+    return listing
 
 
 def _unknown_skill(uri: str) -> MCPError:
