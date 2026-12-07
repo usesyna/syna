@@ -45,5 +45,5 @@ async def add_rules(context: SampleContext) -> None:
         )
         # As the endpoint does: the rule exists before its block is written into the page.
         await session.commit()
-        await living.insert_block(page_id, rule.id)
+        await living.insert_block(page_id, rule.id, editor_id=context.user(spec["by"]))
         await automations.first_run(session, rule)

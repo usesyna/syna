@@ -1943,3 +1943,18 @@ async def test_project_privatization_withdraws_block_and_verified_mirror_fact(
     assert narrowed.status_code == 200, narrowed.text
     assert "on track" not in json.dumps(await content(world.editor, page))
     assert (await world.editor.client.get(f"/memory/items/{fact.id}")).status_code == 404
+
+
+async def test_adding_a_living_block_is_the_edit_of_who_added_it(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    """The block goes in for the person who asked for it: the page names them as its last
+    editor, not nobody, while what a rule writes later is its own write."""
+    page = await create(world.owner, world.general, "Risks")
+    await write(world.owner, page, "Our risk register.")
+
+    await add_block(world.editor, page)
+
+    stored = await db.scalar(select(Page).where(Page.id == uuid.UUID(page["id"])))
+    assert stored is not None
+    assert stored.updated_by_id == world.editor.id

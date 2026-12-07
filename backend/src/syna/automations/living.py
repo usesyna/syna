@@ -341,6 +341,7 @@ async def _write(
     *,
     record: Record | None = None,
     transactional: bool = False,
+    editor_id: uuid.UUID | None = None,
 ) -> Any:
     """Apply ``change(doc)`` to the page through its room and store it; returns its result.
 
@@ -351,6 +352,9 @@ async def _write(
     ``transactional``: the change is made on a copy of the document and reaches the
     room only once it is committed with ``record``; when that transaction fails,
     nothing of it stays in the room for a later save to write.
+
+    ``editor_id``: the person whose edit this is; without one it is the rule's own write
+    and the page keeps no last editor.
     """
     outcome: Any = None
 
@@ -366,10 +370,17 @@ async def _write(
     try:
         if transactional:
             await rooms.write(
-                page_id, None, draft_change=on_copy, store_context=rule_writes, record=record
+                page_id,
+                None,
+                draft_change=on_copy,
+                store_context=rule_writes,
+                record=record,
+                editor_id=editor_id,
             )
         else:
-            await rooms.write(page_id, apply, store_context=rule_writes, record=record)
+            await rooms.write(
+                page_id, apply, store_context=rule_writes, record=record, editor_id=editor_id
+            )
     except _NothingToStore:
         pass
     except PageGone:
@@ -396,10 +407,12 @@ async def insert_block(
     *,
     after: str | None = None,
     at_start: bool = False,
+    editor_id: uuid.UUID | None = None,
 ) -> bool:
     """Add the (pending) block of a rule to a page, unless it is already there.
 
-    After the block with id ``after``, at the start, or at the end of the page.
+    After the block with id ``after``, at the start, or at the end of the page. With
+    ``editor_id`` it is the edit of the person who added the block.
     """
 
     def change(doc: Doc) -> bool:
@@ -408,7 +421,7 @@ async def insert_block(
         _insert(doc, rule_id, after, at_start)
         return True
 
-    return await _write(page_id, change) is True
+    return await _write(page_id, change, editor_id=editor_id) is True
 
 
 async def write_block(
