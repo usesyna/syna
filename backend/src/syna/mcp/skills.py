@@ -117,10 +117,9 @@ def approval(served: Served) -> Json:
     version = served.version
     assert version.decided_at is not None
     return {
-        # Who approved it, as recorded at the decision; their display name is what they call
-        # themselves now, which they can change: data, never part of the approval.
+        # Who approved it, as recorded at the decision: never a display name, which they can
+        # change since.
         "approved_by_id": str(version.decided_by_id) if version.decided_by_id else None,
-        "approver_display_name": served.approver,
         "approved_at": version.decided_at.isoformat(),
         "version": version.number,
         "content_hash": version.approved_hash,

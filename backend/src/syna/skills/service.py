@@ -484,12 +484,11 @@ async def published_version(
 
 @dataclass(frozen=True, slots=True)
 class Served:
-    """A published skill as agents receive it: its version, who approved it and the digest
-    and size of every file, ``SKILL.md`` first, as approved."""
+    """A published skill as agents receive it: its version and the digest and size of every
+    file, ``SKILL.md`` first, as approved."""
 
     found: SkillAccess
     version: SkillVersion
-    approver: str | None
     files: tuple[ServedFile, ...]
 
 
@@ -580,19 +579,11 @@ async def served_skills(
         if wanted is None or len(rows) < wanted:
             break
         after = (rows[-1].Skill.slug, rows[-1].Skill.project_id)
-    people = await _people(session, [version.decided_by_id for _, version, _ in kept])
     served = []
     for item, version, stored in kept:
         skill_md = content.render_skill_md(version.slug, version.description, version.body)
         first = ServedFile(content.SKILL_FILE, content.sha256(skill_md), content.size_of(skill_md))
-        served.append(
-            Served(
-                item,
-                version,
-                people.get(version.decided_by_id) if version.decided_by_id else None,
-                (first, *stored),
-            )
-        )
+        served.append(Served(item, version, (first, *stored)))
     return served
 
 
