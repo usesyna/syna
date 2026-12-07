@@ -75,26 +75,62 @@ export interface FormulaToken {
   start: number
   /** Whether the name follows a dot, as a method of what comes before. */
   method?: boolean
+  /** Whether the caret is in the item argument of map(), filter()…, where current is set. */
+  item?: boolean
 }
 
-const outsideText = (before: string) => (before.match(/"/g) ?? []).length % 2 === 0
+const ITEM_FUNCTIONS = new Set(['map', 'filter', 'find', 'some', 'every', 'sort'])
+
+/** Where the end of ``before`` stands: inside text, and inside an item argument. */
+function scan(before: string): { inText: boolean; item: boolean } {
+  const open: { name: string; method: boolean; argument: number }[] = []
+  let quote: string | null = null
+  for (let index = 0; index < before.length; index++) {
+    const char = before[index]!
+    if (quote) {
+      if (char === '\\') index++
+      else if (char === quote) quote = null
+    } else if (char === '"' || char === "'") {
+      quote = char
+    } else if (char === '(' || char === '[') {
+      const call = char === '(' ? /(\.\s*)?([A-Za-z_]\w*)\s*$/.exec(before.slice(0, index)) : null
+      open.push({ name: call?.[2] ?? '', method: Boolean(call?.[1]), argument: 0 })
+    } else if (char === ')' || char === ']') {
+      open.pop()
+    } else if (char === ',' && open.length) {
+      open[open.length - 1]!.argument++
+    }
+  }
+  const item = open.some(
+    (call) => ITEM_FUNCTIONS.has(call.name) && call.argument + Number(call.method) === 1,
+  )
+  return { inText: quote !== null, item }
+}
 
 /** The word being typed at the caret: a property name inside prop("…"), or a name. */
 export function tokenAt(source: string, caret: number): FormulaToken {
   const before = source.slice(0, caret)
-  const inProp = /(\.?)prop\(\s*(["'])([^"']*)$/.exec(before)
-  if (inProp) {
+  const inProp = /(\.\s*)?prop\(\s*(["'])([^"']*)$/.exec(before)
+  if (inProp && !scan(before.slice(0, inProp.index)).inText) {
     // current.prop("…") names a property of a related row, not of this database.
     if (inProp[1]) return { kind: 'none', text: '', start: caret }
     return { kind: 'prop', text: inProp[3]!, start: caret - inProp[3]!.length - 1 }
   }
-  const name = /(\.?)([A-Za-z_][A-Za-z0-9_]*)?$/.exec(before)
-  // Not inside a string literal: count the quotes before it.
-  if (name && (name[2] || name[1]) && outsideText(before.slice(0, name.index))) {
-    const method = Boolean(name[1]) && /[)\]"]$|[A-Za-z_]\w*$/.test(before.slice(0, name.index))
+  const name = /(\.\s*)?([A-Za-z_][A-Za-z0-9_]*)?$/.exec(before)
+  const state = name && (name[1] || name[2]) ? scan(before.slice(0, name.index)) : null
+  if (name && state && !state.inText) {
+    // A dot after a value, not the decimal point of a number.
+    const receiver = before.slice(0, name.index).trimEnd()
+    const method = Boolean(name[1]) && /[)\]"']$|[A-Za-z_]\w*$/.test(receiver)
     if (name[2] || method) {
       const text = name[2] ?? ''
-      return { kind: 'name', text, start: caret - text.length, ...(method && { method }) }
+      return {
+        kind: 'name',
+        text,
+        start: caret - text.length,
+        ...(method && { method }),
+        ...(state.item && { item: true }),
+      }
     }
   }
   return { kind: 'none', text: '', start: caret }
@@ -173,12 +209,14 @@ export function formulaCompletions(
       : []
     return [...prop, ...functions].slice(0, 8)
   }
-  const variables = (['current', 'index'] as const).filter(matches).map<Completion>((name) => ({
-    kind: 'function',
-    label: name,
-    detail: labels[name],
-    insert: name,
-  }))
+  const variables = (token.item ? (['current', 'index'] as const) : [])
+    .filter(matches)
+    .map<Completion>((name) => ({
+      kind: 'function',
+      label: name,
+      detail: labels[name],
+      insert: name,
+    }))
   const props = properties.slice(0, 5).map<Completion>((name) => ({
     kind: 'property',
     label: `prop("${name}")`,

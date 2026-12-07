@@ -43,10 +43,23 @@ describe('formula completion', () => {
   })
 
   it('completes current and index, and not this database inside current.prop()', () => {
+    const labels = (source: string) =>
+      formulaCompletions(tokenAt(source, source.length), [], LABELS).map((item) => item.label)
     const [current] = formulaCompletions(tokenAt('map(prop("Tasks"), cur', 22), [], LABELS)
     expect(current).toMatchObject({ label: 'current', insert: 'current', detail: 'The item' })
+    expect(labels('prop("Tasks").filter(cur')).toEqual(['current'])
+    expect(labels('sort([1, 2], ind')).toEqual(['index'])
+    // Not where current is not set: outside, in the list argument, or after the call.
+    expect(labels('cur')).toEqual([])
+    expect(labels('map(cur')).toEqual([])
+    expect(labels('map([1, 2], 1) + cur')).toEqual([])
+    expect(labels('map([1, 2], [3, cur')).toEqual(['current'])
     expect(tokenAt('current.prop("Ho', 16).kind).toBe('none')
+    expect(tokenAt('current. prop("Ho', 17).kind).toBe('none')
     expect(tokenAt('1 + 2.', 6).kind).toBe('none')
     expect(tokenAt('"a.', 3).kind).toBe('none')
+    expect(tokenAt("'a, (b' + cur", 13)).toMatchObject({ kind: 'name', text: 'cur' })
+    expect(tokenAt("'abc'.", 6)).toMatchObject({ kind: 'name', method: true })
+    expect(tokenAt('prop("Tags"). jo', 16)).toMatchObject({ text: 'jo', method: true })
   })
 })
