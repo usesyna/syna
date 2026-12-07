@@ -7,7 +7,6 @@ import type { Schemas } from '@/api/client'
 import { isAdminRole, useMe, useProjectNames } from '@/api/hooks'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
-import { Page } from '@/components/Page'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SearchField, Select } from '@/components/ui/Input'
@@ -199,17 +198,7 @@ function ProjectDirectory({ all }: { all: boolean }) {
       )}
     </div>
   )
-  if (all)
-    return (
-      <Page
-        title={t('all.title')}
-        lead={query.isSuccess ? lead : undefined}
-        below={controls}
-        className="max-w-260 sm:px-12 [&>div]:mt-4"
-      >
-        {content}
-      </Page>
-    )
+  // The title and the tabs are those of the frame above, in every mode.
   return (
     <div className="space-y-4 px-4 pt-4 pb-16 sm:px-8">
       <p className="text-sm text-fg-muted">{lead}</p>

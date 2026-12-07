@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Outlet, useMatch } from 'react-router'
 import { useProjects } from '@/api/hooks'
 import { ShellPageContext, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { useRoutingCounts } from '@/features/sources/api'
 import { useSourcesTab } from '@/features/sources/scope'
 import { formatNumber } from '@/lib/format'
 import { ScopeFrame } from './ScopeFrame'
@@ -16,7 +17,23 @@ import { workspaceTabs } from './tabs'
 export function AllProjectsLayout() {
   const all = useContext(ShellPageContext)?.allWorkspaces
   const onDirectory = useMatch('/w/:workspace/projects')
-  return all && onDirectory ? <Outlet /> : <WorkspaceToolsLayout />
+  const onSources = useMatch('/w/:workspace/sources')
+  return all && (onDirectory || onSources) ? <AllWorkspacesLayout /> : <WorkspaceToolsLayout />
+}
+
+/**
+ * "All projects" with every workspace in the sidebar: the directory and the sources of every
+ * workspace. The other tools read one workspace at a time, so they keep their own place.
+ */
+function AllWorkspacesLayout() {
+  const { t } = useTranslation('projects')
+  const counts = useRoutingCounts(true).data
+  const sorting = (counts?.items ?? []).reduce((total, row) => total + row.count, 0)
+  return (
+    <ScopeFrame title={t('all.title')} tabs={['overview', 'sources']} sourcesSorting={sorting}>
+      <Outlet />
+    </ScopeFrame>
+  )
 }
 
 function WorkspaceToolsLayout() {

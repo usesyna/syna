@@ -1,4 +1,6 @@
+import { useQueries } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
+import { useContext, useId } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
@@ -9,18 +11,35 @@ import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
 import { DotSeparator } from '@/components/ui/Citation'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { EmptyState } from '@/components/ui/EmptyState'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { WorkspaceMark } from '@/features/home/WorkspaceMark'
 import { useShortcuts } from '@/features/memories/keys'
 import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
-import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import {
+  ShellPageContext,
+  TopBarSlot,
+  useCurrentWorkspace,
+} from '@/features/shell/WorkspaceContext'
+import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
-import { useConnections, useOverview, useWorkspaceRoutingRules, useWorkspaceUnrouted } from './api'
+import {
+  fetchConnections,
+  sourceKeys,
+  useConnections,
+  useInstanceConnections,
+  useOverview,
+  useRoutingCounts,
+  useWorkspaceRoutingRules,
+  useWorkspaceUnrouted,
+} from './api'
 import type { Connection, Overview } from './api'
 import { canManage } from './access'
 import { Catalogue } from './CatalogPage'
 import { ConnectionActions } from './ConnectionActions'
 import { sortConnections } from './health'
+import { InstanceSourceList } from './InstanceSources'
 import { UnroutedSection, WorkspaceRulesSection } from './Routing'
 import {
   ConnectorGlyph,
@@ -33,13 +52,112 @@ import {
   useNow,
 } from './parts'
 import { sourcePaths } from './paths'
-import { connectionGroups, connectionPath, sourcesTab, useWaitingIn } from './scope'
+import { connectionGroups, connectionPath, sourcesTab, useWaitingIn, waitingIn } from './scope'
 
 /**
  * The Sources tab: on a project's page the sources that import into it, on "All
- * projects" every source the person may see, each named with its project.
+ * projects" every source the person may see, each named with its project; with every
+ * workspace in the sidebar, those of every workspace.
  */
 export function SourcesPage() {
+  const all = useContext(ShellPageContext)?.allWorkspaces
+  const scope = useProjectScope()
+  return all && !scope ? <AllSources /> : <WorkspaceSources />
+}
+
+/**
+ * The sources of every workspace the person can see: those of the whole instance first, for
+ * instance admins, then those of each workspace, in it.
+ */
+function AllSources() {
+  const { t } = useTranslation('sources')
+  const shell = useContext(ShellPageContext)!
+  const me = useMe().data
+  const label = useWorkspaceLabel()
+  const spaces = (me?.workspaces ?? []).filter((workspace) => workspace.role !== 'guest')
+  const instanceAdmin = Boolean(me?.user.is_instance_admin)
+  const instance = useInstanceConnections(instanceAdmin)
+  const counts = useRoutingCounts(true).data
+  const lists = useQueries({
+    queries: spaces.map((workspace) => ({
+      queryKey: sourceKeys.list(workspace.id),
+      queryFn: () => fetchConnections(workspace.id),
+      staleTime: 30_000,
+    })),
+  })
+  useScopedTitle(t('title'))
+  const pending = lists.some((query) => query.isPending) || (instanceAdmin && instance.isPending)
+  const failed = [instance, ...lists].find((query) => query.isError)
+  // Instance sources are listed once, above the workspaces.
+  const groups = spaces
+    .map((workspace, index) => ({
+      workspace,
+      connections: (lists[index]?.data ?? []).filter(
+        (connection) => connection.scope !== 'instance',
+      ),
+    }))
+    .filter((group) => group.connections.length > 0)
+  const none = !pending && !failed && !instance.data?.length && groups.length === 0
+  return (
+    <div className="pb-16">
+      <header className={cn(gutter, 'pt-6')}>
+        <h2 className="sr-only">{t('title')}</h2>
+        {none ? null : (
+          <p className="max-w-[62ch] text-sm text-fg-muted">{t('instance.allLead')}</p>
+        )}
+      </header>
+      <div className="mt-6 grid gap-12">
+        {pending ? (
+          <RowsLoading />
+        ) : failed ? (
+          <div className={gutter}>
+            <LoadError
+              error={failed.error}
+              onRetry={() => void failed.refetch()}
+              className="p-0 sm:p-0"
+            />
+          </div>
+        ) : none ? (
+          <div className={gutter}>
+            <EmptyState title={t('empty.title')} description={t('empty.body')} />
+          </div>
+        ) : null}
+        {!pending && instance.data?.length ? (
+          <section aria-labelledby="sources-all-instance">
+            <GroupHead
+              id="sources-all-instance"
+              title={t('groups.instance')}
+              help={t('groups.instanceHelp')}
+            />
+            <div className={gutter}>
+              <InstanceSourceList connections={instance.data} />
+            </div>
+          </section>
+        ) : null}
+        {pending
+          ? null
+          : groups.map(({ workspace, connections }) => (
+              <section key={workspace.id} aria-label={label(workspace)}>
+                <p className={cn(gutter, 'mb-4 flex items-center gap-2 text-sm font-semibold')}>
+                  <WorkspaceMark workspace={workspace} />
+                  {label(workspace)}
+                </p>
+                {/* The rows open and act on their source in its own workspace. */}
+                <ShellPageContext.Provider value={{ ...shell, workspace }}>
+                  <ConnectionGroups
+                    connections={connections}
+                    scoped={false}
+                    waiting={waitingIn(counts, workspace.id)}
+                  />
+                </ShellPageContext.Provider>
+              </section>
+            ))}
+      </div>
+    </div>
+  )
+}
+
+function WorkspaceSources() {
   const { t } = useTranslation('sources')
   const workspace = useCurrentWorkspace()
   const navigate = useNavigate()
@@ -228,6 +346,7 @@ function ConnectionGroups({
   const projects = useProjects(workspace.id).data ?? []
   const levels = useLevels(workspace.id).data ?? []
   const now = useNow()
+  const id = useId()
   const viewer = { role: workspace.role, kind: workspace.kind, userId }
   // Header and rows of one group, on the columns of the whole list.
   const rows = (items: Connection[], label: ReactNode) => (
@@ -281,9 +400,9 @@ function ConnectionGroups({
     <div className="@container">
       <div className={cn(columns, 'gap-y-10')}>
         {instance.length > 0 ? (
-          <section aria-labelledby="sources-instance" className={cn(row, 'content-start')}>
+          <section aria-labelledby={`${id}-instance`} className={cn(row, 'content-start')}>
             <GroupHead
-              id="sources-instance"
+              id={`${id}-instance`}
               title={t('groups.instance')}
               help={t('groups.instanceHelp')}
             />
@@ -291,9 +410,9 @@ function ConnectionGroups({
           </section>
         ) : null}
         {shared.length > 0 ? (
-          <section aria-labelledby="sources-shared" className={cn(row, 'content-start')}>
+          <section aria-labelledby={`${id}-shared`} className={cn(row, 'content-start')}>
             <GroupHead
-              id="sources-shared"
+              id={`${id}-shared`}
               title={t('groups.shared')}
               help={t('groups.sharedHelp')}
             />
@@ -301,9 +420,9 @@ function ConnectionGroups({
           </section>
         ) : null}
         {personal.length > 0 ? (
-          <section aria-labelledby="sources-personal" className={cn(row, 'content-start')}>
+          <section aria-labelledby={`${id}-personal`} className={cn(row, 'content-start')}>
             <GroupHead
-              id="sources-personal"
+              id={`${id}-personal`}
               title={t('groups.personal')}
               help={t('groups.personalHelp')}
             />
