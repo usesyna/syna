@@ -695,13 +695,15 @@ async def test_a_withdrawal_and_the_project_take_their_locks_in_one_order(
     project, _ = await source_project(api, world)
     handbook = await create(world.owner, world.general, "Handbook", level_rank=0)
     summary = await create(world.owner, project, "Handbook in short", level_rank=0)
+    # An ordinary page under it, which the withdrawal moves out of it.
+    chapter = await create(world.owner, project, "Chapter one", parent_id=summary["id"])
     original = await db.get_one(Page, uuid.UUID(handbook["id"]))
     await dependencies.inherit(db, original, uuid.UUID(summary["id"]))
     await db.commit()
     template = await save(world.owner, project, "Studio kit")
     address = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
     # A withdrawal as it takes its locks: the record of the inputs, then the page built
-    # from them. It has the record before the project is started.
+    # from them, then the pages under it. It has the record before the project is started.
     withdrawal = psycopg.connect(address)
     withdrawal.execute("SET lock_timeout = '300ms'")
     withdrawal.execute("DELETE FROM content_dependencies WHERE target_id = %s", (summary["id"],))
@@ -713,6 +715,7 @@ async def test_a_withdrawal_and_the_project_take_their_locks_in_one_order(
             return
         try:
             withdrawal.execute("SELECT id FROM pages WHERE id = %s FOR UPDATE", (summary["id"],))
+            withdrawal.execute("UPDATE pages SET parent_id = NULL WHERE id = %s", (chapter["id"],))
             tried.append("locked")
             withdrawal.commit()
         except psycopg.errors.LockNotAvailable:
@@ -728,7 +731,9 @@ async def test_a_withdrawal_and_the_project_take_their_locks_in_one_order(
         withdrawal.close()
     assert tried == ["locked"]
     # The withdrawal came first: the text built from the handbook stays behind.
-    assert "Handbook in short" not in await tree(db, created)
+    pages = await tree(db, created)
+    assert "Handbook in short" not in pages
+    assert "Chapter one" in pages
 
 
 async def test_the_caller_access_stays_as_read_until_the_project_is_made(

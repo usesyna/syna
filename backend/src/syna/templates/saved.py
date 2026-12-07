@@ -951,8 +951,10 @@ async def _now(
     meanwhile waits for it.
 
     They are held in the order a withdrawal takes them: the originals with content of their
-    own, which may be the inputs withdrawn, then the records of the inputs of the others, then
-    those others. A withdrawal and the project wait for each other, never each for the other.
+    own, which may be the inputs withdrawn; the records of the inputs of the others; then what
+    the withdrawal changes after them: those others, the rows of such a database and the pages
+    right under them; last the files, whose covers go with the pages. A withdrawal and the
+    project wait for each other, never each for the other.
     """
     snapshot = template.snapshot
     levels: dict[str, int] = {}
@@ -964,6 +966,15 @@ async def _now(
         for part in [node, *node.get("database", {}).get("rows", [])]
     ]
     built = [uuid.UUID(part["id"]) for part in parts if part.get("restricted")]
+    # What a withdrawal of the inputs of ``built`` closes, and the pages it moves out of them.
+    closed = {part["id"] for part in parts if part.get("restricted")}
+    for node in snapshot.get("pages", []):
+        if node["id"] in closed:
+            closed.update(row["id"] for row in node.get("database", {}).get("rows", []))
+    after = closed | {
+        node["id"] for node in snapshot.get("pages", []) if node.get("parent") in closed
+    }
+    file_ids = [uuid.UUID(key) for key in snapshot.get("files", {})]
 
     async def read(ids: list[uuid.UUID]) -> None:
         originals = (
@@ -981,7 +992,7 @@ async def _now(
             if visibility == ProjectVisibility.PRIVATE:
                 held.add(str(page_id))
 
-    await read([uuid.UUID(part["id"]) for part in parts if not part.get("restricted")])
+    await read([uuid.UUID(part["id"]) for part in parts if part["id"] not in after])
     inputs: dict[str, set[str]] = {}
     if built:
         records = (
@@ -993,11 +1004,12 @@ async def _now(
             records.with_for_update(read=True) if hold else records
         ):
             inputs.setdefault(str(target_id), set()).update(str(item) for item in source_ids)
-        await read(built)
+    if after:
+        await read([uuid.UUID(part["id"]) for part in parts if part["id"] in after])
     attachments = (
         select(Attachment.id, Attachment.level_rank)
         .where(
-            Attachment.id.in_([uuid.UUID(key) for key in snapshot.get("files", {})]),
+            Attachment.id.in_(file_ids),
             Attachment.workspace_id == template.workspace_id,
             Attachment.level_rank.is_not(None),
         )
