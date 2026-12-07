@@ -54,6 +54,7 @@
       "datedBy": "Places rows by {{field}}.",
       "filter": "Shows only the rows where {{condition}}.",
       "value": "“{{value}}”",
+      "range": "{{start}} and {{end}}",
       "fields": "Fields: {{fields}}.",
       "options": "{{field}} options: {{options}}.",
       "noRows": "The database starts with no rows.",

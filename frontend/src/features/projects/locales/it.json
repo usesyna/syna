@@ -54,6 +54,7 @@
       "datedBy": "Dispone le righe per {{field}}.",
       "filter": "Mostra solo le righe in cui {{condition}}.",
       "value": "«{{value}}»",
+      "range": "{{start}} e {{end}}",
       "fields": "Colonne: {{fields}}.",
       "options": "Opzioni di {{field}}: {{options}}.",
       "noRows": "Il database parte senza righe.",

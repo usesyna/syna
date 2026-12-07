@@ -63,7 +63,13 @@ const client: components['schemas']['ProjectTemplateOut'] = {
         layout: 'list',
         group: null,
         date: null,
-        filter: { field: 'Review date', operator: 'on_or_before', options: [], value: 'today' },
+        filter: {
+          field: 'Review date',
+          operator: 'on_or_before',
+          options: [],
+          value: 'today',
+          end: null,
+        },
       },
       {
         name: 'Settled',
@@ -75,6 +81,7 @@ const client: components['schemas']['ProjectTemplateOut'] = {
           operator: 'is_any_of',
           options: ['Decided', 'Superseded'],
           value: null,
+          end: null,
         },
       },
     ],
@@ -298,6 +305,57 @@ describe('the new project dialog', () => {
     ).toBeVisible()
     await user.click(preview.getByText('On the review date, notify the decision maker.'))
     expect(preview.getByText(/Created paused/)).toBeVisible()
+  })
+
+  it('shows every condition of a saved view filter, groups and ranges included', async () => {
+    const user = userEvent.setup()
+    const leaf = { options: [], value: null, end: null }
+    const [clients] = studio.databases ?? []
+    const filtered: Template = {
+      ...studio,
+      databases: [
+        {
+          ...clients!,
+          views: [
+            {
+              name: 'Coming leads',
+              layout: 'table',
+              group: null,
+              date: null,
+              filter: {
+                join: 'and',
+                conditions: [
+                  { ...leaf, field: 'Stage', operator: 'is_any_of', options: ['Lead'] },
+                  {
+                    join: 'or',
+                    conditions: [
+                      {
+                        ...leaf,
+                        field: 'Due',
+                        operator: 'between',
+                        value: 'today',
+                        end: 'one_week_from_now',
+                      },
+                      { ...leaf, field: 'Name', operator: 'contains', value: 'Rossi' },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    }
+    open(undefined, [filtered])
+    const gallery = within(screen.getByRole('dialog', { name: 'New project from a template' }))
+    await user.click(gallery.getByRole('button', { name: /Studio kit/ }))
+    await user.click(gallery.getByText('Coming leads'))
+    expect(
+      gallery.getByText(
+        'Shows only the rows where Stage is any of “Lead” and (Due is between “Today” and ' +
+          '“One week from now” or Name contains “Rossi”).',
+      ),
+    ).toBeVisible()
   })
 
   it('creates the project once when Enter is pressed again while it is being created', async () => {

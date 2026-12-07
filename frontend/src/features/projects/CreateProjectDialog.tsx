@@ -41,6 +41,7 @@ import { useToast } from '@/lib/toast'
 type Visibility = Schemas['ProjectVisibility']
 type ProjectTemplate = Schemas['ProjectTemplateOut']
 type TemplateDatabase = Schemas['ProjectTemplateDatabaseOut']
+type PlanFilter = Schemas['ProjectTemplateFilterOut'] | Schemas['ProjectTemplateFilterGroupOut']
 type Language = 'en' | 'it'
 type PlanKind = 'page' | 'database' | 'view' | 'automation'
 export interface PlanItem {
@@ -691,18 +692,33 @@ function PlanDetail({ item, withContent }: { item: PlanItem; withContent: boolea
   const { t } = useTranslation('projects')
   const { t: tDatabases } = useTranslation('databases')
   const list = (values: string[]) => values.join(', ')
-  // The condition as the filter builder shows it, with the template's own values.
-  const condition = (filter: Schemas['ProjectTemplateFilterOut']) => {
-    const keyword = filter.value
-      ? filter.value === 'me'
-        ? tDatabases('filter.me')
-        : tDatabases(`relative.${filter.value}`, { defaultValue: filter.value })
-      : null
-    const values = [...filter.options, ...(keyword ? [keyword] : [])]
+  const keyword = (value: string) =>
+    t('create.detail.value', {
+      value:
+        value === 'me'
+          ? tDatabases('filter.me')
+          : tDatabases(`relative.${value}`, { defaultValue: value }),
+    })
+  // The condition as the filter builder shows it, with the template's own values: every
+  // condition of a group, a nested group in parentheses, and both bounds of a range.
+  const condition = (filter: PlanFilter, nested = false): string => {
+    if ('join' in filter) {
+      const joined = filter.conditions
+        .map((item) => condition(item, true))
+        .join(` ${tDatabases(`filter.${filter.join}`)} `)
+      return nested ? `(${joined})` : joined
+    }
+    const operand =
+      filter.value && filter.end
+        ? t('create.detail.range', { start: keyword(filter.value), end: keyword(filter.end) })
+        : list([
+            ...filter.options.map((value) => t('create.detail.value', { value })),
+            ...(filter.value ? [keyword(filter.value)] : []),
+          ])
     return [
       filter.field,
       tDatabases(`operators.${filter.operator}`, { defaultValue: filter.operator }),
-      list(values.map((value) => t('create.detail.value', { value }))),
+      operand,
     ]
       .filter(Boolean)
       .join(' ')
