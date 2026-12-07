@@ -1764,7 +1764,7 @@
         "type": "object"
       },
       "AskSourceOut": {
-        "description": "A readable source of an answer.",
+        "description": "A readable source of an answer. A summary flagged as needing a redo or possibly stale\nis cited as unverified and possibly outdated; `derived_from` lists the sources it was\nwritten from that the asker reads.",
         "properties": {
           "chunk_id": {
             "anyOf": [
@@ -1790,6 +1790,14 @@
             ],
             "description": "Agent mode: set when the source is a conversation a tool read: open it.",
             "title": "Conversation Id"
+          },
+          "derived_from": {
+            "description": "The sources it was written from that the caller reads.",
+            "items": {
+              "$ref": "#/components/schemas/DerivedSource"
+            },
+            "title": "Derived From",
+            "type": "array"
           },
           "excerpt": {
             "anyOf": [
@@ -1835,6 +1843,12 @@
               }
             ],
             "title": "Level Rank"
+          },
+          "needs_redo": {
+            "default": false,
+            "description": "Someone (a person or an agent) says it must be written again. A signal, never a verification.",
+            "title": "Needs Redo",
+            "type": "boolean"
           },
           "number": {
             "anyOf": [
@@ -1882,6 +1896,12 @@
             ],
             "description": "Set for a page: open it.",
             "title": "Page Id"
+          },
+          "possibly_stale": {
+            "default": false,
+            "description": "A source changed after the summary was written or last confirmed.",
+            "title": "Possibly Stale",
+            "type": "boolean"
           },
           "project_id": {
             "anyOf": [
@@ -1986,6 +2006,9 @@
           }
         },
         "required": [
+          "needs_redo",
+          "possibly_stale",
+          "derived_from",
           "state",
           "number",
           "item_id",
@@ -13887,6 +13910,100 @@
         "title": "DeliveryStatus",
         "type": "string"
       },
+      "DerivedSource": {
+        "description": "An item a summary was derived from. Only sources the caller can read are listed.",
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_type": {
+            "title": "Item Type",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MemoryKind"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the source is a page: open it.",
+            "title": "Page Id"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "source_type": {
+            "title": "Source Type",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Link to the item in its source.",
+            "title": "Url"
+          },
+          "whiteboard_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the source is a whiteboard: open it.",
+            "title": "Whiteboard Id"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "kind",
+          "workspace_id",
+          "project_id",
+          "title",
+          "source_type",
+          "item_type",
+          "url",
+          "page_id",
+          "whiteboard_id"
+        ],
+        "title": "DerivedSource",
+        "type": "object"
+      },
       "DirectOpen": {
         "properties": {
           "user_ids": {
@@ -22509,6 +22626,12 @@
             "title": "Metadata",
             "type": "object"
           },
+          "needs_redo": {
+            "default": false,
+            "description": "A fact or a page someone (a person or an agent) says must be written again. A signal, not a verification: cleared when it is rewritten or a person confirms it.",
+            "title": "Needs Redo",
+            "type": "boolean"
+          },
           "occurred_at": {
             "format": "date-time",
             "title": "Occurred At",
@@ -22569,6 +22692,42 @@
             ],
             "description": "When an item in the trash is removed for good.",
             "title": "Purge At"
+          },
+          "redo_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a redo was asked, as written by whoever asked: data.",
+            "title": "Redo Note"
+          },
+          "redo_requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redo Requested At"
+          },
+          "redo_requested_by_agent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The redo was asked by an agent.",
+            "title": "Redo Requested By Agent"
           },
           "review_revision": {
             "anyOf": [
@@ -22741,6 +22900,10 @@
           "verified_at",
           "evidence_changed",
           "evidence_lost",
+          "needs_redo",
+          "redo_note",
+          "redo_requested_by_agent",
+          "redo_requested_at",
           "trashed_at",
           "purge_at",
           "can",
@@ -22857,6 +23020,12 @@
             "title": "Metadata",
             "type": "object"
           },
+          "needs_redo": {
+            "default": false,
+            "description": "A fact or a page someone (a person or an agent) says must be written again. A signal, not a verification: cleared when it is rewritten or a person confirms it.",
+            "title": "Needs Redo",
+            "type": "boolean"
+          },
           "occurred_at": {
             "format": "date-time",
             "title": "Occurred At",
@@ -22906,6 +23075,42 @@
             ],
             "description": "When an item in the trash is removed for good.",
             "title": "Purge At"
+          },
+          "redo_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a redo was asked, as written by whoever asked: data.",
+            "title": "Redo Note"
+          },
+          "redo_requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redo Requested At"
+          },
+          "redo_requested_by_agent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The redo was asked by an agent.",
+            "title": "Redo Requested By Agent"
           },
           "review_revision": {
             "anyOf": [
@@ -23078,6 +23283,10 @@
           "verified_at",
           "evidence_changed",
           "evidence_lost",
+          "needs_redo",
+          "redo_note",
+          "redo_requested_by_agent",
+          "redo_requested_at",
           "trashed_at",
           "purge_at"
         ],
@@ -31349,6 +31558,25 @@
         "title": "RecoveryCodes",
         "type": "object"
       },
+      "RedoRequest": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What must change, for whoever rewrites it.",
+            "title": "Note"
+          }
+        },
+        "title": "RedoRequest",
+        "type": "object"
+      },
       "RefOut": {
         "properties": {
           "id": {
@@ -36418,6 +36646,14 @@
             "title": "Contradictions",
             "type": "array"
           },
+          "derived_from": {
+            "description": "The sources it was written from that the caller reads.",
+            "items": {
+              "$ref": "#/components/schemas/DerivedSource"
+            },
+            "title": "Derived From",
+            "type": "array"
+          },
           "icon": {
             "anyOf": [
               {
@@ -36445,6 +36681,12 @@
           "level_rank": {
             "title": "Level Rank",
             "type": "integer"
+          },
+          "needs_redo": {
+            "default": false,
+            "description": "Someone (a person or an agent) says it must be written again. A signal, never a verification.",
+            "title": "Needs Redo",
+            "type": "boolean"
           },
           "occurred_at": {
             "format": "date-time",
@@ -36484,6 +36726,12 @@
                 "type": "null"
               }
             ]
+          },
+          "possibly_stale": {
+            "default": false,
+            "description": "A source changed after the summary was written or last confirmed.",
+            "title": "Possibly Stale",
+            "type": "boolean"
           },
           "private": {
             "description": "Only members of its private audience can read it.",
@@ -36566,6 +36814,9 @@
           }
         },
         "required": [
+          "needs_redo",
+          "possibly_stale",
+          "derived_from",
           "item_id",
           "chunk_id",
           "kind",
@@ -41328,6 +41579,109 @@
           "items"
         ],
         "title": "Suggestions",
+        "type": "object"
+      },
+      "SummaryOut": {
+        "description": "A page as a summary: its sources, a redo request and whether it may be stale.",
+        "properties": {
+          "derived_from": {
+            "description": "The sources it was written from that the caller reads.",
+            "items": {
+              "$ref": "#/components/schemas/DerivedSource"
+            },
+            "title": "Derived From",
+            "type": "array"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The memory item of the page; null until it is indexed.",
+            "title": "Item Id"
+          },
+          "needs_redo": {
+            "default": false,
+            "description": "Someone (a person or an agent) says it must be written again. A signal, never a verification.",
+            "title": "Needs Redo",
+            "type": "boolean"
+          },
+          "possibly_stale": {
+            "default": false,
+            "description": "A source changed after the summary was written or last confirmed.",
+            "title": "Possibly Stale",
+            "type": "boolean"
+          },
+          "redo_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a redo was asked, as written by whoever asked: data.",
+            "title": "Redo Note"
+          },
+          "redo_requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redo Requested At"
+          },
+          "redo_requested_by_agent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redo Requested By Agent"
+          }
+        },
+        "required": [
+          "needs_redo",
+          "possibly_stale",
+          "derived_from",
+          "item_id",
+          "redo_note",
+          "redo_requested_by_agent",
+          "redo_requested_at"
+        ],
+        "title": "SummaryOut",
+        "type": "object"
+      },
+      "SummarySourcesUpdate": {
+        "properties": {
+          "source_ids": {
+            "description": "Every item the page was derived from (memory item ids). Links to items the caller cannot read are kept.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Source Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source_ids"
+        ],
+        "title": "SummarySourcesUpdate",
         "type": "object"
       },
       "SuspendReason": {
@@ -76072,6 +76426,75 @@
         ]
       }
     },
+    "/api/v1/memory/items/{item_id}/confirm": {
+      "post": {
+        "description": "Confirm a fact still holds against its evidence as it is now (editors, browser\nsession): the redo request and the changed evidence flag are cleared.",
+        "operationId": "confirm_memory_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Confirm Memory Item",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
     "/api/v1/memory/items/{item_id}/file": {
       "get": {
         "description": "The file behind a memory item and the state of its text extraction.",
@@ -76428,6 +76851,88 @@
         "summary": "Get Meeting Prep",
         "tags": [
           "meeting-prep"
+        ]
+      }
+    },
+    "/api/v1/memory/items/{item_id}/redo": {
+      "post": {
+        "description": "Flag a fact as needing a redo (editors; agents may too). A signal, never a\nverification: every reader sees it until the fact is rewritten or a person confirms it.\nA page is flagged with `POST /pages/{page_id}/summary/redo`.",
+        "operationId": "request_memory_item_redo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Request Memory Item Redo",
+        "tags": [
+          "memory"
         ]
       }
     },
@@ -82942,6 +83447,344 @@
           }
         ],
         "summary": "Restore Page Revision Block",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/summary": {
+      "get": {
+        "description": "The page as a summary: the items it was derived from that the caller reads, whether\nsomeone asked for a redo, and whether a source changed after it was written.",
+        "operationId": "get_page_summary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Page Summary",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/summary/confirm": {
+      "post": {
+        "description": "Confirm the page still holds against its sources as they are now (a person, from a\nbrowser session): the redo request and the possibly stale flag are cleared.",
+        "operationId": "confirm_page_summary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Confirm Page Summary",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/summary/redo": {
+      "post": {
+        "description": "Flag the page as needing a redo. Every reader sees the flag; it is cleared when the\npage is rewritten or a person confirms it.",
+        "operationId": "request_page_redo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Request Page Redo",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/summary/sources": {
+      "put": {
+        "description": "Set the items the page was derived from (memory item ids of its workspace that the\ncaller reads). A new link takes the source as it is now: when it changes later, the page\nis possibly stale until it is rewritten or a person confirms it.",
+        "operationId": "set_page_summary_sources",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummarySourcesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set Page Summary Sources",
         "tags": [
           "pages"
         ]
