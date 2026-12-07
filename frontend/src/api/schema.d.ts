@@ -22754,8 +22754,27 @@ export interface components {
       options: string[]
       type: components['schemas']['PropertyType']
     }
+    /** ProjectTemplateFilterGroupOut */
+    ProjectTemplateFilterGroupOut: {
+      /** Conditions */
+      conditions: (
+        | components['schemas']['ProjectTemplateFilterOut']
+        | components['schemas']['ProjectTemplateFilterGroupOut']
+      )[]
+      /**
+       * Join
+       * @description Whether rows meet every condition or any.
+       * @enum {string}
+       */
+      join: 'and' | 'or'
+    }
     /** ProjectTemplateFilterOut */
     ProjectTemplateFilterOut: {
+      /**
+       * End
+       * @description The second bound of a range (`between`, `overlaps`), `value` the first.
+       */
+      end: string | null
       /**
        * Field
        * @description Name of the field the view filters on.
@@ -22850,8 +22869,14 @@ export interface components {
        * @description Name of the date field the view places rows by.
        */
       date: string | null
-      /** @description The condition rows must meet. */
-      filter: components['schemas']['ProjectTemplateFilterOut'] | null
+      /**
+       * Filter
+       * @description The condition rows must meet.
+       */
+      filter:
+        | components['schemas']['ProjectTemplateFilterOut']
+        | components['schemas']['ProjectTemplateFilterGroupOut']
+        | null
       /**
        * Group
        * @description Name of the field the view groups by.

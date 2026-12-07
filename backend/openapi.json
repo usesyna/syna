@@ -29493,8 +29493,53 @@
         "title": "ProjectTemplateFieldOut",
         "type": "object"
       },
+      "ProjectTemplateFilterGroupOut": {
+        "properties": {
+          "conditions": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ProjectTemplateFilterOut"
+                },
+                {
+                  "$ref": "#/components/schemas/ProjectTemplateFilterGroupOut"
+                }
+              ]
+            },
+            "title": "Conditions",
+            "type": "array"
+          },
+          "join": {
+            "description": "Whether rows meet every condition or any.",
+            "enum": [
+              "and",
+              "or"
+            ],
+            "title": "Join",
+            "type": "string"
+          }
+        },
+        "required": [
+          "join",
+          "conditions"
+        ],
+        "title": "ProjectTemplateFilterGroupOut",
+        "type": "object"
+      },
       "ProjectTemplateFilterOut": {
         "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The second bound of a range (`between`, `overlaps`), `value` the first.",
+            "title": "End"
+          },
           "field": {
             "description": "Name of the field the view filters on.",
             "title": "Field",
@@ -29530,7 +29575,8 @@
           "field",
           "operator",
           "options",
-          "value"
+          "value",
+          "end"
         ],
         "title": "ProjectTemplateFilterOut",
         "type": "object"
@@ -29693,10 +29739,14 @@
                 "$ref": "#/components/schemas/ProjectTemplateFilterOut"
               },
               {
+                "$ref": "#/components/schemas/ProjectTemplateFilterGroupOut"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "The condition rows must meet."
+            "description": "The condition rows must meet.",
+            "title": "Filter"
           },
           "group": {
             "anyOf": [
