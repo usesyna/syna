@@ -2517,6 +2517,7 @@ def test_the_allow_list_has_no_tool_that_changes_access() -> None:
     assert not ask_agent.READ_TOOLS & {"list_page_revisions", "get_page_revision"}
     assert "list_mentions" not in ask_agent.READ_TOOLS
     assert {"list_my_tasks", "list_my_pages", "list_my_threads"} <= ask_agent.READ_TOOLS
+    assert "list_favourites" in ask_agent.READ_TOOLS
     assert dataclasses.is_dataclass(ask_agent.AgentTurn)
 
 
@@ -2733,6 +2734,33 @@ async def test_favourite_changes_require_ask_confirmation(
         )
         assert confirmed.status_code == 200, confirmed.text
         assert await pins() == expected
+
+
+async def test_the_assistant_reads_the_favourites_it_proposes_to_reorder(
+    world: World, agent: ScriptedAgent
+) -> None:
+    plan = await create_page(world.editor, world.general, "Plan")
+    for target in (
+        {"kind": "project", "target_id": world.general},
+        {"kind": "page", "target_id": plan["id"]},
+    ):
+        added = await world.editor.client.post(f"/workspaces/{world.acme}/favourites", json=target)
+        assert added.status_code in (200, 201), added.text
+    results: list[str] = []
+
+    def answer(body: dict) -> str:
+        results.extend(tool_results(body))
+        return "Your first pin is the General project [1]."
+
+    agent.script = [("", [("list_favourites", {"workspace_id": world.acme})]), answer]
+    events = await ask_stream(
+        world.editor.client, "Swap my first two favourites", workspace_id=world.acme
+    )
+    assert "list_favourites" in {t["function"]["name"] for t in agent.requests[0]["tools"]}
+    [result] = results
+    assert "Plan" in result
+    assert world.general in result
+    assert _result(events)["answer"]
 
 
 async def test_what_the_asker_says_about_themselves_is_remembered_once_they_confirm(

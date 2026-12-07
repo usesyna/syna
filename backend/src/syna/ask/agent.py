@@ -178,6 +178,8 @@ READ_TOOLS = frozenset(
         "get_message",
         "search_messages",
         "list_my_threads",
+        # The person's own pins: what a proposal to reorder or remove them names.
+        "list_favourites",
     }
 )
 
@@ -261,6 +263,7 @@ _LABELS = {
     "get_message": "Reading a message",
     "search_messages": "Searching messages",
     "list_my_threads": "Listing your threads",
+    "list_favourites": "Listing your favourites",
 }
 
 _ROW_CLASSES: dict[type, SourceKind] = {

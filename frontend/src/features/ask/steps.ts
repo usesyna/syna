@@ -40,6 +40,7 @@ const KINDS: Record<string, StepKind> = {
   list_my_threads: 'list',
   list_my_tasks: 'list',
   list_my_pages: 'list',
+  list_favourites: 'list',
   create_page: 'propose',
   update_page: 'propose',
   add_fact: 'propose',
