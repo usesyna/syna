@@ -1,7 +1,7 @@
 """Save a project as a template: its pages, databases and automations as a snapshot.
 
 Revision ID: 5b2d8e41c7a9
-Revises: 843fe2c591ab
+Revises: a14b27f50979
 Create Date: 2026-12-06 12:00:00.000000
 
 """
@@ -13,7 +13,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "5b2d8e41c7a9"
-down_revision: str | Sequence[str] | None = "843fe2c591ab"
+down_revision: str | Sequence[str] | None = "a14b27f50979"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
