@@ -265,7 +265,8 @@
     "renamed": "Cambia il nome da «{{from}}» a «{{to}}»",
     "named": "Si chiama «{{name}}»",
     "earlierLine": "riga {{line}} della revisione {{revision}}",
-    "earlierFile": "sulla revisione {{revision}}"
+    "earlierFile": "sulla revisione {{revision}}",
+    "looseComments": "Commenti su file che questa revisione non cambia più"
   },
   "versions": {
     "loading": "Caricamento delle versioni",

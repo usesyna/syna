@@ -163,4 +163,30 @@ describe('the review of a skill version', () => {
     ).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Withdraw the proposal' })).not.toBeInTheDocument()
   })
+
+  it('keeps comments on a file the new revision no longer changes', async () => {
+    show(
+      review({
+        version: proposal({ revision: 2 }),
+        comments: [
+          {
+            id: 'c0',
+            version_id: 'v5',
+            revision: 1,
+            path: 'scripts/dropped.py',
+            line: 3,
+            body: 'Why is this here?',
+            author: davide,
+            created_at: '2026-11-26T11:00:00Z',
+          },
+        ],
+      }),
+    )
+    const loose = await screen.findByRole('region', {
+      name: 'Comments on files this revision no longer changes',
+    })
+    expect(within(loose).getByText('scripts/dropped.py')).toBeInTheDocument()
+    expect(within(loose).getByText('Why is this here?')).toBeInTheDocument()
+    expect(within(loose).getByText('line 3 of revision 1')).toBeInTheDocument()
+  })
 })

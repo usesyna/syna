@@ -14,7 +14,7 @@ import { canEdit } from '@/features/pages/roles'
 import { fullDate } from '@/features/pages/time'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
-import type { Decision, SkillReview, SkillReviewFile } from './api'
+import type { Decision, SkillComment, SkillReview, SkillReviewFile } from './api'
 import {
   useAddComment,
   useDecide,
@@ -23,7 +23,7 @@ import {
   useSkillReview,
   useWithdraw,
 } from './api'
-import { FileDiff } from './FileDiff'
+import { FileDiff, LooseComments } from './FileDiff'
 import { FileGlyph, SkillLoadError, usePersonName, useSkillError } from './parts'
 import { skillPaths } from './paths'
 import { useSkillScope } from './SkillLayout'
@@ -99,6 +99,12 @@ function ReviewBody({ review }: { review: SkillReview }) {
   const writer = open && canEdit(skill.role)
   const canWithdraw = writer && (author || isAdminRole(skill.role))
   const reviewer = isAdminRole(skill.role) && !author
+  const removeComment = writer
+    ? (comment: SkillComment) =>
+        deleteComment.mutate(comment.id, {
+          onError: (error) => toast({ tone: 'error', title: skillError(error) }),
+        })
+    : undefined
 
   const toggleSeen = (file: SkillReviewFile) =>
     seen.mutate(
@@ -349,18 +355,25 @@ function ReviewBody({ review }: { review: SkillReview }) {
                           },
                         )
                     : null,
-                  onDelete: writer
-                    ? (comment) =>
-                        deleteComment.mutate(comment.id, {
-                          onError: (error) => toast({ tone: 'error', title: skillError(error) }),
-                        })
-                    : undefined,
+                  onDelete: removeComment,
                   myId: me,
                 }}
               />
             ) : (
               <p className="text-sm text-fg-muted">{t('review.noFiles')}</p>
             )}
+            <LooseComments
+              comments={review.comments.filter(
+                (comment) => !review.files.some((file) => file.path === comment.path),
+              )}
+              commenting={{
+                comments: [],
+                revision: version.revision,
+                onComment: null,
+                onDelete: removeComment,
+                myId: me,
+              }}
+            />
           </div>
         </div>
       </div>

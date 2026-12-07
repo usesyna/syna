@@ -208,6 +208,42 @@ export function FileDiff({
   )
 }
 
+/**
+ * Comments on files the revision on show no longer changes: an earlier revision
+ * touched them, so they stay readable here instead of disappearing.
+ */
+export function LooseComments({
+  comments,
+  commenting,
+}: {
+  comments: SkillComment[]
+  commenting: Commenting
+}) {
+  const { t } = useTranslation('skills')
+  if (!comments.length) return null
+  const paths = [...new Set(comments.map((comment) => comment.path))]
+  return (
+    <section
+      aria-label={t('review.looseComments')}
+      className="mt-4 rounded-md border border-border bg-surface px-3 py-2"
+    >
+      <h3 className="text-xs font-semibold text-fg-subtle">{t('review.looseComments')}</h3>
+      {paths.map((path) => (
+        <div key={path} className="mt-2 grid gap-1">
+          <p className="font-mono text-xs text-fg-muted">{path}</p>
+          <CommentThread
+            comments={comments.filter((comment) => comment.path === path)}
+            commenting={commenting}
+            composing={false}
+            onCompose={() => undefined}
+            line={null}
+          />
+        </div>
+      ))}
+    </section>
+  )
+}
+
 function Hints({ change }: { change: SkillFileChange }) {
   const { t } = useTranslation('skills')
   const kinds = (['files', 'network', 'programs'] as const).map((kind) => ({

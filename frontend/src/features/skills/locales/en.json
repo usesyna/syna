@@ -265,7 +265,8 @@
     "renamed": "Renames it from “{{from}}” to “{{to}}”",
     "named": "Named “{{name}}”",
     "earlierLine": "line {{line}} of revision {{revision}}",
-    "earlierFile": "on revision {{revision}}"
+    "earlierFile": "on revision {{revision}}",
+    "looseComments": "Comments on files this revision no longer changes"
   },
   "versions": {
     "loading": "Loading versions",
