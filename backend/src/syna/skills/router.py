@@ -107,7 +107,7 @@ async def create_skill(
     without archives (422 ``skill.file_type_not_allowed``). The agent name is unique
     in the project (409 ``skill.slug_taken``).
     """
-    skill = await service.create_skill(session, access, payload)
+    skill = await service.create_skill(session, principal, access, payload)
     await session.commit()
     return await _out(session, principal, skill.id)
 

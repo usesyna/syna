@@ -1,17 +1,19 @@
 """Skills over REST: drafts, limits, access, the four-eyes review, versions, suspension,
 trash, duplicates, usage and the activity."""
 
+import asyncio
 import uuid
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.permissions import Principal
 from syna.skills import content, service
 from syna.skills.models import Skill, SkillVersion, SkillVersionFile
+from syna.workspaces.models import Project, Role, WorkspaceMember
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 
 SCRIPT = """#!/usr/bin/env python3
 import subprocess
@@ -576,6 +578,80 @@ async def test_changes_requested_with_line_comments(world: World) -> None:
     out = (await world.editor.client.get(f"/skills/{skill['id']}")).json()
     assert out["open_proposal"] is None
     assert out["published_number"] is None
+
+
+async def _demote(db: AsyncSession, workspace_id: str, actor: Actor, role: Role) -> None:
+    await db.execute(
+        update(WorkspaceMember)
+        .where(
+            WorkspaceMember.workspace_id == uuid.UUID(workspace_id),
+            WorkspaceMember.user_id == actor.id,
+        )
+        .values(role=role)
+    )
+
+
+async def test_an_approval_waiting_for_a_lock_checks_the_role_again(
+    world: World, db: AsyncSession
+) -> None:
+    skill = await create(world.editor, world.general)
+    version = await propose(world.editor, skill)
+    await see_all(world.admin, version)
+
+    # A change holds the skill while the admin loses the role; the approval waits for it.
+    await db.execute(select(Skill).where(Skill.id == uuid.UUID(skill["id"])).with_for_update())
+    await _demote(db, world.acme, world.admin, Role.EDITOR)
+    approving = asyncio.create_task(approve(world.admin, version))
+    await wait_until_blocked(approving)
+    await db.commit()
+    refused = await approving
+    assert (refused.status_code, refused.json()["code"]) == (403, "permission.role_required")
+    stored = await db.get_one(SkillVersion, uuid.UUID(version["id"]), populate_existing=True)
+    assert stored.state == "in_review"
+
+
+async def test_a_new_skill_waiting_for_its_project_checks_the_role_again(
+    world: World, db: AsyncSession
+) -> None:
+    await db.execute(
+        select(Project).where(Project.id == uuid.UUID(world.general)).with_for_update()
+    )
+    await _demote(db, world.acme, world.editor, Role.VIEWER)
+    creating = asyncio.create_task(
+        world.editor.client.post(f"/projects/{world.general}/skills", json={"name": "Late"})
+    )
+    await wait_until_blocked(creating)
+    await db.commit()
+    refused = await creating
+    assert (refused.status_code, refused.json()["code"]) == (403, "permission.role_required")
+    assert await db.scalar(select(Skill.id).where(Skill.name == "Late")) is None
+
+
+async def test_restore_and_duplicate_hold_the_project_before_the_skill(
+    world: World, db: AsyncSession
+) -> None:
+    skill = await create(world.editor, world.general)
+    await world.editor.client.post(f"/skills/{skill['id']}/trash")
+    other = await create(world.editor, world.general, "Other")
+    for url, payload in (
+        (f"/skills/{skill['id']}/restore", None),
+        (f"/skills/{other['id']}/duplicate", {"project_id": world.general, "slug": "other-copy"}),
+    ):
+        # As a merge does: the project first, then the skills in it.
+        await db.execute(
+            select(Project.id)
+            .where(Project.id == uuid.UUID(world.general))
+            .with_for_update(key_share=True)
+        )
+        request = asyncio.create_task(world.editor.client.post(url, json=payload))
+        await wait_until_blocked(request)
+        # The request waits for the project without holding the skill: no deadlock.
+        await db.execute(text("SET LOCAL lock_timeout = '2s'"))
+        await db.execute(
+            select(Skill.id).where(Skill.project_id == uuid.UUID(world.general)).with_for_update()
+        )
+        await db.commit()
+        assert (await request).status_code == 200
 
 
 # --- Versions, rollback and suspension -------------------------------------------

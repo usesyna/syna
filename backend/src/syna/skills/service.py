@@ -132,15 +132,13 @@ def _found(principal: Principal, row) -> SkillAccess:
 
 
 async def find_skill(
-    session: AsyncSession, principal: Principal, skill_id: uuid.UUID, *, lock: bool = False
+    session: AsyncSession, principal: Principal, skill_id: uuid.UUID
 ) -> SkillAccess | None:
     stmt = (
         visible_skills(principal)
         .where(Skill.id == skill_id)
         .execution_options(populate_existing=True)
     )
-    if lock:
-        stmt = stmt.with_for_update(of=Skill)
     row = (await session.execute(stmt)).one_or_none()
     return None if row is None else _found(principal, row)
 
@@ -152,6 +150,60 @@ def _check_trash(skill: Skill, in_trash: bool | None) -> None:
         raise _conflict("skill.not_trashed", "This skill is not in the trash")
 
 
+async def _lock_projects(
+    session: AsyncSession, project_ids: Collection[uuid.UUID], *, write: bool = False
+) -> set[uuid.UUID]:
+    """Hold active projects, in one order, before anything in them: a merge, a move, a change
+    of their level or trash locks the project first too, and waits (or is waited for).
+    ``write`` also orders the writers that count skills or take agent names among
+    themselves. Returns the projects held."""
+    held = await session.scalars(
+        select(Project.id)
+        .where(Project.id.in_(sorted(set(project_ids))), permissions.active_project(Project.id))
+        .order_by(Project.id)
+        .with_for_update(read=not write, key_share=write)
+    )
+    return set(held)
+
+
+async def _relock(
+    session: AsyncSession,
+    principal: Principal,
+    skill_id: uuid.UUID,
+    minimum: Role,
+    *,
+    in_trash: bool | None,
+    projects: Collection[uuid.UUID] = (),
+    write_project: bool = False,
+    missing=_not_found,
+) -> SkillAccess:
+    """Before a change: hold the project of the skill (and ``projects``), the skill, then the
+    caller's membership, and check access again as it is now. A check made before waiting
+    can be out of date: a move, a raised level or a lower role may have committed since."""
+    found = await find_skill(session, principal, skill_id)
+    if found is None:
+        raise missing()
+    project_id = found.skill.project_id
+    await _lock_projects(session, {project_id, *projects}, write=write_project)
+    skill = await session.scalar(
+        select(Skill)
+        .where(Skill.id == skill_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if skill is None:
+        raise missing()
+    if skill.project_id != project_id:
+        raise _conflict("skill.moved", "The skill was moved in the meantime: try again")
+    await permissions.lock_membership(session, principal, skill.workspace_id)
+    found = await find_skill(session, principal, skill_id)
+    if found is None:
+        raise missing()
+    permissions.ensure_role(found.access, minimum)
+    _check_trash(found.skill, in_trash)
+    return found
+
+
 async def get_skill(
     session: AsyncSession,
     principal: Principal,
@@ -161,8 +213,11 @@ async def get_skill(
     in_trash: bool | None = None,
     lock: bool = False,
 ) -> SkillAccess:
-    """The skill, or 404 ``skill.not_found`` when the caller cannot read it."""
-    found = await find_skill(session, principal, skill_id, lock=lock)
+    """The skill, or 404 ``skill.not_found`` when the caller cannot read it. ``lock`` holds
+    it for a change, with access checked again under the locks (:func:`_relock`)."""
+    if lock:
+        return await _relock(session, principal, skill_id, minimum, in_trash=in_trash)
+    found = await find_skill(session, principal, skill_id)
     if found is None:
         raise _not_found()
     permissions.ensure_role(found.access, minimum)
@@ -185,12 +240,19 @@ async def get_version(
     skill_id = await session.scalar(
         select(SkillVersion.skill_id).where(SkillVersion.id == version_id)
     )
-    found = None if skill_id is None else await find_skill(session, principal, skill_id, lock=lock)
-    if found is None:
+    if skill_id is None:
         raise _version_not_found()
-    permissions.ensure_role(found.access, minimum)
-    if minimum is not Role.VIEWER:
-        _check_trash(found.skill, False)
+    in_trash = None if minimum is Role.VIEWER else False
+    if lock:
+        found = await _relock(
+            session, principal, skill_id, minimum, in_trash=in_trash, missing=_version_not_found
+        )
+    else:
+        found = await find_skill(session, principal, skill_id)
+        if found is None:
+            raise _version_not_found()
+        permissions.ensure_role(found.access, minimum)
+        _check_trash(found.skill, in_trash)
     stmt = select(SkillVersion).where(SkillVersion.id == version_id)
     if lock:
         stmt = stmt.with_for_update()
@@ -683,15 +745,14 @@ async def diff(
 # --- Creating and editing the draft -------------------------------------------
 
 
-async def _lock_project(session: AsyncSession, project_id: uuid.UUID) -> Project:
-    project = await session.scalar(
-        select(Project)
-        .where(Project.id == project_id, permissions.active_project(Project.id))
-        .with_for_update()
-    )
-    if project is None:
-        raise ApiError(404, "project.not_found", "Project not found")
-    return project
+async def _project_access(
+    session: AsyncSession, principal: Principal, project_id: uuid.UUID
+) -> tuple[ProjectAccess, Project]:
+    """The caller's access to a project held by :func:`_lock_projects`, checked again once
+    their membership is held too, with the project as it is now."""
+    access = await permissions.require_project_access(session, principal, project_id, Role.EDITOR)
+    project = await session.get_one(Project, project_id, populate_existing=True)
+    return access, project
 
 
 async def _ensure_room(session: AsyncSession, project_id: uuid.UUID) -> None:
@@ -780,9 +841,14 @@ def _level_below_project() -> ApiError:
     )
 
 
-async def create_skill(session: AsyncSession, access: ProjectAccess, payload: SkillCreate) -> Skill:
+async def create_skill(
+    session: AsyncSession, principal: Principal, access: ProjectAccess, payload: SkillCreate
+) -> Skill:
     """A new skill with its draft, at the default level of the project unless told a higher one."""
-    project = await _lock_project(session, access.project_id)
+    if not await _lock_projects(session, [access.project_id], write=True):
+        raise ApiError(404, "project.not_found", "Project not found")
+    await permissions.lock_membership(session, principal, access.workspace_id)
+    access, project = await _project_access(session, principal, access.project_id)
     level_rank = payload.level_rank
     if level_rank is None:
         level_rank = project.default_level_rank
@@ -1717,10 +1783,9 @@ async def trash_skill(session: AsyncSession, found: SkillAccess) -> None:
 async def restore_skill(session: AsyncSession, found: SkillAccess) -> None:
     """Take a skill out of the trash. Its last approved version is served again: it was
     approved and taking it to the trash changed nothing in it."""
-    found = await get_skill(
-        session, found.principal, found.skill.id, Role.EDITOR, in_trash=True, lock=True
+    found = await _relock(
+        session, found.principal, found.skill.id, Role.EDITOR, in_trash=True, write_project=True
     )
-    await _lock_project(session, found.skill.project_id)
     await _ensure_room(session, found.skill.project_id)
     found.skill.trashed_at = None
     await session.flush()
@@ -1812,19 +1877,23 @@ async def duplicate(
     more people read the skill, it is previewed and confirmed at a browser.
     """
     principal = found.principal
-    # Read and locked again in this transaction: a move of the skill waits for the copy.
-    found = await get_skill(
-        session, principal, found.skill.id, Role.EDITOR, in_trash=False, lock=True
+    # Both projects, then the skill, then the caller's membership, and access checked again:
+    # a move of the skill or a change of the caller's access waits for the copy.
+    found = await _relock(
+        session,
+        principal,
+        found.skill.id,
+        Role.EDITOR,
+        in_trash=False,
+        projects=[project_id],
+        write_project=True,
     )
     skill = found.skill
-    target_access = await permissions.require_project_access(
-        session, principal, project_id, Role.EDITOR
-    )
+    target_access, project = await _project_access(session, principal, project_id)
     if target_access.workspace_id != skill.workspace_id:
         raise ApiError(
             422, "skill.other_workspace", "A skill is duplicated within its own workspace"
         )
-    project = await _lock_project(session, project_id)
     level_rank = max(skill.level_rank, project.default_level_rank)
     permissions.ensure_can_assign_level(target_access, level_rank)
     change = await move_change(
