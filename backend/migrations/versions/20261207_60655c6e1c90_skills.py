@@ -1,7 +1,7 @@
 """Skills: agent instructions and scripts of a project, versioned and approved by a second admin.
 
 Revision ID: 60655c6e1c90
-Revises: a14b27f50979
+Revises: 5b2d8e41c7a9
 """
 
 from collections.abc import Sequence
@@ -11,7 +11,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "60655c6e1c90"
-down_revision: str | Sequence[str] | None = "a14b27f50979"
+down_revision: str | Sequence[str] | None = "5b2d8e41c7a9"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
