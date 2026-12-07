@@ -70,6 +70,7 @@ from syna.databases.properties import (
     PropertyType,
     Schema,
     clean_value,
+    default_schema,
     fits,
 )
 from syna.errors import ApiError
@@ -788,6 +789,20 @@ async def _snapshot(
     }
 
 
+def _withheld_database(spec: Json) -> Json:
+    """A database whose schema, views and rows keep the restrictions of its original, where
+    they may not come: it comes untitled, with a name column and no description or rows, and
+    starts with a plain table."""
+    return {
+        **spec,
+        "description": "",
+        "task_settings": {},
+        "properties": default_schema(),
+        "views": [],
+        "rows": [],
+    }
+
+
 def _row_order(row: DatabaseRow | None, row_id: uuid.UUID) -> tuple[bool, float, str]:
     position = row.position if row is not None else None
     return (position is None, position or 0.0, str(row_id))
@@ -1006,11 +1021,12 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
         kept.add(node["id"])
         node = text(node)
         if "database" in node:
+            spec = node["database"]
+            if node.get("restricted") and (reader.foreign or preview):
+                spec = _withheld_database(spec)
             node["database"] = {
-                **node["database"],
-                "rows": [
-                    text(row) for row in node["database"]["rows"] if admitted(row) and not held(row)
-                ],
+                **spec,
+                "rows": [text(row) for row in spec["rows"] if admitted(row) and not held(row)],
             }
             kept.update(row["id"] for row in node["database"]["rows"])
         nodes.append(node)
@@ -1600,6 +1616,7 @@ async def apply_saved_template(
     }
     under_rows: list[Json] = []
     schemas: dict[str, list[Json]] = {}
+    withheld: set[str] = set()
     for node in snapshot["pages"]:
         parent = node["parent"]
         if parent in rows_of:
@@ -1619,8 +1636,11 @@ async def apply_saved_template(
         )
         if placed is None:
             continue
-        page, _ = placed
+        page, original = placed
         spec = node["database"]
+        if original is False:
+            spec = _withheld_database(spec)
+            withheld.add(node["id"])
         schemas[node["id"]] = spec["properties"]
         session.add(
             Database(
@@ -1669,7 +1689,7 @@ async def apply_saved_template(
     await session.flush()
 
     for node in snapshot["pages"]:
-        if "database" not in node or node["id"] not in ids:
+        if "database" not in node or node["id"] not in ids or node["id"] in withheld:
             continue
         properties = (await session.get_one(Database, uuid.UUID(ids[node["id"]]))).properties
         found = await get_database(session, principal, uuid.UUID(ids[node["id"]]), Role.EDITOR)

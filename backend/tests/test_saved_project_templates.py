@@ -732,6 +732,68 @@ async def test_titles_built_from_other_content_go_only_where_its_sources_are_rea
     assert "Handbook in short" not in pages
 
 
+async def test_databases_built_from_other_content_come_whole_or_as_a_plain_table(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, _ = await source_project(api, world)
+    vault = (await api.create_project(world.owner, world.acme, "Vault", visibility="private"))["id"]
+    memo = await db.get_one(Page, uuid.UUID((await create(world.owner, vault, "Memo"))["id"]))
+    answers = await create_database(world.owner, project, "Vault answers", level_rank=0)
+    await add_property(world.owner, answers, "Lease holder", "text")
+    response = await world.owner.client.post(
+        f"/databases/{answers['id']}/views", json={"name": "Signed leases", "layout": "board"}
+    )
+    assert response.status_code == 201, response.text
+    database = await db.get_one(Database, uuid.UUID(answers["id"]))
+    database.description = "What the vault says about the lease"
+    await dependencies.inherit(db, memo, database.id)
+    handbook = await db.get_one(
+        Page, uuid.UUID((await create(world.owner, world.general, "Handbook", level_rank=0))["id"])
+    )
+    digest = await create_database(world.owner, project, "Handbook digest", level_rank=0)
+    await add_property(world.owner, digest, "Chapter", "text")
+    await dependencies.inherit(db, handbook, uuid.UUID(digest["id"]))
+    await db.commit()
+    template = await save(world.owner, project, "Studio kit")
+
+    def withheld(plan: dict) -> None:
+        found = [item for item in plan["databases"] if item["title"] not in ("Clients", "Deals")]
+        assert found
+        for item in found:
+            assert item["title"] == ""
+            assert [field["name"] for field in item["fields"]] == ["Name"]
+            assert [view["name"] for view in item["views"]] == ["Table"]
+
+    # Whether they come is known only when the project is made.
+    withheld((await gallery(world.owner, world.acme))[template["id"]])
+    pages = await tree(db, await start(world.owner, world.acme, template["id"]))
+    # The handbook is read by every reader of the new project: that database comes whole.
+    whole = await db.get_one(Database, pages["Handbook digest"].id)
+    assert "Chapter" in [prop["name"] for prop in whole.properties]
+    # They may not read the vault: nothing of that database comes but a table.
+    copied = await db.get_one(Database, pages[""].id)
+    assert copied.description == ""
+    assert [prop["name"] for prop in copied.properties] == ["Name"]
+    made = await db.scalars(select(DatabaseView.name).where(DatabaseView.database_id == copied.id))
+    assert made.all() == ["Table"]
+
+    # In another workspace neither.
+    assert (
+        await world.owner.client.patch(
+            f"/project-templates/{template['id']}", json={"instance_wide": True}
+        )
+    ).status_code == 200
+    withheld((await gallery(world.owner, world.other))[template["id"]])
+    response = await world.owner.client.post(
+        f"/workspaces/{world.other}/projects",
+        json={"name": "Copied", "default_level_rank": 10, "template": {"id": template["id"]}},
+    )
+    assert response.status_code == 201, response.text
+    pages = await tree(db, response.json()["id"])
+    copied = await db.get_one(Database, pages[""].id)
+    assert (copied.description, [prop["name"] for prop in copied.properties]) == ("", ["Name"])
+
+
 async def test_what_an_offered_template_says_is_published_by_an_instance_admin(
     world: World, api: Api
 ) -> None:
