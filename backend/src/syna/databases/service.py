@@ -404,34 +404,31 @@ async def _complete_config(
         )
         target_schema = Schema(properties if properties is not None else default_schema())
         saved = None
+        computer = Computer(session, Reader(principal))
         if previous is not None and previous.type is T.ROLLUP and previous.config.get("filter"):
-            computer = Computer(session, Reader(principal))
             same_relation = previous.config.get("relation_property_id") == relation.id
             if same_relation:
                 saved = views.saved_rollup_filter(previous.config["filter"], target_schema)
-                if "filter" in config:
-                    cleaned["filter"] = await views.keep_hidden_conditions(
-                        computer,
-                        target_schema,
-                        saved,
-                        cleaned["filter"],
-                        project_id=target.page.project_id,
-                    )
-                else:
-                    cleaned["filter"] = saved
             else:
                 # Changing the relation replaces the old filter, including its hidden operands.
                 old_schema, project = await views.rollup_filter_context(computer, schema, previous)
-                await views.keep_hidden_conditions(
+                await views.clean_saved_filter(
                     computer,
                     old_schema,
                     views.saved_rollup_filter(previous.config["filter"], old_schema),
                     None,
                     project_id=project,
                 )
-        if cleaned["filter"] is not None:
-            cleaned["filter"] = query.clean_filter(
-                cleaned["filter"], target_schema, previous=saved, record_references=True
+        if saved is not None and "filter" not in config:
+            cleaned["filter"] = saved
+        else:
+            cleaned["filter"] = await views.clean_saved_filter(
+                computer,
+                target_schema,
+                saved,
+                cleaned["filter"],
+                project_id=target.page.project_id,
+                record_references=True,
             )
         target_prop = target_schema.get(str(cleaned.get("target_property_id")))
         if target_prop is None:

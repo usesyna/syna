@@ -370,20 +370,9 @@ async def rollup_filter_context(
     databases = _uuids([relation.config.get("database_id")]) if relation else []
     if not databases:
         return Schema([]), None
-    project = await computer.session.scalar(
-        select(Page.project_id).where(
-            Page.id == databases[0],
-            Page.trashed_at.is_(None),
-            computer.reader.page_visible(
-                Page.id, Page.project_id, Page.level_rank, Page.audience_id
-            ),
-        )
-    )
-    return (
-        (await computer.schema(databases[0]), project)
-        if project is not None
-        else (Schema([]), None)
-    )
+    target_schema = await computer.schema(databases[0])
+    place = computer.database_places[databases[0]]
+    return target_schema, place[0] if place else None
 
 
 async def visible_rollup_property(computer: Computer, schema: Schema, prop: Property) -> Property:
@@ -407,7 +396,7 @@ async def visible_filter(
 ) -> Any:
     """``node`` with each operand naming a row or a page the reader cannot read replaced by
     :data:`HIDDEN_ROW` or :data:`HIDDEN_PAGE`, for showing it only: saved back, the
-    condition is kept as it was (:func:`keep_hidden_conditions`)."""
+    condition is kept as it was (:func:`clean_saved_filter`)."""
     if not node:
         return node
     hidden = {id(leaf) for leaf in await _hidden_conditions(computer, schema, node, project_id)}
@@ -423,61 +412,62 @@ async def visible_filter(
     return redact(node) if hidden else node
 
 
-async def restore_hidden_conditions(
+async def clean_saved_filter(
     computer: Computer,
     schema: Schema,
     saved: Any,
     edited: Any,
     *,
     project_id: uuid.UUID | None,
-) -> tuple[Any, bool]:
-    """``edited``, a filter in place of ``saved``, with each condition the reader was shown as
-    :data:`HIDDEN_ROW` or :data:`HIDDEN_PAGE` put back as saved; and whether every condition
-    of ``saved`` naming a row or a page the reader cannot read came back so."""
-    hidden = await _hidden_conditions(computer, schema, saved, project_id) if saved else []
-    if not hidden:
-        return edited, True
-    waiting: dict[tuple[Any, Any, bool], list[dict[str, Any]]] = {}
-    for leaf in hidden:
-        key = (leaf.get("property"), leaf.get("operator"), leaf.get("needs_repair") is True)
-        waiting.setdefault(key, []).append(leaf)
-
-    def restore(current: Any) -> Any:
-        if not isinstance(current, Mapping):
-            return current
-        for join in ("and", "or"):
-            if join in current and isinstance(current[join], list):
-                return {**current, join: [restore(child) for child in current[join]]}
-        key = (
-            current.get("property"),
-            current.get("operator"),
-            current.get("needs_repair") is True,
-        )
-        if current.get("value") in query.HIDDEN_OPERANDS and waiting.get(key):
-            return dict(waiting[key].pop(0))
-        return current
-
-    restored = restore(edited)
-    return restored, not any(waiting.values())
-
-
-async def keep_hidden_conditions(
-    computer: Computer, schema: Schema, saved: Any, edited: Any, *, project_id: uuid.UUID | None
+    record_references: bool = False,
+    require_all: bool = True,
 ) -> Any:
-    """``edited``, a filter replacing ``saved``, with the hidden conditions put back
-    (:func:`restore_hidden_conditions`). Every condition naming a row or a page the reader
-    cannot read must come back so (they may move it, not drop or change it): a filter that
-    leaves one out is refused, so a hidden condition is never lost."""
-    restored, complete = await restore_hidden_conditions(
-        computer, schema, saved, edited, project_id=project_id
-    )
-    if not complete:
-        raise ApiError(
-            422,
-            "database_view.hidden_filter_conditions",
-            "The filter has conditions on rows or pages you cannot read: keep them to save it.",
+    """Validate the edit against what the reader saw, then restore each kept operand once."""
+    shown = await visible_filter(computer, schema, saved, project_id=project_id)
+    originals = _filter_leaves(saved)
+    hidden = [
+        (index, original, visible)
+        for index, (original, visible) in enumerate(
+            zip(originals, _filter_leaves(shown), strict=True)
         )
-    return restored
+        if visible != original
+    ]
+    cleaned = (
+        query.clean_filter(
+            edited,
+            schema,
+            previous=shown,
+            hidden_markers=[visible for _, _, visible in hidden],
+            record_references=record_references,
+        )
+        if edited is not None
+        else None
+    )
+    leaves = _filter_leaves(cleaned)
+    markers = [leaf for leaf in leaves if leaf.get("value") in query.HIDDEN_OPERANDS]
+    # Match markers for conditions that must be kept before those that may be replaced.
+    pending = []
+    for index, original, visible in hidden:
+        blind_replacement = (
+            original.get("needs_repair") is True
+            and "reference" not in original
+            and len(leaves) == len(originals)
+            and leaves[index].get("property") == original["property"]
+            and not leaves[index].get("needs_repair")
+            and leaves[index].get("value") not in query.HIDDEN_OPERANDS
+        )
+        pending.append((blind_replacement, visible, original))
+    for blind_replacement, visible, original in sorted(pending, key=lambda entry: entry[0]):
+        if visible in markers:
+            marker = markers.pop(markers.index(visible))
+            marker["value"] = original["value"]
+        elif require_all and not blind_replacement:
+            raise ApiError(
+                422,
+                "database_view.hidden_filter_conditions",
+                "The filter has conditions on rows or pages you cannot read: keep them to save it.",
+            )
+    return cleaned
 
 
 MAX_GROUP_KEYS = 500
@@ -1080,16 +1070,6 @@ async def update_view(
                 "The saved filter or schema has changed. Reload the view and try again.",
             )
         view.filter_revision += 1
-        patch = {
-            **patch,
-            "filter": await keep_hidden_conditions(
-                Computer(session, Reader(found.principal)),
-                Schema(database.properties),
-                view.active_config.get("filter"),
-                patch["filter"],
-                project_id=found.page.project_id,
-            ),
-        }
     if changes.get("name") is not None:
         view.name = _name(changes["name"])
     if changes.get("layout") is not None:
@@ -1112,7 +1092,17 @@ async def update_view(
         if patch is not None:
             if "group_by" in patch and config.get("group_by") in detached_ids:
                 config.update(group_order=[], hidden_groups=[])
-            next_config = clean_config(patch, schema, config)
+            next_config = clean_config(
+                {k: v for k, v in patch.items() if k != "filter"}, schema, config
+            )
+            if "filter" in patch:
+                next_config["filter"] = await clean_saved_filter(
+                    Computer(session, Reader(found.principal)),
+                    schema,
+                    view.active_config.get("filter"),
+                    patch["filter"] or None,
+                    project_id=found.page.project_id,
+                )
             group_by = next_config["group_by"]
             prop = schema.get(group_by or "", deleted=True)
             if prop is not None and prop.type is T.RELATION and group_by == config.get("group_by"):

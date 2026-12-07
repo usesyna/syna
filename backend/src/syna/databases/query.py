@@ -288,6 +288,7 @@ def clean_filter(
     *,
     previous: Mapping[str, Any] | None = None,
     include_deleted: bool = False,
+    hidden_markers: Sequence[Mapping[str, Any]] = (),
     record_references: bool = False,
 ) -> dict[str, Any]:
     """A filter tree, checked against the schema.
@@ -297,7 +298,12 @@ def clean_filter(
     An unchanged condition awaiting repair can carry over from the previous view filter.
     """
     leaves = 0
-    repairs = [leaf for leaf in _leaves(previous) if leaf.get("needs_repair") is True]
+    markers = list(hidden_markers)
+    repairs = [
+        leaf
+        for leaf in _leaves(previous)
+        if leaf.get("needs_repair") is True and leaf not in markers
+    ]
 
     def walk(current: Any, depth: int) -> dict[str, Any]:
         nonlocal leaves
@@ -313,6 +319,14 @@ def clean_filter(
         leaves += 1
         if leaves > MAX_FILTER_LEAVES:
             raise invalid(f"A filter has at most {MAX_FILTER_LEAVES} conditions")
+        if current.get("value") in HIDDEN_OPERANDS:
+            for index, marker in enumerate(markers):
+                # Older clients omit the server's reference tag when saving the marker.
+                candidate = current
+                if "reference" in marker and "reference" not in current:
+                    candidate = {**current, "reference": marker["reference"]}
+                if candidate == marker:
+                    return dict(markers.pop(index))
         if current.get("needs_repair") is True:
             if current in repairs:
                 return dict(current)
@@ -1189,14 +1203,21 @@ async def plan_for_reader(
         if spec.filter_mode != "replace" and (saved := usable_filter(saved_filter, schema)):
             filters.append(saved)
         if spec.filter:
-            edited: Any = spec.filter
             if restoring and project_id is not None:
                 from syna.databases import views
 
-                edited, _ = await views.restore_hidden_conditions(
-                    computer, schema, saved_filter, edited, project_id=project_id
+                filters.append(
+                    await views.clean_saved_filter(
+                        computer,
+                        schema,
+                        saved_filter,
+                        spec.filter,
+                        project_id=project_id,
+                        require_all=False,
+                    )
                 )
-            filters.append(clean_filter(edited, schema))
+            else:
+                filters.append(clean_filter(spec.filter, schema))
     tree = {"and": filters} if filters else None
     sorts = []
     if not (suspended or spec.chart_only or spec.chart_bucket is not None):
