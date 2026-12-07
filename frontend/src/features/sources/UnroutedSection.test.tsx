@@ -82,3 +82,17 @@ it('files in the suggested project at the suggested level from the menu too', as
   fireEvent.click(screen.getByRole('button', { name: 'Sort' }))
   await waitFor(() => expect(filed).toHaveBeenCalledWith('a', 'eng', 20, true))
 })
+
+it('offers one button to sort an item where the menu already suggests', () => {
+  show([waiting('a', true)])
+  expect(screen.getByRole('button', { name: 'Sort' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Sort it there' })).toBeNull()
+})
+
+it('keeps the button of the suggestion when the menu cannot list its project', async () => {
+  filed.mockResolvedValue({})
+  const elsewhere = waiting('a', true)
+  show([{ ...elsewhere, suggestion: { ...elsewhere.suggestion!, project_id: 'ops' } }])
+  fireEvent.click(screen.getByRole('button', { name: 'Sort it there' }))
+  await waitFor(() => expect(filed).toHaveBeenCalledWith('a', 'ops', 20, true))
+})

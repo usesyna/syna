@@ -1178,9 +1178,12 @@ export function WaitingActions({
       notify({ tone: 'error', title: t('unrouted.failed'), description: errorMessage(error) }),
     onSettled: refresh,
   })
+  // The menu starts on the suggested project when it lists it: its button sorts the item there,
+  // at the suggested level, and a second button for the same would only repeat it.
+  const offered = projects.some((entry) => entry.id === suggestion?.project_id)
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {suggestion ? (
+      {suggestion && !offered ? (
         <Button
           size="sm"
           variant="primary"
@@ -1211,6 +1214,7 @@ export function WaitingActions({
           </Select>
           <Button
             size="sm"
+            variant={offered ? 'primary' : undefined}
             disabled={!project || file.isPending}
             onClick={() =>
               project &&
