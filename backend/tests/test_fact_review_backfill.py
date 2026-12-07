@@ -487,6 +487,8 @@ async def test_repair_checks_text_authorship_at_approval_time(
     assert repaired["review_status"] == "pending"
     current = await db.get_one(MemoryItem, item.id, populate_existing=True)
     assert current.fact_text_authors == {"title": {"user_id": str(world.admin.id)}}
+    # Its evidence confirmed again: what may no longer hold waits for a person, whoever wrote it.
+    current.evidence_changed = current.evidence_needs_confirmation = False
     await db.commit()
     approved = await token_client.post(
         f"{url}/review",

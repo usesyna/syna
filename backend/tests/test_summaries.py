@@ -1637,3 +1637,36 @@ async def test_a_fact_keeps_the_audience_of_private_evidence_removed_from_it(
     await memory_service.set_audience(db, [uuid.UUID(offer["id"])], None)
     await db.commit()
     assert (await world.viewer.client.get(f"/memory/items/{fact_id}")).status_code == 200
+
+
+async def test_only_a_person_approves_a_fact_whose_evidence_changed(api: Api, world: World) -> None:
+    queue = await api.create_project(
+        world.owner, world.acme, "Queue", fact_review_mode="queue", level_rank=0
+    )
+    source = await note(world.owner, queue["id"], "Event budget table")
+    _, editor_token = await api.token(world.editor, read_only=False)
+    _, admin_token = await api.token(world.admin, read_only=False)
+    async with connect(editor_token["token"]) as mcp:
+        added = await ok(
+            mcp,
+            "add_fact",
+            project_id=queue["id"],
+            text="Budget is 4000.",
+            evidence_ids=[source["id"]],
+        )
+    fact_id = added.data["item"]["id"]
+    await edit(world.owner.client, source["id"], "The budget is now 5000 euros.")
+    waiting = (await world.owner.client.get(f"/memory/items/{fact_id}")).json()
+    assert (waiting["review_status"], waiting["evidence_changed"]) == ("pending", True)
+
+    # Another person's agent cannot approve what may no longer hold.
+    async with connect(admin_token["token"]) as mcp:
+        refused = await call(
+            mcp, "approve_fact", id=fact_id, review_revision=waiting["review_revision"]
+        )
+    assert refused.error["code"] == "fact.person_review_required"
+    response = await world.admin.client.post(
+        f"/memory/items/{fact_id}/review",
+        json={"decision": "approve", "review_revision": waiting["review_revision"]},
+    )
+    assert response.status_code == 200, response.text
