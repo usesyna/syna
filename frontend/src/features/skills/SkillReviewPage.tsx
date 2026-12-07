@@ -95,8 +95,9 @@ function ReviewBody({ review }: { review: SkillReview }) {
   const language = i18n.resolvedLanguage ?? 'en'
   const [selected, setSelected] = useState(review.files[0]?.path ?? null)
   const [tried, setTried] = useState(false)
-  // A change request always tells the authors what to change, written in its dialog.
-  const [asking, setAsking] = useState(false)
+  // Each decision goes from its dialog: a change request with what to change, an approval
+  // with an optional note for the authors. A key alone never publishes.
+  const [deciding, setDeciding] = useState<Decision | null>(null)
   const seen = useMarkSeen(version.id)
   const addComment = useAddComment(version.id)
   const deleteComment = useDeleteComment(version.id)
@@ -146,12 +147,14 @@ function ReviewBody({ review }: { review: SkillReview }) {
     )
 
   // The buttons of the bar and their keys: approving when blocked only says why, as the
-  // button does, and a change request always starts in its dialog.
+  // button does, and nothing opens while a decision is on its way.
   const approve = () => {
     setTried(true)
-    if (review.can_approve) void send('approve')
+    if (review.can_approve && !decide.isPending) setDeciding('approve')
   }
-  const requestChanges = () => setAsking(true)
+  const requestChanges = () => {
+    if (!decide.isPending) setDeciding('request-changes')
+  }
 
   // J and K move between the files, V marks the open one as read, A approves and R asks
   // for changes: never while typing, in a dialog or a menu, nor while a decision is sent.
@@ -166,7 +169,7 @@ function ReviewBody({ review }: { review: SkillReview }) {
       )
         return
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-      if (event.defaultPrevented || asking) return
+      if (event.defaultPrevented || deciding) return
       const key = event.key.toLowerCase()
       if ((key === 'j' || key === 'k') && current) {
         const next = review.files[review.files.indexOf(current) + (key === 'j' ? 1 : -1)]
@@ -394,8 +397,7 @@ function ReviewBody({ review }: { review: SkillReview }) {
           tried={tried}
           reason={approveReason}
           shortReason={shortReason}
-          pending={decide.isPending ? (decide.variables?.decision ?? null) : null}
-          error={decide.error ? skillError(decide.error) : null}
+          pending={decide.isPending}
           reviewer={reviewer}
           onApprove={approve}
           onRequestChanges={requestChanges}
@@ -421,17 +423,18 @@ function ReviewBody({ review }: { review: SkillReview }) {
           }
         />
       ) : null}
-      {asking ? (
-        <ChangesDialog
+      {deciding ? (
+        <DecisionDialog
+          decision={deciding}
           number={version.number}
           pending={decide.isPending}
           error={decide.error ? skillError(decide.error) : null}
           onSend={(text) =>
-            void send('request-changes', text).then((sent) => {
-              if (sent) setAsking(false)
+            void send(deciding, text).then((sent) => {
+              if (sent) setDeciding(null)
             })
           }
-          onClose={() => setAsking(false)}
+          onClose={() => setDeciding(null)}
         />
       ) : null}
     </div>
@@ -505,7 +508,6 @@ function DecisionBar({
   reason,
   shortReason,
   pending,
-  error,
   reviewer,
   onApprove,
   onRequestChanges,
@@ -516,8 +518,7 @@ function DecisionBar({
   tried: boolean
   reason: string | null
   shortReason: string | null
-  pending: Decision | null
-  error: string | null
+  pending: boolean
   reviewer: boolean
   onApprove: () => void
   onRequestChanges: () => void
@@ -558,7 +559,7 @@ function DecisionBar({
         {withdraw}
         {inReview && reviewer ? (
           <Button
-            loading={pending === 'request-changes'}
+            disabled={pending}
             onClick={onRequestChanges}
             aria-keyshortcuts="R"
             className="max-md:flex-1"
@@ -573,8 +574,7 @@ function DecisionBar({
         {inReview ? (
           <Button
             variant="primary"
-            aria-disabled={!review.can_approve || undefined}
-            loading={pending === 'approve'}
+            aria-disabled={!review.can_approve || pending || undefined}
             onClick={onApprove}
             aria-describedby={reason ? 'skill-approve-reason' : undefined}
             aria-keyshortcuts="A"
@@ -584,17 +584,12 @@ function DecisionBar({
             {t('review.approve', { number: review.version.number })}
             <Kbd
               aria-hidden
-              tone={review.can_approve ? 'inverse' : 'default'}
+              tone={review.can_approve && !pending ? 'inverse' : 'default'}
               className="max-md:hidden"
             >
               A
             </Kbd>
           </Button>
-        ) : null}
-        {error ? (
-          <div className="basis-full">
-            <FormAlert>{error}</FormAlert>
-          </div>
         ) : null}
       </div>
     </section>
@@ -602,16 +597,19 @@ function DecisionBar({
 }
 
 /**
- * What the authors have to change, required before a change request goes. Written here
- * and sent from here only: a cancelled note is gone, never sent by a later tap.
+ * A decision on its way: a change request with what the authors have to change, required,
+ * or an approval with an optional note for them. Written here and sent from here only: a
+ * cancelled note is gone, never sent by a later tap.
  */
-function ChangesDialog({
+function DecisionDialog({
+  decision,
   number,
   pending,
   error,
   onSend,
   onClose,
 }: {
+  decision: Decision
   number: number
   pending: boolean
   error: string | null
@@ -621,33 +619,41 @@ function ChangesDialog({
   const { t } = useTranslation('skills')
   const [note, setNote] = useState('')
   const [missing, setMissing] = useState(false)
+  const approving = decision === 'approve'
   return (
     <Dialog open onOpenChange={(open) => (open || pending ? undefined : onClose())}>
       <DialogContent className="w-130">
         <form
           onSubmit={(event) => {
             event.preventDefault()
-            if (!note.trim()) {
+            if (!approving && !note.trim()) {
               setMissing(true)
               return
             }
             onSend(note)
           }}
         >
-          <DialogHeader title={t('review.changes.title')} />
+          <DialogHeader
+            title={approving ? t('review.approving.title', { number }) : t('review.changes.title')}
+          />
           <DialogBody className="grid gap-4">
-            <DialogDescription>{t('review.changes.lead', { number })}</DialogDescription>
+            <DialogDescription>
+              {approving
+                ? t('review.approving.lead', { number })
+                : t('review.changes.lead', { number })}
+            </DialogDescription>
             <FormField
-              label={t('review.changes.label')}
-              help={t('review.changes.help')}
+              label={approving ? t('review.approving.label') : t('review.changes.label')}
+              optional={approving}
+              help={approving ? undefined : t('review.changes.help')}
               error={missing ? t('review.changes.required') : null}
             >
               <Textarea
                 autoFocus
-                rows={4}
+                rows={approving ? 2 : 4}
                 value={note}
                 maxLength={4000}
-                placeholder={t('review.changes.placeholder')}
+                placeholder={approving ? undefined : t('review.changes.placeholder')}
                 onChange={(event) => {
                   setNote(event.target.value)
                   setMissing(false)
@@ -663,7 +669,7 @@ function ChangesDialog({
               </Button>
             </DialogClose>
             <Button type="submit" variant="primary" loading={pending}>
-              {t('review.requestChanges')}
+              {approving ? t('review.approve', { number }) : t('review.requestChanges')}
             </Button>
           </DialogFooter>
         </form>

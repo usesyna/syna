@@ -278,6 +278,11 @@
     "seenProgress": "Letti {{seen}} di {{total}}",
     "approve": "Approva e pubblica la v{{number}}",
     "requestChanges": "Chiedi modifiche",
+    "approving": {
+      "title": "Approvi e pubblichi la v{{number}}?",
+      "lead": "La v{{number}} diventa la versione che ricevono i client. Quella in uso adesso resta nella cronologia.",
+      "label": "Nota per chi l’ha scritta"
+    },
     "changes": {
       "title": "Chiedi modifiche",
       "lead": "La v{{number}} torna come bozza a chi l’ha scritta. Quello che è pubblicato resta com’è.",

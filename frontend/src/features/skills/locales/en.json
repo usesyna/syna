@@ -278,6 +278,11 @@
     "seenProgress": "Read {{seen}} of {{total}}",
     "approve": "Approve and publish v{{number}}",
     "requestChanges": "Ask for changes",
+    "approving": {
+      "title": "Approve and publish v{{number}}?",
+      "lead": "v{{number}} becomes the version clients receive. The version in use now stays in the history.",
+      "label": "Note for the authors"
+    },
     "changes": {
       "title": "Ask for changes",
       "lead": "v{{number}} goes back to its authors as a draft. What is published stays as it is.",

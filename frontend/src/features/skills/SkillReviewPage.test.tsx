@@ -160,9 +160,15 @@ describe('the review of a skill version', () => {
       { path: 'scripts/check_links.py', sha256: 'e'.repeat(64), old_sha256: null, seen: true },
     ])
     fireEvent.click(approve)
+    const dialog = await screen.findByRole('dialog', { name: 'Approve and publish v5?' })
+    expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
+    fireEvent.change(within(dialog).getByLabelText(/Note for the authors/), {
+      target: { value: 'Thanks, the timeout helps.' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve and publish v5' }))
     await waitFor(() =>
       expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([
-        { content_hash: 'a'.repeat(64), note: '' },
+        { content_hash: 'a'.repeat(64), note: 'Thanks, the timeout helps.' },
       ]),
     )
   })
@@ -224,7 +230,7 @@ describe('the review of a skill version', () => {
     expect(screen.queryByRole('textbox', { name: /Note for the authors/ })).not.toBeInTheDocument()
   })
 
-  it('approves with A only once every changed file is read', async () => {
+  it('opens the approval with A only once every changed file is read', async () => {
     const { sent } = show()
     const approve = await screen.findByRole('button', { name: 'Approve and publish v5' })
     fireEvent.keyDown(document.body, { key: 'a' })
@@ -238,6 +244,11 @@ describe('the review of a skill version', () => {
     fireEvent.keyDown(document.body, { key: 'v' })
     await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
     fireEvent.keyDown(document.body, { key: 'a' })
+    // A key alone never publishes: it opens the approval, in its note.
+    const dialog = await screen.findByRole('dialog', { name: 'Approve and publish v5?' })
+    await waitFor(() => expect(within(dialog).getByLabelText(/Note for the authors/)).toHaveFocus())
+    expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve and publish v5' }))
     await waitFor(() =>
       expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([
         { content_hash: 'a'.repeat(64), note: '' },
@@ -337,6 +348,31 @@ describe('the review of a skill version', () => {
     const list = screen.getByRole('navigation', { name: 'Changed files' }).querySelector('ul')
     expect(list).toHaveClass('max-md:overflow-y-auto')
     expect(within(list!).getAllByRole('listitem')).toHaveLength(12)
+  })
+
+  it('opens no other decision while an approval is on its way', async () => {
+    const read = review({
+      files: review().files.map((file) => ({ ...file, seen: true })),
+      can_approve: true,
+      blockers: [],
+      unseen: [],
+    })
+    const api = stubApi({
+      'GET /api/v1/skills/s1': skill({ open_proposal: proposal() }),
+      'GET /api/v1/skill-versions/v5/review': read,
+      'POST /api/v1/skill-versions/v5/approve': () => new Promise(() => {}),
+    })
+    renderAt('/w/lume/p/ops/skills/s1/review', routes)
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve and publish v5' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Approve and publish v5?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve and publish v5' }))
+    await waitFor(() =>
+      expect(api.sent('POST', '/api/v1/skill-versions/v5/approve')).toHaveLength(1),
+    )
+    expect(screen.getByRole('button', { name: 'Ask for changes', hidden: true })).toBeDisabled()
+    fireEvent.keyDown(document.body, { key: 'r' })
+    expect(screen.queryByRole('dialog', { name: 'Ask for changes' })).not.toBeInTheDocument()
+    expect(api.sent('POST', '/api/v1/skill-versions/v5/request-changes')).toEqual([])
   })
 
   it('shows the author why approval is not theirs', async () => {
