@@ -9,7 +9,7 @@ summary (a fact or the mirror of a page) can be flagged as needing a redo, by a 
 an agent, until it is rewritten or a person confirms it.
 
 Revision ID: 5d2b8e41c7a3
-Revises: a14b27f50979
+Revises: 60655c6e1c90
 """
 
 from collections.abc import Sequence
