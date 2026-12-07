@@ -64,7 +64,6 @@ __all__ = [
     "clear_redo",
     "confirm",
     "contents",
-    "derived_from_any",
     "ensure_revision",
     "flagged",
     "keep_unmirrored",
@@ -77,6 +76,7 @@ __all__ = [
     "shown",
     "signals",
     "snapshot",
+    "sources_among",
     "sources_removed",
     "summary",
 ]
@@ -399,22 +399,27 @@ def flagged(item: type[MemoryItem] = MemoryItem) -> ColumnElement[bool]:
     )
 
 
-def derived_from_any(
-    source_ids: Collection[uuid.UUID], item: type[MemoryItem] = MemoryItem
-) -> ColumnElement[bool]:
-    """In SQL, whether ``item`` was derived from any of ``source_ids``: the evidence of a
-    fact, the sources linked to a page."""
-    ids = list(source_ids)
-    return or_(
-        select(FactEvidence.id)
-        .where(FactEvidence.fact_id == item.id, FactEvidence.source_id.in_(ids))
-        .correlate(item)
-        .exists(),
-        select(MemoryDerivation.id)
-        .where(MemoryDerivation.item_id == item.id, MemoryDerivation.source_id.in_(ids))
-        .correlate(item)
-        .exists(),
+async def sources_among(
+    session: AsyncSession, item_ids: Collection[uuid.UUID], among: Collection[uuid.UUID]
+) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """For each of ``item_ids`` that has any, its sources that are among ``among``: the
+    evidence of a fact, the sources linked to a page."""
+    if not item_ids or not among:
+        return {}
+    ids, wanted = list(item_ids), list(among)
+    links = (
+        select(FactEvidence.fact_id, FactEvidence.source_id)
+        .where(FactEvidence.fact_id.in_(ids), FactEvidence.source_id.in_(wanted))
+        .union_all(
+            select(MemoryDerivation.item_id, MemoryDerivation.source_id).where(
+                MemoryDerivation.item_id.in_(ids), MemoryDerivation.source_id.in_(wanted)
+            )
+        )
     )
+    found: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for item_id, source_id in await session.execute(links):
+        found.setdefault(item_id, set()).add(source_id)
+    return found
 
 
 async def snapshot(session: AsyncSession) -> None:

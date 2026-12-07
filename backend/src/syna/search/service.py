@@ -45,7 +45,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import combinations
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import HTTPException, status
 from sqlalchemy import (
@@ -1512,10 +1512,11 @@ async def _passages(
         filters,
         within_ceiling,
     ).join(positions, positions.c.chunk_id == MemoryChunk.id)
+    order: dict[int, int] = {}
     if rank_verified:
         # A summary flagged as needing a redo or older than a source of it is not trusted
-        # as verified. When a source it was written from is retrieved too, it comes after
-        # the rest, that source first; otherwise it keeps its place by relevance.
+        # as verified. A source it was written from that is retrieved too comes right before
+        # it; everything else keeps its place by relevance.
         flagged = derivations.flagged()
         verified = and_(
             or_(
@@ -1524,10 +1525,20 @@ async def _passages(
             ),
             ~flagged,
         )
-        retrieved = {entry.candidate.item_id for entry in scored}
-        behind_source = and_(flagged, derivations.derived_from_any(retrieved))
-        stmt = stmt.order_by(verified.is_(True).desc(), behind_source.asc())
-    rows = await session.execute(stmt.order_by(positions.c.position).limit(k))
+        ranked = _readable_chunks(
+            visibility,
+            [positions.c.position, MemoryItem.id, verified, flagged],
+            workspaces,
+            project_ids,
+            filters,
+            within_ceiling,
+        ).join(positions, positions.c.chunk_id == MemoryChunk.id)
+        chosen = await _sources_first(session, (await session.execute(ranked)).all(), k)
+        order = {position: index for index, position in enumerate(chosen)}
+        stmt = stmt.where(positions.c.position.in_(chosen))
+    rows = (await session.execute(stmt.order_by(positions.c.position).limit(k))).all()
+    if order:
+        rows.sort(key=lambda row: order[row.position])
     passages = []
     for item, body, position, state, input_ids in rows:
         entry = scored[position]
@@ -1555,6 +1566,29 @@ async def _passages(
             )
         )
     return passages
+
+
+async def _sources_first(session: AsyncSession, ranked: Sequence[Any], k: int) -> list[int]:
+    """The positions of the ``k`` passages to keep, in their order: trusted ones first, then
+    by relevance, except that a source a flagged summary was written from comes right before
+    the summary. ``ranked`` holds (position, item id, trusted, flagged) of each passage."""
+    first: dict[uuid.UUID, int] = {}
+    for position, item_id, _, _ in ranked:
+        first[item_id] = min(position, first.get(item_id, position))
+    summaries = {item_id for _, item_id, _, is_flagged in ranked if is_flagged}
+    ahead: dict[uuid.UUID, int] = {}
+    for summary_id, source_ids in (
+        await derivations.sources_among(session, summaries, first)
+    ).items():
+        for source_id in source_ids:
+            ahead[source_id] = min(first[summary_id], ahead.get(source_id, first[summary_id]))
+
+    def key(row: Any) -> tuple[bool, int, bool, int]:
+        position, item_id, trusted, _ = row
+        slot = min(position, ahead.get(item_id, position))
+        return (trusted is not True, slot, slot == position, position)
+
+    return [row[0] for row in sorted(ranked, key=key)[:k]]
 
 
 # --- Several readers ---------------------------------------------------------

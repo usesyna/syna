@@ -20,6 +20,7 @@ from syna.memory import service as memory_service
 from syna.memory.errors import RuleViolation
 from syna.memory.models import MemoryItem
 from syna.pages import mirror as page_mirror
+from syna.search import service as search_service
 
 from .ask_support import ask, ask_stream, install_models
 from .conftest import Api, World, wait_until_blocked
@@ -1701,3 +1702,56 @@ async def test_adding_a_page_as_evidence_never_deadlocks_with_its_trash(world: W
         await trashing.commit()
     response = await correcting
     assert response.status_code == 200, response.text
+
+
+async def test_a_flagged_summary_and_its_source_stay_together_at_the_cutoff(
+    world: World, db: AsyncSession
+) -> None:
+    async def item(title: str, body: str, **fields) -> str:
+        created = await world.owner.client.post(
+            "/memory/items",
+            json={
+                "project_id": world.general,
+                "title": title,
+                "body": body,
+                "level_rank": 0,
+                **fields,
+            },
+        )
+        assert created.status_code == 201, created.text
+        return created.json()["id"]
+
+    source = await item("Census sheet", "Census sheet: herons of the marsh, by the rangers.")
+    digest = await item(
+        "Heron digest",
+        "Heron count in the west marsh: forty herons.",
+        kind="fact",
+        evidence_ids=[source],
+    )
+    for name in ("North", "South", "East"):
+        await item(
+            f"{name} paths",
+            f"The west marsh {name.lower()} paths reopen in spring; herons nest nearby.",
+        )
+    # What matches nothing: the words asked stay rare enough to rank by.
+    for number in range(24):
+        await item(f"Lunch {number}", f"The canteen serves soup number {number} on Fridays.")
+    asked = await world.editor.client.post(f"/memory/items/{digest}/redo", json={})
+    assert asked.status_code == 200, asked.text
+    await run_jobs()
+
+    async def titles(k: int) -> list[str | None]:
+        passages = await search_service.retrieve(
+            db,
+            world.viewer.principal,
+            "How many herons in the west marsh?",
+            k=k,
+            within_ceiling=False,
+            rank_verified=True,
+        )
+        return [passage.title for passage in passages]
+
+    # By relevance: the digest, the three paths, then the census it was written from.
+    first, second, third = await titles(3)
+    assert (first, second) == ("Census sheet", "Heron digest")
+    assert third in ("North paths", "South paths", "East paths")
