@@ -348,7 +348,9 @@ def tool(
 
 # Tools only Ask Syna calls, for the person who asked it, with their browser session: never
 # listed for, nor callable with, a token.
-ASSISTANT_ONLY = frozenset({"remember_about_me"})
+ASSISTANT_ONLY = frozenset(
+    {"remember_about_me", "add_favourite", "remove_favourite", "reorder_favourites"}
+)
 
 
 def available(principal: Principal) -> list[ToolSpec]:
@@ -663,7 +665,7 @@ def _recheck_pairs(
 async def _audit_write(
     call: Call,
     *,
-    workspace_id: uuid.UUID,
+    workspace_id: uuid.UUID | None,
     target_type: str,
     target_id: uuid.UUID,
     **metadata: Any,
@@ -689,7 +691,7 @@ async def _audit_entry(
     call: Call,
     session: AsyncSession,
     *,
-    workspace_id: uuid.UUID,
+    workspace_id: uuid.UUID | None,
     target_type: str,
     target_id: uuid.UUID,
     **metadata: Any,
@@ -1065,8 +1067,12 @@ class _Disagreed:
 
 class Search(Arguments):
     query: str = Field(min_length=1, max_length=500, description="Words or a question.")
-    workspace_id: Id | None = Field(default=None, description="Search only this workspace.")
-    project_id: Id | None = Field(default=None, description="Search only this project.")
+    workspace_id: Id | list[Id] | None = Field(
+        default=None, description="Search only this workspace or list of workspaces."
+    )
+    project_id: Id | list[Id] | None = Field(
+        default=None, description="Search only this project or list of projects."
+    )
     max_level: int | None = Field(
         default=None,
         ge=0,
@@ -1080,6 +1086,17 @@ class Search(Arguments):
             "Only these kinds: source (imported items and notes), fact (short statements), page."
         ),
     )
+    source_types: list[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("source_types", "source_type"),
+        description="Source types such as github or manual.",
+    )
+    connection_id: Id | None = Field(default=None, description="Only items from this connection.")
+    author: str | None = Field(
+        default=None, description="Author name in the source, case insensitive."
+    )
+    author_user_id: Id | None = Field(default=None, description="Only items by this Syna user.")
+    verified: bool = Field(default=False, description="Only facts confirmed by a person.")
     since: AwareDatetime | None = Field(
         default=None, description="Only what happened at or after this time (ISO 8601)."
     )
@@ -1101,7 +1118,7 @@ class Search(Arguments):
         "title, kind, location, level, link and a snippet with matches in **bold**. Read it "
         "with get_memory_item, or get_page when it has a page_id. Of two facts that "
         "disagree and that no reviewer has decided, the newer ranks first and each names "
-        "the other (contradictions)."
+        "the other (contradictions). Filter by source type, connection, author or verification."
     ),
 )
 async def search(call: Call, args: Search) -> Outcome:
@@ -1116,12 +1133,21 @@ async def search(call: Call, args: Search) -> Outcome:
         call.session,
         call.principal,
         args.query,
-        workspace_ids=[args.workspace_id] if args.workspace_id else None,
-        project_ids=[args.project_id] if args.project_id else None,
+        workspace_ids=[args.workspace_id]
+        if isinstance(args.workspace_id, uuid.UUID)
+        else args.workspace_id,
+        project_ids=[args.project_id]
+        if isinstance(args.project_id, uuid.UUID)
+        else args.project_id,
         filters=search_service.SearchFilters(
             kinds=tuple(MemoryKind(kind) for kind in args.kinds or ()),
             max_level_rank=args.max_level,
             database_id=args.database_id,
+            source_types=tuple(args.source_types),
+            connection_id=args.connection_id,
+            author=args.author,
+            author_user_id=args.author_user_id,
+            verified_only=args.verified,
             since=args.since,
             until=args.until,
         ),

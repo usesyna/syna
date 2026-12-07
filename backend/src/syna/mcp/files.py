@@ -674,3 +674,43 @@ async def restore_files(call: Call, args: FileBatch) -> Outcome:
         {"project_id": args.project_id, "file_ids": ids},
         f"Took {len(ids)} {noun} out of the trash.",
     )
+
+
+class SetFileLevel(Arguments):
+    project_id: Id
+    file_id: Id = Field(description="The file id from list_files, or its attachment id.")
+    level_rank: LevelRank
+
+
+@tool(
+    "set_file_level",
+    SetFileLevel,
+    target="file",
+    writes=True,
+    description=(
+        "Raise the confidentiality level of an uploaded file and its backing memory item. "
+        "Editors can raise files within their clearance. Derived facts follow their evidence. "
+        "Lowering requires a browser session. Standalone page attachments have no independent "
+        "level change."
+    ),
+)
+async def set_file_level(call: Call, args: SetFileLevel) -> Outcome:
+    item, attachment_id = await library.raise_file_level(
+        call.session, call.principal, args.project_id, args.file_id, args.level_rank
+    )
+    await _audit_write(
+        call,
+        workspace_id=item.workspace_id,
+        target_type="memory_item",
+        target_id=item.id,
+        attachment_id=str(attachment_id),
+        level_rank=args.level_rank,
+    )
+    return Outcome(
+        {
+            "file_id": item.id,
+            "attachment_id": attachment_id,
+            "level_rank": args.level_rank,
+        },
+        f"Raised file {item.id} to level {args.level_rank}.",
+    )

@@ -947,6 +947,35 @@ async def _targets(
     return [found[file_id] for file_id in wanted]
 
 
+async def raise_file_level(
+    session: AsyncSession,
+    principal: Principal,
+    project_id: uuid.UUID,
+    file_id: uuid.UUID,
+    level_rank: int,
+) -> tuple[MemoryItem, uuid.UUID]:
+    """Raise a live uploaded file through the item that owns its level."""
+    files = _files(principal, project_id, FileState.LIVE).c
+    key = await session.scalar(
+        select(files.id).where(or_(files.id == file_id, files.attachment_id == file_id))
+    )
+    if key is None:
+        raise _not_found()
+    [target] = await _targets(session, principal, project_id, [key], FileState.LIVE)
+    if target.item_id is None:
+        raise ApiError(
+            422, "file.level_unsupported", "This attachment has no independent level change"
+        )
+    attachment, _ = await storage.get_visible(session, principal, target.attachment_id, lock=True)
+    if attachment.project_id != project_id:
+        raise _not_found()
+    # The item's change is copied to the attachment. An older attachment may already be higher.
+    if attachment.level_rank is not None and level_rank < attachment.level_rank:
+        raise ApiError(422, "file.lowering", "Lowering a file requires a browser session")
+    change = await memory.raise_level(session, principal, target.item_id, level_rank)
+    return change.item, target.attachment_id
+
+
 def _not_found_ids(ids: Sequence[str]) -> ApiError:
     return ApiError(404, "file.not_found", "File not found", params={"ids": list(ids)})
 
