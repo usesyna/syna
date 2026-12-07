@@ -52,17 +52,21 @@ interface LeftDraft {
   error: unknown
 }
 
-// By query client and skill, for this session only: kept until a save succeeds or the
-// person discards them.
-const leftBehind = new WeakMap<QueryClient, Map<string, LeftDraft>>()
+// By query client and skill: kept until a save succeeds or the person discards them. A
+// session that ends takes them along, and the next one starts from new maps.
+let leftBehind = new WeakMap<QueryClient, Map<string, LeftDraft>>()
+// Counts the sessions of the tab: a save that fails once its session ended keeps nothing.
+let session = 0
+onSessionCleared(() => {
+  leftBehind = new WeakMap()
+  session += 1
+})
 
 function draftsLeftIn(client: QueryClient): Map<string, LeftDraft> {
   let drafts = leftBehind.get(client)
   if (!drafts) {
-    const created = new Map<string, LeftDraft>()
-    onSessionCleared(() => created.clear())
-    leftBehind.set(client, created)
-    drafts = created
+    drafts = new Map<string, LeftDraft>()
+    leftBehind.set(client, drafts)
   }
   return drafts
 }
@@ -119,6 +123,7 @@ function DraftEditor({
   const skillError = useSkillError()
   // Edits a previous visit could not save come back with the failure, never the server copy.
   const drafts = draftsLeftIn(useQueryClient())
+  const [openedIn] = useState(() => session)
   const [left] = useState(() => drafts.get(skill.id) ?? null)
   const [draft, setDraft] = useState<DraftState>(() => left?.draft ?? draftOf(skill))
   // The last saved draft and its revision: refs for the saves, state for what is shown.
@@ -224,7 +229,8 @@ function DraftEditor({
     () => () => {
       if (!editable || discarded.current) return
       void flush().catch((error: unknown) => {
-        if (discarded.current) return
+        // Signed out meanwhile: the edits go with the session, never to the next account.
+        if (discarded.current || openedIn !== session) return
         drafts.set(skill.id, {
           draft: latest.current,
           saved: saved.current,
@@ -234,7 +240,7 @@ function DraftEditor({
         })
       })
     },
-    // `skill.id` is fixed for an editor: another skill gets another one.
+    // `skill.id` and `openedIn` are fixed for an editor: another skill gets another one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [editable, flush],
   )

@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { QueryClient } from '@tanstack/react-query'
+import { clearSessionData } from '@/api/session'
 import i18n from '@/i18n'
 import { skillKeys } from './api'
 import { project, renderAt, skill, stubApi } from './fixtures'
@@ -193,6 +195,29 @@ describe('the skill editor', () => {
       description: 'Use it for briefs.',
       expected_revision: 3,
     })
+  })
+
+  it('forgets edits whose save failed once the session ended, for the next account', async () => {
+    let session: QueryClient | null = null
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      // The answer that ends the session clears it before the save hears of the failure.
+      'PATCH /api/v1/skills/s1': () => {
+        clearSessionData(session!)
+        return Response.json({ detail: 'Sign in', code: 'auth.session_required' }, { status: 401 })
+      },
+    })
+    const { router, client } = renderAt('/w/lume/p/ops/skills/s1', routes)
+    session = client
+    const field = await screen.findByLabelText('When to use it')
+    const saved = (field as HTMLTextAreaElement).value
+    fireEvent.change(field, { target: { value: 'Use it for briefs.' } })
+    await act(() => router.navigate('/w/lume/p/ops/skills/s1/versions'))
+    await waitFor(() => expect(sent('PATCH', '/api/v1/skills/s1')).toHaveLength(1))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    await act(() => router.navigate('/w/lume/p/ops/skills/s1'))
+    expect(await screen.findByLabelText('When to use it')).toHaveValue(saved)
+    expect(screen.getByRole('status')).toHaveTextContent('Saved in the draft')
   })
 
   it('keeps a blank name out of the save and blocks the proposal on it', async () => {
