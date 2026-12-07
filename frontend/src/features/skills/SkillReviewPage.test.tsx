@@ -81,6 +81,8 @@ describe('the review of a skill version', () => {
             mime_type: 'text/plain',
             size: null,
             old_size: null,
+            image: null,
+            old_image: null,
             script: true,
             added: 0,
             removed: 1,
@@ -113,6 +115,8 @@ describe('the review of a skill version', () => {
           mime_type: 'text/plain',
           size: null,
           old_size: null,
+          image: null,
+          old_image: null,
           script: false,
           added: 0,
           removed: 2,
@@ -391,6 +395,8 @@ describe('the review of a skill version', () => {
           mime_type: 'text/plain',
           size: null,
           old_size: null,
+          image: null,
+          old_image: null,
           script: false,
           added: 1,
           removed: 0,
@@ -530,7 +536,9 @@ describe('the review of a skill version', () => {
             binary: true,
             mime_type: 'image/png',
             size: 3072,
-            old_size: null,
+            old_size: 2048,
+            image: 'data:image/png;base64,AAAA',
+            old_image: 'data:image/png;base64,BBBB',
             script: false,
             added: 0,
             removed: 0,
@@ -545,5 +553,11 @@ describe('the review of a skill version', () => {
     const file = await screen.findByRole('region', { name: 'assets/logo.png' })
     expect(within(file).getByText('Image, 3 KB')).toBeInTheDocument()
     expect(within(file).queryByRole('table')).toBeNull()
+    const [after, before] = [
+      within(file).getByText('After').closest('figure')!,
+      within(file).getByText('Before').closest('figure')!,
+    ]
+    expect(within(after).getByRole('img')).toHaveAttribute('src', 'data:image/png;base64,AAAA')
+    expect(within(before).getByRole('img')).toHaveAttribute('src', 'data:image/png;base64,BBBB')
   })
 })

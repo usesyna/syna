@@ -219,7 +219,9 @@
     "unchanged_other": "{{count}} righe invariate",
     "added": "Aggiunta: ",
     "removed": "Tolta: ",
-    "image": "Immagine, {{kb}} KB"
+    "image": "Immagine, {{kb}} KB",
+    "before": "Prima",
+    "after": "Dopo"
   },
   "hints": {
     "lead": "Lettura automatica, non una garanzia:",

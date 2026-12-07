@@ -112,11 +112,35 @@ export function FileDiff({
             />
           ) : null}
           {change.binary ? (
-            <p className="px-3 py-2 text-sm text-fg-muted">
-              {t('file.image', {
-                kb: Math.max(1, Math.round((change.size ?? change.old_size ?? 0) / 1024)),
-              })}
-            </p>
+            <div className="grid gap-2 px-3 py-2 text-sm text-fg-muted">
+              <p>
+                {t('file.image', {
+                  kb: Math.max(1, Math.round((change.size ?? change.old_size ?? 0) / 1024)),
+                })}
+              </p>
+              <div className="flex flex-wrap gap-4">
+                {change.old_image ? (
+                  <figure className="grid gap-1">
+                    <img
+                      src={change.old_image}
+                      alt={change.path}
+                      className="max-h-40 max-w-40 rounded-xs border border-border bg-subtle object-contain"
+                    />
+                    <figcaption className="text-xs text-fg-subtle">{t('file.before')}</figcaption>
+                  </figure>
+                ) : null}
+                {change.image ? (
+                  <figure className="grid gap-1">
+                    <img
+                      src={change.image}
+                      alt={change.path}
+                      className="max-h-40 max-w-40 rounded-xs border border-border bg-subtle object-contain"
+                    />
+                    <figcaption className="text-xs text-fg-subtle">{t('file.after')}</figcaption>
+                  </figure>
+                ) : null}
+              </div>
+            </div>
           ) : (
             <table className="w-full border-collapse font-mono text-[0.8125rem] leading-[1.6]">
               <tbody>

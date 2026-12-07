@@ -219,7 +219,9 @@
     "unchanged_other": "{{count}} unchanged lines",
     "added": "Added: ",
     "removed": "Removed: ",
-    "image": "Image, {{kb}} KB"
+    "image": "Image, {{kb}} KB",
+    "before": "Before",
+    "after": "After"
   },
   "hints": {
     "lead": "Automatic reading, not a guarantee:",
