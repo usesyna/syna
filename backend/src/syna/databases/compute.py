@@ -68,7 +68,7 @@ MAX_ROLLUP_VALUES = 50_000
 EVALUATION_BUDGET = 1_000_000
 # What the rollups and formulas of one Computer produce, measured by :func:`output_size`.
 MAX_OUTPUT = 10_000_000
-TOO_LARGE = "too_large"
+TOO_LARGE = formula.TOO_LARGE
 # Pages read at once by id.
 PAGE_BATCH = 10_000
 # A row that exists but that the reader cannot read.

@@ -164,6 +164,28 @@ async def test_count_unique_reads_nested_formula_lists(world: World, shop: dict)
     assert (found[apart["id"]]["value"], found[apart["id"]]["error"]) == (2, None)
 
 
+async def test_a_cell_past_the_formula_limits_is_never_left_out_of_a_calculation(
+    world: World, shop: dict
+) -> None:
+    items = "[" + ",".join(["1"] * 25) + "]"
+    heavy = f"{items}.map({items}.map({items}.map(1))).length()"
+    prop = await add_property(
+        world.editor,
+        shop["database"],
+        "Heavy",
+        "formula",
+        expression=f'if(prop("Name") == "Dune", {heavy}, prop("Price"))',
+    )
+    reading = await add_property(
+        world.editor, shop["database"], "Reading", "formula", expression='prop("Heavy") + 1'
+    )
+    result = await calculate(
+        world.editor, shop["database"], calculations={prop["id"]: "sum", reading["id"]: "sum"}
+    )
+    for found in result["results"]:
+        assert (found["value"], found["code"]) == (None, "too_large")
+
+
 async def test_a_view_stores_its_calculations(world: World, shop: dict) -> None:
     database, props = shop["database"], shop["props"]
     view = (

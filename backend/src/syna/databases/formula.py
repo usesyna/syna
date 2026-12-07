@@ -51,6 +51,9 @@ MAX_LIST = 1000
 MAX_MAPPED = 1_000_000
 # List items the functions of one evaluation read, apart from the steps above.
 MAX_VISITS = 100_000
+# The code of an error past a limit of the work or output of an evaluation: a caller counts no
+# value from it, unlike from an error of the formula itself.
+TOO_LARGE = "too_large"
 
 type Value = bool | float | str | date | datetime | list[Any] | None
 
@@ -101,7 +104,7 @@ class FormulaError(Exception):
         super().__init__(message)
         self.message = message
         self.position = position
-        # Set when the caller tells this error apart: ``too_large`` (see ``compute``).
+        # Set when the caller tells this error apart: :data:`TOO_LARGE` (see ``compute``).
         self.code = code
 
 
@@ -695,7 +698,7 @@ class _Evaluator:
     def eval(self, node: Node) -> Value:
         self.spent.steps += 1
         if self.spent.steps > MAX_STEPS:
-            raise FormulaError("This formula takes too long to evaluate")
+            raise FormulaError("This formula takes too long to evaluate", code=TOO_LARGE)
         if isinstance(node, Literal):
             return node.value
         if isinstance(node, Prop):
@@ -738,7 +741,7 @@ class _Evaluator:
         """Charge the items of the lists a function or a comparison reads."""
         self.spent.visits += sum(_count(value) for value in values if isinstance(value, list))
         if self.spent.visits > MAX_VISITS:
-            raise FormulaError("This formula takes too long to evaluate")
+            raise FormulaError("This formula takes too long to evaluate", code=TOO_LARGE)
 
     def member(self, node: Member) -> Value:
         row = self.eval(node.target)
@@ -1146,7 +1149,7 @@ def _map(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
     for _, value in evaluator.each(_list(evaluator.eval(args[0]), "map"), args[1]):
         evaluator.spent.mapped += _size(value)
         if evaluator.spent.mapped > MAX_MAPPED:
-            raise FormulaError("map() produces too much")
+            raise FormulaError("map() produces too much", code=TOO_LARGE)
         result.append(value)
     return _checked(result)
 

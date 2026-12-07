@@ -470,13 +470,21 @@ def test_list_functions_are_budgeted() -> None:
     # Every item a list function visits takes steps from the same budget.
     nested = 'prop("Items").map(prop("Items").filter(current > index).length())'
     assert fails(nested, **many) == "This formula takes too long to evaluate"
+    # Past a limit of the work, nothing is to be counted from the cell.
+    with pytest.raises(FormulaError) as raised:
+        run(nested, **many)
+    assert raised.value.code == formula.TOO_LARGE
     flat = 'prop("Items").slice(0, 2).map(prop("Items")).flat()'
     assert fails(flat, **many) == "Lists are limited to 1000 items"
     words = {"Items": ["x" * 5000] * 300}
-    assert fails('prop("Items").map(current + current)', **words) == "map() produces too much"
+    with pytest.raises(FormulaError, match="map\\(\\) produces too much") as raised:
+        run('prop("Items").map(current + current)', **words)
+    assert raised.value.code == formula.TOO_LARGE
     # Reading the items of a list counts too, beyond the steps of the formula itself.
     visits = 'prop("Items").map(prop("Items").sum())'
-    assert fails(visits, **many) == "This formula takes too long to evaluate"
+    with pytest.raises(FormulaError, match="too long to evaluate") as raised:
+        run(visits, **many)
+    assert raised.value.code == formula.TOO_LARGE
     assert fails('[prop("Items"), 1]', **many) == "Lists are limited to 1000 items"
     assert fails("[1e308, 1e308].sum()") == "The result is not a valid number"
     joined = 'prop("Items").map(("" + prop("Items")).length())'
