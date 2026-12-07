@@ -6,9 +6,11 @@ A skill is the ``SKILL.md`` of the Agent Skills format (front matter with its
 images. ``SKILL.md`` is rendered from the fields, so it is reviewed, diffed and hashed
 like any other file.
 
-An image travels as a ``data:`` URI of its bytes (:func:`data_uri`): digests and sizes are
-those of the bytes, and the database keeps only the base64 (:func:`stored`, :func:`loaded`).
-A text file never matches that form, as it names an image type and holds no NUL.
+An image is held as :data:`IMAGE_MARK` and a ``data:`` URI of its bytes (:func:`image_text`):
+digests and sizes are those of the bytes, and the database keeps only the base64 with its
+encoding (:func:`stored`, :func:`loaded`). The mark is a Unicode noncharacter no text file
+starts with, so a text that reads like a data URI stays text. APIs show an image as the
+plain data URI (:func:`to_api`, :func:`from_api`).
 """
 
 import base64
@@ -133,11 +135,14 @@ class Snapshot:
     files: Mapping[str, str]
 
 
+IMAGE_MARK = "\ufdd0"
+
+
 def image_of(text: str) -> tuple[str, bytes] | None:
-    """The type and bytes of an image as a data URI in canonical base64, else None."""
-    if not text.startswith("data:image/"):
+    """The type and bytes of an image held as :func:`image_text`, else None."""
+    if not text.startswith(IMAGE_MARK + "data:image/"):
         return None
-    match = _DATA_URI.fullmatch(text)
+    match = _DATA_URI.fullmatch(text, 1)
     if match is None:
         return None
     try:
@@ -152,6 +157,27 @@ def image_of(text: str) -> tuple[str, bytes] | None:
 
 def data_uri(mime: str, data: bytes) -> str:
     return f"data:{mime};base64,{base64.b64encode(data).decode()}"
+
+
+def image_text(mime: str, data: bytes) -> str:
+    """An image as a file of a snapshot holds it."""
+    return IMAGE_MARK + data_uri(mime, data)
+
+
+def from_api(path: str, text: str) -> str:
+    """A file as an API client sends it: a data URI in canonical base64 of the image type
+    of its extension is that image, anything else is text."""
+    mime = IMAGE_TYPES.get(extension(path))
+    if mime is not None and text.startswith(f"data:{mime};base64,"):
+        candidate = IMAGE_MARK + text
+        if image_of(candidate) is not None:
+            return candidate
+    return text
+
+
+def to_api(text: str) -> str:
+    """A file as APIs show it: an image as its data URI."""
+    return text[len(IMAGE_MARK) :] if image_of(text) is not None else text
 
 
 def to_bytes(text: str) -> bytes:
@@ -183,7 +209,8 @@ def stored(text: str) -> tuple[str, str]:
 def loaded(path: str, value: str, encoding: str) -> str:
     """A stored file as the text :func:`stored` took."""
     if encoding == "base64":
-        return f"data:{IMAGE_TYPES.get(extension(path), 'application/octet-stream')};base64,{value}"
+        mime = IMAGE_TYPES.get(extension(path), "application/octet-stream")
+        return f"{IMAGE_MARK}data:{mime};base64,{value}"
     return value
 
 
@@ -359,10 +386,12 @@ def check_image(path: str, data: bytes) -> str:
         raise ContentError(
             "skill.image_invalid", "The file is not the image its extension says", path=path
         )
-    return data_uri(mime, data)
+    return image_text(mime, data)
 
 
-def check_file(path: str, content: str) -> None:
+def check_file(path: str, content: str, *, new: bool = True) -> None:
+    """The rules of a file. Only a ``new`` file, added or replaced, must be the image its
+    extension names: text kept from before images were allowed stays as it is."""
     check_path(path)
     image = image_of(content)
     if image is not None:
@@ -372,11 +401,11 @@ def check_file(path: str, content: str) -> None:
             )
         check_image(path, image[1])
         return
-    if extension(path) in IMAGE_TYPES:
+    if new and extension(path) in IMAGE_TYPES:
         raise ContentError(
             "skill.image_invalid", "The file is not the image its extension says", path=path
         )
-    if "\x00" in content or _archive(content):
+    if "\x00" in content or content.startswith(IMAGE_MARK) or _archive(content):
         raise ContentError(
             "skill.file_type_not_allowed", "Archives and binaries are not allowed", path=path
         )
@@ -449,7 +478,7 @@ def problems(snapshot: Snapshot) -> list[ContentError]:
         )
     for path, text in snapshot.files.items():
         try:
-            check_file(path, text)
+            check_file(path, text, new=False)
         except ContentError as error:
             found.append(error)
     # Only paths that are valid, so bounded in length, are compared with each other.

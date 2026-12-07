@@ -732,7 +732,7 @@ def _files_out(files: dict[str, str]) -> list[SkillFileOut]:
     return [
         SkillFileOut(
             path=path,
-            content=text,
+            content=content.to_api(text),
             sha256=content.sha256(text),
             size=content.size_of(text),
             script=content.is_script(path, text),
@@ -1308,8 +1308,10 @@ async def create_skill(
         await ensure_level_exists(session, access.workspace_id, level_rank)
     permissions.ensure_can_assign_level(access, level_rank)
     files: dict[str, str] = {}
-    for file in payload.files:
-        files[file.path] = file.content
+    with _content_rules():
+        for file in payload.files:
+            files[file.path] = content.from_api(file.path, file.content)
+            content.check_file(file.path, files[file.path])
     snapshot = Snapshot(
         await _agent_name(session, principal, access, payload.slug, content.slugify(payload.name)),
         payload.name,
@@ -1351,8 +1353,8 @@ async def update_draft(
         files.pop(path, None)
     with _content_rules():
         for file in payload.put_files:
-            content.check_file(file.path, file.content)
-            files[file.path] = file.content
+            files[file.path] = content.from_api(file.path, file.content)
+            content.check_file(file.path, files[file.path])
     slug = skill.slug
     if payload.slug is not None and payload.slug != skill.slug:
         versions = await _versions(session, skill.id)
