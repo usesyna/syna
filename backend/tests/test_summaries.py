@@ -895,3 +895,37 @@ async def test_an_agent_never_approves_a_fact_after_changing_its_evidence(
         json={"decision": "approve", "review_revision": waiting["review_revision"]},
     )
     assert response.status_code == 200, response.text
+
+
+async def test_a_fact_corrected_while_reviewed_is_set_against_its_evidence_as_it_is(
+    api: Api, world: World
+) -> None:
+    queue = await api.create_project(
+        world.owner, world.acme, "Queue", fact_review_mode="queue", level_rank=0
+    )
+    source = await note(world.owner, queue["id"], "Event budget table")
+    _, token = await api.token(world.editor, read_only=False)
+    async with connect(token["token"]) as mcp:
+        added = await ok(
+            mcp,
+            "add_fact",
+            project_id=queue["id"],
+            text="Budget is 4000.",
+            evidence_ids=[source["id"]],
+        )
+    fact_id = added.data["item"]["id"]
+    await edit(world.owner.client, source["id"], "The budget is now 5000 euros.")
+    waiting = (await world.owner.client.get(f"/memory/items/{fact_id}")).json()
+    assert (waiting["review_status"], waiting["evidence_changed"]) == ("pending", True)
+
+    response = await world.owner.client.post(
+        f"/memory/items/{fact_id}/review",
+        json={
+            "decision": "approve",
+            "review_revision": waiting["review_revision"],
+            "body": "Budget is 5000.",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["evidence_changed"] is False
+    assert (await fact_summary(world.viewer.client, fact_id))["possibly_stale"] is False

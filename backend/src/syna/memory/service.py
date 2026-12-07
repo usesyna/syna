@@ -1075,6 +1075,15 @@ async def set_extracted_text(
     return item
 
 
+async def _rebase_rewritten_fact(
+    session: AsyncSession, item: MemoryItem, changed: Collection[str]
+) -> None:
+    """A fact whose body was written again is set against its evidence as it is now."""
+    if item.kind is MemoryKind.FACT and "body" in changed:
+        item.written_at = func.now()
+        await derivations.rebase_evidence(session, item)
+
+
 def _apply_edit(item: MemoryItem, changes: Mapping[str, Any], principal: Principal) -> list[str]:
     """Set the changed fields; an edited fact is no longer the text someone verified."""
     unknown = changes.keys() - EDITABLE_FIELDS
@@ -1124,9 +1133,7 @@ async def update_item(
         changed.append("review_status")
     if "labels" in changed:
         _track_labels(item, before, user_id=principal.user_id)
-    if item.kind is MemoryKind.FACT and "body" in changed:
-        item.written_at = func.now()
-        await derivations.rebase_evidence(session, item)
+    await _rebase_rewritten_fact(session, item, changed)
     if changed:
         writer = Provenance.of(principal)
         _record_changer(item, writer)
@@ -1557,6 +1564,7 @@ async def review_fact(
     if safe_only:
         await _require_safe_approval(session, principal, fact)
     changed = _apply_edit(fact, edits, principal)
+    await _rebase_rewritten_fact(session, fact, changed)
     previous = fact.review_status
     fact.review_status = (
         ReviewStatus.APPROVED if decision is ReviewDecision.APPROVE else ReviewStatus.REJECTED
