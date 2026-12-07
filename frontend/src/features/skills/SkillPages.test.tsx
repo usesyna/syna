@@ -166,6 +166,23 @@ describe('the versions of a skill', () => {
     expect(note).toHaveTextContent('Note from Davide Conti')
   })
 
+  it('names nobody on the note of a version withdrawn after a change request', async () => {
+    const withdrawn = proposal({
+      state: 'withdrawn',
+      decided_by: sara,
+      decision_note: 'Shorten the steps.',
+    })
+    stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'GET /api/v1/skills/s1/versions': [withdrawn, v4],
+    })
+    renderAt('/w/lume/p/ops/skills/s1/versions', routes)
+    const history = await screen.findByRole('list', { name: 'Version history' })
+    const note = within(history).getByText('Shorten the steps.')
+    expect(note).toHaveTextContent('Note from the review')
+    expect(note).not.toHaveTextContent('Sara Bellini')
+  })
+
   it('brings an old version back only through a new proposal', async () => {
     const { sent } = stubApi({
       'GET /api/v1/skills/s1': skill(),

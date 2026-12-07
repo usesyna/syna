@@ -191,7 +191,10 @@ function VersionList({
               {version.decision_note ? (
                 <blockquote className="mt-2 max-w-(--measure) border-l-2 border-border-strong pl-3 text-sm whitespace-pre-wrap text-fg">
                   <span className="block text-xs text-fg-subtle">
-                    {t('versions.decisionNote', { name: name(version.decided_by) })}
+                    {/* Withdrawn, it names who withdrew it, not who wrote the note. */}
+                    {version.state === 'withdrawn'
+                      ? t('versions.decisionNoteNameless')
+                      : t('versions.decisionNote', { name: name(version.decided_by) })}
                   </span>
                   {version.decision_note}
                 </blockquote>

@@ -341,6 +341,7 @@
     "approvedBy": "approved by {{name}} on {{date}}",
     "suspendedBy": "suspended by {{name}} on {{date}}",
     "decisionNote": "Note from {{name}}",
+    "decisionNoteNameless": "Note from the review",
     "compareThis": "Compare",
     "openReview": "Open the review",
     "suspend": "Suspend",
