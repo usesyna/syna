@@ -13559,7 +13559,7 @@ export interface components {
       /** Channel Id */
       channel_id: string | null
       /** Hooks */
-      hooks: ('context' | 'save' | 'diary' | 'tasks')[]
+      hooks: ('context' | 'skills' | 'save' | 'diary' | 'tasks')[]
       /** Level Rank */
       level_rank: number
       /**
@@ -19656,7 +19656,7 @@ export interface components {
       /** Channel Id */
       channel_id?: string | null
       /** Hooks */
-      hooks: ('context' | 'save' | 'diary' | 'tasks')[]
+      hooks: ('context' | 'skills' | 'save' | 'diary' | 'tasks')[]
       /** Issue Link */
       issue_link?: boolean
       /** Level Rank */

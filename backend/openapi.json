@@ -5199,6 +5199,7 @@
             "items": {
               "enum": [
                 "context",
+                "skills",
                 "save",
                 "diary",
                 "tasks"
@@ -20062,13 +20063,14 @@
             "items": {
               "enum": [
                 "context",
+                "skills",
                 "save",
                 "diary",
                 "tasks"
               ],
               "type": "string"
             },
-            "maxItems": 4,
+            "maxItems": 5,
             "title": "Hooks",
             "type": "array",
             "uniqueItems": true
