@@ -756,7 +756,17 @@ FORMULA_HELP = (
     "an arithmetic result empty, but + joins text when either operand is text. Functions: "
     "if, and, or, not, concat, length, contains, lower, upper, replace, round, floor, "
     "ceil, abs, min, max, now, today, dateAdd, dateBetween, formatDate, empty, toNumber, "
-    "format. A rollup or formula can read another formula or rollup. Errors are returned "
+    "format. Lists: relations, multi-selects, people, files and list rollups are lists, and "
+    "[1, 2] writes one. List functions: map, filter, find, some, every, sort (optional "
+    "second argument: the value to order by), first, last, at (from 0, negative from the "
+    "end), slice, reverse, join(list, separator), unique, flat, sum, average, min, max. Any "
+    'function can be called as a method of its first argument: prop("Tags").join(", "). '
+    "Inside the second argument of map, filter, find, some, every and sort, current is the "
+    "item and index its position. The rows of a relation read as their titles, and "
+    'current.prop("Name") reads a property of a related row, for example '
+    'prop("Tasks").filter(current.prop("Done")).map(current.prop("Hours")).sum(). Only rows '
+    "the reader can read are listed. A rollup or formula can read another formula or "
+    "rollup. Errors are returned "
     "per cell, and a formula or rollup that reads a failed value can fail too. " + ROLLUP_HELP
 )
 
