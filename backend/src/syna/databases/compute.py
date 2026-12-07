@@ -881,11 +881,13 @@ class Computer:
                     message if message.startswith(name) else f"{name}: {message}", error.code
                 )
         size = 1 + sum(len(value) for value in env.values() if isinstance(value, list))
+        # Evaluated again once the values of related rows it asks for are read, within the
+        # limits of one evaluation.
+        spent = formula.Spent()
         while True:
-            # Evaluated again once the values of related rows it asks for are read.
             self._spend(size)
             try:
-                result = formula.evaluate(node, env, now=self.now)
+                result = formula.evaluate(node, env, now=self.now, spent=spent)
             except formula.Missing as missing:
                 await self._read_member(missing.group, missing.name, chain)
                 continue

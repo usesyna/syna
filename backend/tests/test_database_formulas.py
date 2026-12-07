@@ -462,6 +462,12 @@ def test_list_functions_are_budgeted() -> None:
     assert fails(visits, **many) == "This formula takes too long to evaluate"
     assert fails('[prop("Items"), 1]', **many) == "Lists are limited to 1000 items"
     assert fails("[1e308, 1e308].sum()") == "The result is not a valid number"
+    joined = 'prop("Items").map(("" + prop("Items")).length())'
+    assert fails(joined, **many) == "This formula takes too long to evaluate"
+    # Evaluating again, once related values are read, keeps counting.
+    spent = formula.Spent(steps=formula.MAX_STEPS)
+    with pytest.raises(FormulaError, match="too long"):
+        formula.evaluate(formula.parse("1"), {}, now=NOW, spent=spent)
     long = {"Items": ["x" * 2000] * 6}
     assert fails('prop("Items").join("")', **long) == (
         "Text results are limited to 10000 characters"

@@ -662,19 +662,27 @@ class Function:
     visits: bool = True
 
 
+@dataclass(slots=True)
+class Spent:
+    """What evaluations of one formula used, against the limits above. Given again to
+    :func:`evaluate` when it is evaluated again, it keeps counting."""
+
+    steps: int = 0
+    visits: int = 0
+    mapped: int = 0
+
+
 class _Evaluator:
-    def __init__(self, props: Mapping[str, Value | Failed], now: datetime) -> None:
+    def __init__(self, props: Mapping[str, Value | Failed], now: datetime, spent: Spent) -> None:
         self.props = props
         self.now = now
-        self.steps = 0
+        self.spent = spent
         # The item and position of each list function being evaluated, the innermost last.
         self.scopes: list[tuple[Value, int]] = []
-        self.mapped = 0
-        self.visits = 0
 
     def eval(self, node: Node) -> Value:
-        self.steps += 1
-        if self.steps > MAX_STEPS:
+        self.spent.steps += 1
+        if self.spent.steps > MAX_STEPS:
             raise FormulaError("This formula takes too long to evaluate")
         if isinstance(node, Literal):
             return node.value
@@ -716,8 +724,8 @@ class _Evaluator:
 
     def visit(self, *values: Value) -> None:
         """Charge the items of the lists a function or a comparison reads."""
-        self.visits += sum(_count(value) for value in values if isinstance(value, list))
-        if self.visits > MAX_VISITS:
+        self.spent.visits += sum(_count(value) for value in values if isinstance(value, list))
+        if self.spent.visits > MAX_VISITS:
             raise FormulaError("This formula takes too long to evaluate")
 
     def member(self, node: Member) -> Value:
@@ -754,8 +762,8 @@ class _Evaluator:
         if node.op == "or":
             return _truthy(self.eval(node.left)) or _truthy(self.eval(node.right))
         left, right = self.eval(node.left), self.eval(node.right)
+        self.visit(left, right)
         if node.op in _COMPARISONS:
-            self.visit(left, right)
             return _compare(node.op, left, right)
         if node.op == "+" and (isinstance(left, str) or isinstance(right, str)):
             return _text(format_value(left) + format_value(right))
@@ -851,10 +859,15 @@ def _compare(op: str, left: Value, right: Value) -> bool:
 
 
 def evaluate(
-    node: Node, props: Mapping[str, Value | Failed], *, now: datetime | None = None
+    node: Node,
+    props: Mapping[str, Value | Failed],
+    *,
+    now: datetime | None = None,
+    spent: Spent | None = None,
 ) -> Value:
     """Evaluate a parsed formula with the values of the properties it reads, by name."""
-    return _plain(_checked(_Evaluator(props, now or datetime.now(UTC)).eval(node)))
+    evaluator = _Evaluator(props, now or datetime.now(UTC), spent or Spent())
+    return _plain(_checked(evaluator.eval(node)))
 
 
 def _plain(value: Value) -> Value:
@@ -1118,8 +1131,8 @@ def _list(value: Value, function: str) -> list[Value]:
 def _map(evaluator: _Evaluator, args: Sequence[Node]) -> Value:
     result = []
     for _, value in evaluator.each(_list(evaluator.eval(args[0]), "map"), args[1]):
-        evaluator.mapped += _size(value)
-        if evaluator.mapped > MAX_MAPPED:
+        evaluator.spent.mapped += _size(value)
+        if evaluator.spent.mapped > MAX_MAPPED:
             raise FormulaError("map() produces too much")
         result.append(value)
     return _checked(result)
