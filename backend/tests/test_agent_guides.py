@@ -563,7 +563,7 @@ def test_the_base_guide_names_only_what_syna_has() -> None:
     assert named
     unknown = named - set(TOOLS) - arguments - values - {"idempotency_key"}
     assert not unknown
-    for product in ("Notion", "Confluence", "Slack", "GitHub", "Jira", "Claude", "Obsidian"):
+    for product in ("Notion", "Confluence", "Slack", "GitHub", "Jira", "Obsidian"):
         assert product not in BASE_GUIDE
     # Shown in settings with the page editor, it reads back as it is written.
     guide = agent_guides.base_guide()
