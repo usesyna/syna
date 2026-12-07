@@ -90,7 +90,7 @@ describe('the review of a skill version', () => {
     )
     const file = await screen.findByRole('region', { name: 'scripts/old.py' })
     expect(within(file).getByText('import os')).toBeInTheDocument()
-    expect(within(file).getByRole('checkbox', { name: 'Seen' })).toBeInTheDocument()
+    expect(within(file).getByRole('checkbox', { name: 'Read' })).toBeInTheDocument()
     expect(within(file).queryByText('runs on the team’s computers')).not.toBeInTheDocument()
     expect(
       screen.queryByRole('region', { name: 'Scripts in this version' }),
@@ -149,12 +149,12 @@ describe('the review of a skill version', () => {
     fireEvent.click(approve)
     expect(
       screen
-        .getByText('Mark every changed file as seen first. Still to see: scripts/check_links.py.')
+        .getByText('Mark every changed file as read first. Still to read: scripts/check_links.py.')
         .closest('p'),
     ).toHaveClass('text-danger-text')
     expect(sent('POST', '/api/v1/skill-versions/v5/approve')).toEqual([])
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Seen' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Read' }))
     await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
     expect(sent('PUT', '/api/v1/skill-versions/v5/seen')).toEqual([
       { path: 'scripts/check_links.py', sha256: 'e'.repeat(64), old_sha256: null, seen: true },
@@ -243,10 +243,10 @@ describe('the review of a skill version', () => {
     )
     const decision = await screen.findByRole('region', { name: 'Your decision' })
     const count = within(decision).getByText(
-      'Mark every changed file as seen first: 12 are still to see, in the list of files.',
+      'Mark every changed file as read first: 12 are still to read, in the list of files.',
     )
     expect(count).toHaveClass('md:hidden')
-    expect(within(decision).getByText(/Still to see: references\/part-0\.md/)).toHaveClass(
+    expect(within(decision).getByText(/Still to read: references\/part-0\.md/)).toHaveClass(
       'max-md:hidden',
     )
     const list = screen.getByRole('navigation', { name: 'Changed files' }).querySelector('ul')
@@ -262,7 +262,7 @@ describe('the review of a skill version', () => {
     expect(
       screen.getByText('You wrote this version: another admin of the project approves it.'),
     ).toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: 'Seen' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Read' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Withdraw the proposal' })).toBeInTheDocument()
   })
 
