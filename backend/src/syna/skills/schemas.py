@@ -48,8 +48,9 @@ class SkillFileOut(BaseModel):
 
 class SkillIssue(BaseModel):
     code: str = Field(
-        description="`name.missing`, `description.missing`, `description.too_long`, "
-        "`description.markup`, `body.missing` or `script.not_mentioned`."
+        description="`slug.unportable`, `name.missing`, `description.missing`, "
+        "`description.too_long`, `description.markup`, `body.missing` or "
+        "`script.not_mentioned`."
     )
     severity: Literal["error", "warning"] = Field(description="Errors block a proposal.")
     path: str | None = None

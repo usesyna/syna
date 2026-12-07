@@ -358,6 +358,41 @@ async def test_whoever_cannot_read_the_project_or_level_gets_the_neutral_answer(
     assert all("name" not in event["metadata"] for event in events)
 
 
+async def test_an_agent_name_is_never_a_windows_device_name(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Derived from the name, a device name gets a suffix; chosen, it is refused.
+    skill = await create(world.owner, world.general, "Con")
+    assert skill["slug"] == "con-skill"
+    chosen = await world.owner.client.post(
+        f"/projects/{world.general}/skills", json={"name": "Printer", "slug": "prn"}
+    )
+    assert (chosen.status_code, chosen.json()["code"]) == (422, "skill.slug_unportable")
+
+    # A skill named so before the rule is never published: its proposal is refused...
+    await db.execute(update(Skill).where(Skill.id == uuid.UUID(skill["id"])).values(slug="con"))
+    await db.commit()
+    read = (await world.owner.client.get(f"/skills/{skill['id']}")).json()
+    assert {"code": "slug.unportable", "severity": "error", "path": None} in read["issues"]
+    refused = await world.owner.client.post(f"/skills/{skill['id']}/propose", json={})
+    assert (refused.status_code, refused.json()["code"]) == (422, "skill.invalid")
+
+    # ...and so is the approval of one proposed before it.
+    with monkeypatch.context() as patched:
+        patched.setattr(content, "validate", lambda snapshot: [])
+        version = await propose(world.owner, skill)
+    await see_all(world.admin, version)
+    approval = await approve(world.admin, version)
+    assert (approval.status_code, approval.json()["code"]) == (409, "skill.slug_unportable")
+
+    # A copy takes a portable name, and is approved like any other.
+    copied = await world.owner.client.post(
+        f"/skills/{skill['id']}/duplicate", json={"project_id": world.general}
+    )
+    assert copied.status_code == 200, copied.text
+    assert copied.json()["skill"]["slug"] == "con-skill"
+
+
 # --- Review and approval --------------------------------------------------------
 
 

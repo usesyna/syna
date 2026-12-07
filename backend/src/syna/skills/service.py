@@ -1636,6 +1636,12 @@ async def approve(
         raise _conflict(
             "skill.slug_changed", "The agent name of the skill changed since it was proposed"
         )
+    # Its folder could not be written everywhere: a copy under another name is approved.
+    if not content.portable_slug(version.slug):
+        raise _conflict(
+            "skill.slug_unportable",
+            "The agent name is a device name on Windows: duplicate the skill under another one",
+        )
     version.state = SkillVersionState.APPROVED
     version.decided_by_id = principal.user_id
     version.decided_at = _now()
@@ -2305,7 +2311,7 @@ async def duplicate(
     )
     source = await draft_snapshot(session, skill)
     snapshot = Snapshot(
-        await _agent_name(session, principal, target_access, slug, skill.slug),
+        await _agent_name(session, principal, target_access, slug, content.slugify(skill.slug)),
         source.name,
         source.description,
         source.body,

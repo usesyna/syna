@@ -59,6 +59,16 @@ def test_paths_files_and_limits() -> None:
     assert error.value.code == "skill.too_large"
 
     assert content.slugify("Note di rilascio, v2!") == "note-di-rilascio-v2"
+    # A folder named after a device cannot be written on Windows: the name gets a suffix.
+    assert content.slugify("Con") == "con-skill"
+    assert content.slugify("LPT1") == "lpt1-skill"
+    assert content.slugify("Console") == "console"
+    with pytest.raises(content.ContentError) as error:
+        content.check_slug("aux")
+    assert error.value.code == "skill.slug_unportable"
+    assert content.validate(content.Snapshot("nul", "Nul", "d", "Steps.", {})) == [
+        content.Issue("slug.unportable", "error")
+    ]
     for slug in ("Bad", "a--b", "-a", "x" * 65):
         with pytest.raises(content.ContentError):
             content.check_slug(slug)

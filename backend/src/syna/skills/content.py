@@ -95,11 +95,19 @@ def size_of(text: str) -> int:
     return len(text.encode())
 
 
+def portable_slug(slug: str) -> bool:
+    """Whether the folder a client writes a skill to, named after its agent name, can be
+    written everywhere: Windows maps device names such as ``con`` to devices. The front
+    matter names the skill as its folder does, so the name itself has to be portable."""
+    return slug not in WINDOWS_DEVICES
+
+
 def slugify(name: str) -> str:
     """A valid agent name from a display name, e.g. ``Note di rilascio`` -> ``note-di-rilascio``."""
     ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
     slug = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")
-    return slug[:MAX_SLUG_LENGTH].strip("-") or "skill"
+    slug = slug[:MAX_SLUG_LENGTH].strip("-") or "skill"
+    return slug if portable_slug(slug) else f"{slug}-skill"
 
 
 def check_slug(slug: str) -> None:
@@ -112,6 +120,12 @@ def check_slug(slug: str) -> None:
     if any(word in slug for word in RESERVED_SLUG_WORDS):
         raise ContentError(
             "skill.slug_reserved", "The agent name cannot contain a reserved word", slug=slug
+        )
+    if not portable_slug(slug):
+        raise ContentError(
+            "skill.slug_unportable",
+            "The agent name cannot be a device name on Windows, such as con",
+            slug=slug,
         )
 
 
@@ -301,6 +315,8 @@ class Issue:
 def validate(snapshot: Snapshot) -> list[Issue]:
     """What a proposal checks: errors block it, warnings are shown."""
     issues: list[Issue] = []
+    if not portable_slug(snapshot.slug):
+        issues.append(Issue("slug.unportable", "error"))
     if not snapshot.name.strip():
         issues.append(Issue("name.missing", "error"))
     description = snapshot.description.strip()
