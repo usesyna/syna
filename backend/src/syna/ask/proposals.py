@@ -51,6 +51,7 @@ from syna.ask.provenance import (
     Provenance,
     Rechecked,
     Refusal,
+    SourceKind,
     Target,
     audience_preview,
     check_target,
@@ -86,8 +87,9 @@ from syna.errors import ApiError
 from syna.favourites import router as favourites
 from syna.mcp import content
 from syna.memory import personal
-from syna.memory.access import readable_items
+from syna.memory.access import readable_items, without_conversations
 from syna.memory.models import MemoryItem, MemoryKind
+from syna.memory.service import matches_ids
 from syna.messaging import access as conversation_access
 from syna.messaging import messages
 from syna.messaging.models import Conversation, Message
@@ -515,11 +517,10 @@ async def _target(
     return resolved, level, _placed(resolved, level)
 
 
-def _for_the_person(provenance: Provenance, target: Target | _Sidebar) -> Refusal | None:
-    """Why something kept for the person alone cannot be derived from ``provenance``: they
-    read every input, so only where the inputs are and their level count. An input of
-    another workspace, of a conversation without a level or above the target's level
-    would reach that workspace's model, or be held lower than it was read."""
+async def _for_the_person(
+    session: AsyncSession, provenance: Provenance, target: Target | _Sidebar
+) -> Refusal | None:
+    """Check the workspace and level, and the scopes of credentials that can read a pin."""
     assert isinstance(target, (Place, _Sidebar))
     for source in provenance.sources.values():
         if source.workspace_id != target.workspace_id:
@@ -533,8 +534,21 @@ def _for_the_person(provenance: Provenance, target: Target | _Sidebar) -> Refusa
             # from: only an input of the pin's own project, open to all, can be relied on.
             if source.audience_id is not None:
                 return Refusal("private_audience", frozenset({source.key}))
+            if source.kind in (SourceKind.CONVERSATION, SourceKind.MESSAGE):
+                return Refusal("readers", frozenset({source.key}))
             if target.project_ids != {source.project_id}:
                 return Refusal("project", frozenset({source.key}))
+    if isinstance(target, _Sidebar):
+        item_ids = [row_id for kind, row_id in provenance.sources if kind is SourceKind.ITEM]
+        if item_ids:
+            readable = await session.scalars(
+                select(MemoryItem.id).where(
+                    matches_ids(MemoryItem.id, item_ids), without_conversations()
+                )
+            )
+            denied = set(item_ids).difference(readable)
+            if denied:
+                return Refusal("readers", frozenset((SourceKind.ITEM, row_id) for row_id in denied))
     return None
 
 
@@ -549,7 +563,7 @@ async def _check(
     """Refused when the write would let more people read what it was derived from; with
     ``personal``, the target is read by the person alone (:func:`_for_the_person`)."""
     refusal = (
-        _for_the_person(provenance, target)
+        await _for_the_person(session, provenance, target)
         if personal
         else await check_target(session, principal, provenance, target)
     )

@@ -43,6 +43,11 @@ def within_conversations_option(
     """
     if permissions.reaches_conversations(principal):
         return true()
+    return without_conversations(item)
+
+
+def without_conversations(item: type[MemoryItem] = MemoryItem) -> ColumnElement[bool]:
+    """Whether an item can be read without access to conversations."""
     evidence = aliased(MemoryItem)
     only_conversations = (
         select(

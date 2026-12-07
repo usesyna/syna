@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import proposals
 from syna.ask.models import AskConversation, AskProposal
-from syna.ask.provenance import Provenance
+from syna.ask.provenance import Provenance, SourceKind, readable_rows
 from syna.audit.models import AuditEvent
 from syna.auth import service as auth_service
 from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
@@ -31,6 +31,7 @@ from syna.workspaces.models import Project, ProjectVisibility
 from .conftest import PASSWORD, Actor, Api, World, wait_until_blocked
 from .database_support import add_property, create_database, create_row, get_row, update_row
 from .messaging import create_channel, open_direct, post
+from .test_messaging_memory import items, mirror_now
 from .test_pages import create as create_page
 from .test_pages import write as write_page
 from .test_permissions import add_to_project
@@ -292,6 +293,41 @@ async def test_favourite_proposal_relies_only_on_inputs_of_the_pins_own_project(
         )
     assert refused.value.params["reason"] == "project"
     await _propose(world.editor, conversation, "add_favourite", arguments, [(MemoryItem, here.id)])
+
+
+async def test_public_conversation_inputs_cannot_select_a_page_pin(
+    db: AsyncSession, world: World, conversation: AskConversation
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch", level_rank=0)
+    message = await post(world.editor, channel, "Pin the launch plan")
+    await mirror_now(channel)
+    mirror = (await items(db, channel))["day"]
+    fact = await memory.create_fact(
+        db, world.editor.principal, body="Launch plan", evidence_ids=[mirror.id]
+    )
+    await db.commit()
+    page = await create_page(world.editor, world.general, "Launch plan", level_rank=0)
+    principal = await _principal(world.editor, world.acme)
+    for kind, source_id in [
+        (SourceKind.CONVERSATION, uuid.UUID(channel["id"])),
+        (SourceKind.MESSAGE, uuid.UUID(message["id"])),
+        (SourceKind.ITEM, mirror.id),
+        (SourceKind.ITEM, fact.id),
+    ]:
+        [row] = await readable_rows(db, principal, {kind: [source_id]})
+        read = Provenance()
+        read.add(row)
+        with pytest.raises(proposals.ProposalRefused) as refused:
+            await proposals.propose(
+                db,
+                principal,
+                conversation,
+                uuid.uuid4(),
+                "add_favourite",
+                {"workspace_id": world.acme, "kind": "page", "target_id": page["id"]},
+                read,
+            )
+        assert refused.value.params["reason"] == "readers"
 
 
 async def test_two_people_confirming_favourites_at_once_both_succeed(
