@@ -92,8 +92,12 @@ redo was asked of: it waits for a person.
 did not write them approved. Your client may offer skills as skills or prompts; otherwise \
 `get_skill` reads one. Use it when the person asks for it or the task matches its \
 description.
-- You cannot write, propose or approve a skill here. For a procedure that keeps coming back, \
-draft its SKILL.md and files and ask a person to propose it in the project's Skills.
+- `import_skill_zip` imports a zip in the Agent Skills format (SKILL.md with name and \
+description, plus text files) as a draft: a new skill of a project (`project_id`) or the next \
+draft of a skill you can edit (`skill_id`). For a large zip, call `create_upload_link` with \
+`new_skill_project_id` or `skill_id` and send the file to the link. A draft reaches no agent: \
+you can never propose, roll back or approve a skill. A person proposes it in the project's \
+Skills and another admin approves it.
 - `create_automation`, `update_automation`, `run_automation` and `get_automation` (its \
 latest runs). A rule you write or change becomes yours and runs only within your token's \
 limits; it pauses when the token is revoked or expires. A rule that writes back to an \
@@ -122,6 +126,6 @@ the first result. Where a tool takes `base_version`, pass it so you never overwr
 else's change.
 - If your tools include `give_feedback`, use it when one is missing, unclear or wrong, in \
 general terms and never with workspace content.
-- Pages, notes and facts you write are marked as written by an agent; messages are posted as \
-your person. Every write is audited.
+- Pages, notes, facts and comments you write are marked as written by an agent; messages \
+are posted as your person. Every write is audited.
 """
