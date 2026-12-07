@@ -286,6 +286,49 @@ async def test_automations_are_kept_paused_and_can_be_left_out(
     assert response.json()["code"] == "project_template.part"
 
 
+async def test_rule_values_of_text_that_look_like_ids_are_kept_as_written(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    ticket = await add_property(world.owner, parts["deals"], "Ticket", "text")
+    note = await add_property(world.owner, parts["deals"], "Note", "text")
+    external = str(uuid.uuid4())
+    await create_rule(
+        world.owner,
+        world.acme,
+        project_id=project,
+        name="Ticket closed",
+        # An external ticket code, and text that happens to be the id of a part.
+        trigger={"type": "property_changed", "property": ticket["id"], "to": external},
+        action={
+            "type": "database_action",
+            "database_id": parts["deals"]["id"],
+            "operation": "steps",
+            "steps": [
+                {
+                    "type": "set_properties",
+                    "values": [
+                        {"property": note["id"], "value": parts["clients"]["id"]},
+                    ],
+                }
+            ],
+            "filter": None,
+        },
+    )
+    template = await save(world.owner, project, "With ticket rules", include_automations=True)
+    assert template["automations"] == 1
+
+    created = await start(world.admin, world.acme, template["id"])
+    pages = await tree(db, created)
+    [rule] = await db.scalars(
+        select(AutomationRule).where(AutomationRule.project_id == uuid.UUID(created))
+    )
+    assert rule.trigger["to"] == external
+    [step] = rule.action["steps"]
+    assert step["values"][0]["value"] == parts["clients"]["id"]
+    assert rule.action["database_id"] == str(pages["Deals"].id)
+
+
 async def test_rename_refresh_delete_and_restore(world: World, api: Api) -> None:
     project, _ = await source_project(api, world)
     template = await save(world.owner, project, "Kit")

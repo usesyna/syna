@@ -524,6 +524,77 @@ def _replace_ids(value: Any, ids: dict[str, str]) -> Any:
     return value
 
 
+def _rule_literals(definition: Json, types_of: dict[str, dict[str, Any]]) -> list[tuple[Any, ...]]:
+    """Where a rule compares or sets a value of a property of a database of ``types_of`` (by
+    database, the types of its properties) that names no row, page or person: text, a number
+    or an option, whatever its form, never taken for a part of the template."""
+    trigger, action = definition.get("trigger") or {}, definition.get("action") or {}
+    found: list[tuple[Any, ...]] = []
+
+    def literal(database: Any, prop: Any) -> bool:
+        types = types_of.get(str(database).lower(), {})
+        return prop in types and types[prop] not in _NAMING
+
+    def tree(node: Any, path: tuple[Any, ...], types: dict[str, Any]) -> None:
+        if not isinstance(node, dict):
+            return
+        for join in ("and", "or"):
+            if isinstance(node.get(join), list):
+                for index, child in enumerate(node[join]):
+                    tree(child, (*path, join, index), types)
+                return
+        if node.get("property") in types and not _names(node, types):
+            found.append((*path, "value"))
+
+    def scope(path: tuple[Any, ...], rows: Any) -> None:
+        if not isinstance(rows, dict):
+            return
+        for index, entry in enumerate(rows.get("filters") or []):
+            if literal(rows.get("database_id"), entry.get("property")):
+                found.append((*path, "filters", index, "value"))
+
+    if action.get("type") == "digest":
+        scope(("action", "rows"), action.get("rows"))
+    if action.get("type") != "database_action":
+        return found
+    database = action.get("database_id")
+    if trigger.get("type") == "property_changed" and literal(database, trigger.get("property")):
+        found.extend([("trigger", "from_value"), ("trigger", "to")])
+    scope(("action",), action)
+    tree(action.get("filter"), ("action", "filter"), types_of.get(str(database).lower(), {}))
+    for index, step in enumerate(action.get("steps") or []):
+        target = step.get("target_database_id") if step.get("type") == "create_row" else database
+        for place, value in enumerate(step.get("values") or []):
+            if value.get("source", "value") == "value" and literal(target, value.get("property")):
+                found.append(("action", "steps", index, "values", place, "value"))
+    return found
+
+
+def _at(value: Any, path: tuple[Any, ...]) -> Any:
+    for key in path:
+        value = value[key] if isinstance(value, (dict, list)) else None
+    return value
+
+
+def _with_literals(definition: Json, paths: list[tuple[Any, ...]], source: Json | None) -> Json:
+    """``definition`` with the value at each of ``paths`` taken from ``source``, or None
+    without one: what is left names parts of the template only."""
+    copied = copy.deepcopy(definition)
+    for path in paths:
+        parent = _at(copied, path[:-1])
+        if isinstance(parent, dict) and path[-1] in parent:
+            parent[path[-1]] = _at(source, path) if source is not None else None
+    return copied
+
+
+def _snapshot_types(snapshot: Json) -> dict[str, dict[str, Any]]:
+    return {
+        node["id"]: {prop["id"]: prop.get("type") for prop in node["database"]["properties"]}
+        for node in snapshot.get("pages", [])
+        if "database" in node
+    }
+
+
 def _types(value: Any) -> set[str]:
     found = set()
     if isinstance(value, dict):
@@ -864,6 +935,14 @@ async def _snapshot(
     rules: list[Json] = []
     if include_automations:
         known = {str(project_id), *part_ids, *view_ids}
+        types_of = {
+            str(database_id): {
+                prop["id"]: prop.get("type")
+                for prop in database.properties
+                if not prop.get("deleted_at")
+            }
+            for database_id, database in databases.items()
+        }
         for rule in await session.scalars(
             select(AutomationRule)
             .where(
@@ -880,7 +959,8 @@ async def _snapshot(
                 "conditions": rule.conditions,
                 "action": rule.action,
             }
-            if _types(rule.action) & _OUTGOING or set(_uuids(definition)) - known:
+            named = _with_literals(definition, _rule_literals(definition, types_of), None)
+            if _types(rule.action) & _OUTGOING or set(_uuids(named)) - known:
                 continue
             rules.append({"name": rule.name, **copy.deepcopy(definition)})
     return {
@@ -1281,13 +1361,15 @@ def _readable(snapshot: Json, reader: _Reader, *, preview: bool = False) -> Json
             for key in file_properties:
                 shown.update(str(item).lower() for item in row["values"].get(key) or [])
     rules = []
+    types_of = _snapshot_types(snapshot)
     for rule in snapshot.get("automations", []):
         definition = {key: rule[key] for key in ("trigger", "conditions", "action")}
         conditions = definition["conditions"] or {}
-        if set(_uuids(definition)) - known:
+        named = _with_literals(definition, _rule_literals(definition, types_of), None)
+        if set(_uuids(named)) - known:
             continue
         # Elsewhere, a database withheld never comes whole: neither do the rules naming it.
-        if reader.foreign and set(_uuids(definition)) & withheld:
+        if reader.foreign and set(_uuids(named)) & withheld:
             continue
         if reader.foreign and (
             conditions.get("min_level_rank") is not None
@@ -2068,14 +2150,18 @@ async def apply_saved_template(
 
     if "automations" not in skip:
         limits = await envelope.of(session, principal) if principal.token_id else None
+        types_of = _snapshot_types(snapshot)
         for rule in snapshot.get("automations", []):
             definition = {key: rule[key] for key in ("trigger", "conditions", "action")}
-            if set(_uuids(definition)) - ids.keys() - views.keys():
+            literals = _rule_literals(definition, types_of)
+            named = _with_literals(definition, literals, None)
+            if set(_uuids(named)) - ids.keys() - views.keys():
                 continue
-            if set(_uuids(definition)) & withheld:
+            if set(_uuids(named)) & withheld:
                 continue
+            copied = _with_literals(_replace_ids(named, {**ids, **views}), literals, definition)
             try:
-                checked = RuleDefinition.model_validate(_replace_ids(definition, {**ids, **views}))
+                checked = RuleDefinition.model_validate(copied)
             except ValidationError:
                 continue
             created = AutomationRule(
