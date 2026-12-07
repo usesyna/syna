@@ -2,12 +2,14 @@
 
 A skill is an object of a project, next to pages and whiteboards, in the Agent
 Skills format: an agent name (``slug``), a description saying when to use it,
-instructions (``SKILL.md``) and attached text files, scripts included. It has
+instructions (``SKILL.md``) and attached text files, scripts included, and small
+images. It has
 the access of its project and a level: whoever cannot read it gets the same 404
 as for a skill that does not exist.
 
-* ``syna.skills.content``: limits (100 KB per file, 400 KB per skill, 100
-  skills per project, no archives or binaries), paths, the content hash,
+* ``syna.skills.content``: limits (100 KB per text file, 512 KB per png, jpg,
+  gif or webp image, 2 MB per skill, 100 skills per project, no archives or other
+  binaries), paths, the content hash,
   validation, diffs and the automatic reading of what a script touches.
 * ``syna.skills.service``: the draft (autosaved), proposals and their review
   (seen marks, line comments), the four-eyes approval, rollback, suspension,

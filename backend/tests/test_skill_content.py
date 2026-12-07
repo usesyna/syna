@@ -53,7 +53,7 @@ def test_paths_files_and_limits() -> None:
     content.check_tree(["scripts/a.py", "scripts/b.py", "Scripts.md"])
     with pytest.raises(content.ContentError):
         content.check_path("SKILL.md/notes.md")
-    big = {f"ref/{index}.md": "x" * 90_000 for index in range(5)}
+    big = {f"ref/{index}.md": "x" * 90_000 for index in range(25)}
     with pytest.raises(content.ContentError) as error:
         content.check_snapshot(content.Snapshot("notes", "Notes", "d", "", big))
     assert error.value.code == "skill.too_large"

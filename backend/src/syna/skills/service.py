@@ -27,6 +27,7 @@ from sqlalchemy import (
     ColumnElement,
     Select,
     Text,
+    case,
     cast,
     delete,
     func,
@@ -318,11 +319,13 @@ async def _version_files(
     session: AsyncSession, version_id: uuid.UUID, revision: int
 ) -> dict[str, str]:
     rows = await session.execute(
-        select(SkillVersionFile.path, SkillVersionFile.content).where(
-            SkillVersionFile.version_id == version_id, SkillVersionFile.revision == revision
-        )
+        select(
+            SkillVersionFile.path, SkillVersionFile.stored_content, SkillVersionFile.encoding
+        ).where(SkillVersionFile.version_id == version_id, SkillVersionFile.revision == revision)
     )
-    return dict(sorted((path, text) for path, text in rows))
+    return dict(
+        sorted((path, content.loaded(path, value, encoding)) for path, value, encoding in rows)
+    )
 
 
 async def draft_snapshot(session: AsyncSession, skill: Skill) -> Snapshot:
@@ -405,7 +408,14 @@ async def _stored_files(
     files: dict[uuid.UUID, list[ServedFile]] = {version.id: [] for version in versions}
     if not files:
         return files
-    raw = func.convert_to(SkillVersionFile.content, "UTF8")
+    # The bytes a digest covers: an image decoded from its base64.
+    raw = case(
+        (
+            SkillVersionFile.encoding == "base64",
+            func.decode(SkillVersionFile.stored_content, "base64"),
+        ),
+        else_=func.convert_to(SkillVersionFile.stored_content, "UTF8"),
+    )
     rows = await session.execute(
         select(
             SkillVersionFile.version_id,
@@ -708,6 +718,10 @@ def _file_changes(old: dict[str, str], new: dict[str, str]) -> list[SkillFileCha
             added=change.added,
             removed=change.removed,
             diff=change.diff,
+            binary=change.binary,
+            mime_type=change.mime_type,
+            size=change.size,
+            old_size=change.old_size,
             hints=_hints(change, new.get(change.path)),
         )
         for change in content.compare(old, new)
@@ -722,6 +736,8 @@ def _files_out(files: dict[str, str]) -> list[SkillFileOut]:
             sha256=content.sha256(text),
             size=content.size_of(text),
             script=content.is_script(path, text),
+            binary=content.is_binary(text),
+            mime_type=content.mime_type(path, text),
         )
         for path, text in sorted(files.items())
     ]

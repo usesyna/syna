@@ -207,7 +207,7 @@ async def test_corrupted_approved_content_is_withheld_from_both_channels(api, wo
     await db.execute(
         update(SkillVersionFile)
         .where(SkillVersionFile.version_id == UUID(version["id"]))
-        .values(content="changed after approval")
+        .values(stored_content="changed after approval")
     )
     await db.commit()
     assert (await client.get(HOOK)).json() == []

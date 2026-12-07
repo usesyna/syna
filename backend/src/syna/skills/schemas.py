@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
 from syna.skills.content import (
+    MAX_CONTENT_LENGTH,
     MAX_DRAFT_DESCRIPTION_LENGTH,
     MAX_FILE_BYTES,
     MAX_NAME_LENGTH,
@@ -40,16 +41,21 @@ SearchText = Annotated[str, StringConstraints(max_length=200), WithoutNul]
 class SkillFileIn(BaseModel):
     path: Path = Field(description="Relative to the skill folder, e.g. `scripts/check.py`.")
     content: str = Field(
-        max_length=MAX_FILE_BYTES, description="UTF-8 text, at most 100 KB once encoded."
+        max_length=MAX_CONTENT_LENGTH,
+        description="UTF-8 text, at most 100 KB once encoded; or an image (png, jpg, jpeg, "
+        "gif, webp, matching the extension) as a data URI `data:<type>;base64,<bytes>` in "
+        "standard base64, at most 512 KB decoded.",
     )
 
 
 class SkillFileOut(BaseModel):
     path: str
-    content: str
-    sha256: str
-    size: int
+    content: str = Field(description="The text, or for an image its data URI.")
+    sha256: str = Field(description="Of the bytes: the decoded image for an image.")
+    size: int = Field(description="In bytes, decoded for an image.")
     script: bool = Field(description="Code an agent can run.")
+    binary: bool = Field(default=False, description="An image, carried as a data URI.")
+    mime_type: str = "text/plain"
 
 
 class SkillIssue(BaseModel):
@@ -268,7 +274,11 @@ class SkillFileChange(BaseModel):
     script: bool
     added: int
     removed: int
-    diff: str = Field(description="Unified diff; empty when unchanged.")
+    diff: str = Field(description="Unified diff; empty when unchanged and for an image.")
+    binary: bool = Field(default=False, description="An image on either side: no diff.")
+    mime_type: str = "text/plain"
+    size: int | None = Field(default=None, description="Bytes of the new content.")
+    old_size: int | None = None
     hints: list[SkillHint] = Field(
         default_factory=list,
         description="For scripts: what it seems to touch, read from its text. A hint, not a "

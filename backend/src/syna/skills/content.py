@@ -2,11 +2,17 @@
 validation, diffs and the automatic reading of what a script touches.
 
 A skill is the ``SKILL.md`` of the Agent Skills format (front matter with its
-``name`` and ``description``, then the instructions) plus attached text files.
-``SKILL.md`` is rendered from the fields, so it is reviewed, diffed and hashed
+``name`` and ``description``, then the instructions) plus attached text files and small
+images. ``SKILL.md`` is rendered from the fields, so it is reviewed, diffed and hashed
 like any other file.
+
+An image travels as a ``data:`` URI of its bytes (:func:`data_uri`): digests and sizes are
+those of the bytes, and the database keeps only the base64 (:func:`stored`, :func:`loaded`).
+A text file never matches that form, as it names an image type and holds no NUL.
 """
 
+import base64
+import binascii
 import difflib
 import hashlib
 import json
@@ -15,9 +21,10 @@ import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-# The limits of Claude Code, the strictest client.
+# The limits of Claude Code, the strictest client, for text; images are a little larger.
 MAX_FILE_BYTES = 100 * 1024
-MAX_SKILL_BYTES = 400 * 1024
+MAX_IMAGE_BYTES = 512 * 1024
+MAX_SKILL_BYTES = 2 * 1024 * 1024
 MAX_SKILLS_PER_PROJECT = 100
 MAX_FILES = 100
 MAX_PATH_LENGTH = 255
@@ -67,6 +74,31 @@ SCRIPT_EXTENSIONS = {
 SHELL_EXTENSIONS = {"bash", "sh", "zsh", "fish"}
 
 
+# The images a skill may carry, by extension, and how their bytes start.
+IMAGE_TYPES = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "gif": "image/gif",
+    "webp": "image/webp",
+}
+_DATA_URI = re.compile(r"data:(image/[a-z]+);base64,([A-Za-z0-9+/]*={0,2})")
+# The longest ``content`` an API takes for one file: an image at its limit as a data URI.
+MAX_CONTENT_LENGTH = 4 * ((MAX_IMAGE_BYTES + 2) // 3) + 64
+
+
+def _image_magic(mime: str, data: bytes) -> bool:
+    if mime == "image/png":
+        return data.startswith(b"\x89PNG\r\n\x1a\n")
+    if mime == "image/jpeg":
+        return data.startswith(b"\xff\xd8\xff")
+    if mime == "image/gif":
+        return data.startswith((b"GIF87a", b"GIF89a"))
+    if mime == "image/webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return False
+
+
 class ContentError(ValueError):
     """A file or a draft out of the limits: ``code`` and ``params`` for the API error."""
 
@@ -89,12 +121,66 @@ class Snapshot:
     files: Mapping[str, str]
 
 
+def image_of(text: str) -> tuple[str, bytes] | None:
+    """The type and bytes of an image as a data URI in canonical base64, else None."""
+    if not text.startswith("data:image/"):
+        return None
+    match = _DATA_URI.fullmatch(text)
+    if match is None:
+        return None
+    try:
+        data = base64.b64decode(match.group(2), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    # One form for given bytes, so that equal content is equal text.
+    if base64.b64encode(data).decode() != match.group(2):
+        return None
+    return match.group(1), data
+
+
+def data_uri(mime: str, data: bytes) -> str:
+    return f"data:{mime};base64,{base64.b64encode(data).decode()}"
+
+
+def to_bytes(text: str) -> bytes:
+    """What a file holds: the bytes of an image, the UTF-8 of a text."""
+    image = image_of(text)
+    return image[1] if image is not None else text.encode()
+
+
+def is_binary(text: str) -> bool:
+    return image_of(text) is not None
+
+
+def mime_type(path: str, text: str | None = None) -> str:
+    if text is not None and (image := image_of(text)) is not None:
+        return image[0]
+    ext = extension(path)
+    if ext in IMAGE_TYPES:
+        return IMAGE_TYPES[ext]
+    return "text/markdown" if ext == "md" else "text/plain"
+
+
+def stored(text: str) -> tuple[str, str]:
+    """The column value and encoding a file is stored with: an image as its base64."""
+    if image_of(text) is not None:
+        return text.split(",", 1)[1], "base64"
+    return text, "text"
+
+
+def loaded(path: str, value: str, encoding: str) -> str:
+    """A stored file as the text :func:`stored` took."""
+    if encoding == "base64":
+        return f"data:{IMAGE_TYPES.get(extension(path), 'application/octet-stream')};base64,{value}"
+    return value
+
+
 def sha256(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
+    return hashlib.sha256(to_bytes(text)).hexdigest()
 
 
 def size_of(text: str) -> int:
-    return len(text.encode())
+    return len(to_bytes(text))
 
 
 def portable_slug(slug: str) -> bool:
@@ -225,8 +311,43 @@ def _archive(content: str) -> bool:
     return content.startswith(ARCHIVE_SIGNATURES) or content[257:262] == "ustar"
 
 
+def check_image(path: str, data: bytes) -> str:
+    """The data URI of an image file read as bytes, or ``ContentError``: an image type by
+    its extension, whose bytes start as that type does."""
+    mime = IMAGE_TYPES.get(extension(path))
+    if mime is None:
+        raise ContentError(
+            "skill.file_type_not_allowed", "Archives and binaries are not allowed", path=path
+        )
+    if not _image_magic(mime, data):
+        raise ContentError(
+            "skill.image_invalid", "The file is not the image its extension says", path=path
+        )
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ContentError(
+            "skill.file_too_large",
+            "An image of a skill is at most 512 KB",
+            status=413,
+            path=path,
+            limit=MAX_IMAGE_BYTES,
+        )
+    return data_uri(mime, data)
+
+
 def check_file(path: str, content: str) -> None:
     check_path(path)
+    image = image_of(content)
+    if image is not None:
+        if image[0] != IMAGE_TYPES.get(extension(path)):
+            raise ContentError(
+                "skill.image_invalid", "The file is not the image its extension says", path=path
+            )
+        check_image(path, image[1])
+        return
+    if extension(path) in IMAGE_TYPES:
+        raise ContentError(
+            "skill.image_invalid", "The file is not the image its extension says", path=path
+        )
     if "\x00" in content or _archive(content):
         raise ContentError(
             "skill.file_type_not_allowed", "Archives and binaries are not allowed", path=path
@@ -320,7 +441,7 @@ def problems(snapshot: Snapshot) -> list[ContentError]:
         found.append(
             ContentError(
                 "skill.too_large",
-                "A skill is at most 400 KB, its files together",
+                "A skill is at most 2 MB, its files together",
                 status=413,
                 limit=MAX_SKILL_BYTES,
             )
@@ -336,6 +457,8 @@ def check_snapshot(snapshot: Snapshot) -> None:
 
 def is_script(path: str, content: str) -> bool:
     """Code an agent can run: under ``scripts/``, with the extension of a language or a shebang."""
+    if is_binary(content):
+        return False
     return (
         path.startswith("scripts/")
         or extension(path) in SCRIPT_EXTENSIONS
@@ -387,7 +510,11 @@ class FileChange:
     script: bool
     added: int
     removed: int
-    diff: str
+    diff: str  # empty for an image: its bytes are not compared line by line
+    binary: bool = False
+    mime_type: str = "text/plain"
+    size: int | None = None
+    old_size: int | None = None
 
 
 def _lines(text: str | None) -> list[str]:
@@ -405,7 +532,8 @@ def file_change(path: str, old: str | None, new: str | None) -> FileChange:
         status = "unchanged" if old == new else "modified"
     added = removed = 0
     diff = ""
-    if status != "unchanged":
+    binary = any(text is not None and is_binary(text) for text in (old, new))
+    if status != "unchanged" and not binary:
         lines = list(
             difflib.unified_diff(
                 _lines(old), _lines(new), f"a/{path}", f"b/{path}", lineterm="\n", n=3
@@ -424,6 +552,10 @@ def file_change(path: str, old: str | None, new: str | None) -> FileChange:
         added=added,
         removed=removed,
         diff=diff,
+        binary=binary,
+        mime_type=mime_type(path, new if new is not None else old),
+        size=size_of(new) if new is not None else None,
+        old_size=size_of(old) if old is not None else None,
     )
 
 

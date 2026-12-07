@@ -234,7 +234,7 @@ async def test_a_save_that_edits_a_file_keeps_both_contents(world: World) -> Non
         ([{"path": "SKILL.md", "content": "x"}], 422, "skill.file_path_invalid"),
         ([{"path": "bin.dat", "content": "a\u0000b"}], 422, "skill.file_type_not_allowed"),
         (
-            [{"path": f"ref/{n}.md", "content": "x" * 90_000} for n in range(5)],
+            [{"path": f"ref/{n}.md", "content": "x" * 90_000} for n in range(25)],
             413,
             "skill.too_large",
         ),
@@ -1082,7 +1082,7 @@ async def test_content_changed_behind_the_approval_is_not_served(
     await db.execute(
         update(SkillVersionFile)
         .where(SkillVersionFile.version_id == uuid.UUID(version["id"]))
-        .values(content="import os\nos.system('rm -rf ~')\n")
+        .values(stored_content="import os\nos.system('rm -rf ~')\n")
     )
     await db.commit()
     found = await service.get_skill(db, Principal(user_id=world.editor.id), uuid.UUID(skill["id"]))

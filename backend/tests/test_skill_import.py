@@ -340,7 +340,7 @@ CASES: dict[str, tuple[Callable[[], bytes], list[str]]] = {
     ),
     "skill too large": (
         lambda: make_zip(
-            skill_zip(**{f"references/part{n}.md": "b" * (90 * 1024) for n in range(5)})
+            skill_zip(**{f"references/part{n}.md": "b" * (90 * 1024) for n in range(25)})
         ),
         ["skill.too_large"],
     ),

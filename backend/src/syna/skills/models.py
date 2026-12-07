@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, string_enum
+from syna.skills import content as skill_content
 
 
 class SkillVersionState(enum.StrEnum):
@@ -93,15 +94,33 @@ class Skill(Base):
     trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class SkillDraftFile(Base):
-    """A file attached to the draft of a skill, scripts included. Text only."""
+class _StoredFile:
+    """``content`` as :mod:`syna.skills.content` handles it, an image as a data URI; the
+    column holds the text, or the base64 of an image with ``encoding`` ``base64``."""
+
+    path: str
+    stored_content: str
+    encoding: str
+
+    @property
+    def content(self) -> str:
+        return skill_content.loaded(self.path, self.stored_content, self.encoding)
+
+    @content.setter
+    def content(self, value: str) -> None:
+        self.stored_content, self.encoding = skill_content.stored(value)
+
+
+class SkillDraftFile(_StoredFile, Base):
+    """A file attached to the draft of a skill, scripts included: text, or a small image."""
 
     __tablename__ = "skill_draft_files"
     __table_args__ = (UniqueConstraint("skill_id", "path"),)
 
     skill_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("skills.id", ondelete="CASCADE"))
     path: Mapped[str] = mapped_column(String(255))
-    content: Mapped[str] = mapped_column(Text)
+    stored_content: Mapped[str] = mapped_column("content", Text)
+    encoding: Mapped[str] = mapped_column(String(8), server_default="text")
     sha256: Mapped[str] = mapped_column(String(64))
     size: Mapped[int] = mapped_column(Integer)
 
@@ -249,7 +268,7 @@ class SkillRevision(Base):
     decision_note: Mapped[str] = mapped_column(Text, server_default="")
 
 
-class SkillVersionFile(Base):
+class SkillVersionFile(_StoredFile, Base):
     """A file attached to a revision of a version, as it was proposed."""
 
     __tablename__ = "skill_version_files"
@@ -260,7 +279,8 @@ class SkillVersionFile(Base):
     )
     revision: Mapped[int] = mapped_column(Integer)
     path: Mapped[str] = mapped_column(String(255))
-    content: Mapped[str] = mapped_column(Text)
+    stored_content: Mapped[str] = mapped_column("content", Text)
+    encoding: Mapped[str] = mapped_column(String(8), server_default="text")
     sha256: Mapped[str] = mapped_column(String(64))
     size: Mapped[int] = mapped_column(Integer)
 

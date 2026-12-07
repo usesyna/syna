@@ -105,9 +105,11 @@ async def create_skill(
 ) -> SkillOut:
     """Create a skill with its draft. Clients receive nothing until a version is approved.
 
-    Limits: 100 skills per project (409 ``skill.limit_reached``), 100 KB per file and
-    400 KB per skill (413 ``skill.file_too_large``, ``skill.too_large``), text only
-    without archives (422 ``skill.file_type_not_allowed``). The agent name is unique
+    Limits: 100 skills per project (409 ``skill.limit_reached``), 100 KB per text file,
+    512 KB per image and 2 MB per skill (413 ``skill.file_too_large``, ``skill.too_large``),
+    text or png, jpg, gif and webp images as data URIs checked by their bytes (422
+    ``skill.image_invalid``), no archives or other binaries (422
+    ``skill.file_type_not_allowed``). The agent name is unique
     in the project (409 ``skill.slug_taken``).
     """
     skill = await service.create_skill(session, principal, access, payload)
