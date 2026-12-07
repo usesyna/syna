@@ -915,8 +915,8 @@ def _row_order(row: DatabaseRow | None, row_id: uuid.UUID) -> tuple[bool, float,
 @dataclass(frozen=True, slots=True)
 class _Now:
     """What the originals of a template are now: their levels, those made private, those in a
-    private project (their text and rows stay there), the levels of the files, and the inputs
-    of the originals whose content was built from other content."""
+    private project (their text and rows stay there), the levels of the files outside private
+    projects, and the inputs of the originals whose content was built from other content."""
 
     levels: dict[str, int]
     private: set[str]
@@ -950,11 +950,15 @@ async def _now(
     until the caller commits: a level raised, a page made private or an input withdrawn
     meanwhile waits for it.
 
-    They are held in the order a withdrawal takes them: the originals with content of their
-    own, which may be the inputs withdrawn; the records of the inputs of the others; then what
-    the withdrawal changes after them: those others, the rows of such a database and the pages
-    right under them; last the files, whose covers go with the pages. A withdrawal and the
-    project wait for each other, never each for the other.
+    They are held in the order a withdrawal takes them: the projects, which a change of
+    visibility takes first; the originals with content of their own, which may be the inputs
+    withdrawn; the records of the inputs of the others; then what the withdrawal changes after
+    them: those others, the rows of such a database and the pages right under them; last the
+    files, whose covers go with the pages. A withdrawal and the project wait for each other,
+    never each for the other.
+
+    A file counts only while it is in a project that is not private: one moved since into a
+    private project stays there, whatever page of the template still shows it.
     """
     snapshot = template.snapshot
     levels: dict[str, int] = {}
@@ -975,6 +979,26 @@ async def _now(
         node["id"] for node in snapshot.get("pages", []) if node.get("parent") in closed
     }
     file_ids = [uuid.UUID(key) for key in snapshot.get("files", {})]
+
+    if hold:
+        await session.execute(
+            select(Project.id)
+            .where(
+                or_(
+                    Project.id.in_(
+                        select(Page.project_id).where(
+                            Page.id.in_([uuid.UUID(part["id"]) for part in parts])
+                        )
+                    ),
+                    Project.id.in_(
+                        select(Attachment.project_id).where(Attachment.id.in_(file_ids))
+                    ),
+                ),
+                Project.workspace_id == template.workspace_id,
+            )
+            .order_by(Project.id)
+            .with_for_update(read=True)
+        )
 
     async def read(ids: list[uuid.UUID]) -> None:
         originals = (
@@ -1007,7 +1031,8 @@ async def _now(
     if after:
         await read([uuid.UUID(part["id"]) for part in parts if part["id"] in after])
     attachments = (
-        select(Attachment.id, Attachment.level_rank)
+        select(Attachment.id, Attachment.level_rank, Project.visibility)
+        .join(Project, Project.id == Attachment.project_id)
         .where(
             Attachment.id.in_(file_ids),
             Attachment.workspace_id == template.workspace_id,
@@ -1017,9 +1042,10 @@ async def _now(
     )
     files = {
         str(attachment_id): rank
-        for attachment_id, rank in await session.execute(
+        for attachment_id, rank, visibility in await session.execute(
             attachments.with_for_update(read=True) if hold else attachments
         )
+        if visibility != ProjectVisibility.PRIVATE
     }
     return _Now(levels, private, held, files, inputs)
 

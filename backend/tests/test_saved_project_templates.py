@@ -1335,6 +1335,57 @@ async def test_image_covers_stay_behind_with_the_text(
     assert pages["Brief"].cover_attachment_id is None
 
 
+async def test_files_moved_into_a_private_project_stay_there(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    moodboard = await create(world.owner, project, "Moodboard", level_rank=0)
+    picture = b"\x89PNG\r\n\x1a\n" + b"pixels"
+    response = await world.owner.client.post(
+        f"/pages/{moodboard['id']}/cover", files={"file": ("cover.png", picture, "image/png")}
+    )
+    assert response.status_code == 200, response.text
+    cover = (await db.get_one(Page, uuid.UUID(moodboard["id"]))).cover_attachment_id
+    # A page that stays behind opens the image of that cover.
+    await store(
+        parts["notes"]["id"],
+        paragraph(t("the mood", {"type": "link", "attrs": {"href": attachment_url(str(cover))}})),
+    )
+    template = await save(world.owner, project, "Studio full", include_content=True)
+    assert (
+        await world.owner.client.patch(
+            f"/project-templates/{template['id']}", json={"instance_wide": True}
+        )
+    ).status_code == 200
+    # The page moves into a private project, its cover with it.
+    vault = (await api.create_project(world.owner, world.acme, "Vault", visibility="private"))["id"]
+    moved = await world.owner.client.post(
+        f"/pages/{moodboard['id']}/move", json={"project_id": vault, "parent_id": None}
+    )
+    assert moved.status_code == 200, moved.text
+    assert (await db.get_one(Attachment, cover)).project_id == uuid.UUID(vault)
+
+    for workspace_id, level in ((world.acme, 0), (world.other, 10)):
+        response = await world.owner.client.post(
+            f"/workspaces/{workspace_id}/projects",
+            json={
+                "name": "Copied",
+                "default_level_rank": level,
+                "template": {"id": template["id"]},
+            },
+        )
+        assert response.status_code == 201, response.text
+        created = uuid.UUID(response.json()["id"])
+        pages = await tree(db, str(created))
+        body = json.loads(await content(world.owner, pages["Notes"]))
+        [label] = [node for node in document.nodes(body["content"]) if node.get("type") == "text"]
+        assert (label["text"], label.get("marks")) == ("the mood", None)
+        copied = await db.scalars(
+            select(Attachment.file_name).where(Attachment.project_id == created)
+        )
+        assert "cover.png" not in copied.all()
+
+
 async def test_the_pages_under_a_row_come_with_it(world: World, api: Api, db: AsyncSession) -> None:
     project, parts = await source_project(api, world)
     rossi = await db.scalar(
