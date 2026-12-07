@@ -12,12 +12,12 @@ as for a skill that does not exist.
   binaries), paths, the content hash,
   validation, diffs and the automatic reading of what a script touches.
 * ``syna.skills.service``: the draft (autosaved), proposals and their review
-  (seen marks, line comments), the four-eyes approval, rollback, suspension,
+  (seen marks, line comments), the approval, rollback, suspension,
   trash, duplicates, usage records and the activity.
 
 States of a version: in review, changes requested, approved or withdrawn; the
-draft is the working copy. A version is approved by an admin of the project who
-did not write it, at a browser, for the exact content hash shown, once every
+draft is the working copy. A version is approved by an admin of the project, its
+authors included, at a browser, for the exact content hash shown, once every
 changed file is marked as seen; what clients receive is the last approved
 version, unless it is suspended, as long as its stored content still has the
 approved hash. A rollback is a new version that needs an approval; a suspension

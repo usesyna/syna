@@ -78,13 +78,11 @@ async def test_a_zip_becomes_a_new_draft_reviewed_by_four_eyes(world: World) -> 
     assert skill["has_unproposed_changes"] is True
     assert skill["issues"] == []
 
-    # Always a draft: whoever imported it is its author, even when someone else proposes it.
+    # Always a draft: whoever imported it is its author, and as an admin approves it.
     version = await propose(world.editor, skill)
+    assert str(world.owner.id) in version["author_ids"]
     await see_all(world.owner, version)
-    refused = await approve(world.owner, version)
-    assert (refused.status_code, refused.json()["code"]) == (403, "skill.author_cannot_approve")
-    await see_all(world.admin, version)
-    assert (await approve(world.admin, version)).status_code == 200
+    assert (await approve(world.owner, version)).status_code == 200
 
     # The editor does not read every level: the name is derived, with a random suffix.
     mine = await import_new(world.editor, world.general, make_zip(skill_zip()))

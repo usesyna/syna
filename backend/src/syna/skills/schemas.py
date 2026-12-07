@@ -214,7 +214,7 @@ class SkillPropose(BaseModel):
     )
     note: Note = Field(default="", description="What changes, for the reviewer and the history.")
     reviewer_id: uuid.UUID | None = Field(
-        default=None, description="An admin of the project, other than the authors, to ask."
+        default=None, description="An admin of the project to ask, an author included."
     )
 
 
@@ -308,14 +308,16 @@ class SkillReview(BaseModel):
     comments: list[SkillCommentOut]
     can_approve: bool
     blockers: list[str] = Field(
-        description="Why the caller cannot approve now: `not_open`, `not_admin`, `author`, "
+        description="Why the caller cannot approve now: `not_open`, `not_admin`, "
         "`browser_session_required`, `unseen_files`."
     )
     unseen: list[str] = Field(description="Changed files the caller has not marked as seen.")
-    eligible_reviewers: list[SkillPerson] = Field(
-        description="Admins of the project who can approve it: not its authors."
+    is_author: bool = Field(
+        default=False, description="The caller wrote this version: they may withdraw it."
     )
-    needs_another_admin: bool = Field(description="No admin other than the authors can approve.")
+    eligible_reviewers: list[SkillPerson] = Field(
+        description="Admins of the project who can approve it, its authors included."
+    )
 
 
 class SkillDiff(BaseModel):

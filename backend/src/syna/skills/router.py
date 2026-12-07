@@ -445,8 +445,8 @@ async def approve_skill_version(
 ) -> SkillVersionOut:
     """Approve a proposal: clients receive it from their next sync.
 
-    Only an admin of the project who did not write it, at a browser (403
-    ``skill.author_cannot_approve``, ``auth.session_required``), for the exact
+    Only an admin of the project, its authors included, at a browser (403
+    ``auth.session_required``), for the exact
     ``content_hash`` shown (409 ``skill.content_changed``) and once every changed file
     is marked as seen (409 ``skill.unseen_files`` with ``params.paths``).
     """

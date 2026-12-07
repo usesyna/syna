@@ -63,13 +63,12 @@ async def test_an_agent_imports_a_zip_only_as_a_draft(api: Api, world: World) ->
         proposed = await http.post(f"/api/v1/skills/{skill['id']}/propose", json={})
     assert (proposed.status_code, proposed.json()["code"]) == (403, "auth.session_required")
 
-    # Someone else proposes it: the person whose token imported it is still its author.
+    # Someone else proposes it: the person whose token imported it is still its author, and
+    # as an admin of the project approves it.
     version = await propose(world.editor, skill)
+    assert str(world.admin.id) in version["author_ids"]
     await see_all(world.admin, version)
-    refused = await approve(world.admin, version)
-    assert (refused.status_code, refused.json()["code"]) == (403, "skill.author_cannot_approve")
-    await see_all(world.owner, version)
-    assert (await approve(world.owner, version)).status_code == 200
+    assert (await approve(world.admin, version)).status_code == 200
 
     # Nor propose an approved version again.
     async with http_client(admin_token) as http:

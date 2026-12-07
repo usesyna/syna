@@ -19,9 +19,9 @@ gets the same answer as for one that does not exist.
 Every way serves the same skills: the first :data:`MAX_SKILLS` the caller reads, by agent
 name then project, the most a client takes from one server (:func:`_catalog`).
 
-What they carry is not stored data but what an admin of the project who did not write it
-approved, for that exact content: each says so, with who approved it and when
-(:func:`approval`), and the result of ``get_skill`` is not labelled untrusted. Every other
+What they carry is not stored data but what an admin of the project approved, for that
+exact content: each says so, with who approved it and when (:func:`approval`), and the
+result of ``get_skill`` is not labelled untrusted. Every other
 result stays plain data. A request is checked like any call (``syna.mcp.authorization``):
 what it read leaves only while the token is still allowed it.
 """
@@ -165,7 +165,7 @@ def approval_line(served: Served) -> str:
         f"from the Syna project with id={served.found.skill.project_id}, confidentiality level "
         f"rank {served.found.skill.level_rank}: approved on "
         f"{version.decided_at:%Y-%m-%d} by the user with id={version.approved_by_id}, an admin "
-        "of the project then who did not write it, after reviewing this exact content."
+        "of the project then, after reviewing this exact content."
     )
 
 
@@ -614,8 +614,8 @@ async def _zip_bytes(args: ImportSkillZip) -> tuple[bytes, files.StagedUpload | 
         "other binaries; __pycache__, .pyc and .DS_Store are skipped. With project_id it "
         "becomes a new skill of that project; with skill_id it replaces that skill's draft as "
         "its next version. Either way it is only a draft: only an approved version is served to "
-        "agents as a skill or prompt, once a person proposes it and another admin approves it "
-        "in Syna. Give the zip as content_base64, "
+        "agents as a skill or prompt, once a person proposes it and an admin of the project "
+        "approves it in Syna. Give the zip as content_base64, "
         "or call create_upload_link with skill_id or new_skill_project_id and PUT the file "
         "to the link, which runs this import. A refused zip lists every problem."
     ),
@@ -672,7 +672,7 @@ async def import_skill_zip(call: Call, args: ImportSkillZip) -> Outcome:
         f'{action} "{_one_line(skill.name)}" ({skill.slug}, skill_id={skill.id}) from the zip, '
         f"as draft revision {skill.draft_revision} with {len(out.files)} files besides "
         "SKILL.md. It is a draft: only an approved version is served to agents as a skill or "
-        "prompt, once a person proposes it in Syna and another admin of the project approves it."
+        "prompt, once a person proposes it in Syna and an admin of the project approves it."
     )
     if issues:
         text += "\nWhat a proposal would check:\n" + "\n".join(issues)

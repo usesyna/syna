@@ -487,7 +487,7 @@ async def test_a_prompt_carries_the_instructions_and_who_approved_them(
         assert f"project with id={world.general}, confidentiality level rank 10: " in first
         assert (
             f"approved on {datetime.now(UTC):%Y-%m-%d} by the user with id={world.admin.id}, "
-            "an admin of the project then who did not write it"
+            "an admin of the project then, after reviewing this exact content"
         ) in first
         assert "1 more file that this prompt does not carry" in first
         # Text only: the instructions, never the script.

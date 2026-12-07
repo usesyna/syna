@@ -5,10 +5,10 @@ decided by ``syna.permissions``: every query that returns skills joins the acces
 scope of the caller through :func:`visible_skills`, so a skill out of reach is
 answered exactly like one that does not exist.
 
-Four eyes: a version is approved only by an admin of the project who did not
-write it (``SkillVersion.author_ids``: whoever changed the draft since the last
-proposal, and the proposer), at a browser, after marking every changed file as
-seen, and for the exact content hash shown. Removing is immediate (suspend,
+Review: a version is approved only by an admin of the project, its authors included
+(``SkillVersion.author_ids``: whoever changed the draft since the last proposal, and
+the proposer), at a browser, after marking every changed file as seen, and for the
+exact content hash shown. Removing is immediate (suspend,
 trash); adding back always goes through an approval (a rollback is a new
 version).
 """
@@ -1553,10 +1553,8 @@ async def import_draft(
 # --- Proposals and decisions --------------------------------------------------
 
 
-async def eligible_reviewers(
-    session: AsyncSession, skill: Skill, author_ids: Collection[uuid.UUID]
-) -> list[uuid.UUID]:
-    """The admins of the project who read the skill and did not write the version."""
+async def eligible_reviewers(session: AsyncSession, skill: Skill) -> list[uuid.UUID]:
+    """The admins of the project who read the skill, authors of the version included."""
     overview = permissions.workspace_access_overview(skill.workspace_id).subquery()
     rows = await session.scalars(
         select(overview.c.user_id)
@@ -1567,7 +1565,7 @@ async def eligible_reviewers(
         )
         .order_by(overview.c.user_id)
     )
-    candidates = [user_id for user_id in rows if user_id not in set(author_ids)]
+    candidates = list(rows)
     # As they read at a browser where they decide, verified if the workspace requires it.
     readers = await permissions.readers_of(
         session,
@@ -1581,15 +1579,13 @@ async def eligible_reviewers(
 
 
 async def _check_reviewer(
-    session: AsyncSession, skill: Skill, reviewer_id: uuid.UUID | None, authors: list[uuid.UUID]
+    session: AsyncSession, skill: Skill, reviewer_id: uuid.UUID | None
 ) -> None:
     if reviewer_id is None:
         return
-    if reviewer_id not in await eligible_reviewers(session, skill, authors):
+    if reviewer_id not in await eligible_reviewers(session, skill):
         raise ApiError(
-            422,
-            "skill.reviewer_not_eligible",
-            "The reviewer must be an admin of the project who did not write this version",
+            422, "skill.reviewer_not_eligible", "The reviewer must be an admin of the project"
         )
 
 
@@ -1719,7 +1715,7 @@ async def propose(
         if proposal.content_hash == draft_hash and proposal.state is SkillVersionState.IN_REVIEW:
             raise _conflict("skill.no_changes", "The proposal already has this content")
         authors = list(dict.fromkeys([*proposal.author_ids, *authors]))
-        await _check_reviewer(session, skill, reviewer_id, authors)
+        await _check_reviewer(session, skill, reviewer_id)
         if reviewer_id is not None:
             proposal.reviewer_id = reviewer_id
         elif proposal.reviewer_id in authors:
@@ -1756,7 +1752,7 @@ async def propose(
     else:
         if latest is not None and latest.content_hash == draft_hash and not _withheld(latest):
             raise _conflict("skill.no_changes", "The approved version already has this content")
-        await _check_reviewer(session, skill, reviewer_id, authors)
+        await _check_reviewer(session, skill, reviewer_id)
         version = SkillVersion(
             skill_id=skill.id,
             number=(versions[0].number if versions else 0) + 1,
@@ -1833,7 +1829,7 @@ async def rollback(
             ]
         )
     )
-    await _check_reviewer(session, skill, reviewer_id, authors)
+    await _check_reviewer(session, skill, reviewer_id)
     version = SkillVersion(
         skill_id=skill.id,
         number=versions[0].number + 1,
@@ -1914,8 +1910,6 @@ def _blockers(
         blockers.append("not_open")
     if not found.access.role.at_least(Role.ADMIN):
         blockers.append("not_admin")
-    if found.principal.user_id in version.author_ids:
-        blockers.append("author")
     if not _at_browser(found.principal):
         blockers.append("browser_session_required")
     if unseen and not decide_only:
@@ -1932,12 +1926,6 @@ async def _decide(
         raise ApiError(403, "auth.session_required", "This endpoint requires a browser session")
     if version.state is not SkillVersionState.IN_REVIEW:
         raise _conflict("skill.not_in_review", "This version is not waiting for a review")
-    if principal.user_id in version.author_ids:
-        raise ApiError(
-            403,
-            "skill.author_cannot_approve",
-            "A version is decided by an admin who did not write it",
-        )
     if content_hash != version.content_hash:
         raise _conflict(
             "skill.content_changed",
@@ -2170,9 +2158,8 @@ async def leave_project(
     other_workspace: bool = False,
 ) -> None:
     """Before the skills of a project join another project, by a merge or a move: what they
-    publish is suspended. Its approval was given by an admin here, and the person moving
-    them may have written it: it comes back only once an admin of the project it joins, who
-    did not write it, approves it again. The decision stays in the history.
+    publish is suspended. Its approval was given by an admin here: it comes back only once
+    an admin of the project it joins approves it again. The decision stays in the history.
 
     Moving to ``other_workspace``, what clients reported stays behind: who uses a skill,
     from which installation and when is known to the workspace they reported it in.
@@ -2410,7 +2397,7 @@ async def review(session: AsyncSession, found: SkillAccess, version: SkillVersio
     changed = [change for change in changes if change.status != "unchanged"]
     marks = await _marks(session, version.id, found.principal.user_id)
     unseen = _unseen(changed, marks)
-    eligible = await eligible_reviewers(session, found.skill, version.author_ids)
+    eligible = await eligible_reviewers(session, found.skill)
     people = await _people(session, [*_version_people(version), *eligible])
     blockers = _blockers(found, version, unseen)
     return SkillReview(
@@ -2438,10 +2425,10 @@ async def review(session: AsyncSession, found: SkillAccess, version: SkillVersio
         can_approve=not blockers,
         blockers=blockers,
         unseen=unseen,
+        is_author=found.principal.user_id in version.author_ids,
         eligible_reviewers=[
             SkillPerson(user_id=user_id, name=people.get(user_id)) for user_id in eligible
         ],
-        needs_another_admin=not eligible,
     )
 
 

@@ -425,7 +425,9 @@ async def test_four_eyes_approval_bound_to_the_seen_content(api: Api, world: Wor
     # The author sees why they cannot approve; an editor is not an admin.
     mine = await review(world.editor, version)
     assert mine["can_approve"] is False
-    assert {"not_admin", "author"} <= set(mine["blockers"])
+    assert "not_admin" in mine["blockers"]
+    assert "author" not in mine["blockers"]
+    assert mine["is_author"] is True
     assert (await approve(world.editor, version)).status_code == 403
 
     # The admin must see every changed file, scripts first.
@@ -516,29 +518,36 @@ async def test_a_revision_voids_the_marks_of_what_it_changes(world: World) -> No
     assert (await approve(world.admin, revised)).status_code == 200
 
 
-async def test_whoever_wrote_a_version_never_approves_it(world: World) -> None:
+async def test_an_admin_who_wrote_a_version_approves_it_and_an_editor_never_does(
+    world: World,
+) -> None:
     skill = await create(world.editor, world.general)
     # The admin edits the draft before the editor proposes it: the admin is an author too.
     await save(world.admin, skill, body=BODY + "One more step.\n")
     version = await propose(world.editor, skill)
     assert set(version["author_ids"]) == {str(world.editor.id), str(world.admin.id)}
-    await see_all(world.admin, version)
-    own = await approve(world.admin, version)
-    assert (own.status_code, own.json()["code"]) == (403, "skill.author_cannot_approve")
+    # The editor wrote it and is no admin: never theirs to decide.
+    refused = await approve(world.editor, version)
+    assert refused.status_code in (403, 404)
+    seen = await review(world.editor, version)
+    assert "not_admin" in seen["blockers"]
+    # An admin among the authors is listed and decides once every file is seen.
+    seen = await review(world.admin, version)
+    assert str(world.admin.id) in {person["user_id"] for person in seen["eligible_reviewers"]}
+    assert "needs_another_admin" not in seen
+    assert set(seen["blockers"]) == {"unseen_files"}
+    early = await approve(world.admin, version)
+    assert (early.status_code, early.json()["code"]) == (409, "skill.unseen_files")
+    seen = await see_all(world.admin, version)
+    assert seen["blockers"] == []
+    assert seen["can_approve"] is True
+    assert (await approve(world.admin, version)).status_code == 200
 
-    # With the owner as an author too, no admin is left: the review says so.
-    await save(world.owner, skill, body=BODY + "Two more steps.\n")
-    revised = await propose(world.editor, skill)
-    seen = await review(world.admin, revised)
-    assert seen["eligible_reviewers"] == []
-    assert seen["needs_another_admin"] is True
-    await see_all(world.owner, revised)
-    assert (await approve(world.owner, revised)).status_code == 403
-
-    # Withdrawing and proposing the same draft again keeps who wrote it.
-    await world.editor.client.post(f"/skill-versions/{revised['id']}/withdraw")
-    again = await propose(world.editor, skill)
-    assert {str(world.admin.id), str(world.owner.id)} <= set(again["author_ids"])
+    # The admin may also be asked as the reviewer of what they wrote.
+    await save(world.admin, skill, body=BODY + "Two more steps.\n")
+    revised = await propose(world.admin, skill, reviewer_id=str(world.admin.id))
+    await see_all(world.admin, revised)
+    assert (await approve(world.admin, revised)).status_code == 200
 
 
 async def test_the_approval_note_reaches_the_authors(world: World) -> None:
@@ -565,21 +574,21 @@ async def test_the_approval_note_reaches_the_authors(world: World) -> None:
     assert history[0]["decision_note"] == "Thanks, ship it."
 
 
-async def test_who_wrote_the_content_never_approves_it_back(world: World) -> None:
+async def test_who_wrote_the_content_approves_it_back_as_an_admin(world: World) -> None:
     skill = await create(world.admin, world.general)
     first = await publish(world.admin, world.owner, skill)
     await save(world.editor, skill, body=BODY + "Two.\n")
     await publish(world.editor, world.owner, skill)
 
-    # The admin wrote the first version: an editor bringing it back does not make it theirs.
+    # The admin wrote the first version and approves bringing it back.
     rolled = await world.editor.client.post(
         f"/skills/{skill['id']}/rollback", json={"version_id": first["id"]}
     )
     assert set(rolled.json()["author_ids"]) == {str(world.admin.id), str(world.editor.id)}
     await see_all(world.admin, rolled.json())
-    assert (await approve(world.admin, rolled.json())).status_code == 403
+    assert (await approve(world.admin, rolled.json())).status_code == 200
 
-    # A copy keeps who wrote the original as authors too.
+    # A copy keeps who wrote the original as authors, and an admin among them approves it.
     copied = await world.editor.client.post(
         f"/skills/{skill['id']}/duplicate", json={"project_id": world.general}
     )
@@ -587,36 +596,35 @@ async def test_who_wrote_the_content_never_approves_it_back(world: World) -> Non
     proposal = await propose(world.editor, copy)
     assert str(world.admin.id) in proposal["author_ids"]
     await see_all(world.admin, proposal)
-    assert (await approve(world.admin, proposal)).status_code == 403
+    assert (await approve(world.admin, proposal)).status_code == 200
 
 
-async def test_a_suspended_version_comes_back_only_past_someone_who_did_not_write_it(
+async def test_a_suspended_version_comes_back_only_through_a_new_approval(
     world: World,
 ) -> None:
     skill = await create(world.admin, world.general)
     await publish(world.admin, world.owner, skill)
     assert (await world.owner.client.post(f"/skills/{skill['id']}/suspend")).status_code == 200
 
-    # The editor proposes the same content again: the admin wrote it and cannot approve it.
+    # The editor proposes the same content again: the admin who wrote it reviews it in full.
     again = await propose(world.editor, skill)
     assert set(again["author_ids"]) == {str(world.admin.id), str(world.editor.id)}
     # Clients receive nothing now: every file is reviewed again, not an empty diff.
     assert again["base_number"] is None
     seen = await see_all(world.admin, again)
-    assert {"author"} <= set(seen["blockers"])
+    assert seen["blockers"] == []
     assert [file["status"] for file in seen["files"]] == ["added", "added"]
-    own = await approve(world.admin, again)
-    assert (own.status_code, own.json()["code"]) == (403, "skill.author_cannot_approve")
     await world.editor.client.post(f"/skill-versions/{again['id']}/withdraw")
 
-    # Brought back by a rollback, the same: whoever wrote that content does not approve it.
+    # Brought back by a rollback, the same: it needs an approval, which its author may give.
     first = (await world.editor.client.get(f"/skills/{skill['id']}/versions")).json()[-1]
     rolled = await world.editor.client.post(
         f"/skills/{skill['id']}/rollback", json={"version_id": first["id"]}
     )
     assert str(world.admin.id) in rolled.json()["author_ids"]
+    assert (await approve(world.editor, rolled.json())).status_code in (403, 404)
     await see_all(world.admin, rolled.json())
-    assert (await approve(world.admin, rolled.json())).status_code == 403
+    assert (await approve(world.admin, rolled.json())).status_code == 200
 
 
 async def test_a_proposal_open_when_its_base_is_suspended_is_reviewed_in_full(
@@ -1365,7 +1373,7 @@ async def test_reviewers_are_counted_as_they_read_with_two_step_verification(
     skill = await create(world.owner, world.general, "Reviewed")
     monkeypatch.setattr(registry, "scope_policies", [lambda target: None])
     stored = await db.get_one(Skill, uuid.UUID(skill["id"]))
-    assert world.admin.id in await service.eligible_reviewers(db, stored, [world.owner.id])
+    assert world.admin.id in await service.eligible_reviewers(db, stored)
 
 
 async def test_a_skill_a_policy_would_hide_from_its_maker_is_not_made(
@@ -1512,7 +1520,7 @@ async def test_skills_follow_their_project_when_it_is_merged_or_moved(
     out = (await world.owner.client.get(f"/skills/{moved['id']}")).json()
     assert out["project_id"] == world.general
     # What it published was approved for the other project: it is suspended until an admin
-    # here who did not write it approves it again. The decision stays in the history.
+    # here approves it again. The decision stays in the history.
     assert (out["published_number"], out["suspended"]) == (None, True)
     old_download = f"/skill-versions/{first['id']}/download"
     assert (await world.owner.client.get(old_download)).status_code == 404
@@ -1524,10 +1532,9 @@ async def test_skills_follow_their_project_when_it_is_merged_or_moved(
     assert history[0]["suspended_by"]["user_id"] == str(world.owner.id)
     again = await propose(world.owner, moved)
     assert (again["base_number"], again["content_hash"]) == (None, published["content_hash"])
+    # The owner wrote it and, as an admin here, approves it again.
     await see_all(world.owner, again)
-    assert (await approve(world.owner, again)).status_code == 403
-    await see_all(world.admin, again)
-    assert (await approve(world.admin, again)).status_code == 200
+    assert (await approve(world.owner, again)).status_code == 200
     assert (await world.owner.client.get(old_download)).status_code == 404
     assert (
         await world.owner.client.get(f"/skill-versions/{again['id']}/download")

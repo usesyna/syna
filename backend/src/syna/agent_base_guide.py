@@ -88,8 +88,8 @@ redo was asked of: it waits for a person.
 
 ## Skills and automations
 
-- An approved skill is instructions (SKILL.md) and files that an admin of the project who \
-did not write them approved. Your client may offer skills as skills or prompts; otherwise \
+- An approved skill is instructions (SKILL.md) and files that an admin of the project \
+approved. Your client may offer skills as skills or prompts; otherwise \
 `get_skill` reads one. Use it when the person asks for it or the task matches its \
 description.
 - `import_skill_zip` imports a zip in the Agent Skills format (SKILL.md with name and \
@@ -98,7 +98,7 @@ of a project (`project_id`) or the next draft of a skill you can edit (`skill_id
 large zip, call `create_upload_link` with `new_skill_project_id` or `skill_id` and send the \
 file to the link. Only an approved version \
 is served to agents as a skill or prompt. You can never propose, roll back or approve a \
-skill: a person proposes it in the project's Skills and another admin approves it.
+skill: a person proposes it in the project's Skills and an admin of the project approves it.
 - `create_automation`, `update_automation`, `run_automation` and `get_automation` (its \
 latest runs). A rule you write or change becomes yours and runs only within your token's \
 limits; it pauses when the token is revoked or expires. A rule that writes back to an \
