@@ -69,6 +69,7 @@ export function SetupPage() {
   const [search] = useSearchParams()
   const draftId = search.get('draft') ?? undefined
   const workspace = useCurrentWorkspace()
+  const instanceAdmin = Boolean(useMe().data?.user.is_instance_admin)
   const connectors = useConnectors()
   const connector = connectors.data?.find((item) => item.key === key)
   const draft = useConnection(draftId)
@@ -155,6 +156,12 @@ export function SetupPage() {
       projects={targetProjects(projects.data ?? [])}
       levels={assignableLevels(levels.data ?? [], workspace)}
       preferred={place?.id}
+      wholeInstance={
+        search.get('scope') === 'instance' &&
+        instanceAdmin &&
+        workspace.kind === 'company' &&
+        isAdminRole(workspace.role)
+      }
     />
   )
 }
@@ -186,6 +193,8 @@ interface WizardProps {
   levels: Level[]
   /** The project the setup was opened from, when the person may import into it. */
   preferred?: string
+  /** Opened from the sources of the instance: a source of the whole instance to start with. */
+  wholeInstance?: boolean
 }
 
 function initialBasics(
@@ -196,6 +205,7 @@ function initialBasics(
   levels: Level[],
   draft: Connection | undefined,
   preferred?: string,
+  instance = false,
 ): Basics {
   if (draft) {
     return {
@@ -212,7 +222,7 @@ function initialBasics(
     projects.find((item) => item.id === preferred) ??
     projects.find((item) => item.is_default) ??
     projects[0]
-  const scope = creatableScopes(workspace)[0] ?? 'personal'
+  const scope = instance ? 'instance' : (creatableScopes(workspace)[0] ?? 'personal')
   return {
     name,
     scope,
@@ -224,7 +234,15 @@ function initialBasics(
   }
 }
 
-function Wizard({ workspace, connector, initialDraft, projects, levels, preferred }: WizardProps) {
+function Wizard({
+  workspace,
+  connector,
+  initialDraft,
+  projects,
+  levels,
+  preferred,
+  wholeInstance,
+}: WizardProps) {
   const { t } = useTranslation('sources')
   const [, setSearch] = useSearchParams()
   const connectorName = useConnectorName()(connector.key, connector.name)
@@ -246,9 +264,11 @@ function Wizard({ workspace, connector, initialDraft, projects, levels, preferre
       levels,
       initialDraft,
       preferred,
+      wholeInstance,
     )
     const saved = initialDraft ? undefined : stored?.basics
     if (!saved) return fresh
+    if (wholeInstance) return { ...saved, scope: 'instance' }
     // A setup left halfway, started again from another project: that project is the destination.
     return preferred &&
       projects.some((item) => item.id === preferred) &&

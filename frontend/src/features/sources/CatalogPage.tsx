@@ -1,7 +1,7 @@
 import { Lock, Radio, Zap } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { LoadError } from '@/components/LoadError'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { iconXs } from '@/components/ui/icon'
@@ -59,6 +59,9 @@ export function Catalogue({ compact = false }: { compact?: boolean }) {
   const workspace = useCurrentWorkspace()
   const project = useSourceTarget()?.slug
   const navigate = useNavigate()
+  // From the sources of the instance: the setup starts with "Whole instance" chosen.
+  const [params] = useSearchParams()
+  const scope = params.get('scope') === 'instance' ? '?scope=instance' : ''
   const connectors = useConnectors()
   const name = useConnectorName()
   const describe = useConnectorDescription()
@@ -113,7 +116,7 @@ export function Catalogue({ compact = false }: { compact?: boolean }) {
           className="w-full sm:w-72"
           onKeyDown={(event) => {
             if (event.key === 'Enter' && shown.length === 1) {
-              void navigate(sourcePaths.setup(workspace.slug, shown[0]!.key, project))
+              void navigate(`${sourcePaths.setup(workspace.slug, shown[0]!.key, project)}${scope}`)
             }
           }}
         />
@@ -123,7 +126,12 @@ export function Catalogue({ compact = false }: { compact?: boolean }) {
       ) : (
         <ul className="-mx-3 grid gap-x-2 gap-y-1 sm:grid-cols-2">
           {shown.map((connector) => (
-            <ConnectorCard key={connector.key} connector={connector} project={project} />
+            <ConnectorCard
+              key={connector.key}
+              connector={connector}
+              project={project}
+              scope={scope}
+            />
           ))}
         </ul>
       )}
@@ -131,7 +139,15 @@ export function Catalogue({ compact = false }: { compact?: boolean }) {
   )
 }
 
-function ConnectorCard({ connector, project }: { connector: Connector; project?: string }) {
+function ConnectorCard({
+  connector,
+  project,
+  scope = '',
+}: {
+  connector: Connector
+  project?: string
+  scope?: string
+}) {
   const { t } = useTranslation('sources')
   const workspace = useCurrentWorkspace()
   const name = useConnectorName()(connector.key, connector.name)
@@ -140,7 +156,7 @@ function ConnectorCard({ connector, project }: { connector: Connector; project?:
   return (
     <li>
       <Link
-        to={sourcePaths.setup(workspace.slug, connector.key, project)}
+        to={`${sourcePaths.setup(workspace.slug, connector.key, project)}${scope}`}
         className="group/card flex h-full gap-3 rounded-md px-3 py-2.5 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:bg-subtle focus-visible:shadow-focus focus-visible:outline-none"
       >
         <ConnectorGlyph connector={connector.key} className="mt-0.5" />
