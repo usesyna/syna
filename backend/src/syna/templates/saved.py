@@ -373,7 +373,8 @@ def _form(settings: Json) -> Json:
 
 def _form_settings(name: str, form: Json, properties: list[Json]) -> Json:
     """The settings of a copied form: the fields of the properties the copy kept, with the
-    options it kept. It starts closed and unpublished."""
+    options it kept. A hidden field keeps its default only while it still fits the property;
+    respondents choose among no options. It starts closed and unpublished."""
     schema = Schema(properties)
     fields = []
     for field in form.get("fields", []):
@@ -385,7 +386,14 @@ def _form_settings(name: str, form: Json, properties: list[Json]) -> Json:
                 **field,
                 "option_ids": [item for item in field.get("option_ids", []) if prop.option(item)],
             }
-            if not field["option_ids"]:
+            if not field["option_ids"] and not field.get("hidden"):
+                continue
+        if field.get("hidden"):
+            try:
+                database_forms._project(
+                    name, FormSettings.model_validate({"fields": [field]}), schema
+                )
+            except (ValidationError, HTTPException):
                 continue
         fields.append(field)
     try:

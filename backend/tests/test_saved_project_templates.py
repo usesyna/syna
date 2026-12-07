@@ -980,6 +980,48 @@ async def test_forms_keep_their_fields_and_start_closed(
     ] == [("Company", "", False, []), ("Where are they?", "Pick one", True, [lead])]
 
 
+async def test_hidden_option_fields_keep_their_default(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    project, parts = await source_project(api, world)
+    route = f"/databases/{parts['clients']['id']}"
+    response = await world.owner.client.post(
+        f"{route}/views", json={"name": "Intake", "layout": "form"}
+    )
+    assert response.status_code == 201, response.text
+    won = next(item["id"] for item in parts["stage"]["config"]["options"] if item["name"] == "Won")
+    settings = {
+        "fields": [
+            {"property_id": "title", "property_type": "title", "label": "Company"},
+            # Set for every submission, never offered to respondents.
+            {
+                "property_id": parts["stage"]["id"],
+                "property_type": "select",
+                "hidden": True,
+                "default": won,
+            },
+        ],
+    }
+    response = await world.owner.client.put(f"{route}/forms/{response.json()['id']}", json=settings)
+    assert response.status_code == 200, response.text
+    template = await save(world.owner, project, "Studio kit")
+
+    pages = await tree(db, await start(world.admin, world.acme, template["id"]))
+    view = await db.scalar(
+        select(DatabaseView).where(
+            DatabaseView.database_id == pages["Clients"].id, DatabaseView.name == "Intake"
+        )
+    )
+    assert view is not None
+    copied = (
+        await world.admin.client.get(f"/databases/{pages['Clients'].id}/forms/{view.id}")
+    ).json()
+    assert [
+        (field["property_id"], field["hidden"], field["default"])
+        for field in copied["settings"]["fields"]
+    ] == [("title", False, None), (parts["stage"]["id"], True, won)]
+
+
 async def test_views_naming_what_the_copy_lacks_are_left_out(
     world: World, api: Api, db: AsyncSession
 ) -> None:
