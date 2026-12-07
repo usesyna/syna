@@ -96,11 +96,14 @@ export function BaseGuide() {
   )
 }
 
-/** One part of what an agent receives; `markdown` is null while it loads. */
+/** One part of what an agent receives; `markdown` is null while it loads or when it failed. */
 export interface PreviewPart {
   key: string
   label: string
   markdown: string | null
+  /** Why it could not be read, with a way to try again. */
+  error?: unknown
+  onRetry?: () => void
 }
 
 /** What an agent receives, part after part, with the characters of each and of them all. */
@@ -108,11 +111,17 @@ export function AgentGuidePreview({ parts }: { parts: PreviewPart[] }) {
   const { t, i18n } = useTranslation('settings')
   const count = (value: number) =>
     t('agentGuide.characters', { count: value, formatted: formatNumber(value, i18n.language) })
+  // A total only once every part is there: a part missing would make it look complete.
+  const complete = parts.every((part) => part.markdown !== null)
   const total = parts.reduce((sum, part) => sum + characters(part.markdown ?? ''), 0)
   return (
     <Disclosure
       summary={t('agentGuide.preview.title')}
-      aside={<span className="text-xs text-fg-muted tabular-nums">{count(total)}</span>}
+      aside={
+        <span className="text-xs text-fg-muted tabular-nums">
+          {complete ? count(total) : t('agentGuide.counting')}
+        </span>
+      }
     >
       <p className="mb-3 max-w-(--measure) text-sm text-fg-muted">{t('agentGuide.preview.help')}</p>
       <ol className="grid gap-4">
@@ -130,7 +139,11 @@ export function AgentGuidePreview({ parts }: { parts: PreviewPart[] }) {
               )}
             </div>
             {part.markdown === null ? (
-              <ListLoading rows={1} />
+              part.error ? (
+                <LoadError error={part.error} onRetry={part.onRetry} />
+              ) : (
+                <ListLoading rows={1} />
+              )
             ) : part.markdown ? (
               <pre className="max-h-64 overflow-auto rounded-sm bg-subtle px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-fg-muted">
                 {part.markdown}

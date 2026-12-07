@@ -290,14 +290,31 @@ export function AgentGuideSection({
       )}
       {save.isError && <FormAlert>{errorMessage(save.error)}</FormAlert>}
       {start.isError && <FormAlert>{errorMessage(start.error)}</FormAlert>}
-      {editable && guide.data && <ReceivedPreview scope={scope} own={current} />}
+      {guide.data && (
+        <ReceivedPreview
+          scope={scope}
+          own={editable ? current : saved}
+          ownError={editable && draft !== null ? counted.error : null}
+          onRetryOwn={counted.retry}
+        />
+      )}
     </section>
   )
 }
 
 /** What an agent receives where this guide applies: the base guide, the server's guide and, in
  * a project, the project's; ``own`` is this guide as it stands, null while it is counted. */
-function ReceivedPreview({ scope, own }: { scope: GuideScope; own: string | null }) {
+function ReceivedPreview({
+  scope,
+  own,
+  ownError,
+  onRetryOwn,
+}: {
+  scope: GuideScope
+  own: string | null
+  ownError: unknown
+  onRetryOwn: () => void
+}) {
   const { t } = useTranslation('settings')
   const base = useBaseGuide()
   const instance = useQuery({
@@ -305,16 +322,29 @@ function ReceivedPreview({ scope, own }: { scope: GuideScope; own: string | null
     queryFn: () => readGuide({ kind: 'instance' }),
     enabled: scope.kind === 'project',
   })
+  const mine = { markdown: own, error: ownError, onRetry: onRetryOwn }
   const parts: PreviewPart[] = [
-    { key: 'base', label: t('agentGuide.base.title'), markdown: base.data?.markdown ?? null },
+    {
+      key: 'base',
+      label: t('agentGuide.base.title'),
+      markdown: base.data?.markdown ?? null,
+      error: base.error,
+      onRetry: () => void base.refetch(),
+    },
     {
       key: 'instance',
       label: t('agentGuide.preview.instance'),
-      markdown: scope.kind === 'instance' ? own : (instance.data?.markdown ?? null),
+      ...(scope.kind === 'instance'
+        ? mine
+        : {
+            markdown: instance.data?.markdown ?? null,
+            error: instance.error,
+            onRetry: () => void instance.refetch(),
+          }),
     },
   ]
   if (scope.kind === 'project') {
-    parts.push({ key: 'project', label: t('agentGuide.preview.project'), markdown: own })
+    parts.push({ key: 'project', label: t('agentGuide.preview.project'), ...mine })
   }
   return <AgentGuidePreview parts={parts} />
 }

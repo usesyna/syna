@@ -104,7 +104,7 @@ describe('AgentGuideSection', () => {
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
     // Saved only once the draft is counted, so that a guide too long is never sent.
     expect(save).toBeDisabled()
-    expect(screen.getByText('Counting characters…')).toBeInTheDocument()
+    expect(screen.getAllByText('Counting characters…')).not.toHaveLength(0)
     await waitFor(() => expect(save).toBeEnabled())
     fireEvent.click(save)
 
@@ -122,7 +122,52 @@ describe('AgentGuideSection', () => {
     show(PROJECT, false)
     expect(await screen.findByText('No guide yet.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save guide' })).toBeNull()
-    expect(screen.queryByText('What an agent receives')).toBeNull()
+    expect(screen.queryByText('What to cover')).toBeNull()
+  })
+
+  it('shows a reader what an agent receives, from the saved guides', async () => {
+    serve({
+      '/api/v1/instance/agent-guide': { ...EMPTY, markdown: 'Server rules.' },
+      '/api/v1/projects/p1/agent-guide': { ...EMPTY, markdown: 'Pantry holds the list.' },
+    })
+    show(PROJECT, false)
+    const preview = (await screen.findByText('What an agent receives')).closest('details')!
+    const parts = await within(preview).findAllByRole('listitem')
+    await waitFor(() =>
+      expect(parts.map((part) => part.querySelector('pre')?.textContent)).toEqual([
+        '# Working with Syna',
+        'Server rules.',
+        'Pantry holds the list.',
+      ]),
+    )
+    expect(within(preview).getByText('54 characters')).toBeInTheDocument()
+  })
+
+  it('totals what an agent receives only once every part is there', async () => {
+    const send = serve({ '/api/v1/projects/p1/agent-guide': { ...EMPTY, markdown: 'Hi' } })
+    const answer = send.getMockImplementation()!
+    let failing = true
+    send.mockImplementation(async (input) => {
+      const request = input as Request
+      if (failing && request.url.endsWith('/api/v1/instance/agent-guide')) {
+        return json({ detail: 'Down', code: 'server.error', params: {} }, 500)
+      }
+      return answer(input)
+    })
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <AgentGuideSection scope={PROJECT} editable />
+      </QueryClientProvider>,
+    )
+    const preview = (await screen.findByText('What an agent receives')).closest('details')!
+    const retry = await within(preview).findByRole('button', { name: /try again|retry/i })
+    expect(within(preview).getByText('Counting characters…')).toBeInTheDocument()
+    failing = false
+    fireEvent.click(retry)
+    // 19 + 0 + 2.
+    expect(await within(preview).findByText('21 characters')).toBeInTheDocument()
   })
 
   it('lets a member read the guide of the server, and an admin go and change it', async () => {
