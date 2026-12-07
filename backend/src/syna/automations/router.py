@@ -309,10 +309,16 @@ async def list_living_blocks(
     return await service.list_living_blocks(session, principal, page_id)
 
 
+async def _withdraw(session: SessionDep, principal: Principal, rule_id: uuid.UUID) -> None:
+    await session.rollback()
+    await service.delete_rule(session, principal, rule_id)
+    await session.commit()
+
+
 @router.post(
     "/pages/{page_id}/living-blocks",
     status_code=status.HTTP_201_CREATED,
-    responses=errors.responses(404, 422),
+    responses=errors.responses(404, 409, 413, 422),
 )
 async def create_living_block(
     page_id: uuid.UUID,
@@ -326,13 +332,26 @@ async def create_living_block(
     """
     rule = await service.create_living_block(session, principal, page_id, payload)
     await session.commit()
-    await living.insert_block(
-        page_id,
-        rule.id,
-        after=payload.after_block_id,
-        at_start=payload.at_start,
-        editor_id=principal.user_id,
-    )
+    # The room writes the block in its own transaction: a rule whose block could not go in
+    # is taken back before anything runs it.
+    try:
+        placed = await living.place_block(
+            page_id,
+            rule.id,
+            after=payload.after_block_id,
+            at_start=payload.at_start,
+            editor_id=principal.user_id,
+        )
+    except errors.ApiError:
+        await _withdraw(session, principal, rule.id)
+        raise
+    if placed is not True:
+        await _withdraw(session, principal, rule.id)
+        if placed == "too_large":
+            raise errors.ApiError(
+                status.HTTP_413_CONTENT_TOO_LARGE, "page.too_large", "The page would be too large"
+            )
+        raise errors.ApiError(status.HTTP_404_NOT_FOUND, "page.not_found", "Page not found.")
     await service.first_run(session, rule)
     await session.commit()
     return await _out(session, principal, rule.id)

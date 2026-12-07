@@ -415,13 +415,30 @@ async def insert_block(
     ``editor_id`` it is the edit of the person who added the block.
     """
 
+    placed = await place_block(
+        page_id, rule_id, after=after, at_start=at_start, editor_id=editor_id
+    )
+    return placed is True
+
+
+async def place_block(
+    page_id: uuid.UUID,
+    rule_id: uuid.UUID,
+    *,
+    after: str | None = None,
+    at_start: bool = False,
+    editor_id: uuid.UUID | None = None,
+) -> Literal[True, False, "gone", "too_large"]:
+    """:func:`insert_block`, saying what happened: True once added, False when it was there
+    already, ``gone`` without the page and ``too_large`` when the page cannot take it."""
+
     def change(doc: Doc) -> bool:
         if find_block(doc, rule_id) is not None:
             return False
         _insert(doc, rule_id, after, at_start)
         return True
 
-    return await _write(page_id, change, editor_id=editor_id) is True
+    return await _write(page_id, change, editor_id=editor_id)
 
 
 async def write_block(

@@ -1958,3 +1958,37 @@ async def test_adding_a_living_block_is_the_edit_of_who_added_it(
     stored = await db.scalar(select(Page).where(Page.id == uuid.UUID(page["id"])))
     assert stored is not None
     assert stored.updated_by_id == world.editor.id
+
+
+async def test_a_block_the_page_cannot_take_leaves_no_rule_behind(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rule is made before the room writes its block: when the block cannot go in, the
+    rule goes too, and nothing runs it."""
+    page = await create(world.owner, world.general, "Risks")
+    await write(world.owner, page, "Our risk register.")
+
+    async def too_large(*args, **kwargs) -> str:
+        return "too_large"
+
+    monkeypatch.setattr(living, "_write", too_large)
+    response = await world.editor.client.post(
+        f"/pages/{page['id']}/living-blocks",
+        json={"instruction": INSTRUCTION, "trigger": {"type": "manual"}},
+    )
+
+    assert response.status_code == 413, response.text
+    assert response.json()["code"] == "page.too_large"
+    bound = await db.scalars(
+        select(AutomationPageBlock.rule_id).where(
+            AutomationPageBlock.page_id == uuid.UUID(page["id"])
+        )
+    )
+    assert bound.all() == []
+    rules = await db.scalars(
+        select(AutomationRule.id).where(AutomationRule.workspace_id == uuid.UUID(world.acme))
+    )
+    assert [rule for rule in rules.all() if str(rule) in json.dumps(await waiting_jobs())] == []
+    assert (
+        await db.scalar(select(AutomationRule.id).where(AutomationRule.name == INSTRUCTION[:120]))
+    ) is None
