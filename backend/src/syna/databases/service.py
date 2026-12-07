@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 
-from sqlalchemy import ColumnElement, Select, select, text, update
+from sqlalchemy import ColumnElement, Select, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import change_history, events, permissions
@@ -599,22 +599,17 @@ async def update_property(
     """Rename a property or change its configuration (not its type: see :func:`convert_property`).
 
     Renaming rewrites the formulas that read the property: those of the database, and
-    those of databases related to it that read it on related rows, even ones the editor
-    cannot see, so that they keep working.
+    those of databases related to it, directly or through other databases, that read it on
+    related rows, even ones the editor cannot see, so that they keep working.
     Removing options clears them from the rows that had them.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
     partners = _related_of(found, property_id) if config is not None else set()
-    readers = select(Database.id).where(
-        _incoming_relations(found.id),
-        Database.properties.contains([{"type": "formula"}]),
-        Database.id != found.id,
-    )
-    dependents = set(await session.scalars(readers)) if name is not None else set()
+    dependents = await _reaching(session, found.id) if name is not None else set()
     ids = {found.id, *partners, *dependents}
     locked = await lock_databases(session, ids, exclusive=ids)
-    # A formula saved meanwhile in a database not locked yet: try again in the same order.
-    if name is not None and not set(await session.scalars(readers)) <= locked.keys():
+    # A relation saved meanwhile in a database not locked yet: try again in the same order.
+    if name is not None and not await _reaching(session, found.id) <= locked.keys():
         raise DatabaseBusy()
     database = locked[found.id]
     schema = Schema(database.properties)
@@ -625,29 +620,40 @@ async def update_property(
         _ensure_free_name(schema, new_name, exclude=prop.id)
         if new_name != prop.name:
             old_name, prop.name = prop.name, new_name
-            # Related rows of a relation to this same database read the renamed property too,
-            # deleted relations included unless an active property took their name since.
-            own = _relations_to(schema, found.id, renamed=(prop.id, old_name))
+            # Rows related to this database, directly or through other databases, read the
+            # renamed property too: follow the relations as they were named.
+            links = {
+                str(other_id): _links(
+                    schema if other_id == found.id else Schema(other_database.properties),
+                    renamed=(prop.id, old_name) if other_id == found.id else None,
+                )
+                for other_id, other_database in locked.items()
+            }
+            target = str(found.id)
             for other in schema.all:
                 if other.type is T.FORMULA:
                     other.config["expression"] = formula.rename_references(
-                        other.config["expression"], old_name, new_name, own
+                        other.config["expression"],
+                        old_name,
+                        new_name,
+                        links,
+                        database=target,
+                        target=target,
                     )
             for other_id, other_database in locked.items():
                 if other_id == found.id:
                     continue
                 other_schema = Schema(other_database.properties)
-                relations = _relations_to(other_schema, found.id)
                 renamed = False
                 for other in other_schema.all:
-                    if other.type is T.FORMULA and relations:
+                    if other.type is T.FORMULA:
                         expression = formula.rename_references(
                             other.config["expression"],
                             old_name,
                             new_name,
-                            relations,
-                            hops=own,
-                            local=False,
+                            links,
+                            database=str(other_id),
+                            target=target,
                         )
                         renamed = renamed or expression != other.config["expression"]
                         other.config["expression"] = expression
@@ -683,19 +689,37 @@ async def update_property(
     return prop
 
 
-def _relations_to(
-    schema: Schema, target: uuid.UUID, *, renamed: tuple[str, str] | None = None
-) -> list[str]:
-    """The names of the relations of ``schema`` to ``target`` (``renamed``: a property id with
-    the name it had), deleted ones included unless an active property took their name since."""
+def _links(schema: Schema, *, renamed: tuple[str, str] | None = None) -> dict[str, str]:
+    """The database each relation of ``schema`` leads to, by name (``renamed``: a property id
+    with the name it had), deleted ones included unless an active property took their name
+    since. A name two relations to different databases share is left out: it leads nowhere
+    known."""
     active = {prop.id: prop.name for prop in schema.active}
-    return [
-        renamed[1] if renamed and prop.id == renamed[0] else prop.name
-        for prop in schema.all
-        if prop.type is T.RELATION
-        and prop.config.get("database_id") == str(target)
-        and (prop.id in active or prop.name not in active.values())
-    ]
+    links: dict[str, str] = {}
+    shared: set[str] = set()
+    for prop in schema.all:
+        if prop.type is not T.RELATION or (prop.id not in active and prop.name in active.values()):
+            continue
+        name = renamed[1] if renamed and prop.id == renamed[0] else prop.name
+        target = str(prop.config.get("database_id"))
+        if links.setdefault(name, target) != target:
+            shared.add(name)
+    return {name: target for name, target in links.items() if name not in shared}
+
+
+async def _reaching(session: AsyncSession, target: uuid.UUID) -> set[uuid.UUID]:
+    """The other databases with relations to ``target``, directly or through other databases,
+    deleted relations included."""
+    found: set[uuid.UUID] = set()
+    frontier = {target}
+    while frontier:
+        incoming = select(Database.id).where(
+            or_(*(_incoming_relations(database_id) for database_id in frontier)),
+            Database.id.not_in({target, *found}),
+        )
+        frontier = set(await session.scalars(incoming))
+        found |= frontier
+    return found
 
 
 async def _clear_options(

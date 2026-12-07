@@ -398,7 +398,7 @@ def test_list_references_and_renaming() -> None:
     renamed = formula.rename_references(source, "Hours", "Time")
     assert renamed == 'prop("Time") + prop("Tasks").map(current.prop("Hours")).sum()'
     # Unless the rows come from a relation of the database to itself.
-    assert formula.rename_references(source, "Hours", "Time", ["Tasks"]) == (
+    assert formula.rename_references(source, "Hours", "Time", {"": {"Tasks": ""}}) == (
         'prop("Time") + prop("Tasks").map(current.prop("Time")).sum()'
     )
     mixed = (
@@ -406,7 +406,8 @@ def test_list_references_and_renaming() -> None:
         '.first().prop("Hours") + prop("Parent").first().prop("Link").first().prop("Hours")'
         ' + [prop("Parent")].map(current.first().prop("Hours")).sum()'
     )
-    assert formula.rename_references(mixed, "Hours", "Time", ["Parent"]) == (
+    parent = {"": {"Parent": ""}}
+    assert formula.rename_references(mixed, "Hours", "Time", parent) == (
         'prop("Parent").first().prop("Time") + if(true, prop("Parent"), prop("Other"))'
         '.first().prop("Hours") + prop("Parent").first().prop("Link").first().prop("Hours")'
         ' + [prop("Parent")].map(current.first().prop("Time")).sum()'
@@ -416,7 +417,7 @@ def test_list_references_and_renaming() -> None:
         'if(false, prop("Parent"), prop("Other").map(current)).first().prop("Hours")'
         ' + prop("Parent").map(current).first().prop("Hours")'
     )
-    assert formula.rename_references(mapped, "Hours", "Time", ["Parent"]) == (
+    assert formula.rename_references(mapped, "Hours", "Time", parent) == (
         'if(false, prop("Parent"), prop("Other").map(current)).first().prop("Hours")'
         ' + prop("Parent").map(current).first().prop("Time")'
     )
@@ -427,7 +428,7 @@ def test_list_references_and_renaming() -> None:
         ' + prop("Parent").map(current.prop("Parent")).flat().first().prop("Hours")'
         ' + prop("Other").first().prop("Parent").first().prop("Hours")'
     )
-    assert formula.rename_references(hops, "Hours", "Time", ["Parent"]) == (
+    assert formula.rename_references(hops, "Hours", "Time", parent) == (
         '[prop("Parent")].flat().first().prop("Time")'
         ' + prop("Parent").first().prop("Parent").first().prop("Time")'
         ' + prop("Parent").map(current.prop("Parent")).flat().first().prop("Time")'
@@ -435,16 +436,31 @@ def test_list_references_and_renaming() -> None:
     )
     # A formula of another database renames only what it reads on rows of the renamed one.
     related = 'prop("Hours") + prop("Tasks").first().prop("Sub").first().prop("Hours")'
-    assert formula.rename_references(
-        related, "Hours", "Time", ["Tasks"], hops=["Sub"], local=False
-    ) == ('prop("Hours") + prop("Tasks").first().prop("Sub").first().prop("Time")')
-    assert formula.rename_references(related, "Hours", "Time", local=False) == related
+    links = {"P": {"Tasks": "T"}, "T": {"Sub": "T"}}
+    assert formula.rename_references(related, "Hours", "Time", links, database="P", target="T") == (
+        'prop("Hours") + prop("Tasks").first().prop("Sub").first().prop("Time")'
+    )
+    assert formula.rename_references(related, "Hours", "Time", database="P", target="T") == (
+        related
+    )
+    # Through relations of other databases, as far as the formula follows them.
+    links = {"F": {"Projects": "P", "Other": "O"}, "P": {"Tasks": "T"}, "O": {"Tasks": "O"}}
+    far = (
+        'prop("Projects").map(current.prop("Tasks").map(current.prop("Hours")))'
+        ' + prop("Other").first().prop("Tasks").first().prop("Hours")'
+        ' + prop("Projects").first().prop("Owner").first().prop("Hours")'
+    )
+    assert formula.rename_references(far, "Hours", "Time", links, database="F", target="T") == (
+        'prop("Projects").map(current.prop("Tasks").map(current.prop("Time")))'
+        ' + prop("Other").first().prop("Tasks").first().prop("Hours")'
+        ' + prop("Projects").first().prop("Owner").first().prop("Hours")'
+    )
     # Rows that may come from elsewhere keep their name.
     unknown = 'concat(prop("Other").flat(), prop("Parent")).first().prop("Hours")'
-    assert formula.rename_references(unknown, "Hours", "Time", ["Parent"]) == unknown
+    assert formula.rename_references(unknown, "Hours", "Time", parent) == unknown
     # Renaming the relation itself renames what its rows read under the same name.
     looped = 'prop("Parent").first().prop("Parent").length()'
-    assert formula.rename_references(looped, "Parent", "Up", ["Parent"]) == (
+    assert formula.rename_references(looped, "Parent", "Up", parent) == (
         'prop("Up").first().prop("Up").length()'
     )
 

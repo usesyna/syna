@@ -1370,6 +1370,44 @@ async def test_renaming_a_property_renames_it_in_formulas_of_related_databases(
     assert values[props["Total"]["id"]] == {"type": "number", "value": 5}
 
 
+async def test_renaming_a_property_renames_it_in_formulas_that_reach_it_through_relations(
+    world: World, rollup_setup: dict
+) -> None:
+    tasks, projects = rollup_setup["tasks"], rollup_setup["projects"]
+    hours = rollup_setup["props"]["Hours"]
+    # Portfolios relate to projects only: their formulas reach the tasks through them.
+    portfolios = await create_database(world.editor, world.general, "Portfolios")
+    link = await add_property(
+        world.editor, portfolios, "Projects", "relation", database_id=projects["id"]
+    )
+    await add_property(world.editor, portfolios, "Hours", "number")
+    expressions = {
+        "Total": 'prop("Projects").map(current.prop("Tasks").map(current.prop("Hours")).sum())'
+        ".sum()",
+        "Own": 'prop("Hours") + prop("Projects").length()',
+    }
+    props = {
+        name: await add_property(world.editor, portfolios, name, "formula", expression=expression)
+        for name, expression in expressions.items()
+    }
+    row = await create_row(
+        world.editor, portfolios, "Main", values={link["id"]: [rollup_setup["alpha"]["id"]]}
+    )
+
+    response = await world.editor.client.patch(
+        f"/databases/{tasks['id']}/properties/{hours['id']}", json={"name": "Time"}
+    )
+    assert response.status_code == 200, response.text
+    detail = (await world.editor.client.get(f"/databases/{portfolios['id']}")).json()
+    saved = {p["id"]: p["config"].get("expression") for p in detail["properties"]}
+    assert [saved[props[name]["id"]] for name in expressions] == [
+        'prop("Projects").map(current.prop("Tasks").map(current.prop("Time")).sum()).sum()',
+        'prop("Hours") + prop("Projects").length()',
+    ]
+    values = (await get_row(world.editor, row))["values"]
+    assert values[props["Total"]["id"]] == {"type": "number", "value": 5}
+
+
 async def _roll(world: World, setup: dict, expression: str, function: str) -> dict:
     mixed = await add_property(
         world.editor, setup["tasks"], "Mixed", "formula", expression=expression

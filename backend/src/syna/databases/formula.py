@@ -36,7 +36,7 @@ import contextlib
 import math
 import re
 import statistics
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from fractions import Fraction
@@ -513,9 +513,8 @@ def references(node: Node) -> list[str]:
 
 
 _NONE: frozenset[str] = frozenset()
+# Rows that might come from any database.
 _ELSEWHERE = frozenset(["\0"])
-# Rows of the database whose property is renamed, read through one of its relations to itself.
-_SAME = frozenset(["\1"])
 # Functions whose result holds rows of their first argument, and only those.
 _KEEPS_ROWS = (
     "filter",
@@ -532,25 +531,28 @@ _KEEPS_ROWS = (
 
 
 def _row_members(
-    node: Node, name: str, relations: Collection[str], hops: Collection[str]
+    node: Node, name: str, links: Mapping[str, Mapping[str, str]], database: str, target: str
 ) -> set[int]:
-    """Positions of the ``.prop("name")`` that only read rows of the relations ``relations``,
-    as far as the formula shows where its rows come from. ``hops`` are the relations of
-    those rows to rows of their own database: ``.prop()`` of one of them gives such rows."""
+    """Positions of the ``.prop("name")`` that only read rows of the database ``target``, as far
+    as the formula of ``database`` shows where its rows come from. ``links`` gives, for each
+    database, the database each of its relations leads to, by name."""
     found: set[int] = set()
-    rows = {*relations, *_SAME}
+
+    def leads(origin: frozenset[str] | None, relation: str) -> frozenset[str]:
+        """The databases the rows read through ``relation`` on rows of ``origin`` belong to."""
+        if not origin or not origin.isdisjoint(_ELSEWHERE):
+            return _ELSEWHERE
+        reached = {links.get(source, {}).get(relation) for source in origin}
+        return _ELSEWHERE if None in reached else frozenset(reached)
 
     def sources(current: Node, scopes: tuple[frozenset[str], ...]) -> frozenset[str] | None:
-        """The relations the rows of a value come from; None when it cannot hold rows."""
+        """The databases the rows of a value belong to; None when it cannot hold rows."""
         if isinstance(current, Prop):
-            return frozenset([current.name])
+            return leads(frozenset([database]), current.name)
         if isinstance(current, Variable):
             return scopes[-1] if current.name == "current" else None
         if isinstance(current, Member):
-            origin = sources(current.target, scopes)
-            if origin and origin <= rows and current.name in hops:
-                return _SAME
-            return _ELSEWHERE
+            return leads(sources(current.target, scopes), current.name)
         if isinstance(current, Call) and current.name in _KEEPS_ROWS:
             return sources(current.args[0], scopes)
         if isinstance(current, Call) and current.name == "map":
@@ -566,13 +568,13 @@ def _row_members(
             return frozenset().union(*(part for part in parts if part))
         if isinstance(current, Literal | Unary | Binary):
             return None
-        # Rows of a second relation, or of any other function: they might come from elsewhere.
+        # Rows of any other function: they might come from elsewhere.
         return _ELSEWHERE
 
     def walk(current: Node, scopes: tuple[frozenset[str], ...]) -> None:
         if isinstance(current, Member):
             origin = sources(current.target, scopes)
-            if current.name == name and origin and origin <= rows:
+            if current.name == name and origin and origin <= {target}:
                 found.add(current.position)
             walk(current.target, scopes)
         elif isinstance(current, Unary):
@@ -598,19 +600,18 @@ def rename_references(
     source: str,
     old: str,
     new: str,
-    relations: Collection[str] = (),
+    links: Mapping[str, Mapping[str, str]] | None = None,
     *,
-    hops: Collection[str] | None = None,
-    local: bool = True,
+    database: str = "",
+    target: str = "",
 ) -> str:
-    """The formula with ``prop("old")`` rewritten as ``prop("new")``.
+    """The formula of the database ``database`` with ``prop("old")`` of the database
+    ``target`` rewritten as ``prop("new")``.
 
-    ``.prop("old")`` on related rows is rewritten too when those rows can only
-    come from the relation properties named in ``relations`` (the relations of
-    a database to itself), directly or through ``.prop()`` of one of ``hops``
-    (relations of those rows to their own database, ``relations`` by default).
-    A formula of another database (not ``local``) relates to the database of
-    the renamed property through ``relations``: only those rows are renamed.
+    ``prop("old")`` is the property of the row itself: rewritten when both databases are the
+    same. ``.prop("old")`` on related rows is rewritten when those rows can only be rows of
+    ``target``, following ``links``: for each database, the database each of its relations
+    leads to, by name, through as many relations as the formula follows.
     Works on tokens, so text that merely contains the name is left alone. A
     formula that does not tokenize is returned unchanged.
     """
@@ -619,11 +620,10 @@ def rename_references(
     except FormulaError:
         return source
     members: set[int] = set()
-    if relations:
+    if links:
         with contextlib.suppress(FormulaError):
-            members = _row_members(
-                parse(source), old, relations, relations if hops is None else hops
-            )
+            members = _row_members(parse(source), old, links, database, target)
+    local = database == target
     quoted = '"' + new.replace("\\", "\\\\").replace('"', '\\"') + '"'
     result, last = [], 0
     for index, token in enumerate(tokens[:-3]):
