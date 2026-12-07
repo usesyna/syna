@@ -1129,6 +1129,12 @@ async def search(
         recheck=True,
     )
     hits = [_with_summary(hit, summaries.get(hit.item_id)) for hit in hits]
+    # The flags were read after the filters: a redo asked or done meanwhile moved a hit in
+    # or out of what was asked for, and the totals and the cursor counted it as it was.
+    if (filters.verified_only and any(not hit.verified for hit in hits)) or (
+        filters.unverified_only and any(hit.verified for hit in hits)
+    ):
+        raise DatabaseBusy()
     return SearchResults(hits, mode, notice, next_cursor, facets)
 
 

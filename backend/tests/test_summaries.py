@@ -1846,3 +1846,40 @@ async def test_search_shows_a_flagged_verified_fact_as_unverified(api: Api, worl
         answered = await ok(mcp, "search", query="ospreys east cliff", verified=True)
         assert fact_id not in {entry["id"] for entry in answered.data["hits"]}
 
+
+async def test_a_flag_changed_after_the_verified_filter_refuses_the_page(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = await note(world.owner, world.general, "Kite census")
+    created = await world.owner.client.post(
+        "/memory/items",
+        json={
+            "project_id": world.general,
+            "kind": "fact",
+            "body": "Three kites hunt over the south meadow.",
+            "evidence_ids": [source["id"]],
+        },
+    )
+    assert created.status_code == 201, created.text
+    fact_id = created.json()["id"]
+    url = f"/memory/items/{fact_id}/verified"
+    assert (await world.owner.client.put(url, json={"verified": True})).is_success
+    await run_jobs()
+    assert fact_id in {
+        hit["item_id"]
+        for hit in (await search(world.viewer.client, "kites south meadow", verified=True))["hits"]
+    }
+
+    # A redo asked between the filter and the read of the flags.
+    shown = derivations.shown
+
+    async def flagged_meanwhile(*args, **kwargs):
+        found = await shown(*args, **kwargs)
+        return found | {item_id: derivations.Shown(needs_redo=True) for item_id in args[2]}
+
+    monkeypatch.setattr(derivations, "shown", flagged_meanwhile)
+    response = await world.viewer.client.get(
+        "/search", params={"q": "kites south meadow", "verified": True}
+    )
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] == "server.busy"
