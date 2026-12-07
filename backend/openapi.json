@@ -70219,7 +70219,7 @@
     },
     "/api/v1/instance/agent-guide": {
       "get": {
-        "description": "What the instance admins tell every agent: the MCP server sends it with its\ninstructions, after the base guide. Anyone signed in reads it; who changed it last is\ntold only to an instance admin.",
+        "description": "What the instance admins tell every agent: the MCP server sends it after the base\nguide. Anyone signed in reads it; who changed it last is told only to an instance admin\nin a browser session, the one credential that may change it.",
         "operationId": "get_instance_agent_guide",
         "responses": {
           "200": {

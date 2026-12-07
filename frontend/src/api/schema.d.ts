@@ -4744,9 +4744,9 @@ export interface paths {
     }
     /**
      * Get Instance Agent Guide
-     * @description What the instance admins tell every agent: the MCP server sends it with its
-     *     instructions, after the base guide. Anyone signed in reads it; who changed it last is
-     *     told only to an instance admin.
+     * @description What the instance admins tell every agent: the MCP server sends it after the base
+     *     guide. Anyone signed in reads it; who changed it last is told only to an instance admin
+     *     in a browser session, the one credential that may change it.
      */
     get: operations['get_instance_agent_guide']
     /**
