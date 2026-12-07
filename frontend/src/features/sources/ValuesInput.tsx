@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ClipboardEvent, KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { inputClasses } from '@/components/ui/Input'
@@ -51,10 +51,13 @@ export function ValuesInput({
     const rest = parts.pop() ?? ''
     update(splitValues([...chips, ...parts].join(',')), rest)
   }
+  // While an input method composes, its keys and text belong to it: nothing closes a value.
+  const composing = useRef(false)
   const close = () => {
     if (typing.trim()) update(splitValues([...chips, typing].join(',')), '')
   }
   const keyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter' && typing.trim()) {
       // Closes the value; with nothing typed, Enter submits the rule as before.
       event.preventDefault()
@@ -113,7 +116,16 @@ export function ValuesInput({
         value={typing}
         maxLength={500}
         placeholder={chips.length ? undefined : placeholder}
-        onChange={(event) => type(event.target.value)}
+        onChange={(event) =>
+          composing.current ? update(chips, event.target.value) : type(event.target.value)
+        }
+        onCompositionStart={() => {
+          composing.current = true
+        }}
+        onCompositionEnd={(event) => {
+          composing.current = false
+          type(event.currentTarget.value)
+        }}
         onKeyDown={keyDown}
         onPaste={paste}
         onBlur={close}
