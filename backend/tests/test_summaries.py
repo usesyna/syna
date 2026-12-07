@@ -560,3 +560,46 @@ async def test_two_editors_never_overwrite_each_others_sources(world: World) -> 
     assert second.status_code == 409, second.text
     kept = await summary(world.owner.client, page["id"])
     assert [entry["item_id"] for entry in kept["derived_from"]] == [budget["id"]]
+
+
+async def test_the_evidence_of_a_fact_is_corrected_under_the_rules_of_facts(
+    api: Api, world: World
+) -> None:
+    budget = await note(world.owner, world.general, "Event budget table")
+    venue = await note(world.owner, world.general, "Venue table")
+    board = await note(world.owner, world.general, "Board minutes", level_rank=10)
+    elsewhere = await note(world.owner, world.secret, "Secret table")
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={"kind": "fact", "body": "Budget is 4000.", "evidence_ids": [budget["id"]]},
+    )
+    assert fact.status_code == 201, fact.text
+    fact_id = fact.json()["id"]
+    url = f"/memory/items/{fact_id}/summary/sources"
+
+    assert (
+        await world.viewer.client.put(url, json={"source_ids": [venue["id"]]})
+    ).status_code == 403
+    # Another project, or above the level of the fact: it would be read by who cannot read it.
+    for wrong in (elsewhere, board):
+        response = await world.owner.client.put(url, json={"source_ids": [wrong["id"]]})
+        assert response.status_code == 422, response.text
+    response = await world.editor.client.put(url, json={"source_ids": [budget["id"], venue["id"]]})
+    assert response.status_code == 200, response.text
+    assert {entry["item_id"] for entry in response.json()["derived_from"]} == {
+        budget["id"],
+        venue["id"],
+    }
+    assert response.json()["possibly_stale"] is False
+
+    # An agent removes evidence that changed after the fact was written: it stays flagged.
+    await edit(world.owner.client, venue["id"], "The venue holds 300 people.")
+    _, token = await api.token(world.editor, read_only=False)
+    async with connect(token["token"]) as mcp:
+        corrected = await ok(mcp, "set_derived_from", fact_id=fact_id, source_ids=[budget["id"]])
+        assert [entry["id"] for entry in corrected.data["derived_from"]] == [budget["id"]]
+        assert corrected.data["possibly_stale"] is True
+        both = await call(mcp, "set_derived_from", page_id=fact_id, fact_id=fact_id, source_ids=[])
+        assert both.error["code"] == "request.invalid"
+    item = (await world.viewer.client.get(f"/memory/items/{fact_id}")).json()
+    assert [entry["id"] for entry in item["evidence"]] == [budget["id"]]

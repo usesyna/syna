@@ -30,6 +30,7 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -1353,6 +1354,126 @@ async def create_fact(
         review_status=review_status,
     )
     return fact
+
+
+async def set_evidence(
+    session: AsyncSession,
+    principal: Principal,
+    fact: MemoryItem,
+    evidence_ids: Sequence[uuid.UUID],
+    *,
+    revision: str | None = None,
+) -> None:
+    """Correct what a fact was derived from: its evidence (the caller may edit the fact).
+
+    The rules of a new fact hold for every item added: a source or a page the caller reads,
+    in the project of the fact, of no other audience than the fact's and at or below its
+    level, so that the fact never becomes readable by more people than its evidence.
+    Evidence the caller cannot read stays as it is. Removing an item that changed after the
+    fact was written leaves the fact flagged, and so does adding one: only a rewrite or a
+    person's confirmation clears it. With ``revision``, only if the fact is still what the
+    caller was shown (:func:`derivations.ensure_revision`).
+    """
+    if fact.kind is not MemoryKind.FACT:
+        raise RuleViolation("Only a fact has evidence")
+    ids = list(dict.fromkeys(evidence_ids))
+    if fact.id in ids:
+        raise RuleViolation("A fact cannot be its own evidence")
+    if len(ids) > derivations.MAX_SOURCES:
+        raise RuleViolation(f"A fact can have at most {derivations.MAX_SOURCES} items as evidence")
+    access = await _project_for_write(session, principal, fact.project_id)
+    evidence = await _load_evidence(session, principal, ids)
+    if any(item.project_id != fact.project_id for item in evidence):
+        raise RuleViolation("The evidence of a fact must belong to its project")
+    if any(item.audience_id not in (None, fact.audience_id) for item in evidence):
+        raise RuleViolation("The evidence of a fact must belong to its audience")
+    if any(item.level_rank > fact.level_rank for item in evidence):
+        raise RuleViolation("A fact cannot have a level below its evidence")
+    if revision is not None:
+        await derivations.ensure_revision(session, principal, fact, revision)
+    current = {
+        link.source_id: link
+        for link in await session.scalars(
+            select(FactEvidence).where(FactEvidence.fact_id == fact.id).with_for_update()
+        )
+    }
+    seen = (
+        set(
+            await session.scalars(
+                readable_items(principal)
+                .with_only_columns(MemoryItem.id)
+                .where(MemoryItem.id.in_(current))
+            )
+        )
+        if current
+        else set()
+    )
+    wanted = {item.id: item for item in evidence}
+    dropped = [source for source in current if source not in wanted and source in seen]
+    added = [item for item in evidence if item.id not in current]
+    if not dropped and not added:
+        return
+    if dropped:
+        hashes = dict(
+            (
+                await session.execute(
+                    select(MemoryItem.id, MemoryItem.content_hash).where(MemoryItem.id.in_(dropped))
+                )
+            ).all()
+        )
+        if any(current[source].content_hash != hashes.get(source) for source in dropped):
+            # The fact predates evidence it no longer names: it stays possibly stale.
+            fact.evidence_changed = True
+        await session.execute(
+            delete(FactEvidence).where(
+                FactEvidence.fact_id == fact.id, FactEvidence.source_id.in_(dropped)
+            )
+        )
+    written = await derivations.written_at(session, fact.id)
+    for item in added:
+        changed = item.updated_at > written
+        session.add(
+            FactEvidence(
+                project_id=fact.project_id,
+                fact_id=fact.id,
+                source_id=item.id,
+                content_hash=derivations.CHANGED if changed else item.content_hash,
+            )
+        )
+        if changed:
+            fact.evidence_changed = True
+    if added:
+        indirect = set(
+            await session.scalars(
+                select(derived.item_inputs.c.input_id).where(
+                    derived.item_inputs.c.item_id.in_([item.id for item in added])
+                )
+            )
+        )
+        if indirect:
+            # Inputs are only added: what the fact may have been computed from stays known.
+            known = await session.scalar(
+                select(MemoryItemInputs.input_ids).where(MemoryItemInputs.id == fact.id)
+            )
+            inputs = list(dict.fromkeys([*(known or ()), *indirect]))
+            statement = insert(MemoryItemInputs).values(id=fact.id, input_ids=inputs)
+            await session.execute(
+                statement.on_conflict_do_update(
+                    index_elements=[MemoryItemInputs.id], set_={"input_ids": inputs}
+                )
+            )
+    if fact.verified:
+        _unverify(fact)
+    project = await _project(session, access.project_id)
+    if (
+        principal.token_id is not None
+        and fact.review_status is ReviewStatus.APPROVED
+        and project.fact_review_mode is FactReviewMode.QUEUE
+    ):
+        fact.review_status = ReviewStatus.PENDING
+    _record_changer(fact, Provenance.of(principal))
+    await session.flush()
+    await _emit(session, "update", fact, changed=["evidence"])
 
 
 _UNSET_TITLE: Any = object()

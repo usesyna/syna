@@ -299,8 +299,8 @@ class SummaryOut(SummarySignals):
 class SummarySourcesUpdate(BaseModel):
     source_ids: list[uuid.UUID] = Field(
         max_length=derivations.MAX_SOURCES,
-        description="Every item the page was derived from (memory item ids). Links to items "
-        "the caller cannot read are kept.",
+        description="Every item the page or the fact was derived from (memory item ids). "
+        "Links to items the caller cannot read are kept.",
     )
     revision: str | None = Field(
         default=None,

@@ -1,4 +1,5 @@
-"""The summary tools of the MCP server: what a page was derived from, and asking for a redo.
+"""The summary tools of the MCP server: what a page or a fact was derived from, and asking
+for a redo.
 
 An agent that writes a summary (a page) links it to the items it was written from; Ask and
 the search then show those sources to whoever reads them, and flag the summary as possibly
@@ -27,6 +28,7 @@ from syna.mcp.tools import (
 )
 from syna.memory import access as memory_access
 from syna.memory import derivations
+from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages import service as pages
 from syna.permissions import Role
@@ -39,12 +41,11 @@ class SummaryTarget(Arguments):
     fact_id: Id | None = Field(default=None, description=f"The fact. {_ONE_TARGET}")
 
 
-class SetDerivedFrom(Arguments):
-    page_id: Id = Field(description="The page that summarises the sources (a page you can edit).")
+class SetDerivedFrom(SummaryTarget):
     source_ids: list[Id] = Field(
         max_length=derivations.MAX_SOURCES,
-        description="Every item the page was written from: memory item ids (from search), or "
-        "page ids. Replaces the sources you can read; an empty list removes them.",
+        description="Every item the page or the fact was written from: memory item ids (from "
+        "search), or page ids. Replaces the sources you can read; an empty list removes them.",
     )
 
 
@@ -68,6 +69,13 @@ async def _page_mirror(call: Call, page_id: uuid.UUID) -> MemoryItem:
     return mirror
 
 
+async def _fact(call: Call, fact_id: uuid.UUID) -> MemoryItem:
+    item, _ = await memory_access.get_manageable(call.session, call.principal, fact_id)
+    if item.kind is not MemoryKind.FACT:
+        raise ToolError("request.invalid", "That item is not a fact: pass a page as page_id.")
+    return item
+
+
 async def _outcome(call: Call, mirror: MemoryItem, verb: str, target: str) -> Outcome:
     signals = (await _shown_summaries(call, [mirror.id])).get(mirror.id)
     names = await Names.load(call.session, [mirror.workspace_id])
@@ -81,22 +89,33 @@ async def _outcome(call: Call, mirror: MemoryItem, verb: str, target: str) -> Ou
     target="page",
     writes=True,
     description=(
-        "Say which items a page you wrote summarises (a summary, notes of a meeting, a digest): "
-        "Ask and the search then show readers the original next to it, Ask prefers the "
-        "original when both are found, and the page is flagged as possibly stale when a source "
-        "changes after it was written. Sources must be in the page's workspace and readable "
-        "by you. Rewriting the page later takes the sources as they are then."
+        "Say which items a page you wrote summarises (a summary, notes of a meeting, a digest), "
+        "or correct the evidence of a fact: Ask and the search then show readers the original "
+        "next to it, Ask prefers the original when both are found, and the summary is flagged "
+        "as possibly stale when a source changes after it was written. Sources must be "
+        "readable by you and in the page's workspace; a fact's must be in its project, of no "
+        "other audience and at or below its level. Rewriting it later takes the sources as "
+        "they are then."
     ),
 )
 async def set_derived_from(call: Call, args: SetDerivedFrom) -> Outcome:
-    mirror = await _page_mirror(call, args.page_id)
+    if (args.page_id is None) == (args.fact_id is None):
+        raise ToolError("request.invalid", _ONE_TARGET)
     mirrors = await derivations.mirror_ids(call.session, args.source_ids)
     sources = [mirrors.get(source, source) for source in args.source_ids]
-    await derivations.set_sources(call.session, call.principal, mirror, sources, agent=True)
+    if args.page_id is not None:
+        item = await _page_mirror(call, args.page_id)
+        await derivations.set_sources(call.session, call.principal, item, sources, agent=True)
+        target_type, target, what = "page", args.page_id, "the page"
+    else:
+        assert args.fact_id is not None
+        item = await _fact(call, args.fact_id)
+        await memory.set_evidence(call.session, call.principal, item, sources)
+        target_type, target, what = "memory_item", args.fact_id, "the fact"
     await _audit_write(
-        call, workspace_id=mirror.workspace_id, target_type="page", target_id=args.page_id
+        call, workspace_id=item.workspace_id, target_type=target_type, target_id=target
     )
-    return await _outcome(call, mirror, "Set the sources of the page", str(args.page_id))
+    return await _outcome(call, item, f"Set the sources of {what}", str(target))
 
 
 @tool(
@@ -119,9 +138,7 @@ async def flag_needs_redo(call: Call, args: FlagNeedsRedo) -> Outcome:
         target_type, target = "page", args.page_id
     else:
         assert args.fact_id is not None
-        item, _ = await memory_access.get_manageable(call.session, call.principal, args.fact_id)
-        if item.kind is not MemoryKind.FACT:
-            raise ToolError("request.invalid", "That item is not a fact: pass a page as page_id.")
+        item = await _fact(call, args.fact_id)
         target_type, target = "memory_item", args.fact_id
     derivations.request_redo(item, call.principal, args.note, agent=True)
     await call.session.flush()

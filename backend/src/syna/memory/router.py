@@ -62,6 +62,7 @@ from syna.memory.schemas import (
     ScopeFilters,
     SummaryConfirm,
     SummaryOut,
+    SummarySourcesUpdate,
     VerifiedUpdate,
     rule_ids_of,
 )
@@ -333,6 +334,23 @@ async def get_memory_item_summary(
     """A fact as a summary: its evidence the caller reads, whether someone asked for a redo,
     and whether the evidence changed after it was written. A page's is
     `GET /pages/{page_id}/summary`."""
+    return await _fact_summary(session, principal, item_id)
+
+
+@router.put("/memory/items/{item_id}/summary/sources", responses=responses(404, 409, 422))
+async def set_memory_item_sources(
+    item_id: uuid.UUID, payload: SummarySourcesUpdate, principal: PrincipalDep, session: SessionDep
+) -> SummaryOut:
+    """Correct what a fact was derived from: its evidence (editors; agents may too). Every
+    item must be a source or a page the caller reads, in the fact's project, of no other
+    audience and at or below its level. Evidence the caller cannot read is kept. With
+    `revision`, refused (409) when the fact changed since it was read. A page's are set with
+    `PUT /pages/{page_id}/summary/sources`."""
+    item = await _manageable_fact(session, principal, item_id, "given sources")
+    await service.set_evidence(
+        session, principal, item, payload.source_ids, revision=payload.revision
+    )
+    await session.commit()
     return await _fact_summary(session, principal, item_id)
 
 
