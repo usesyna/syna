@@ -268,6 +268,20 @@ export function outcome(error: unknown): { done: string[]; reason: unknown } {
     : { done: [], reason: error }
 }
 
+export function useRaiseFileLevel(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ fileId, rank }: { fileId: string; rank: number }) =>
+      unwrap(
+        api.PUT('/api/v1/projects/{project_id}/files/{file_id}/level', {
+          params: { path: { project_id: projectId, file_id: fileId } },
+          body: { level_rank: rank },
+        }),
+      ),
+    onSuccess: () => invalidateFiles(queryClient, projectId),
+  })
+}
+
 /** Moves files to the trash (editors), 200 at a time, each turn all or none. */
 export function useTrashFiles(projectId: string) {
   const queryClient = useQueryClient()

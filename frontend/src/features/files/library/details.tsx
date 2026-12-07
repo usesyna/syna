@@ -1,18 +1,21 @@
 import { FileText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { errorMessage } from '@/api/errors'
 import { useLevels } from '@/api/hooks'
 import type { Project } from '@/api/hooks'
-import { LevelTag } from '@/components/LevelTag'
+import { levelName, LevelTag } from '@/components/LevelTag'
 import { iconSm } from '@/components/ui/icon'
+import { Select } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { kindOfName } from '@/features/files/limits'
+import { canEditIn } from '@/features/pages/roles'
 import { pagePaths } from '@/features/pages/paths'
 import { useCurrentWorkspace, useIsPersonal } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { paths } from '@/lib/paths'
-import { fileContentUrl } from './api'
+import { fileContentUrl, useRaiseFileLevel } from './api'
 import type { FileDetail, ProjectFile } from './api'
 import { formatFullDate, UploaderMark, useBytes, useUploaderName } from './marks'
 
@@ -102,6 +105,41 @@ export function UsedIn({
   )
 }
 
+function RaiseFileLevel({ project, file }: { project: Project; file: ProjectFile }) {
+  const { t } = useTranslation('files')
+  const { t: tCommon } = useTranslation()
+  const workspace = useCurrentWorkspace()
+  const levels = useLevels(workspace.id).data ?? []
+  const higher = levels.filter(
+    (level) => level.rank > file.level_rank && level.rank <= workspace.clearance_rank,
+  )
+  const raise = useRaiseFileLevel(project.id)
+  const toast = useToast()
+  if (!higher.length) return null
+  return (
+    <Select
+      aria-label={t('library.detail.raiseLevel')}
+      value=""
+      disabled={raise.isPending}
+      onChange={(event) =>
+        raise.mutate(
+          { fileId: file.id, rank: Number(event.target.value) },
+          { onError: (error) => toast({ tone: 'error', title: errorMessage(error) }) },
+        )
+      }
+    >
+      <option value="" disabled>
+        {t('library.detail.raiseLevel')}
+      </option>
+      {higher.map((level) => (
+        <option key={level.rank} value={level.rank}>
+          {levelName(level, tCommon)}
+        </option>
+      ))}
+    </Select>
+  )
+}
+
 /** Who uploaded, when, and who can read it. */
 export function FileFacts({ project, file }: { project: Project; file: ProjectFile }) {
   const { t, i18n } = useTranslation('files')
@@ -130,6 +168,9 @@ export function FileFacts({ project, file }: { project: Project; file: ProjectFi
                     ? t('library.detail.levelNarrower')
                     : t('library.detail.levelWider')}
               </span>
+              {canEditIn(project) && !file.trashed_at && file.origin !== 'import' ? (
+                <RaiseFileLevel project={project} file={file} />
+              ) : null}
             </dd>
           </>
         )}

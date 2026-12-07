@@ -51,7 +51,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import derived, permissions
+from syna import derived, events, permissions
 from syna.auth.models import User
 from syna.auth.principal import principal_of_session, principal_of_token, still_valid
 from syna.databases.models import Database, DatabaseRow
@@ -102,6 +102,7 @@ from syna.storage.models import (
     AttachmentPurpose,
 )
 from syna.workspaces.models import Project, Workspace, WorkspaceKind
+from syna.workspaces.service import ensure_level_exists
 
 LARGE_BYTES = 10 * 2**20
 MAX_BATCH_FILES = 24
@@ -953,8 +954,8 @@ async def raise_file_level(
     project_id: uuid.UUID,
     file_id: uuid.UUID,
     level_rank: int,
-) -> tuple[MemoryItem, uuid.UUID]:
-    """Raise a live uploaded file through the item that owns its level."""
+) -> tuple[Attachment | MemoryItem, uuid.UUID]:
+    """Raise a live file in place, through its memory item when it has one."""
     files = _files(principal, project_id, FileState.LIVE).c
     key = await session.scalar(
         select(files.id).where(or_(files.id == file_id, files.attachment_id == file_id))
@@ -962,10 +963,6 @@ async def raise_file_level(
     if key is None:
         raise _not_found()
     [target] = await _targets(session, principal, project_id, [key], FileState.LIVE)
-    if target.item_id is None:
-        raise ApiError(
-            422, "file.level_unsupported", "This attachment has no independent level change"
-        )
     attachment, _ = await storage.get_visible(session, principal, target.attachment_id, lock=True)
     if attachment.project_id != project_id:
         raise _not_found()
@@ -976,9 +973,28 @@ async def raise_file_level(
         raise ApiError(
             422, "file.level_unsupported", "Files in a personal workspace cannot be reclassified"
         )
-    # The item's change is copied to the attachment. An older attachment may already be higher.
     if attachment.level_rank is not None and level_rank < attachment.level_rank:
-        raise ApiError(422, "file.lowering", "Lowering a file requires a browser session")
+        raise ApiError(422, "file.lowering", "The new file level must be higher")
+    if target.item_id is None:
+        access = await permissions.require_project_access(
+            session, principal, project_id, Role.EDITOR
+        )
+        await ensure_level_exists(session, attachment.workspace_id, level_rank)
+        permissions.ensure_can_assign_level(access, level_rank)
+        previous = attachment.level_rank
+        if level_rank == previous:
+            raise ApiError(422, "file.level_unchanged", "The file already has this level")
+        attachment.level_rank = level_rank
+        await session.flush()
+        await events.emit(
+            session,
+            "attachment.raise_level",
+            workspace_id=attachment.workspace_id,
+            target_type="attachment",
+            target_id=attachment.id,
+            metadata={"project_id": project_id, "from": previous, "to": level_rank},
+        )
+        return attachment, attachment.id
     change = await memory.raise_level(session, principal, target.item_id, level_rank)
     return change.item, target.attachment_id
 

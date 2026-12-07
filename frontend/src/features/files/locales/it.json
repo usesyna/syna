@@ -273,6 +273,7 @@
       "uploadedBy": "Caricato da",
       "date": "Data",
       "readers": "Chi lo legge",
+      "raiseLevel": "Aumenta il livello del file",
       "levelSame": "come il progetto",
       "levelNarrower": "più ristretto del progetto",
       "levelWider": "più aperto del progetto",

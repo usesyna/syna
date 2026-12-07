@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated, Self
 
-from fastapi import APIRouter, Depends, Form, Query, Request, UploadFile, status
+from fastapi import APIRouter, Body, Depends, Form, Query, Request, UploadFile, status
 from pydantic import BaseModel, Field
 
 from syna import permissions
@@ -281,6 +281,23 @@ async def get_project_file(
     return await library.get_file(
         session, principal, access.project_id, file_id, state=_state(access, state)
     )
+
+
+@router.put(
+    "/projects/{project_id}/files/{file_id}/level",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(403, 404, 422),
+)
+async def raise_project_file_level(
+    file_id: uuid.UUID,
+    level_rank: Annotated[int, Body(embed=True, ge=0)],
+    access: Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))],
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> None:
+    """Raise a file's level within the editor's clearance."""
+    await library.raise_file_level(session, principal, access.project_id, file_id, level_rank)
+    await session.commit()
 
 
 @router.post("/projects/{project_id}/files/{file_id}/insert", responses=responses(404, 409, 413))

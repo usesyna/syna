@@ -6,6 +6,7 @@ import type { Project } from '@/api/hooks'
 import { veilClasses } from '@/components/ui/Dialog'
 import { IconButton } from '@/components/ui/Button'
 import { ModalLayer } from '@/components/ui/layer'
+import { isTyping } from '@/features/memories/keys'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
 import type { ProjectFile } from './api'
@@ -68,8 +69,7 @@ export function QuickLook({
           onCloseAutoFocus={onCloseAutoFocus}
           onKeyDown={(event) => {
             if (!file) return
-            const typing = (event.target as HTMLElement).closest('input, textarea, [role="menu"]')
-            if (typing) return
+            if (isTyping(event.target)) return
             if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
               event.preventDefault()
               go(event.key === 'ArrowRight' ? 1 : -1)

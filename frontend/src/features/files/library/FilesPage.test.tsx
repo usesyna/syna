@@ -176,6 +176,10 @@ function stubApi({
     const url = new URL(input.url)
     requests.push(url)
     const base = '/api/v1/projects/p1/files'
+    if (input.method === 'PUT' && url.pathname.endsWith('/level')) {
+      posted.push({ path: url.pathname, body: await input.json() })
+      return new Response(null, { status: 204 })
+    }
     if (input.method === 'POST') {
       const body = (await input.json()) as { ids?: string[]; page_id?: string }
       posted.push({ path: url.pathname, body })
@@ -823,6 +827,31 @@ describe('the files ledger', () => {
         },
       ]),
     )
+  })
+
+  it('offers higher levels for a standalone page attachment', async () => {
+    stubApi()
+    const file = originals[0]!
+    const original = { ...file }
+    Object.assign(file, { kind: 'page', origin: 'page', item_id: null, attachment_id: file.id })
+    try {
+      showFiles(`/w/acme/p/orders/files/${file.id}`)
+      const look = await screen.findByRole('dialog', { name: `Quick Look: ${file.name}` })
+      const select = await within(look).findByRole('combobox', { name: 'Raise file level' })
+      expect(
+        within(select)
+          .getAllByRole('option')
+          .map((option) => option.getAttribute('value')),
+      ).toEqual(['', '20', '30'])
+      fireEvent.change(select, { target: { value: '20' } })
+      await vi.waitFor(() =>
+        expect(posted).toEqual([
+          { path: `/api/v1/projects/p1/files/${file.id}/level`, body: { level_rank: 20 } },
+        ]),
+      )
+    } finally {
+      Object.assign(file, original)
+    }
   })
 
   it('leaves imported files to their page', async () => {

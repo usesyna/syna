@@ -14,14 +14,15 @@ from .mcp_support import call, connect, ok
 from .search_support import imported, install_embeddings, note
 from .test_mcp import token
 from .test_mcp_databases import mcp_writes
-from .test_project_files import paste, storage_dir, upload  # noqa: F401
+from .test_pages import create as create_page
+from .test_project_files import paste, shows, storage_dir, upload  # noqa: F401
+from .test_whiteboards_embedding import store
 
 
-async def test_only_uploaded_files_can_be_raised_within_clearance(api: Api, world: World) -> None:
+async def test_memory_files_can_be_raised_within_clearance(api: Api, world: World) -> None:
     [file] = await upload(
         world.editor.client, world.general, ("draft.txt", b"Draft"), level_rank="0"
     )
-    pasted = await paste(world.editor, world.general, "clip.txt", b"Clip", "text/plain")
     args = {"project_id": world.general, "file_id": file["attachment_id"]}
     async with connect(await token(api, world.viewer)) as viewer:
         assert (await call(viewer, "set_file_level", **args, level_rank=10)).is_error
@@ -29,19 +30,43 @@ async def test_only_uploaded_files_can_be_raised_within_clearance(api: Api, worl
         assert (await call(editor, "set_file_level", **args, level_rank=20)).is_error
         await ok(editor, "set_file_level", **args, level_rank=10)
         assert (await call(editor, "set_file_level", **args, level_rank=0)).is_error
-        assert (
-            await call(
-                editor,
-                "set_file_level",
-                project_id=world.general,
-                file_id=pasted["id"],
-                level_rank=10,
-            )
-        ).error["code"] == "file.level_unsupported"
     for path in (f"/attachments/{file['attachment_id']}", f"/memory/items/{file['item']['id']}"):
         assert (await world.editor.client.get(path)).json()["level_rank"] == 10
         assert (await world.viewer.client.get(path)).status_code == 404
     assert len(await mcp_writes(api, world, "set_file_level")) == 1
+
+
+async def test_page_attachment_level_is_raise_only_in_rest_and_mcp(api: Api, world: World) -> None:
+    page = await create_page(world.editor, world.general, "Plan", level_rank=0)
+    attachment = await paste(world.editor, world.general, "clip.txt", b"Clip", page_id=page["id"])
+    file_id = attachment["id"]
+    await store(page["id"], shows(file_id))
+    path = f"/projects/{world.general}/files/{file_id}/level"
+    args = {"project_id": world.general, "file_id": file_id}
+
+    async with connect(await token(api, world.viewer)) as viewer:
+        assert (await call(viewer, "set_file_level", **args, level_rank=10)).is_error
+    async with connect(await token(api, world.editor, max_level_rank=0)) as capped:
+        refused = await call(capped, "set_file_level", **args, level_rank=10)
+        assert refused.error["code"] == "permission.level_above_clearance"
+    async with connect(await token(api, world.editor)) as editor:
+        assert (await call(editor, "set_file_level", **args, level_rank=20)).is_error
+        result = await ok(editor, "set_file_level", **args, level_rank=10)
+        assert result.data["file_id"] == result.data["attachment_id"] == file_id
+        assert result.data["level_rank"] == 10
+        assert (await call(editor, "set_file_level", **args, level_rank=0)).error[
+            "code"
+        ] == "file.lowering"
+
+    assert (await world.viewer.client.get(f"/attachments/{file_id}/content")).status_code == 404
+    assert (await world.editor.client.put(path, json={"level_rank": 20})).status_code == 403
+    assert (await world.admin.client.put(path, json={"level_rank": 20})).status_code == 204
+    assert (await world.admin.client.put(path, json={"level_rank": 10})).status_code == 422
+    assert (await world.admin.client.get(f"/attachments/{file_id}")).json()["level_rank"] == 20
+    assert (await world.admin.client.get(f"/attachments/{file_id}/content")).content == b"Clip"
+    [event] = await mcp_writes(api, world, "set_file_level")
+    assert event["target_type"] == "attachment"
+    assert event["target_id"] == file_id
 
 
 async def test_raising_the_memory_item_cannot_lower_its_attachment(

@@ -273,6 +273,7 @@
       "uploadedBy": "Uploaded by",
       "date": "Date",
       "readers": "Who reads it",
+      "raiseLevel": "Raise file level",
       "levelSame": "as the project",
       "levelNarrower": "narrower than the project",
       "levelWider": "wider than the project",
