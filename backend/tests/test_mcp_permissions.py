@@ -245,6 +245,7 @@ async def test_resources_out_of_reach_are_not_found(api: Api, world: World, corp
         assert {t.uri_template for t in templates.resource_templates} == {
             "syna://page/{id}",
             "syna://memory/{id}",
+            "skill://{project_id}/{name}/{+path}",
         }
         page = await client.read_resource(f"syna://page/{corpus.ids['lima']}")
         assert str(corpus.ids["india"]) not in page.contents[0].text

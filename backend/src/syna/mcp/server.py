@@ -24,6 +24,7 @@ Every request
    read the principal of the request and call ``syna.mcp.tools``.
 
 The instructions include the instance guide when it fits, or direct the reader to it.
+The skills approved in a project come through the Skills Extension (``syna.mcp.skills``).
 A result or resource read in a project brings its guide (``syna.mcp.guides``).
 
 Access is decided by the services the tools call, with the token's principal:
@@ -53,6 +54,7 @@ from mcp.types import (
     PaginatedRequestParams,
     ReadResourceRequestParams,
     ReadResourceResult,
+    RequestParams,
     ResourceTemplate,
     TextContent,
     TextResourceContents,
@@ -67,7 +69,7 @@ from syna.auth.principal import Principal, is_guest_only, principal_from_mcp_tok
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.instance import settings as instance_settings
-from syna.mcp import content, guides, invoke, tools
+from syna.mcp import content, guides, invoke, skills, tools
 from syna.pages.markdown import CALLOUT_OPTIONS
 
 PATH = "/mcp"
@@ -196,13 +198,22 @@ _TEMPLATES = [
         description="A memory item: its text, provenance and level.",
         mime_type="text/markdown",
     ),
+    ResourceTemplate(
+        name="skill",
+        uri_template="skill://{project_id}/{name}/{+path}",
+        description=(
+            "A file of a skill approved in a project, SKILL.md its instructions: skills/list "
+            "names them."
+        ),
+    ),
 ]
 
 
 async def list_resources(
     ctx: ServerRequestContext, params: PaginatedRequestParams | None
 ) -> ListResourcesResult:
-    """Nothing is listed: pages and items are addressed by id (see the templates)."""
+    """Nothing is listed: pages and items are addressed by id, skill files from skills/list
+    (see the templates)."""
     _principal(ctx)
     return ListResourcesResult(resources=[])
 
@@ -218,6 +229,8 @@ async def read_resource(
     ctx: ServerRequestContext, params: ReadResourceRequestParams
 ) -> ReadResourceResult:
     principal = _principal(ctx)
+    if str(params.uri).startswith(skills.SCHEME):
+        return await skills.read_file(principal, _client_name(ctx), str(params.uri))
     address = content.parse_uri(str(params.uri))
     if address is None:
         raise MCPError(RESOURCE_NOT_FOUND, "Resource not found")
@@ -260,6 +273,21 @@ async def read_resource(
     )
 
 
+# --- Skills: the Skills Extension (``syna.mcp.skills``) ---------------------
+
+
+class GetSkillRequestParams(RequestParams):
+    uri: str
+
+
+async def list_skills(ctx: ServerRequestContext, params: PaginatedRequestParams) -> dict[str, Any]:
+    return await skills.list_skills(_principal(ctx), _client_name(ctx))
+
+
+async def get_skill(ctx: ServerRequestContext, params: GetSkillRequestParams) -> dict[str, Any]:
+    return await skills.get_skill_entry(_principal(ctx), _client_name(ctx), params.uri)
+
+
 server: Server[Any] = Server(
     "syna",
     version=version("syna"),
@@ -271,6 +299,9 @@ server: Server[Any] = Server(
     on_list_resource_templates=list_resource_templates,
     on_read_resource=read_resource,
 )
+server.add_request_handler("skills/list", PaginatedRequestParams, list_skills)
+server.add_request_handler("skills/get", GetSkillRequestParams, get_skill)
+server.extensions[skills.EXTENSION] = {}
 
 
 # --- The HTTP endpoint ------------------------------------------------------

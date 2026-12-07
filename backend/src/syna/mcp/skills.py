@@ -1,0 +1,241 @@
+"""Skills on the MCP server: the Skills Extension.
+
+What an agent receives of a skill (``syna.skills``) is its published version: the last
+approved one, unless it is suspended, its skill is in the trash, or its stored content no
+longer has the hash that was approved (``service.served_skills``). Who cannot read the skill
+gets the same answer as for one that does not exist.
+
+* The Skills Extension (``io.modelcontextprotocol/skills``, SEP-2640): ``skills/list`` and
+  ``skills/get`` return the entry of a skill, its front matter and the SHA-256 digest and
+  size of each file, and each file is a resource
+  ``skill://<project id>/<agent name>/<path>`` read with ``resources/read``. The project is
+  named by its id, which no rename changes. At most :data:`MAX_LISTED` skills are listed,
+  the limit of Claude Code; ``skills/get`` and a read reach any other one by its URI.
+
+What they carry is not stored data but what an admin of the project who did not write it
+approved, for that exact content: each says so, with who approved it and when
+(:func:`approval`). Every other result stays plain data. A request is checked like any
+call (``syna.mcp.authorization``): what it read leaves only while the token is still
+allowed it.
+"""
+
+import uuid
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from fastapi import HTTPException
+from mcp.shared.exceptions import MCPError
+from mcp.types import ReadResourceResult, TextResourceContents
+
+from syna.auth.principal import Principal
+from syna.db import SessionLocal
+from syna.mcp import tools
+from syna.mcp.tools import Call, ToolError
+from syna.skills import content
+from syna.skills import service as skills
+from syna.skills.service import Served
+
+EXTENSION = "io.modelcontextprotocol/skills"
+SCHEME = "skill://"
+# The most skills Claude Code takes from a server.
+MAX_LISTED = 100
+# How long a listing or an entry may be taken as current: a suspension reaches the reads at
+# once, and the listings within this.
+TTL_MS = 60_000
+INVALID_PARAMS = -32602
+INTERNAL_ERROR = -32603
+NOT_AUTHENTICATED = -32001
+# Where an entry and a read say who approved the skill.
+APPROVAL_META = "syna/approval"
+
+type Json = dict[str, Any]
+
+
+class NotServed(Exception):
+    """No skill, or no file of one, is served at what was asked for, as the caller reads."""
+
+
+# --- Addresses --------------------------------------------------------------
+
+
+def skill_root(served: Served) -> str:
+    return f"{SCHEME}{served.found.skill.project_id}/{served.version.slug}"
+
+
+def file_uri(served: Served, path: str) -> str:
+    return f"{skill_root(served)}/{path}"
+
+
+def parse_uri(uri: str) -> tuple[uuid.UUID, str, str] | None:
+    """The project, agent name and path of a ``skill://`` URI, None for any other."""
+    if not uri.startswith(SCHEME):
+        return None
+    project, _, rest = uri.removeprefix(SCHEME).partition("/")
+    slug, _, path = rest.partition("/")
+    try:
+        project_id = uuid.UUID(project)
+    except ValueError:
+        return None
+    if str(project_id) != project or not slug or not path:
+        return None
+    return project_id, slug, path
+
+
+# --- What a skill says of its approval --------------------------------------
+
+
+def approval(served: Served) -> Json:
+    version = served.version
+    assert version.decided_at is not None
+    return {
+        "approved_by": served.approver,
+        "approved_at": version.decided_at.isoformat(),
+        "version": version.number,
+        "content_hash": version.approved_hash,
+        "project_id": str(served.found.skill.project_id),
+        "name": version.name,
+    }
+
+
+def entry(served: Served) -> Json:
+    """The ``Skill`` entry of the extension: its front matter, as ``SKILL.md`` has it, and
+    every file with its digest and size."""
+    return {
+        "uri": file_uri(served, content.SKILL_FILE),
+        "frontmatter": {"name": served.version.slug, "description": served.version.description},
+        "resources": [
+            {
+                "uri": file_uri(served, file.path),
+                "digest": f"sha256:{file.sha256}",
+                "size": file.size,
+            }
+            for file in served.files
+        ],
+        "_meta": {APPROVAL_META: approval(served)},
+    }
+
+
+def _mime_type(path: str) -> str:
+    return "text/markdown" if content.extension(path) == "md" else "text/plain"
+
+
+# --- Reading ----------------------------------------------------------------
+
+
+async def _answer[T](
+    principal: Principal, client_name: str | None, label: str, work: Callable[[Call], Awaitable[T]]
+) -> T:
+    """Run ``work`` like a tool call: what it read leaves only while the token is still
+    allowed it. A token that no longer authenticates is told so; anything else refused
+    is :class:`NotServed`."""
+    async with SessionLocal() as session:
+        call = Call(session, principal, client_name, label)
+        try:
+            await tools.start(call)
+            answer = await work(call)
+            await tools.still_authorized(call)
+        except ToolError as exc:
+            if exc.code.startswith("auth."):
+                raise MCPError(NOT_AUTHENTICATED, exc.message) from None
+            raise NotServed from None
+        except HTTPException:
+            raise NotServed from None
+    return answer
+
+
+async def _listed(call: Call) -> list[Served]:
+    return await skills.served_skills(call.session, call.principal)
+
+
+async def _one(call: Call, project_id: uuid.UUID | None, slug: str) -> Served:
+    """The skill with this agent name (in this project): one, or :class:`NotServed`."""
+    found = await skills.served_skills(
+        call.session, call.principal, project_id=project_id, slug=slug
+    )
+    if len(found) != 1:
+        raise NotServed
+    return found[0]
+
+
+async def _files(call: Call, served: Served) -> dict[str, str]:
+    """The content of every file of the skill, as approved, read with the skill held."""
+    published = await skills.published_version(call.session, served.found)
+    if published is None or published[0].id != served.version.id:
+        raise NotServed
+    if any(path.lower() in content.RESERVED_PATHS for path in published[1].files):
+        raise NotServed
+    return content.all_files(published[1])
+
+
+async def _listing(principal: Principal, client_name: str | None, label: str) -> list[Served]:
+    """Every skill the caller is served. What the listing was made from may change while it
+    is made (a skill trashed, raised above the caller's clearance): it is made again once."""
+    for _ in range(2):
+        try:
+            return await _answer(principal, client_name, label, _listed)
+        except NotServed:
+            continue
+    raise MCPError(INTERNAL_ERROR, "The skills changed while they were listed: list them again")
+
+
+async def list_skills(principal: Principal, client_name: str | None) -> Json:
+    served = await _listing(principal, client_name, "skills/list")
+    return {
+        "skills": [entry(item) for item in served[:MAX_LISTED]],
+        "ttlMs": TTL_MS,
+        "cacheScope": "private",
+    }
+
+
+def _unknown_skill(uri: str) -> MCPError:
+    return MCPError(INVALID_PARAMS, f"No skill is served at {uri}")
+
+
+async def get_skill_entry(principal: Principal, client_name: str | None, uri: str) -> Json:
+    address = parse_uri(uri)
+    if address is None or address[2] != content.SKILL_FILE:
+        raise _unknown_skill(uri)
+    project_id, slug, _ = address
+    try:
+        served = await _answer(
+            principal, client_name, "skills/get", lambda call: _one(call, project_id, slug)
+        )
+    except NotServed:
+        raise _unknown_skill(uri) from None
+    return {"skill": entry(served), "ttlMs": TTL_MS, "cacheScope": "private"}
+
+
+async def read_file(principal: Principal, client_name: str | None, uri: str) -> ReadResourceResult:
+    """A file of a skill, exactly as approved: the bytes its digest covers."""
+    address = parse_uri(uri)
+    if address is None:
+        raise _unknown_file(uri)
+    project_id, slug, path = address
+
+    async def work(call: Call) -> tuple[Served, str]:
+        served = await _one(call, project_id, slug)
+        text = (await _files(call, served)).get(path)
+        if text is None:
+            raise NotServed
+        return served, text
+
+    try:
+        served, text = await _answer(principal, client_name, "resources/read:skill", work)
+    except NotServed:
+        raise _unknown_file(uri) from None
+    return ReadResourceResult(
+        contents=[
+            TextResourceContents(
+                uri=uri,
+                mime_type=_mime_type(path),
+                text=text,
+                meta={APPROVAL_META: approval(served)},
+            )
+        ],
+        ttl_ms=TTL_MS,
+        cache_scope="private",
+    )
+
+
+def _unknown_file(uri: str) -> MCPError:
+    return MCPError(INVALID_PARAMS, f"No skill file is served at {uri}")

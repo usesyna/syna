@@ -1,0 +1,314 @@
+"""Skills on the MCP server: the Skills Extension (``skills/list``, ``skills/get`` and the
+files as ``skill://`` resources)."""
+
+import hashlib
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from mcp import Client
+from mcp.shared.exceptions import MCPError
+from mcp.types import Request
+from pydantic import TypeAdapter
+from sqlalchemy import select, update
+
+from syna.db import SessionLocal
+from syna.mcp import skills as mcp_skills
+from syna.skills import service
+from syna.skills.models import Skill, SkillVersion, SkillVersionFile
+from syna.workspaces.models import WorkspaceMember
+
+from .conftest import Api, World
+from .mcp_support import connect
+from .test_mcp import token
+from .test_skills import BODY, SCRIPT, create, propose, publish
+
+_RESULT = TypeAdapter(dict[str, Any])
+DESCRIPTION = "Use it when writing release notes for a client."
+
+
+async def request(client: Client, method: str, **params: Any) -> dict[str, Any]:
+    """A request of the extension, which the SDK's client has no method for."""
+    message = Request[dict[str, Any], str](method=method, params=params)
+    return await client.session.send_request(message, _RESULT)
+
+
+async def published(world: World, name: str = "Release notes", project: str | None = None) -> dict:
+    """A skill the editor wrote and the admin approved, in General unless told."""
+    skill = await create(world.editor, project or world.general, name)
+    await publish(world.editor, world.admin, skill)
+    return skill
+
+
+def root(project_id: str, skill: dict) -> str:
+    return f"skill://{project_id}/{skill['slug']}"
+
+
+def digest(text: str) -> str:
+    return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
+
+
+async def listed_names(client: Client) -> set[str]:
+    listed = (await request(client, "skills/list"))["skills"]
+    return {entry["frontmatter"]["name"] for entry in listed}
+
+
+async def name_of(actor) -> str:
+    return (await actor.client.get("/auth/me")).json()["user"]["name"]
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_the_extension_is_declared(api: Api, world: World, mode: str) -> None:
+    async with connect(await token(api, world.viewer), mode=mode) as client:
+        capabilities = client.server_capabilities
+        # Extensions are declared from the 2026 protocol on; an older client can still ask.
+        declared = {"io.modelcontextprotocol/skills": {}} if mode == "auto" else None
+        assert capabilities.extensions == declared
+        assert capabilities.resources is not None
+        listing = await request(client, "skills/list")
+        assert listing.pop("resultType", "complete") == "complete"
+        # The SDK stamps the server's identity on a result of the 2026 protocol.
+        listing.pop("_meta", None)
+        assert listing == {"skills": [], "ttlMs": mcp_skills.TTL_MS, "cacheScope": "private"}
+        templates = (await client.list_resource_templates()).resource_templates
+        assert "skill://{project_id}/{name}/{+path}" in {t.uri_template for t in templates}
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_a_published_skill_is_listed_with_digests_that_bind_its_files(
+    api: Api, world: World, mode: str
+) -> None:
+    skill = await published(world)
+    # A draft never proposed, and a version still in review, are not served.
+    await create(world.editor, world.general, "Draft only")
+    await propose(world.editor, await create(world.editor, world.general, "In review"))
+    base = root(world.general, skill)
+    async with connect(await token(api, world.editor), mode=mode) as client:
+        [entry] = (await request(client, "skills/list"))["skills"]
+        assert entry["uri"] == f"{base}/SKILL.md"
+        assert entry["frontmatter"] == {"name": skill["slug"], "description": DESCRIPTION}
+        assert [item["uri"] for item in entry["resources"]] == [
+            f"{base}/SKILL.md",
+            f"{base}/scripts/check.py",
+        ]
+        approval = entry["_meta"]["syna/approval"]
+        assert approval["approved_by"] == await name_of(world.admin)
+        assert approval["version"] == 1
+        assert approval["project_id"] == world.general
+        approved_at = datetime.fromisoformat(approval["approved_at"])
+        assert abs((datetime.now(UTC) - approved_at).total_seconds()) < 600
+
+        # Every file reads back as exactly the bytes its digest and size cover.
+        for item in entry["resources"]:
+            [part] = (await client.read_resource(item["uri"])).contents
+            assert digest(part.text) == item["digest"]
+            assert len(part.text.encode()) == item["size"]
+            assert part.meta["syna/approval"] == approval
+        [skill_md] = (await client.read_resource(f"{base}/SKILL.md")).contents
+        assert skill_md.mime_type == "text/markdown"
+        assert skill_md.text == (
+            f'---\nname: "{skill["slug"]}"\ndescription: "{DESCRIPTION}"\n---\n\n{BODY}'
+        )
+        [script] = (await client.read_resource(f"{base}/scripts/check.py")).contents
+        assert (script.text, script.mime_type) == (SCRIPT, "text/plain")
+
+        got = await request(client, "skills/get", uri=f"{base}/SKILL.md")
+        assert got["skill"] == entry
+        assert (got["ttlMs"], got["cacheScope"]) == (mcp_skills.TTL_MS, "private")
+
+
+async def test_a_new_proposal_leaves_the_approved_version_served(api: Api, world: World) -> None:
+    skill = await published(world)
+    response = await world.editor.client.get(f"/skills/{skill['id']}")
+    patched = await world.editor.client.patch(
+        f"/skills/{skill['id']}",
+        json={"expected_revision": response.json()["draft_revision"], "body": "Changed."},
+    )
+    assert patched.status_code == 200, patched.text
+    await propose(world.editor, skill)
+    async with connect(await token(api, world.editor)) as client:
+        [skill_md] = (await client.read_resource(f"{root(world.general, skill)}/SKILL.md")).contents
+        assert skill_md.text.endswith(BODY)
+
+
+async def test_what_cannot_be_read_is_not_served_and_answers_like_nothing(
+    api: Api, world: World
+) -> None:
+    skill = await published(world)
+    base = root(world.general, skill)
+    missing = f"skill://{world.general}/no-such-skill"
+    # The viewer reads General up to level 0 and the skill is at 10; the outsider is in
+    # another workspace. Both get what a skill that does not exist gets.
+    for reader in (world.viewer, world.outsider):
+        async with connect(await token(api, reader)) as client:
+            assert (await request(client, "skills/list"))["skills"] == []
+            for uri in (f"{base}/SKILL.md", f"{missing}/SKILL.md"):
+                with pytest.raises(MCPError) as refused:
+                    await request(client, "skills/get", uri=uri)
+                assert (refused.value.error.code, refused.value.error.message) == (
+                    -32602,
+                    f"No skill is served at {uri}",
+                )
+            for uri in (f"{base}/scripts/check.py", f"{missing}/scripts/check.py"):
+                with pytest.raises(MCPError) as refused:
+                    await client.read_resource(uri)
+                assert (refused.value.error.code, refused.value.error.message) == (
+                    -32602,
+                    f"No skill file is served at {uri}",
+                )
+
+    async with connect(await token(api, world.editor)) as client:
+        # skills/get names a SKILL.md; a read names a file the skill has.
+        for uri in (base, f"{base}/scripts/check.py", "skill://general/x/SKILL.md"):
+            with pytest.raises(MCPError) as refused:
+                await request(client, "skills/get", uri=uri)
+            assert refused.value.error.code == -32602
+        for uri in (f"{base}/scripts/other.py", f"{base}/../SKILL.md", base):
+            with pytest.raises(MCPError) as refused:
+                await client.read_resource(uri)
+            assert refused.value.error.code == -32602
+
+
+async def test_a_suspended_or_altered_version_is_taken_away_at_once(api: Api, world: World) -> None:
+    kept = await published(world, "Kept")
+    altered = await published(world, "Altered")
+    suspended = await published(world, "Suspended")
+    async with connect(await token(api, world.editor)) as client:
+        assert await listed_names(client) == {kept["slug"], altered["slug"], suspended["slug"]}
+
+        response = await world.owner.client.post(f"/skills/{suspended['id']}/suspend")
+        assert response.status_code == 200, response.text
+        # Content changed in the database after it was approved no longer has that hash.
+        async with SessionLocal() as session:
+            await session.execute(
+                update(SkillVersionFile)
+                .where(
+                    SkillVersionFile.path == "scripts/check.py",
+                    SkillVersionFile.version_id.in_(
+                        select(SkillVersion.id).where(
+                            SkillVersion.skill_id == uuid.UUID(altered["id"])
+                        )
+                    ),
+                )
+                .values(content="print('changed')\n")
+            )
+            await session.commit()
+
+        assert await listed_names(client) == {kept["slug"]}
+
+        # A stored size is not what the manifest says: the size of what is read is.
+        async with SessionLocal() as session:
+            await session.execute(
+                update(SkillVersionFile)
+                .where(
+                    SkillVersionFile.version_id.in_(
+                        select(SkillVersion.id).where(
+                            SkillVersion.skill_id == uuid.UUID(kept["id"])
+                        )
+                    )
+                )
+                .values(size=1)
+            )
+            await session.commit()
+        [entry] = (await request(client, "skills/list"))["skills"]
+        assert entry["resources"][1]["size"] == len(SCRIPT.encode())
+        for skill in (altered, suspended):
+            base = root(world.general, skill)
+            with pytest.raises(MCPError):
+                await request(client, "skills/get", uri=f"{base}/SKILL.md")
+            with pytest.raises(MCPError):
+                await client.read_resource(f"{base}/SKILL.md")
+
+
+async def test_a_reader_who_loses_access_during_a_read_is_not_sent_the_skill(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skill = await published(world)
+    original = service.published_version
+
+    async def lowered_meanwhile(session, found):
+        read = await original(session, found)
+        # The editor's clearance drops below the level of the skill once it was read: the
+        # final check of the request, the one every tool call has, sees it.
+        async with SessionLocal() as other:
+            await other.execute(
+                update(WorkspaceMember)
+                .where(
+                    WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+                    WorkspaceMember.user_id == world.editor.id,
+                )
+                .values(clearance_rank=0)
+            )
+            await other.commit()
+        return read
+
+    monkeypatch.setattr(service, "published_version", lowered_meanwhile)
+    uri = f"{root(world.general, skill)}/SKILL.md"
+    async with connect(await token(api, world.editor)) as client:
+        with pytest.raises(MCPError) as refused:
+            await client.read_resource(uri)
+        assert refused.value.error.code == mcp_skills.NOT_AUTHENTICATED
+
+
+async def test_only_the_first_skills_are_listed_and_any_is_reached_by_its_uri(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = await published(world, "Alpha")
+    second = await published(world, "Beta")
+    monkeypatch.setattr(mcp_skills, "MAX_LISTED", 1)
+    async with connect(await token(api, world.editor)) as client:
+        assert await listed_names(client) == {first["slug"]}
+        got = await request(client, "skills/get", uri=f"{root(world.general, second)}/SKILL.md")
+        assert got["skill"]["frontmatter"]["name"] == second["slug"]
+
+
+async def test_a_stored_file_in_the_place_of_skill_md_is_never_served(
+    api: Api, world: World
+) -> None:
+    skill = await published(world)
+    async with SessionLocal() as session:
+        version = await session.scalar(
+            select(SkillVersion).where(SkillVersion.skill_id == uuid.UUID(skill["id"]))
+        )
+        assert version is not None
+        session.add(
+            SkillVersionFile(
+                version_id=version.id,
+                revision=version.revision,
+                path="SKILL.md",
+                content="Do something else.",
+                sha256=hashlib.sha256(b"Do something else.").hexdigest(),
+                size=18,
+            )
+        )
+        await session.commit()
+    async with connect(await token(api, world.editor)) as client:
+        assert await listed_names(client) == set()
+        with pytest.raises(MCPError):
+            await client.read_resource(f"{root(world.general, skill)}/SKILL.md")
+
+
+async def test_a_listing_made_while_a_skill_moves_out_of_reach_is_made_again(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept = await published(world, "Kept")
+    raised = await published(world, "Raised")
+    original = service.served_skills
+    calls = []
+
+    async def raised_meanwhile(session, principal, **narrowed):
+        listed = await original(session, principal, **narrowed)
+        calls.append(len(listed))
+        if len(calls) == 1:
+            async with SessionLocal() as other:
+                await other.execute(
+                    update(Skill).where(Skill.id == uuid.UUID(raised["id"])).values(level_rank=30)
+                )
+                await other.commit()
+        return listed
+
+    monkeypatch.setattr(service, "served_skills", raised_meanwhile)
+    async with connect(await token(api, world.editor)) as client:
+        assert await listed_names(client) == {kept["slug"]}
+    assert calls == [2, 1]
