@@ -29,8 +29,10 @@ from syna.auth.principal import (
     principal_of_token,
 )
 from syna.auth.token_locks import lock_tokens_for_change
+from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.mcp import tools
+from syna.mcp.invoke import invoke
 from syna.memory.models import MemoryItem
 from syna.messaging.models import Conversation, Message
 from syna.messaging.tasks import sync_memory
@@ -234,6 +236,7 @@ async def test_no_tool_and_no_resource_answers_once_access_changed(
         return handler
 
     catalogue = dict(tools.TOOLS)
+    monkeypatch.setattr(get_settings(), "mcp_rate_limit_per_minute", len(catalogue) + 10)
     assert len(catalogue) >= 71
     for name, spec in catalogue.items():
         monkeypatch.setitem(
@@ -247,8 +250,8 @@ async def test_no_tool_and_no_resource_answers_once_access_changed(
     refused: dict[str, str] = {}
     async with connect(created["token"]) as client:
         listed = {listed.name for listed in (await client.list_tools()).tools}
-        assert listed == set(catalogue)
-        for name in sorted(catalogue):
+        assert listed == set(catalogue) - tools.ASSISTANT_ONLY
+        for name in sorted(listed):
             await _clearance(world, 10)
             result = await call(client, name)
             assert SECRET not in result.dump(), name
@@ -259,6 +262,13 @@ async def test_no_tool_and_no_resource_answers_once_access_changed(
                 await client.read_resource(uri)
             assert SECRET not in str(raised.value)
     assert set(refused.values()) == {"auth.token_revoked"}, refused
+    principal = await _session_of(world.editor)
+    actor = tools.AssistantActor(uuid.uuid4(), uuid.uuid4())
+    for name in sorted(tools.ASSISTANT_ONLY):
+        await _clearance(world, 10)
+        result = await invoke(principal, actor, name, {})
+        assert result.outcome is None
+        assert result.code == "auth.session_revoked", name
 
 
 async def test_a_resource_read_returns_nothing_to_a_token_revoked_while_it_ran(

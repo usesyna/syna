@@ -2,14 +2,16 @@
 
 import uuid
 
+import pytest
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.config import get_settings
 from syna.storage.models import Attachment
 
 from .conftest import Api, World
 from .mcp_support import call, connect, ok
-from .search_support import imported, note
+from .search_support import imported, install_embeddings, note
 from .test_mcp import token
 from .test_mcp_databases import mcp_writes
 from .test_project_files import paste, storage_dir, upload  # noqa: F401
@@ -113,3 +115,52 @@ async def test_search_filters_match_rest(api: Api, world: World, db: AsyncSessio
                 == [h["title"] for h in rest.json()["hits"]]
                 == expected
             ), filters
+
+
+async def test_search_only_sends_connection_query_to_its_provider(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    embedder = install_embeddings(monkeypatch)
+    monkeypatch.setattr(get_settings(), "llm_allowed_hosts", ["other.example.test"])
+    response = await world.owner.client.put(
+        f"/workspaces/{world.other}/models/embedding",
+        json={
+            "provider": "openai_compatible",
+            "model": "text-embedding-3-small",
+            "base_url": "https://other.example.test/v1",
+            "api_key": "test-key",
+        },
+    )
+    assert response.status_code == 200
+    connection = uuid.uuid4()
+    await imported(db, world.general, "Pump", connection_id=connection)
+    other_connection = uuid.uuid4()
+    await imported(db, world.other_general, "Pipeline", connection_id=other_connection)
+    async with connect(await token(api, world.editor)) as client:
+        await ok(client, "search", query="pipe", connection_id=str(other_connection))
+        await ok(client, "search", query="pump", connection_id=str(connection))
+        await ok(client, "search", query="elsewhere", connection_id=str(uuid.uuid4()))
+    assert list(zip(embedder.inputs, embedder.hosts, strict=True)) == [
+        ("pipe", "other.example.test"),
+        ("pump", "api.openai.com"),
+    ]
+
+
+async def test_personal_workspace_keeps_both_file_levels(api: Api, world: World) -> None:
+    workspaces = (await world.owner.client.get("/workspaces")).json()
+    personal = next(w for w in workspaces if w["kind"] == "personal")
+    project = await api.default_project(world.owner, personal["id"])
+    [file] = await upload(
+        world.owner.client, project["id"], ("draft.txt", b"Draft"), level_rank="0"
+    )
+    async with connect(await token(api, world.owner)) as client:
+        result = await call(
+            client,
+            "set_file_level",
+            project_id=project["id"],
+            file_id=file["attachment_id"],
+            level_rank=10,
+        )
+        assert result.error["code"] == "file.level_unsupported"
+    for path in (f"/attachments/{file['attachment_id']}", f"/memory/items/{file['item']['id']}"):
+        assert (await world.owner.client.get(path)).json()["level_rank"] == 0
