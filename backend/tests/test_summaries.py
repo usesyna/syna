@@ -1511,3 +1511,20 @@ async def test_pages_marked_together_share_their_mark(world: World) -> None:
         )
         await session.rollback()
     assert len(marks) == 1
+
+
+async def test_unlinking_a_source_saved_with_the_same_text_keeps_the_page_current(
+    world: World,
+) -> None:
+    source = await create(world.owner, world.general, "Budget page", level_rank=0)
+    await settle(source["id"], ["Budget for the event is 4000 euros."])
+    source_item = (await summary(world.owner.client, source["id"]))["item_id"]
+    page = await summary_page(world)
+    assert (await set_sources(world.owner.client, page["id"], source_item)).is_success
+    # Saved again with its text as it was (its formatting changed); its job has not run yet.
+    await store(source["id"], ["Budget for the event is 4000 euros."])
+    removed = await set_sources(world.owner.client, page["id"])
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["possibly_stale"] is False
+    await run_job(source["id"])
+    assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is False

@@ -37,7 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import derived, events, jobs, permissions
 from syna.memory import service as memory
 from syna.memory.content import UNKNOWN_WRITER, Provenance
-from syna.memory.models import MemoryItem, MemoryItemInputs, MemoryKind
+from syna.memory.models import WHITEBOARD_SOURCE_TYPE, MemoryItem, MemoryItemInputs, MemoryKind
 from syna.pages import references
 from syna.pages.models import Page, PageKind
 from syna.pages.service import _subtree, memory_writer
@@ -247,17 +247,33 @@ async def mark_for_sync(
     Each statement marks at its own time, not the start of the transaction: a mirror
     refreshed in between took in the marks before it only (``MemoryItem.synced_mark_at``).
     The mark dates the text the mirror takes in: with ``same_text`` (a save that changed the
-    formatting only), a page already marked keeps its mark."""
-    if page_ids:
-        now = func.statement_timestamp()
-        await session.execute(
-            update(Page)
-            .where(Page.id.in_(page_ids))
-            .values(
-                memory_sync_requested_at=(
-                    func.coalesce(Page.memory_sync_requested_at, now) if same_text else now
-                )
+    formatting only), a page already marked keeps its mark, and the mirror of one that was not
+    takes in its new mark at once: its text is the one the mirror shows already."""
+    if not page_ids:
+        return
+    now = func.statement_timestamp()
+    marked = await session.execute(
+        update(Page)
+        .where(Page.id.in_(page_ids))
+        .values(
+            memory_sync_requested_at=(
+                func.coalesce(Page.memory_sync_requested_at, now) if same_text else now
             )
+        )
+        .returning(Page.id, Page.memory_sync_requested_at, now)
+        .execution_options(synchronize_session=False)
+    )
+    fresh = {str(page_id): mark for page_id, mark, at in marked if same_text and mark == at}
+    for external_id, mark in fresh.items():
+        # Not an update of the item: it keeps its time.
+        await session.execute(
+            update(MemoryItem)
+            .where(
+                MemoryItem.kind == MemoryKind.PAGE,
+                MemoryItem.source_type != WHITEBOARD_SOURCE_TYPE,
+                MemoryItem.external_id == external_id,
+            )
+            .values(synced_mark_at=mark, updated_at=MemoryItem.updated_at)
             .execution_options(synchronize_session=False)
         )
 
