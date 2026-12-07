@@ -21,7 +21,7 @@ from syna.memory.errors import RuleViolation
 from syna.pages import mirror as page_mirror
 
 from .ask_support import ask, ask_stream, install_models
-from .conftest import Api, World
+from .conftest import Api, World, wait_until_blocked
 from .database_support import add_property, create_database, create_row, update_row
 from .mcp_support import call, connect, ok
 from .search_support import run_jobs, search
@@ -791,6 +791,37 @@ async def test_the_evidence_of_a_fact_is_corrected_under_the_rules_of_facts(
         assert both.error["code"] == "request.invalid"
     item = (await world.viewer.client.get(f"/memory/items/{fact_id}")).json()
     assert [entry["id"] for entry in item["evidence"]] == [budget["id"]]
+
+
+async def test_correcting_evidence_never_deadlocks_with_a_change_of_it(world: World) -> None:
+    budget = await note(world.owner, world.general, "Event budget table")
+    venue = await note(world.owner, world.general, "Venue table")
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={"kind": "fact", "body": "Budget is 4000.", "evidence_ids": [budget["id"]]},
+    )
+    assert fact.status_code == 201, fact.text
+    fact_id = fact.json()["id"]
+    lock = text("SELECT id FROM memory_items WHERE id = :i FOR UPDATE")
+    async with SessionLocal() as changing:
+        # A change of the evidence holds it, then flags the facts derived from it.
+        await changing.execute(lock, {"i": budget["id"]})
+        correcting = asyncio.create_task(
+            world.owner.client.put(
+                f"/memory/items/{fact_id}/summary/sources",
+                json={"source_ids": [budget["id"], venue["id"]]},
+            )
+        )
+        await wait_until_blocked(correcting)
+        await changing.execute(text("SET LOCAL lock_timeout = '3s'"))
+        await changing.execute(lock, {"i": fact_id})
+        await changing.commit()
+    response = await correcting
+    assert response.status_code == 200, response.text
+    assert {entry["item_id"] for entry in response.json()["derived_from"]} == {
+        budget["id"],
+        venue["id"],
+    }
 
 
 async def test_a_flagged_verified_summary_is_cited_as_unverified(

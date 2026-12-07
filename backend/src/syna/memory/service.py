@@ -1377,12 +1377,12 @@ async def create_fact(
 async def set_evidence(
     session: AsyncSession,
     principal: Principal,
-    fact: MemoryItem,
+    fact_id: uuid.UUID,
     evidence_ids: Sequence[uuid.UUID],
     *,
     revision: str | None = None,
-) -> None:
-    """Correct what a fact was derived from: its evidence (the caller may edit the fact).
+) -> MemoryItem:
+    """Correct what a fact was derived from: its evidence (the caller must edit the fact).
 
     The rules of a new fact hold for every item added: a source or a page the caller reads,
     in the project of the fact, of no other audience than the fact's and at or below its
@@ -1392,17 +1392,21 @@ async def set_evidence(
     person's confirmation clears it. With ``revision``, only if the fact is still what the
     caller was shown (:func:`derivations.ensure_revision`). The fact keeps the audience of
     evidence removed from it, also when what it still names changes audience
-    (:func:`set_audience`).
+    (:func:`set_audience`). Returns the fact.
+
+    The evidence wanted is locked before the fact, as a change of a source locks it before
+    the facts derived from it: neither waits for the other while holding what it needs.
     """
-    if fact.kind is not MemoryKind.FACT:
-        raise RuleViolation("Only a fact has evidence")
     ids = list(dict.fromkeys(evidence_ids))
-    if fact.id in ids:
+    if fact_id in ids:
         raise RuleViolation("A fact cannot be its own evidence")
     if len(ids) > derivations.MAX_SOURCES:
         raise RuleViolation(f"A fact can have at most {derivations.MAX_SOURCES} items as evidence")
-    access = await _project_for_write(session, principal, fact.project_id)
     evidence = await _load_evidence(session, principal, ids)
+    fact, _ = await get_manageable(session, principal, fact_id)
+    if fact.kind is not MemoryKind.FACT:
+        raise RuleViolation("Only a fact has evidence")
+    access = await _project_for_write(session, principal, fact.project_id)
     if any(item.project_id != fact.project_id for item in evidence):
         raise RuleViolation("The evidence of a fact must belong to its project")
     if any(item.audience_id not in (None, fact.audience_id) for item in evidence):
@@ -1432,7 +1436,7 @@ async def set_evidence(
     dropped = [source for source in current if source not in wanted and source in seen]
     added = [item for item in evidence if item.id not in current]
     if not dropped and not added:
-        return
+        return fact
     if dropped:
         now = await derivations.contents(session, dropped)
         if any(
@@ -1513,6 +1517,7 @@ async def set_evidence(
     _record_changer(fact, Provenance.of(principal))
     await session.flush()
     await _emit(session, "update", fact, changed=["evidence"])
+    return fact
 
 
 _UNSET_TITLE: Any = object()

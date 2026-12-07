@@ -109,8 +109,7 @@ async def set_derived_from(call: Call, args: SetDerivedFrom) -> Outcome:
         target_type, target, what = "page", args.page_id, "the page"
     else:
         assert args.fact_id is not None
-        item = await _fact(call, args.fact_id)
-        await memory.set_evidence(call.session, call.principal, item, sources)
+        item = await memory.set_evidence(call.session, call.principal, args.fact_id, sources)
         target_type, target, what = "memory_item", args.fact_id, "the fact"
     await _audit_write(
         call, workspace_id=item.workspace_id, target_type=target_type, target_id=target

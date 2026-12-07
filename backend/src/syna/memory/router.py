@@ -348,9 +348,8 @@ async def set_memory_item_sources(
     audience and at or below its level. Evidence the caller cannot read is kept. With
     `revision`, refused (409) when the fact changed since it was read. A page's are set with
     `PUT /pages/{page_id}/summary/sources`."""
-    item = await _manageable_fact(session, principal, item_id, "given sources")
     await service.set_evidence(
-        session, principal, item, payload.source_ids, revision=payload.revision
+        session, principal, item_id, payload.source_ids, revision=payload.revision
     )
     await session.commit()
     return await _fact_summary(session, principal, item_id)
