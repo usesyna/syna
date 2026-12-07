@@ -417,7 +417,8 @@ def _stored_values(properties: list[Json], values: Json) -> Json:
     for key, value in values.items():
         prop = schema.get(key)
         if (
-            prop is None
+            value is None
+            or prop is None
             or prop.type in COMPUTED | AUTOMATIC
             or prop.type is PropertyType.PERSON
             or not fits(prop, value)

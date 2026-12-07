@@ -1037,15 +1037,20 @@ async def test_of_several_options_those_still_there_are_kept(
             Page.parent_id == uuid.UUID(parts["clients"]["id"]), Page.title == "Rossi"
         )
     )
+    regions = await add_property(
+        world.owner, parts["clients"], "Regions", "multi_select", options=[{"name": "North"}]
+    )
     row = await db.get_one(DatabaseRow, rossi)
-    # One option still there, one removed before writes were checked against them.
-    row.values = {**row.values, tags["id"]: [retail, "removed-option"]}
+    # One option still there, one removed before writes were checked against them, and a
+    # cell written as null, which reads as empty.
+    row.values = {**row.values, tags["id"]: [retail, "removed-option"], regions["id"]: None}
     await db.commit()
     template = await save(world.owner, project, "Studio full", include_content=True)
 
     pages = await tree(db, await start(world.admin, world.acme, template["id"]))
     copied = await db.get_one(DatabaseRow, pages["Rossi"].id)
     assert copied.values[tags["id"]] == [retail]
+    assert regions["id"] not in copied.values
 
 
 async def test_image_covers_come_as_the_copies_own(
