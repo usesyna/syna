@@ -211,6 +211,28 @@ async def test_a_cell_past_the_formula_limits_is_never_left_out_of_a_calculation
         assert (found["value"], found["code"]) == (None, "too_large")
 
 
+async def test_a_cell_past_the_list_limit_is_never_left_out_of_a_calculation(
+    world: World, shop: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Alien has two tags: past a limit of one item, only its list is too long.
+    monkeypatch.setattr(formula, "MAX_LIST", 1)
+    count = await add_property(
+        world.editor,
+        shop["database"],
+        "Count",
+        "formula",
+        expression='prop("Tags").filter(true).length()',
+    )
+    reading = await add_property(
+        world.editor, shop["database"], "Reading", "formula", expression='prop("Count") + 1'
+    )
+    result = await calculate(
+        world.editor, shop["database"], calculations={count["id"]: "sum", reading["id"]: "sum"}
+    )
+    for found in result["results"]:
+        assert (found["value"], found["code"]) == (None, "too_large")
+
+
 async def test_the_work_of_every_formula_cell_is_charged_to_the_view(
     world: World, shop: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:

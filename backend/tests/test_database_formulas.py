@@ -517,9 +517,10 @@ def test_list_functions_are_budgeted() -> None:
     rolled = {"Items": [float(item) for item in range(1001)]}
     assert run('prop("Items").length()', **rolled) == 1001
     for made in ("filter(true)", "sort()", "sort(current)", "reverse()", "map(current)"):
-        assert fails(f'prop("Items").{made}.length()', **rolled) == (
-            "Lists are limited to 1000 items"
-        )
+        with pytest.raises(FormulaError, match="Lists are limited to 1000 items") as raised:
+            run(f'prop("Items").{made}.length()', **rolled)
+        # How long a list gets depends on the rows it comes from: no value is counted.
+        assert raised.value.code == formula.TOO_LARGE
     assert fails("[1e308, 1e308].sum()") == "The result is not a valid number"
     joined = 'prop("Items").map(("" + prop("Items")).length())'
     # Arithmetic on an empty value reads no list.

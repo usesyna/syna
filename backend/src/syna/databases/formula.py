@@ -861,8 +861,14 @@ def _checked(value: Value) -> Value:
     if isinstance(value, str) and len(value) > MAX_TEXT:
         raise FormulaError(f"Text results are limited to {MAX_TEXT} characters")
     if isinstance(value, list) and _count(value) > MAX_LIST:
-        raise FormulaError(f"Lists are limited to {MAX_LIST} items")
+        raise _too_many()
     return value
+
+
+def _too_many() -> FormulaError:
+    """A list past :data:`MAX_LIST`: it depends on how many rows the values come from, so
+    nothing is to be counted from the cell, like past a limit of the work."""
+    return FormulaError(f"Lists are limited to {MAX_LIST} items", code=TOO_LARGE)
 
 
 def _count(items: list[Any]) -> int:
@@ -1307,7 +1313,7 @@ def _unique(_: _Evaluator, value: Value) -> Value:
 def _flat(_: _Evaluator, value: Value) -> Value:
     items = _list(value, "flat")
     if sum(len(item) if isinstance(item, list) else 1 for item in items) > MAX_LIST:
-        raise FormulaError(f"Lists are limited to {MAX_LIST} items")
+        raise _too_many()
     return [part for item in items for part in (item if isinstance(item, list) else [item])]
 
 
