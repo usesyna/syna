@@ -879,6 +879,13 @@ async def test_an_agent_never_approves_a_fact_after_changing_its_evidence(
     _, token = await api.token(world.editor, read_only=False)
     async with connect(token["token"]) as mcp:
         await ok(mcp, "set_derived_from", fact_id=fact_id, source_ids=[venue["id"]])
+    # A person adds to it after the agent, keeping what the agent added.
+    kept = await world.owner.client.put(
+        f"/memory/items/{fact_id}/summary/sources",
+        json={"source_ids": [venue["id"], budget["id"]]},
+    )
+    assert kept.status_code == 200, kept.text
+    async with connect(token["token"]) as mcp:
         listed = await ok(mcp, "list_review_items", project_id=queue["id"])
         [waiting] = [item for item in listed.data["items"] if item["id"] == fact_id]
         own = await call(
