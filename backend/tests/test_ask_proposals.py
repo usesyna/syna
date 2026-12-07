@@ -23,6 +23,7 @@ from syna.memory import service as memory
 from syna.memory.models import MemoryItem
 from syna.messaging.models import ConversationMember, Message, NotifyLevel
 from syna.pages.models import Page, PageRevision, PageRevisionAgent
+from syna.mcp import content
 from syna.permissions import UNLIMITED_CLEARANCE, ProjectAccess, Role, WorkspaceAccess
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces import service as workspaces
@@ -371,7 +372,13 @@ async def test_rows_are_added_to_a_database(
     assert len(response.json()["result"]["rows"]) == 2
     [row_id] = await _page_ids(db, "Call Ada")
     created = response.json()["result"]["rows"]
-    assert {"id": str(row_id), "uri": f"syna://page/{row_id}", "version": 0} in created
+    link = content.row_link(uuid.UUID(database["id"]), row_id)
+    assert {
+        "id": str(row_id),
+        "uri": f"syna://page/{row_id}",
+        "link": link,
+        "version": 0,
+    } in created
 
 
 async def test_a_row_edited_since_the_preview_makes_the_proposal_stale(
