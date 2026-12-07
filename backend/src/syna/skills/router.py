@@ -4,14 +4,14 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
 from syna.errors import declares, responses
 from syna.permissions import ProjectAccess, require_project_role
-from syna.skills import distribution, service
+from syna.skills import distribution, importing, service
 from syna.skills.schemas import (
     SearchText,
     SkillActivity,
@@ -115,6 +115,45 @@ async def create_skill(
     return await _out(session, principal, skill.id)
 
 
+ArchiveUpload = Annotated[
+    UploadFile,
+    File(
+        description="A zip in the Agent Skills format: SKILL.md with `name` and `description` "
+        "front matter, at the root or in one folder, and the files beside it. At most 1 MB."
+    ),
+]
+
+
+async def _archive(upload: UploadFile) -> bytes:
+    """The bytes of the archive, never more than one past the limit: the import says so."""
+    try:
+        return await upload.read(importing.MAX_ARCHIVE_BYTES + 1)
+    finally:
+        await upload.close()
+
+
+@router.post(
+    "/projects/{project_id}/skills/import",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(403, 404, 409, 413, 422),
+)
+async def import_skill(
+    file: ArchiveUpload, access: AsProjectEditor, principal: PrincipalDep, session: SessionDep
+) -> SkillOut:
+    """Create a skill from a zip, as a draft that goes through the usual review. Its agent
+    name is the `name` of the front matter for whoever may choose one (as on create).
+
+    A zip that breaks a rule is 422 ``skill.import_invalid`` with every problem in
+    ``params.errors`` (``code``, ``detail``, ``path``): the limits of the editor (100 KB per
+    file, 400 KB per skill, text only), paths that stay inside the skill (no absolute path,
+    ``..``, backslash, link, or two paths equal but for case), and the archive itself (at most
+    1 MB and 512 entries, sizes as declared, no encryption, stored or deflated).
+    """
+    skill = await service.import_skill(session, principal, access, await _archive(file))
+    await session.commit()
+    return await _out(session, principal, skill.id)
+
+
 @router.get("/projects/{project_id}/skill-trash")
 async def list_skill_trash(
     access: AsProjectMember, principal: PrincipalDep, session: SessionDep
@@ -136,6 +175,26 @@ async def update_skill_draft(
 ) -> SkillOut:
     """Save the draft (autosave). Clients keep receiving the approved version."""
     await service.update_draft(session, found, payload)
+    await session.commit()
+    return await _out(session, principal, found.skill.id)
+
+
+@router.post("/skills/{skill_id}/import", responses=responses(409, 413, 422))
+async def import_skill_draft(
+    file: ArchiveUpload,
+    found: Editable,
+    principal: PrincipalDep,
+    session: SessionDep,
+    expected_revision: Annotated[
+        int | None,
+        Form(description="The `draft_revision` the import replaces, as for a save."),
+    ] = None,
+) -> SkillOut:
+    """Replace the draft with a zip, as a new draft version to propose: its description,
+    instructions and every file; files the zip lacks leave the draft. The skill keeps its
+    name and agent name. Errors as for ``import_skill``; 409 ``skill.draft_conflict`` when
+    the draft was saved since ``expected_revision``."""
+    await service.import_draft(session, found, await _archive(file), expected_revision)
     await session.commit()
     return await _out(session, principal, found.skill.id)
 

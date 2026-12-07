@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import (
     ColumnElement,
     Select,
@@ -48,7 +49,7 @@ from syna.extensions import registry
 from syna.pages.models import PurgedTarget
 from syna.pages.service import TRASH_RETENTION
 from syna.permissions import Principal, ProjectAccess
-from syna.skills import content
+from syna.skills import content, importing
 from syna.skills.content import ContentError, Snapshot
 from syna.skills.models import (
     Skill,
@@ -72,6 +73,7 @@ from syna.skills.schemas import (
     SkillDraftRevisionSummary,
     SkillDraftUpdate,
     SkillFileChange,
+    SkillFileIn,
     SkillFileOut,
     SkillHint,
     SkillIssue,
@@ -1398,6 +1400,82 @@ async def update_draft(
         metadata={"draft_revision": skill.draft_revision},
         audit=False,
     )
+
+
+# --- Imports from a zip ---------------------------------------------------------
+
+
+def _import_invalid(problems: list[importing.Problem]) -> ApiError:
+    return ApiError(
+        422,
+        "skill.import_invalid",
+        "The zip cannot be imported as a skill",
+        params={"errors": [problem.out() for problem in problems]},
+    )
+
+
+def _read_archive(data: bytes, *, new_skill: bool) -> importing.Imported:
+    try:
+        return importing.read_archive(data, new_skill=new_skill)
+    except importing.ArchiveError as error:
+        raise _import_invalid(error.problems) from error
+
+
+def _display_name(slug: str) -> str:
+    """A name to show for an agent name, e.g. ``release-notes`` -> ``Release notes``."""
+    text = slug.replace("-", " ")
+    return text[:1].upper() + text[1:]
+
+
+def _files_in(files: dict[str, str]) -> list[SkillFileIn]:
+    return [SkillFileIn(path=path, content=text) for path, text in files.items()]
+
+
+async def import_skill(
+    session: AsyncSession, principal: Principal, access: ProjectAccess, data: bytes
+) -> Skill:
+    """A new skill from a zip in the Agent Skills format, as a draft that goes through the
+    usual review: :func:`create_skill` with what the archive holds. Its agent name is the
+    name of the front matter for whoever may choose one, else derived from it as usual."""
+    imported = _read_archive(data, new_skill=True)
+    try:
+        payload = SkillCreate(
+            name=_display_name(imported.name),
+            slug=imported.name if await reads_every_skill(session, principal, access) else None,
+            description=imported.description,
+            body=imported.body,
+            files=_files_in(imported.files),
+        )
+    except ValidationError as error:
+        raise _import_invalid(
+            [importing.Problem("skill.archive_invalid", "The zip holds content Syna refuses")]
+        ) from error
+    return await create_skill(session, principal, access, payload)
+
+
+async def import_draft(
+    session: AsyncSession, found: SkillAccess, data: bytes, expected_revision: int | None
+) -> None:
+    """Replace the draft of a skill with a zip in the Agent Skills format, as a save of the
+    draft (:func:`update_draft`): the description, the instructions and every file. The
+    skill keeps its name and agent name; files the zip lacks are removed from the draft."""
+    imported = _read_archive(data, new_skill=False)
+    current = {row.path for row in await _draft_files(session, found.skill.id)}
+    try:
+        payload = SkillDraftUpdate(
+            expected_revision=(
+                found.skill.draft_revision if expected_revision is None else expected_revision
+            ),
+            description=imported.description,
+            body=imported.body,
+            put_files=_files_in(imported.files),
+            delete_paths=sorted(current - set(imported.files)),
+        )
+    except ValidationError as error:
+        raise _import_invalid(
+            [importing.Problem("skill.archive_invalid", "The zip holds content Syna refuses")]
+        ) from error
+    await update_draft(session, found, payload)
 
 
 # --- Proposals and decisions --------------------------------------------------
