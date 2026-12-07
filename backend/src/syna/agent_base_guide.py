@@ -36,11 +36,12 @@ like any page.
 of colons; one that holds others opens with more colons. Keep them when you write a page back.
 - Cite a memory item with `[title](syna://memory/<id>)` and link a page with \
 `[title](syna://page/<id>)`.
-- The `version` that `get_page` returns is the `base_version` of `update_page`: with it, a \
-change fails with `page.version_conflict` when someone changed the page since, and you read \
-it again. `get_page` cuts a long page: read every part (`next_offset`) before you replace \
-the whole page, or change one block instead: `append` adds at the end; `replace_block`, \
-`delete_block` and `insert_after` change one top-level block (`with_block_ids` shows the ids).
+- Every `update_page` mode except `append` needs the `version` that `get_page` returns as \
+its `base_version`: a change fails with `page.version_conflict` when someone changed the \
+page since, and you read it again. `get_page` cuts a long page: read every part \
+(`next_offset`) before you replace the whole page, or change one block instead: `append` \
+adds at the end; `replace_block`, `delete_block` and `insert_after` change one top-level \
+block (`with_block_ids` shows the ids).
 - Files: `upload_file` (base64 or a public URL), `create_upload_link` for large ones. \
 Whiteboards: `get_whiteboard` reads one, `add_whiteboard_diagram` draws nodes and edges.
 
@@ -79,10 +80,11 @@ see the originals beside it, and it is flagged as possibly stale when a source c
 "Unverified, may be outdated" is no firm ground.
 - When two facts disagree and nobody has resolved it (a contradiction), search ranks the \
 newer first and each names the other: tell the person, do not pick a side silently.
-- You can never verify a fact or confirm a summary: a person does, in Syna. `approve_fact` \
-and `reject_fact` decide what `list_review_items` lists, with its `review_revision`. A fact \
-written by you or another agent of your person, or one whose evidence an agent changed or \
-that a redo was asked of, waits for a person.
+- You can never verify a fact or confirm a summary: a person does, in Syna. Of what \
+`list_review_items` lists, `reject_fact` takes the `id` of a fact to reject and \
+`approve_fact` the `id` and the `review_revision` you read. You cannot approve a fact \
+written by you or another agent of your person, or one whose evidence changed or that a \
+redo was asked of: it waits for a person.
 
 ## Skills and automations
 
