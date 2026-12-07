@@ -39653,6 +39653,19 @@
       },
       "SkillSeen": {
         "properties": {
+          "old_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `old_sha256` it was compared with as reviewed; null when it was compared with nothing. 409 `skill.content_changed` when either side changed since: a suspension compares an open proposal with nothing.",
+            "title": "Old Sha256"
+          },
           "path": {
             "maxLength": 255,
             "minLength": 1,
@@ -39679,7 +39692,8 @@
         },
         "required": [
           "path",
-          "sha256"
+          "sha256",
+          "old_sha256"
         ],
         "title": "SkillSeen",
         "type": "object"
@@ -91229,7 +91243,7 @@
     },
     "/api/v1/skill-versions/{version_id}/seen": {
       "put": {
-        "description": "Mark a changed file as seen, for the content it has now (``sha256``), or unmark it.\nA later revision that changes the file voids the mark. At a browser only (403\n``auth.session_required``): a mark counts toward an approval.",
+        "description": "Mark a changed file as seen, for the content it has now (``sha256``) and the content\nit is compared with (``old_sha256``), or unmark it. A later revision that changes the file\nvoids the mark. At a browser only (403 ``auth.session_required``): a mark counts toward\nan approval.",
         "operationId": "mark_skill_file_seen",
         "parameters": [
           {

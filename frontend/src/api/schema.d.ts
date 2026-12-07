@@ -8902,9 +8902,10 @@ export interface paths {
     get?: never
     /**
      * Mark Skill File Seen
-     * @description Mark a changed file as seen, for the content it has now (``sha256``), or unmark it.
-     *     A later revision that changes the file voids the mark. At a browser only (403
-     *     ``auth.session_required``): a mark counts toward an approval.
+     * @description Mark a changed file as seen, for the content it has now (``sha256``) and the content
+     *     it is compared with (``old_sha256``), or unmark it. A later revision that changes the file
+     *     voids the mark. At a browser only (403 ``auth.session_required``): a mark counts toward
+     *     an approval.
      */
     put: operations['mark_skill_file_seen']
     post?: never
@@ -27597,6 +27598,11 @@ export interface components {
     }
     /** SkillSeen */
     SkillSeen: {
+      /**
+       * Old Sha256
+       * @description The `old_sha256` it was compared with as reviewed; null when it was compared with nothing. 409 `skill.content_changed` when either side changed since: a suspension compares an open proposal with nothing.
+       */
+      old_sha256: string | null
       /** Path */
       path: string
       /** Seen */
