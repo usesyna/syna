@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { davide, project, proposal, renderAt, sara, skill, stubApi, summary } from './fixtures'
@@ -80,6 +80,23 @@ describe('a skill out of reach', () => {
     expect(screen.queryByRole('button', { name: 'More for this skill' })).not.toBeInTheDocument()
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
     expect(titles.at(-1)).toEqual(['Nothing here'])
+  })
+
+  it('shows the skill again once the person leaves a link that was refused', async () => {
+    stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'GET /api/v1/skills/s1/versions': [v4, v3],
+      'GET /api/v1/skills/s1/diff': Response.json(
+        { detail: 'Not found', code: 'skill.not_found' },
+        { status: 404 },
+      ),
+    })
+    const { router } = renderAt('/w/lume/p/ops/skills/s1/versions?from=v3&to=gone', routes)
+    expect(await screen.findByRole('heading', { name: 'Nothing here' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+    await act(() => router.navigate('/w/lume/p/ops/skills/s1/versions'))
+    expect(await screen.findByRole('list', { name: 'Version history' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation')).toBeInTheDocument()
   })
 
   it('never puts the name of a skill from another project in the title', async () => {

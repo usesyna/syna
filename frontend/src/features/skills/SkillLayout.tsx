@@ -52,21 +52,22 @@ export function SkillLayout() {
   const { t } = useTranslation('skills')
   const { t: shell } = useTranslation('shell')
   const { project: slug, skillId } = useParams()
-  const { pathname } = useLocation()
+  // Each visit of an address has its own key: going back to the skill reads it afresh.
+  const { key: visit } = useLocation()
   const workspace = useCurrentWorkspace()
   const projects = useProjects(workspace.id)
   const project = projects.data?.find((item) => item.slug === slug)
   const skill = useSkill(project ? skillId : undefined)
-  // A tab whose read was refused: the skill is not found here until the address changes.
+  // A tab whose read was refused: the skill is not found here until the next navigation.
   const [refusedAt, setRefusedAt] = useState<string | null>(null)
-  const refuse = useCallback(() => setRefusedAt(pathname), [pathname])
+  const refuse = useCallback(() => setRefusedAt(visit), [visit])
   const status =
     projects.isPending || (project && skill.isPending)
       ? 'loading'
       : projects.isError
         ? 'error'
         : !project ||
-            refusedAt === pathname ||
+            refusedAt === visit ||
             isApiError(skill.error, 404) ||
             isApiError(skill.error, 403)
           ? 'gone'
