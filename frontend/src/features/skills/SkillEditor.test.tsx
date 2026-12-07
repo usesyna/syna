@@ -53,6 +53,29 @@ describe('the skill editor', () => {
     ])
   })
 
+  it('keeps every keystroke of a long run of typing', async () => {
+    stubApi({ 'GET /api/v1/skills/s1': skill() })
+    renderAt('/w/lume/p/ops/skills/s1', routes)
+    const field = await screen.findByLabelText('When to use it')
+    const typed = 'Use it whenever a brief is missing tickets. '.repeat(3)
+    // Keystrokes as the browser sends them, each its own event outside of act.
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    const actEnvironment = scope.IS_REACT_ACT_ENVIRONMENT
+    scope.IS_REACT_ACT_ENVIRONMENT = false
+    try {
+      let value = ''
+      for (const letter of typed) {
+        value += letter
+        setValue.call(field, value)
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = actEnvironment
+    }
+    await waitFor(() => expect(field).toHaveValue(typed))
+  })
+
   it('saves what is still waiting when someone leaves for another tab', async () => {
     const { sent } = stubApi({
       'GET /api/v1/skills/s1': skill(),

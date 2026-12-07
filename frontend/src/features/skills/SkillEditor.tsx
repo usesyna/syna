@@ -194,7 +194,6 @@ function DraftEditor({
   useEffect(() => {
     if (!editable || saveState === 'conflict' || saveState === 'saving') return
     if (!changesBetween(saved.current, draft) || failed.current === draft) return
-    setState((current) => (current === 'failed' ? current : 'pending'))
     const timer = setTimeout(() => void flush().catch(() => undefined), SAVE_DELAY)
     return () => clearTimeout(timer)
   }, [draft, editable, flush, saveState])
@@ -302,9 +301,12 @@ function DraftEditor({
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  // Marked as waiting here, with the keystroke: an update from the autosave effect on every
+  // keystroke piles up nested renders until React drops one.
   const change = (patch: Partial<DraftState>) => {
     setIssues(null)
     setDraft((current) => ({ ...current, ...patch }))
+    setState((current) => (current === 'saved' ? 'pending' : current))
   }
   const paths = Object.keys(draft.files).sort()
   const statusOf = (path: string) => {
