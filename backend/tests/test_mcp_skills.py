@@ -593,7 +593,8 @@ async def test_a_skill_suspended_while_it_is_served_is_not_returned(
 async def test_a_listing_reads_skills_in_batches_no_larger_than_its_page(
     api: Api, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    skills = [await published(world, name) for name in ("Alpha", "Beta", "Gamma", "Delta")]
+    names = ("Alpha", "Beta", "Delta", "Epsilon", "Gamma")
+    skills = [await published(world, name) for name in names]
     # Beta's content is altered: it is left out and the next one is taken in its place.
     async with SessionLocal() as session:
         await session.execute(
@@ -621,18 +622,50 @@ async def test_a_listing_reads_skills_in_batches_no_larger_than_its_page(
         listing = await request(client, "skills/list")
         assert [entry["frontmatter"]["name"] for entry in listing["skills"]] == [
             skills[0]["slug"],
-            skills[3]["slug"],
+            skills[2]["slug"],
         ]
-        # A page and one more, to know there is a next page: Alpha, Beta and Delta, by agent
-        # name, then one for the place Beta left.
-        assert batches == [3, 1]
-        assert listing["nextCursor"] == f"{world.general}/{skills[3]['slug']}"
+        # A page and one more, to know there is a next page: Alpha, Beta and Delta, then a
+        # batch of the same size for the place Beta left, which only Epsilon and Gamma fill.
+        assert batches == [3, 2]
+        assert listing["nextCursor"] == f"{world.general}/{skills[2]['slug']}"
         batches.clear()
         listing = await request(client, "skills/list", cursor=listing["nextCursor"])
-        assert [entry["frontmatter"]["name"] for entry in listing["skills"]] == [skills[2]["slug"]]
+        assert [entry["frontmatter"]["name"] for entry in listing["skills"]] == [
+            skills[3]["slug"],
+            skills[4]["slug"],
+        ]
         assert "nextCursor" not in listing
-        # Only what comes after the cursor is read: Gamma.
-        assert batches == [1]
+        # Only what comes after the cursor is read.
+        assert batches == [2]
+
+
+async def test_suspended_skills_cost_a_listing_no_extra_batch(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = ("Alpha", "Beta", "Delta", "Epsilon", "Gamma")
+    skills = [await published(world, name) for name in names]
+    async with SessionLocal() as session:
+        await session.execute(
+            update(SkillVersion)
+            .where(SkillVersion.skill_id.in_([uuid.UUID(s["id"]) for s in skills[1:4]]))
+            .values(suspended_at=datetime.now(UTC))
+        )
+        await session.commit()
+    original = service._stored_files
+    batches = []
+
+    async def counted(session, versions):
+        batches.append(len(versions))
+        return await original(session, versions)
+
+    monkeypatch.setattr(service, "_stored_files", counted)
+    monkeypatch.setattr(mcp_skills, "MAX_LISTED", 1)
+    async with connect(await token(api, world.editor)) as client:
+        listing = await request(client, "skills/list")
+        assert [entry["frontmatter"]["name"] for entry in listing["skills"]] == [skills[0]["slug"]]
+        assert listing["nextCursor"] == f"{world.general}/{skills[0]['slug']}"
+    # The suspended ones are left out by the query: Alpha and Gamma, in one batch.
+    assert batches == [2]
 
 
 def test_the_instructions_name_get_skill_as_the_one_result_that_is_not_data() -> None:

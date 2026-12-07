@@ -527,6 +527,30 @@ def publication(served: Collection[Served]) -> tuple[Select, list[tuple[Any, ...
     return stmt, rows
 
 
+def _published_rows(
+    principal: Principal, *, project_id: uuid.UUID | None = None
+) -> tuple[Select, Any]:
+    """``SELECT Skill, role, clearance_rank, latest`` for the skills the caller reads whose
+    last approved version (``latest``) is published as far as its row tells: the skill not
+    in the trash, the version not suspended, with the content that was approved, under the
+    agent name of the skill. Whether its stored files still have that content is checked
+    apart (:func:`_has_approved_content`)."""
+    latest_rows = _latest_approved_row()
+    latest = aliased(SkillVersion, latest_rows)
+    stmt = (
+        visible_skills(principal, project_id=project_id)
+        .add_columns(latest)
+        .join(latest_rows, true())
+        .where(
+            Skill.trashed_at.is_(None),
+            latest.suspended_at.is_(None),
+            latest.approved_hash == latest.content_hash,
+            latest.slug == Skill.slug,
+        )
+    )
+    return stmt, latest
+
+
 async def served_skills(
     session: AsyncSession,
     principal: Principal,
@@ -541,42 +565,31 @@ async def served_skills(
     project) and ``limit`` stops at that many. The digest and size of every file are computed
     by the database from what it stores, and a version whose files no longer have the
     approved hash (or hold a path a skill never has) is left out. With ``limit`` skills are
-    taken in batches of at most that many, until enough are served or none are left."""
-    latest_rows = _latest_approved_row()
-    latest = aliased(SkillVersion, latest_rows)
-    stmt = (
-        visible_skills(principal, project_id=project_id)
-        .where(Skill.trashed_at.is_(None))
-        .add_columns(latest)
-        .join(latest_rows, true())
-        .order_by(Skill.slug, Skill.project_id)
-        .execution_options(populate_existing=True)
-    )
+    read in batches of that many, until enough are served or none are left: only a skill
+    left out for its files takes another batch, as the rest is filtered by the query."""
+    stmt, _ = _published_rows(principal, project_id=project_id)
+    stmt = stmt.order_by(Skill.slug, Skill.project_id).execution_options(populate_existing=True)
     if slug is not None:
         stmt = stmt.where(Skill.slug == slug)
+    if limit is not None:
+        stmt = stmt.limit(limit)
     kept: list[tuple[SkillAccess, SkillVersion, list[ServedFile]]] = []
-    while limit is None or len(kept) < limit:
+    while True:
         batch = stmt
         if after is not None:
             batch = batch.where(tuple_(Skill.slug, Skill.project_id) > tuple_(*after))
-        wanted = None if limit is None else limit - len(kept)
-        if wanted is not None:
-            batch = batch.limit(wanted)
         rows = list(await session.execute(batch))
-        candidates: list[tuple[SkillAccess, SkillVersion]] = []
-        for row in rows:
-            item = _found(principal, row)
-            candidate = _candidate(item.skill, [row[3]])
-            if candidate is not None and candidate.slug == item.skill.slug:
-                candidates.append((item, candidate))
-        files = await _stored_files(session, [version for _, version in candidates])
-        kept.extend(
-            (item, version, files[version.id])
-            for item, version in candidates
-            if not any(file.path.lower() in content.RESERVED_PATHS for file in files[version.id])
-            and _has_approved_content(version, files[version.id])
-        )
-        if wanted is None or len(rows) < wanted:
+        found = [(_found(principal, row), row[3]) for row in rows]
+        files = await _stored_files(session, [version for _, version in found])
+        for item, version in found:
+            stored = files[version.id]
+            if limit is not None and len(kept) == limit:
+                break
+            if not any(
+                file.path.lower() in content.RESERVED_PATHS for file in stored
+            ) and _has_approved_content(version, stored):
+                kept.append((item, version, stored))
+        if limit is None or len(kept) == limit or len(rows) < limit:
             break
         after = (rows[-1].Skill.slug, rows[-1].Skill.project_id)
     served = []
