@@ -549,7 +549,16 @@ async def test_a_guide_is_not_searchable(api: Api, world: World) -> None:
 def test_the_base_guide_names_only_what_syna_has() -> None:
     """Every tool, argument and value it names in code exists, so it follows the tools."""
     arguments = {name for spec in TOOLS.values() for name in spec.arguments.model_fields}
-    values = {"append", "replace_block", "delete_block", "insert_after", "not_covered", "if"}
+    values = {
+        "append",
+        "replace_block",
+        "delete_block",
+        "insert_after",
+        "not_covered",
+        "if",
+        "version",
+        "next_offset",
+    }
     named = set(re.findall(r"`([a-z][a-z_]*)`", BASE_GUIDE))
     assert named
     unknown = named - set(TOOLS) - arguments - values - {"idempotency_key"}
