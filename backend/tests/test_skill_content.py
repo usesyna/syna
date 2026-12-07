@@ -18,7 +18,11 @@ def main():
 
 def test_paths_files_and_limits() -> None:
     assert content.check_path("scripts/check.py") == "scripts/check.py"
-    for path in ("../x", "/abs", "a//b", ".env", "dir/.hidden", "SKILL.md", ".syna.json", "a\\b"):
+    for path in (
+        "../x", "/abs", "a//b", ".env", "dir/.hidden", "SKILL.md", ".syna.json", "a\\b",
+        # Windows writes these as SKILL.md, or as devices.
+        "SKILL.md.", "notes.", "dir./a.md", "CON", "nul.txt", "scripts/com1.py", "Lpt9.md",
+    ):  # fmt: skip
         with pytest.raises(content.ContentError) as error:
             content.check_path(path)
         assert error.value.code == "skill.file_path_invalid", path
@@ -29,6 +33,16 @@ def test_paths_files_and_limits() -> None:
     with pytest.raises(content.ContentError) as error:
         content.check_file("notes.txt", "a\x00b")
     assert error.value.code == "skill.file_type_not_allowed"
+    # An archive is refused by what it holds, whatever its name says.
+    tar_header = "notes.md".ljust(257, " ") + "ustar  "
+    for archive in ("!<arch>\ndebian-binary   ", "PK\x03\x04rest", tar_header, "070701000"):
+        with pytest.raises(content.ContentError) as error:
+            content.check_file("notes.txt", archive)
+        assert error.value.code == "skill.file_type_not_allowed", archive
+    for text in ("BZh is a prefix", "PK is fine", "console.log(1)", "contact.md"):
+        content.check_file("notes.txt", text)
+    content.check_path("references/contact.md")
+    content.check_path("console.md")
     with pytest.raises(content.ContentError) as error:
         content.check_file("notes.txt", "x" * (content.MAX_FILE_BYTES + 1))
     assert (error.value.code, error.value.status) == ("skill.file_too_large", 413)

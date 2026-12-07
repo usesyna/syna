@@ -38,6 +38,26 @@ ARCHIVE_OR_BINARY = {
     "gz", "iso", "jar", "lz", "lzma", "msi", "o", "pyc", "pyo", "rar", "rpm", "so", "tar",
     "tgz", "war", "whl", "xz", "zip", "zst",
 }  # fmt: skip
+# How archives and executables start, whatever their file name says. Text that went through
+# a decoder byte by byte keeps these characters too.
+ARCHIVE_SIGNATURES = (
+    "!<arch>\n",  # ar, Debian packages
+    "PK\x03\x04", "PK\x05\x06", "PK\x07\x08",  # zip, jar, wheel
+    "\x1f\x8b",  # gzip
+    "BZh",  # bzip2, with its block magic below
+    "\xfd7zXZ",  # xz
+    "7z\xbc\xaf\x27\x1c",  # 7-Zip
+    "Rar!\x1a\x07",  # rar
+    "\x28\xb5\x2f\xfd",  # zstd
+    "MSCF",  # cab
+    "070701", "070702", "070707",  # cpio, in its text forms too
+    "\x7fELF",  # executables
+)  # fmt: skip
+# What Windows maps to a device, with any extension: ``con.txt`` is ``CON``.
+WINDOWS_DEVICES = {
+    "con", "prn", "aux", "nul", "conin$", "conout$",
+    *(f"{port}{n}" for port in ("com", "lpt") for n in range(10)),
+}  # fmt: skip
 SCRIPT_EXTENSIONS = {
     "bash", "bat", "cjs", "cmd", "fish", "go", "js", "lua", "mjs", "php", "pl", "ps1", "py",
     "r", "rb", "sh", "swift", "ts", "zsh",
@@ -150,19 +170,30 @@ def extension(path: str) -> str:
     return name.rsplit(".", 1)[-1].lower() if "." in name else ""
 
 
+def _writable(segment: str) -> bool:
+    """A file or folder name every client writes as it is: Windows drops a trailing dot
+    (``SKILL.md.`` would be ``SKILL.md``) and maps device names to devices."""
+    return (
+        _SEGMENT.fullmatch(segment) is not None
+        and not segment.endswith(".")
+        and segment.split(".", 1)[0].lower() not in WINDOWS_DEVICES
+    )
+
+
 def check_path(path: str) -> str:
     """The path of an attached file, relative to the skill folder, or ``ContentError``."""
     segments = path.split("/")
     if (
         not path
         or len(path) > MAX_PATH_LENGTH
-        or not all(_SEGMENT.fullmatch(segment) for segment in segments)
+        or not all(_writable(segment) for segment in segments)
         or segments[0].lower() in RESERVED_PATHS
     ):
         raise ContentError(
             "skill.file_path_invalid",
             "A file path is relative, made of letters, digits, dots, hyphens and underscores,"
-            " and cannot be SKILL.md or start a folder or file with a dot",
+            " and cannot be SKILL.md, a device name such as CON, or start or end a folder"
+            " or file with a dot",
             path=path,
         )
     if extension(path) in ARCHIVE_OR_BINARY:
@@ -172,9 +203,15 @@ def check_path(path: str) -> str:
     return path
 
 
+def _archive(content: str) -> bool:
+    if content.startswith("BZh"):
+        return content[4:10] == "1AY&SY"
+    return content.startswith(ARCHIVE_SIGNATURES) or content[257:262] == "ustar"
+
+
 def check_file(path: str, content: str) -> None:
     check_path(path)
-    if "\x00" in content:
+    if "\x00" in content or _archive(content):
         raise ContentError(
             "skill.file_type_not_allowed", "Archives and binaries are not allowed", path=path
         )
