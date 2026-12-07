@@ -50,13 +50,13 @@ export function SkillEditor() {
   const [generation, setGeneration] = useState(0)
   // A save sent on leaving may still be on its way: start from what it makes.
   const saving = useIsMutating({ mutationKey: skillKeys.save(skill.id) })
-  const [settled, setSettled] = useState(saving === 0)
-  if (!settled && saving === 0) setSettled(true)
+  const [settledFor, setSettledFor] = useState(saving === 0 ? skill.id : null)
+  if (settledFor !== skill.id && saving === 0) setSettledFor(skill.id)
   const reload = () =>
     void queryClient
       .refetchQueries({ queryKey: skillKeys.skill(skill.id), exact: true })
       .then(() => setGeneration((value) => value + 1))
-  if (!settled) {
+  if (settledFor !== skill.id) {
     return (
       <div aria-busy className="grid max-w-260 gap-3 px-4 pt-5 sm:px-8">
         <Skeleton className="h-8 w-48" />
@@ -187,6 +187,11 @@ function DraftEditor({
       return
     } finally {
       setChecking(false)
+    }
+    // Cleared while the check was saving: the name is checked here, not by the server.
+    if (!latest.current.name.trim()) {
+      setIssues([{ code: 'name.missing', severity: 'error', path: null }])
+      return
     }
     const found = (fresh ?? lastSaved.current ?? skill).issues
     setIssues(found)
@@ -407,12 +412,21 @@ function DraftEditor({
         <ProposeDialog
           skill={skill}
           prepare={async () => {
-            // What was typed since the check goes into the proposal too.
-            await flush()
+            // What was typed since the check goes into the proposal too, checked again:
+            // an error closes the dialog, a new warning is shown before anything is sent.
+            const fresh = await flush()
             if (!latest.current.name.trim()) {
               setProposing(false)
               setIssues([{ code: 'name.missing', severity: 'error', path: null }])
               return null
+            }
+            if (fresh) {
+              setIssues(fresh.issues)
+              if (fresh.issues.some((issue) => issue.severity === 'error')) {
+                setProposing(false)
+                return null
+              }
+              if (warningKey(fresh.issues) !== warningKey(issues ?? [])) return null
             }
             return revision.current
           }}
@@ -427,6 +441,14 @@ function DraftEditor({
       ) : null}
     </div>
   )
+}
+
+function warningKey(issues: SkillIssue[]): string {
+  return issues
+    .filter((issue) => issue.severity === 'warning')
+    .map((issue) => `${issue.code}:${issue.path ?? ''}`)
+    .sort()
+    .join('|')
 }
 
 function issueTarget(issue: SkillIssue): string {
@@ -778,12 +800,12 @@ function ProposeDialog({
   const [failure, setFailure] = useState<unknown>(null)
   // Gone before the answer came, by a link elsewhere: the answer does not take the person back.
   const alive = useRef(true)
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true
+    return () => {
       alive.current = false
-    },
-    [],
-  )
+    }
+  }, [])
   const scripts = skill.file_changes.filter(
     (item) => item.script && item.status !== 'unchanged',
   ).length
