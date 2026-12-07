@@ -1,5 +1,6 @@
 import { CircleAlert, FilePlus, Send, Trash2, TriangleAlert } from 'lucide-react'
 import { useIsMutating, useQueryClient } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -51,9 +52,20 @@ interface LeftDraft {
   error: unknown
 }
 
-// By skill, for this session only: kept until a save succeeds or the person discards them.
-const leftBehind = new Map<string, LeftDraft>()
-onSessionCleared(() => leftBehind.clear())
+// By query client and skill, for this session only: kept until a save succeeds or the
+// person discards them.
+const leftBehind = new WeakMap<QueryClient, Map<string, LeftDraft>>()
+
+function draftsLeftIn(client: QueryClient): Map<string, LeftDraft> {
+  let drafts = leftBehind.get(client)
+  if (!drafts) {
+    const created = new Map<string, LeftDraft>()
+    onSessionCleared(() => created.clear())
+    leftBehind.set(client, created)
+    drafts = created
+  }
+  return drafts
+}
 
 function failureOf(error: unknown): SaveState {
   return isApiError(error, 409) && error.code === 'skill.draft_conflict' ? 'conflict' : 'failed'
@@ -106,7 +118,8 @@ function DraftEditor({
   const navigate = useNavigate()
   const skillError = useSkillError()
   // Edits a previous visit could not save come back with the failure, never the server copy.
-  const [left] = useState(() => leftBehind.get(skill.id) ?? null)
+  const drafts = draftsLeftIn(useQueryClient())
+  const [left] = useState(() => drafts.get(skill.id) ?? null)
   const [draft, setDraft] = useState<DraftState>(() => left?.draft ?? draftOf(skill))
   // The last saved draft and its revision: refs for the saves, state for what is shown.
   const saved = useRef<DraftState>(left?.saved ?? draftOf(skill))
@@ -131,8 +144,8 @@ function DraftEditor({
   // Set when the person chose the latest draft over their edits: leaving keeps nothing.
   const discarded = useRef(false)
   useEffect(() => {
-    leftBehind.delete(skill.id)
-  }, [skill.id])
+    drafts.delete(skill.id)
+  }, [drafts, skill.id])
   // The save on its way: the next one waits for it, so each starts from the revision it made.
   const inFlight = useRef<Promise<unknown> | null>(null)
   // What the last save of this editor returned: its issues are the current ones.
@@ -195,7 +208,7 @@ function DraftEditor({
       if (!editable || discarded.current) return
       void flush().catch((error: unknown) => {
         if (discarded.current) return
-        leftBehind.set(skill.id, {
+        drafts.set(skill.id, {
           draft: latest.current,
           saved: saved.current,
           revision: revision.current,
@@ -211,7 +224,7 @@ function DraftEditor({
 
   const loadLatest = () => {
     discarded.current = true
-    leftBehind.delete(skill.id)
+    drafts.delete(skill.id)
     onReload()
   }
 
