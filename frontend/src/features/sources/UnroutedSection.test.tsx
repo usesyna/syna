@@ -1,0 +1,61 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { beforeEach, expect, it, vi } from 'vitest'
+import i18n from '@/i18n'
+import type { UnroutedItem } from './api'
+import { UnroutedSection } from './Routing'
+
+vi.mock('@/api/hooks', async (original) => ({
+  ...(await original<typeof import('@/api/hooks')>()),
+  useWorkspaces: () => [{ id: 'acme', name: 'Acme' }],
+  useLevels: () => ({ data: [{ rank: 10, name: 'Internal', color: '#2563eb' }] }),
+  useProjects: () => ({
+    data: [
+      { id: 'general', name: 'General', role: 'admin', default_level_rank: 10 },
+      { id: 'eng', name: 'Engineering', role: 'admin', default_level_rank: 10 },
+    ],
+  }),
+}))
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+})
+
+const waiting = (id: string, suggested: boolean) =>
+  ({
+    id,
+    title: id,
+    workspace_id: 'acme',
+    connection_id: 'hooks',
+    connection_name: 'Company webhooks',
+    fields: { team: 'platform' },
+    awaiting_parent: false,
+    restricted: false,
+    rule_id: null,
+    suggestion: suggested
+      ? {
+          workspace_id: 'acme',
+          project_id: 'eng',
+          level_rank: 10,
+          count: 1,
+          field: 'team',
+          value: 'platform',
+        }
+      : null,
+  }) as unknown as UnroutedItem
+
+function show(items: UnroutedItem[]) {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <UnroutedSection items={items} lead="Lead" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+it('starts the project menu on the suggested project', () => {
+  show([waiting('a', true)])
+  expect(screen.getByRole('combobox', { name: 'Project to file it in' })).toHaveValue('eng')
+})

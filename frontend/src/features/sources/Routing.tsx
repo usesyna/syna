@@ -1135,9 +1135,11 @@ export function WaitingActions({
   const projects = (useProjects(item.workspace_id).data ?? []).filter((entry) =>
     isAdminRole(entry.role),
   )
-  const [projectId, setProjectId] = useState('')
-  const project = projects.find((entry) => entry.id === projectId) ?? projects[0]
   const { suggestion } = item
+  // The menu starts on the suggested project, when the person can file there.
+  const [projectId, setProjectId] = useState('')
+  const project =
+    projects.find((entry) => entry.id === (projectId || suggestion?.project_id)) ?? projects[0]
   const suggestedLevel = useSuggestedLevel(item)
   const file = useMutation({
     mutationFn: (to: { projectId: string; levelRank?: number }) =>
