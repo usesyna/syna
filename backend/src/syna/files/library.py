@@ -101,7 +101,7 @@ from syna.storage.models import (
     Attachment,
     AttachmentPurpose,
 )
-from syna.workspaces.models import Project
+from syna.workspaces.models import Project, Workspace, WorkspaceKind
 
 LARGE_BYTES = 10 * 2**20
 MAX_BATCH_FILES = 24
@@ -969,6 +969,13 @@ async def raise_file_level(
     attachment, _ = await storage.get_visible(session, principal, target.attachment_id, lock=True)
     if attachment.project_id != project_id:
         raise _not_found()
+    if (
+        await session.scalar(select(Workspace.kind).where(Workspace.id == attachment.workspace_id))
+        is WorkspaceKind.PERSONAL
+    ):
+        raise ApiError(
+            422, "file.level_unsupported", "Files in a personal workspace cannot be reclassified"
+        )
     # The item's change is copied to the attachment. An older attachment may already be higher.
     if attachment.level_rank is not None and level_rank < attachment.level_rank:
         raise ApiError(422, "file.lowering", "Lowering a file requires a browser session")
