@@ -193,6 +193,12 @@ export default {
           }),
         },
         {
+          path: 'server/sources',
+          lazy: async () => ({
+            Component: (await import('@/features/admin/InstanceSourcesPage')).InstanceSourcesPage,
+          }),
+        },
+        {
           path: 'server/status',
           lazy: async () => ({
             Component: (await import('@/features/admin/StatusPage')).StatusPage,

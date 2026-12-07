@@ -74,6 +74,7 @@ export const sourceKeys = {
     ['connections', 'inbox', userId, 'rules', 'unrouted', workspaceId ?? null] as const,
   inboxCounts: (userId: string) =>
     ['connections', 'inbox', userId, 'counts', 'rules', 'unrouted'] as const,
+  instance: ['connections', 'instance'] as const,
 }
 
 /**
@@ -150,17 +151,31 @@ function useBackoff<T>(busy: (data: T | undefined) => boolean) {
   }
 }
 
+/** The connections the caller can see in a workspace, read once. */
+export function fetchConnections(workspaceId: string) {
+  return unwrap(
+    api.GET('/api/v1/workspaces/{workspace_id}/connections', {
+      params: { path: { workspace_id: workspaceId } },
+    }),
+  )
+}
+
+/** Every connection of the whole instance, whatever its workspace. Instance admins only. */
+export function useInstanceConnections(enabled: boolean) {
+  return useQuery({
+    queryKey: sourceKeys.instance,
+    queryFn: () => unwrap(api.GET('/api/v1/instance/connections')),
+    enabled,
+    staleTime: 30_000,
+  })
+}
+
 /** The connections the caller can see in a workspace: shared ones and their own. */
 export function useConnections(workspaceId: string | undefined) {
   const interval = useBackoff<Connection[]>((data) => data?.some(isBusy) ?? false)
   return useQuery({
     queryKey: sourceKeys.list(workspaceId ?? ''),
-    queryFn: () =>
-      unwrap(
-        api.GET('/api/v1/workspaces/{workspace_id}/connections', {
-          params: { path: { workspace_id: workspaceId! } },
-        }),
-      ),
+    queryFn: () => fetchConnections(workspaceId!),
     enabled: useReadsWorkspace(workspaceId),
     staleTime: 30_000,
     refetchInterval: (query) => interval(query.state.data),

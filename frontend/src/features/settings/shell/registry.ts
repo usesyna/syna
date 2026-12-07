@@ -53,6 +53,7 @@ export const SERVER_SECTIONS: AdminSection[] = [
   'appearance',
   'ask',
   'agents',
+  'sources',
   'workspaces',
   'status',
   'usage',
@@ -295,6 +296,10 @@ const SERVER_PAGES: Record<AdminSection, PageDef> = {
   },
   agents: {
     keywords: 'agent guide mcp instructions conventions guida agenti istruzioni convenzioni',
+  },
+  sources: {
+    keywords:
+      'instance sources connections routing rules sort fonti istanza collegamenti regole smistare',
   },
   status: { keywords: 'status health worker queue backup storage stato salute coda' },
   usage: { keywords: 'usage cost tokens workspaces consumi costi' },

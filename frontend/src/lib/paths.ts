@@ -95,6 +95,7 @@ export type AdminSection =
   | 'appearance'
   | 'ask'
   | 'agents'
+  | 'sources'
   | 'status'
   | 'usage'
   | 'activity'

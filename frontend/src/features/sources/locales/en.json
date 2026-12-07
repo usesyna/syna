@@ -994,5 +994,15 @@
       "from": "this sender"
     },
     "put": "Sort it there"
+  },
+  "instance": {
+    "fallback": "Falls back to {{workspace}}",
+    "fallbackHidden": "Falls back to a workspace you are not in",
+    "rules_one": "{{count}} rule",
+    "rules_other": "{{count}} rules",
+    "lastImport": "Last import",
+    "noImport": "Nothing imported yet",
+    "emptyTitle": "No source serves the whole instance yet",
+    "emptyBody": "A source of the whole instance files what it imports into any workspace by its rules; what no rule takes waits in a workspace you administer, to be sorted."
   }
 }

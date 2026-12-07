@@ -34,6 +34,14 @@ export function waitingIn(
   )
 }
 
+/** How many items of each source wait to be sorted, in every workspace: by connection. */
+export function waitingByConnection(counts: InboxRoutingCounts | undefined): Map<string, number> {
+  const waiting = new Map<string, number>()
+  for (const row of counts?.items ?? [])
+    waiting.set(row.connection_id, (waiting.get(row.connection_id) ?? 0) + row.count)
+  return waiting
+}
+
 /** What waits to be sorted in a workspace, for those who administer it. */
 export function useWaitingIn(workspace: Pick<Workspace, 'id' | 'role'>): Map<string, number> {
   const counts = useRoutingCounts(isAdminRole(workspace.role)).data

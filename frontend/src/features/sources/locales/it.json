@@ -994,5 +994,15 @@
       "from": "questo mittente"
     },
     "put": "Smista lì"
+  },
+  "instance": {
+    "fallback": "Di riserva: {{workspace}}",
+    "fallbackHidden": "Di riserva: uno spazio di cui non fai parte",
+    "rules_one": "{{count}} regola",
+    "rules_other": "{{count}} regole",
+    "lastImport": "Ultima importazione",
+    "noImport": "Ancora niente importato",
+    "emptyTitle": "Ancora nessuna fonte per tutta l'istanza",
+    "emptyBody": "Una fonte di tutta l'istanza mette quello che importa in qualsiasi spazio seguendo le sue regole; quello che nessuna regola prende aspetta, da smistare, in uno spazio che amministri."
   }
 }

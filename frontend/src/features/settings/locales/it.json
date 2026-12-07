@@ -524,6 +524,7 @@
       "appearance": "Colori e caratteri",
       "ask": "Chiedi a Syna",
       "agents": "Guida per gli agenti",
+      "sources": "Fonti dell'istanza",
       "status": "Stato",
       "usage": "Consumi per spazio",
       "activity": "Attività",
@@ -581,7 +582,8 @@
       "project": "Chi può aprire {{name}} e da che livello parte il suo contenuto. Proprietari e amministratori di {{workspace}} possono sempre aprirlo.",
       "server": {
         "ask": "Come risponde l'assistente, per tutti su questo server.",
-        "agents": "Quello che ogni agente collegato a questo server legge per primo."
+        "agents": "Quello che ogni agente collegato a questo server legge per primo.",
+        "sources": "Le fonti al servizio di tutti gli spazi: dove le loro regole mettono gli elementi e cosa aspetta di essere smistato."
       }
     },
     "eyebrow": {

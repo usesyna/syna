@@ -524,6 +524,7 @@
       "appearance": "Colours and fonts",
       "ask": "Ask Syna",
       "agents": "Agent guide",
+      "sources": "Instance sources",
       "status": "Status",
       "usage": "Usage per workspace",
       "activity": "Activity",
@@ -581,7 +582,8 @@
       "project": "Who can open {{name}} and how its content starts out. Owners and admins of {{workspace}} can always open it.",
       "server": {
         "ask": "How the assistant answers, for everyone on this server.",
-        "agents": "What every agent connected to this server reads first."
+        "agents": "What every agent connected to this server reads first.",
+        "sources": "Sources that serve every workspace: where their rules file items, and what waits to be sorted."
       }
     },
     "eyebrow": {
