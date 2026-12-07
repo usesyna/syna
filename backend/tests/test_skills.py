@@ -596,6 +596,28 @@ async def test_a_proposal_open_when_its_base_is_suspended_is_reviewed_in_full(
     check(await review(world.admin, version))
 
 
+async def test_an_earlier_revision_keeps_what_it_was_reviewed_against(world: World) -> None:
+    skill = await create(world.editor, world.general)
+    await publish(world.editor, world.admin, skill)
+    await save(world.editor, skill, body=BODY + "First.\n")
+    version = await propose(world.editor, skill)
+    await save(world.editor, skill, body=BODY + "Second.\n")
+    revised = await propose(world.editor, skill)
+    assert (revised["revision"], revised["base_number"]) == (2, 1)
+    assert (await world.owner.client.post(f"/skills/{skill['id']}/suspend")).status_code == 200
+
+    url = f"/skill-versions/{version['id']}"
+    # The open proposal is compared with nothing now; the first revision was compared with 1.
+    assert (await world.admin.client.get(url)).json()["base_number"] is None
+    first = (await world.admin.client.get(url, params={"revision": 1})).json()
+    assert (first["shown_revision"], first["base_number"]) == (1, 1)
+    # Replaced after the suspension, the second keeps what its review ended against.
+    await save(world.editor, skill, body=BODY + "Third.\n")
+    await propose(world.editor, skill)
+    second = (await world.admin.client.get(url, params={"revision": 2})).json()
+    assert (second["shown_revision"], second["base_number"]) == (2, None)
+
+
 async def test_a_mark_given_on_the_diff_does_not_count_once_the_base_is_suspended(
     world: World,
 ) -> None:

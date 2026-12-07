@@ -734,7 +734,7 @@ async def _revision_summary(
         content_hash=kept.content_hash,
         note=kept.note,
         rollback_of_number=numbers.get(kept.rollback_of_id) if kept.rollback_of_id else None,
-        base_number=numbers.get(version.base_version_id) if version.base_version_id else None,
+        base_number=numbers.get(kept.base_version_id) if kept.base_version_id else None,
         proposed_by=_person(people, kept.proposed_by_id),
         proposed_at=kept.proposed_at,
         reviewer=_person(people, kept.reviewer_id),
@@ -1258,6 +1258,7 @@ async def _take_snapshot(
             proposed_at=version.proposed_at,
             reviewer_id=version.reviewer_id,
             rollback_of_id=version.rollback_of_id,
+            base_version_id=version.base_version_id,
         )
     )
     session.add_all(
@@ -1360,6 +1361,7 @@ async def propose(
             )
             .values(
                 state=proposal.state,
+                base_version_id=proposal.base_version_id,
                 decided_by_id=proposal.decided_by_id,
                 decided_at=proposal.decided_at,
                 decision_note=proposal.decision_note,

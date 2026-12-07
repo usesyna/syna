@@ -228,6 +228,11 @@ class SkillRevision(Base):
     rollback_of_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("skill_versions.id", ondelete="SET NULL")
     )
+    # What it was reviewed against: a suspension later compares the open proposal with
+    # nothing, and what an earlier revision was compared with stays told.
+    base_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("skill_versions.id", ondelete="SET NULL")
+    )
     # Where the review of this revision stood when the next one replaced it; None while
     # it is the current one (the version says).
     state: Mapped[SkillVersionState | None] = mapped_column(
