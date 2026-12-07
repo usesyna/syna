@@ -487,7 +487,12 @@ async def set_sources(
 
 async def sources_removed(session: AsyncSession, source_ids: Collection[uuid.UUID]) -> None:
     """Sources are about to be deleted, with their links: the summaries they changed under
-    stay possibly stale (``stale_since``), as when the link is removed."""
+    stay possibly stale (``stale_since``), as when the link is removed. Nothing to do in an
+    earlier data migration that purges, before summaries existed."""
+    if not source_ids or (
+        await session.scalar(select(func.to_regclass(MemoryDerivation.__tablename__))) is None
+    ):
+        return
     source = aliased(MemoryItem)
     changed = (
         select(MemoryDerivation.item_id)

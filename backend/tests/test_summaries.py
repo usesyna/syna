@@ -36,6 +36,8 @@ SUMMARY_COLUMNS = (
     "redo_requested_by_id",
     "redo_requested_by_agent",
     "redo_note",
+    "stale_since",
+    "written_at",
 )
 
 
@@ -343,6 +345,8 @@ async def test_the_dependency_upgrade_loads_facts_from_before_summaries(
         )
     )
     await db.flush()
+    # The schema as it was then.
+    await db.execute(text("DROP TABLE memory_derivations"))
     for column in SUMMARY_COLUMNS:
         await db.execute(text(f"ALTER TABLE memory_items DROP COLUMN {column}"))
     migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision("afa05deda3c9")
