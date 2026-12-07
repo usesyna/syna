@@ -57,12 +57,12 @@ const kit: components['schemas']['SavedProjectTemplateOut'] = {
   deleted_at: null,
 }
 
-function show(instanceAdmin = false, shown: Project = project) {
+function show(instanceAdmin = false, shown: Project = project, template = kit) {
   const queries = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   })
   queries.setQueryData(queryKeys.me, { user: { is_instance_admin: instanceAdmin } })
-  queries.setQueryData(projectTemplateKeys.ofProject(project.id), [kit])
+  queries.setQueryData(projectTemplateKeys.ofProject(project.id), [template])
   render(
     <QueryClientProvider client={queries}>
       <Toaster>
@@ -151,6 +151,34 @@ describe('the templates of a project', () => {
         body: { instance_wide: true },
       }),
     )
+  })
+})
+
+describe('a template saved with content', () => {
+  it('says that other workspaces receive its structure only', async () => {
+    const full = { ...kit, include_content: true, rows: 4 }
+    call.mockImplementation((method: string) =>
+      method === 'GET' ? Promise.resolve(ok([full])) : Promise.resolve(ok(full)),
+    )
+    show(true, project, full)
+    const offer = screen.getByRole('button', { name: 'Offer to every workspace' })
+    expect(offer).toHaveAccessibleDescription(
+      'Offered to every workspace, it brings the others its structure only: page text, rows and files stay in this workspace.',
+    )
+  })
+
+  it('reminds an offered template keeps its content in its workspace', () => {
+    const offered = { ...kit, include_content: true, instance_wide: true }
+    call.mockImplementation((method: string) =>
+      method === 'GET' ? Promise.resolve(ok([offered])) : Promise.resolve(ok(offered)),
+    )
+    show(false, project, offered)
+    expect(
+      screen.getByText(
+        'Other workspaces receive its structure only: page text, rows and files stay in this workspace.',
+      ),
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Keep in this workspace' })).toBeVisible()
   })
 })
 

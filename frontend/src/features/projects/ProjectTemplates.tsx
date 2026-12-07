@@ -237,6 +237,18 @@ function SavedTemplateList({
                       .filter(Boolean)
                       .join(' · ')}
                   </p>
+                  {/* Content never leaves its workspace: elsewhere a template is structure only. */}
+                  {template.include_content &&
+                  !deleted &&
+                  (instanceAdmin || template.instance_wide) ? (
+                    <p id={`template-reach-${template.id}`} className="text-xs text-fg-subtle">
+                      {t(
+                        template.instance_wide
+                          ? 'templates.elsewhereStructure'
+                          : 'templates.offerStructure',
+                      )}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="ml-auto flex flex-wrap justify-end gap-1.5">
                   {deleted ? (
@@ -255,6 +267,9 @@ function SavedTemplateList({
                           size="sm"
                           variant="ghost"
                           disabled={busy}
+                          aria-describedby={
+                            template.include_content ? `template-reach-${template.id}` : undefined
+                          }
                           onClick={() =>
                             change.mutate({
                               template,

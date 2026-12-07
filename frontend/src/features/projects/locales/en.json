@@ -200,6 +200,8 @@
     "instanceWide": "Every workspace",
     "offerEverywhere": "Offer to every workspace",
     "keepInWorkspace": "Keep in this workspace",
+    "offerStructure": "Offered to every workspace, it brings the others its structure only: page text, rows and files stay in this workspace.",
+    "elsewhereStructure": "Other workspaces receive its structure only: page text, rows and files stay in this workspace.",
     "workspaceTitle": "Saved templates",
     "workspaceHelp": "Every template saved in this workspace, including deleted ones and those whose project no longer exists.",
     "from": "From {{project}}",
@@ -219,7 +221,7 @@
       "refresh": "Template “{{name}}” updated from the project",
       "delete": "Template “{{name}}” deleted",
       "restore": "Template “{{name}}” restored",
-      "instance": "Template “{{name}}” offered to every workspace",
+      "instance": "Template “{{name}}” offered to every workspace, as structure only",
       "workspace": "Template “{{name}}” kept in this workspace"
     }
   }

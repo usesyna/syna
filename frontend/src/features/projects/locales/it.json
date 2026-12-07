@@ -200,6 +200,8 @@
     "instanceWide": "Tutti gli spazi",
     "offerEverywhere": "Offri a tutti gli spazi",
     "keepInWorkspace": "Tieni in questo spazio",
+    "offerStructure": "Offerto a tutti gli spazi, agli altri porta solo la struttura: testo delle pagine, righe e file restano in questo spazio.",
+    "elsewhereStructure": "Gli altri spazi ricevono solo la struttura: testo delle pagine, righe e file restano in questo spazio.",
     "workspaceTitle": "Modelli salvati",
     "workspaceHelp": "Tutti i modelli salvati in questo spazio, anche quelli eliminati e quelli il cui progetto non esiste più.",
     "from": "Da {{project}}",
@@ -219,7 +221,7 @@
       "refresh": "Modello «{{name}}» aggiornato dal progetto",
       "delete": "Modello «{{name}}» eliminato",
       "restore": "Modello «{{name}}» ripristinato",
-      "instance": "Modello «{{name}}» offerto a tutti gli spazi",
+      "instance": "Modello «{{name}}» offerto a tutti gli spazi, solo come struttura",
       "workspace": "Modello «{{name}}» tenuto in questo spazio"
     }
   }
