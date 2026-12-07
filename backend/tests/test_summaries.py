@@ -845,6 +845,10 @@ async def test_a_flagged_verified_summary_is_cited_as_unverified(
     cited = {entry["title"]: entry for entry in turn["sources"]}
     assert cited["Heron digest"]["needs_redo"] is True
     assert cited["Heron digest"]["verification_state"] == "unverified"
+    # The search shows it as Ask cites it.
+    hits = (await search(world.viewer.client, "herons west marsh"))["hits"]
+    [digest] = [hit for hit in hits if hit["page_id"] == page["id"]]
+    assert digest["page_verification"] == "unverified"
     _, token = await api.token(world.owner, read_only=False)
     async with connect(token["token"]) as mcp:
         answered = await ok(mcp, "ask", question="How many herons in the west marsh?")
@@ -1840,3 +1844,4 @@ async def test_search_shows_a_flagged_verified_fact_as_unverified(api: Api, worl
         assert entry["verified"] is False
         answered = await ok(mcp, "search", query="ospreys east cliff", verified=True)
         assert fact_id not in {entry["id"] for entry in answered.data["hits"]}
+

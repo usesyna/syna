@@ -1138,7 +1138,8 @@ def _with_summary(hit: SearchHit, summary: derivations.Shown | None) -> SearchHi
     if summary is None or not summary.flagged:
         return dataclasses.replace(hit, summary=summary)
     verification = hit.page_verification
-    if verification is VerificationState.VERIFIED:
+    # Read as text from SQL: compared by value.
+    if verification == VerificationState.VERIFIED:
         verification = VerificationState.UNVERIFIED
     return dataclasses.replace(hit, summary=summary, verified=False, page_verification=verification)
 
