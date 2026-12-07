@@ -4,6 +4,7 @@ import type { KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
 import { Button, IconButton } from '@/components/ui/Button'
+import { useMenuReturnFocus } from '@/components/ui/DropdownMenu'
 import { iconSm } from '@/components/ui/icon'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { cn } from '@/lib/cn'
@@ -72,11 +73,16 @@ export function CoverPicker({
   const { t } = useTranslation('pages')
   const actions = useCoverActions(page)
   const input = useRef<HTMLInputElement>(null)
+  // Opened from the page's menu, it gives the focus back to the menu's button.
+  const returnFocus = useMenuReturnFocus()
   const close = () => onOpenChange(false)
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent className="grid w-64 gap-3">
+      <PopoverContent
+        className="grid w-64 gap-3"
+        onCloseAutoFocus={(event) => returnFocus?.(event)}
+      >
         <div role="group" aria-label={t('cover.colours')} className="grid grid-cols-6 gap-1.5">
           {COVER_TOKENS.map((token) => (
             <button

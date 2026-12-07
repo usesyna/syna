@@ -220,14 +220,11 @@ function PageView({
   const [privacyOpen, setPrivacyOpen] = useState(false)
   const [moving, setMoving] = useState(false)
   const [iconOpen, setIconOpen] = useState(false)
-  // Chosen in the page's menu: the picker opens once the menu has let go of the focus.
-  const iconFromMenu = useRef(false)
-  // The same for the cover's picker.
   const [coverOpen, setCoverOpen] = useState(false)
   const [editingSources, setEditingSources] = useState(false)
   const [askingRedo, setAskingRedo] = useState(false)
-  const coverFromMenu = useRef(false)
-  // Dialogs chosen in the menu open once it gave the focus back to its button.
+  // Dialogs and pickers chosen in the menu open once it gave the focus back to its button,
+  // and give it back there when they close.
   const { trigger: menuTrigger, ...afterMenu } = useOpenAfterMenu()
   // Uploads in flight, each with how far it got.
   const [uploads, setUploads] = useState<Map<number, number>>(() => new Map())
@@ -436,24 +433,7 @@ function PageView({
               <DropdownMenuTrigger asChild ref={menuTrigger}>
                 <IconButton label={tCommon('page.actions')} icon={<Ellipsis aria-hidden />} />
               </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                onCloseAutoFocus={(event) => {
-                  if (coverFromMenu.current) {
-                    coverFromMenu.current = false
-                    event.preventDefault()
-                    setCoverOpen(true)
-                    return
-                  }
-                  if (iconFromMenu.current) {
-                    iconFromMenu.current = false
-                    event.preventDefault()
-                    setIconOpen(true)
-                    return
-                  }
-                  afterMenu.onCloseAutoFocus()
-                }}
-              >
+              <DropdownMenuContent align="end" onCloseAutoFocus={afterMenu.onCloseAutoFocus}>
                 {phone ? (
                   <FavouriteMenuItem
                     target={{ kind: 'page', target_id: page.id }}
@@ -494,9 +474,7 @@ function PageView({
                     {closed ? null : (
                       <DropdownMenuItem
                         icon={<SmilePlus aria-hidden />}
-                        onSelect={() => {
-                          iconFromMenu.current = true
-                        }}
+                        onSelect={() => afterMenu.later(() => setIconOpen(true))}
                       >
                         {page.icon ? t('icon.change') : t('icon.add')}
                       </DropdownMenuItem>
@@ -504,9 +482,7 @@ function PageView({
                     {closed || !takesCover ? null : (
                       <DropdownMenuItem
                         icon={<ImagePlus aria-hidden />}
-                        onSelect={() => {
-                          coverFromMenu.current = true
-                        }}
+                        onSelect={() => afterMenu.later(() => setCoverOpen(true))}
                       >
                         {page.cover ? t('cover.change') : t('cover.add')}
                       </DropdownMenuItem>

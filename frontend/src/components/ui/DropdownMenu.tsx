@@ -18,7 +18,7 @@ export const menuSurfaceClasses = cn(
   'origin-(--radix-dropdown-menu-content-transform-origin) data-[state=open]:anim-pop data-[state=closed]:anim-exit',
 )
 
-const MenuReturnContext = createContext<(() => void) | null>(null)
+const MenuReturnContext = createContext<((event?: Event) => void) | null>(null)
 
 /**
  * Opens what a menu item asks for, such as a dialog, only once the menu has closed and
@@ -45,16 +45,19 @@ export function useOpenAfterMenu() {
     opener.current = trigger.current
     open()
   }, [])
-  const returnFocus = useCallback(() => {
+  // Called as a dialog or picker closes: a focus left on nothing comes back to the menu's
+  // button, and with the close event, instead of going to the picker's own trigger.
+  const returnFocus = useCallback((event?: Event) => {
     const target = opener.current
+    if (!target || event?.defaultPrevented) return
     // A dialog closing over another one leaves the focus to that one.
-    if (!target || document.querySelector('[role="dialog"][data-state="open"]')) return
+    if (document.querySelector('[role="dialog"][data-state="open"]')) return
     opener.current = null
-    // After the dialog's own handling: only a focus left on nothing comes back here.
-    queueMicrotask(() => {
-      const active = document.activeElement
-      if ((!active || active === document.body) && target.isConnected) target.focus()
-    })
+    // A click elsewhere already put the focus where the person wanted it.
+    const active = document.activeElement
+    if (!target.isConnected || (active && active !== document.body)) return
+    event?.preventDefault()
+    target.focus()
   }, [])
   return { trigger: setTrigger, later, onCloseAutoFocus, returnFocus }
 }

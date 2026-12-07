@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { veilClasses } from '@/components/ui/Dialog'
+import { useMenuReturnFocus } from '@/components/ui/DropdownMenu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { iconSm } from '@/components/ui/icon'
 import { ModalLayer } from '@/components/ui/layer'
@@ -59,6 +60,8 @@ interface IconPickerProps {
 export function IconPicker({ value, onChange, children, open, onOpenChange }: IconPickerProps) {
   const { t } = useTranslation('pages')
   const phone = useMediaQuery(PHONE)
+  // Opened from a page's menu, it gives the focus back to the menu's button.
+  const returnFocus = useMenuReturnFocus()
   const [ownOpen, setOwnOpen] = useState(false)
   const isOpen = open ?? ownOpen
   const setOpen = onOpenChange ?? setOwnOpen
@@ -87,6 +90,7 @@ export function IconPicker({ value, onChange, children, open, onOpenChange }: Ic
               const sheet = event.currentTarget as HTMLElement
               sheet.focus()
             }}
+            onCloseAutoFocus={(event) => returnFocus?.(event)}
           >
             <DialogPrimitive.Title className="sr-only">{t('icon.label')}</DialogPrimitive.Title>
             <ModalLayer>{body}</ModalLayer>
@@ -101,6 +105,7 @@ export function IconPicker({ value, onChange, children, open, onOpenChange }: Ic
       <PopoverContent
         align="start"
         aria-label={t('icon.label')}
+        onCloseAutoFocus={(event) => returnFocus?.(event)}
         className="w-[min(22rem,calc(100vw-1rem))] p-0"
       >
         {body}
