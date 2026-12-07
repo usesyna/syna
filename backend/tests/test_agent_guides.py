@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import agent_guides
 from syna.agent_base_guide import BASE_GUIDE
 from syna.agent_guides import MAX_LENGTH
+from syna.errors import ApiError
 from syna.mcp import guides, tools
 from syna.mcp.content import Guide
 from syna.mcp.guides import Reader, deliver, deliveries
@@ -700,6 +701,10 @@ async def test_a_preview_converts_a_draft_without_keeping_it(world: World) -> No
     padded = await world.editor.client.post("/instance/agent-guide/preview", json={"content": wide})
     assert padded.status_code == 422
     assert padded.json()["code"] == "agent_guide.too_long"
+    # By the check of the document itself, before any conversion pads it.
+    with pytest.raises(ApiError) as refused:
+        agent_guides.check_content(wide)
+    assert refused.value.code == "agent_guide.too_long"
     # Nor is a preview longer than any guide could be read back into a document.
     # (each underscore is written back escaped).
     huge = "x_" * (agent_guides.MAX_INPUT_LENGTH // 2)
