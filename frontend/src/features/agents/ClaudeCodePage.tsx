@@ -29,8 +29,8 @@ import type { useClientConfig } from './api'
 import { ClaudeApproval } from './ClaudeApproval'
 import { ClaudeInstall } from './ClaudeInstall'
 
-type Hook = Schemas['InstallOptions']['hooks'][number] | 'skills'
-export type ClaudeOptions = Omit<Schemas['InstallOptions'], 'hooks'> & { hooks: Hook[] }
+export type ClaudeOptions = Schemas['InstallOptions']
+type Hook = ClaudeOptions['hooks'][number]
 const EVENTS: Record<Hook, string> = {
   context: 'SessionStart',
   skills: 'SessionStart',
