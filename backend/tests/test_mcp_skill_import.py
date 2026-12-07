@@ -196,6 +196,7 @@ async def test_a_skill_zip_sent_to_an_upload_link(
         _path(broken.data["upload_url"]), content=b"PK" + b"0" * importing.MAX_ARCHIVE_BYTES
     )
     assert (too_large.status_code, too_large.json()["code"]) == (413, "skill.archive_too_large")
+    assert too_large.json()["detail"] == "A zip of a skill is at most 4 MB"
 
 
 async def test_an_upload_link_keeps_the_draft_and_level_it_was_made_for(

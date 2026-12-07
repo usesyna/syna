@@ -262,7 +262,11 @@ async def upload_through_link(link: str, request: Request) -> JSONResponse:
     async for chunk in request.stream():
         if data.tell() + len(chunk) > limit:
             if skill:
-                return _refusal(413, "skill.archive_too_large", "A zip of a skill is at most 1 MB")
+                return _refusal(
+                    413,
+                    "skill.archive_too_large",
+                    f"A zip of a skill is at most {limit // (1024 * 1024)} MB",
+                )
             return _refusal(413, "attachment.too_large", f"The file is larger than {limit} bytes")
         data.write(chunk)
     size = data.tell()
