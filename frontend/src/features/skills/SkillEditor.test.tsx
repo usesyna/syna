@@ -65,6 +65,35 @@ describe('the skill editor', () => {
     )
   })
 
+  it('saves a change typed back while a save was on its way, before leaving', async () => {
+    let answer: (value: Response) => void = () => {}
+    let patches = 0
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill(),
+      'PATCH /api/v1/skills/s1': () => {
+        patches += 1
+        if (patches > 1) return skill({ draft_revision: 5 })
+        return new Promise<Response>((resolve) => {
+          answer = resolve
+        })
+      },
+    })
+    const { router } = renderAt('/w/lume/p/ops/skills/s1', routes)
+    const field = await screen.findByLabelText('When to use it')
+    const before = (field as HTMLTextAreaElement).value
+    fireEvent.change(field, { target: { value: 'Changed.' } })
+    await waitFor(() => expect(patches).toBe(1), { timeout: 3000 })
+    fireEvent.change(field, { target: { value: before } })
+    await act(() => router.navigate('/w/lume/p/ops/skills/s1/versions'))
+    answer(Response.json(skill({ draft_revision: 4, description: 'Changed.' })))
+    await waitFor(() =>
+      expect(sent('PATCH', '/api/v1/skills/s1')).toEqual([
+        { description: 'Changed.', expected_revision: 3 },
+        { description: before, expected_revision: 4 },
+      ]),
+    )
+  })
+
   it('keeps a blank name out of the save and blocks the proposal on it', async () => {
     const { sent } = stubApi({
       'GET /api/v1/skills/s1': skill({ has_unproposed_changes: true }),

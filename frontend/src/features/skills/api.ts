@@ -31,6 +31,8 @@ export const skillKeys = {
   diff: (skillId: string, from: string | null, to: string | null) =>
     ['skills', 'diff', skillId, from, to] as const,
   usage: (skillId: string) => ['skills', 'usage', skillId] as const,
+  /** The saves of a draft, as a mutation key. */
+  save: (skillId: string) => ['skills', 'save', skillId] as const,
 }
 
 /** Refreshes every list, skill, version and review: after a decision, all of them move. */
@@ -84,6 +86,7 @@ export function useCreateSkill(projectId: string) {
 export function useSaveDraft(skillId: string) {
   const queryClient = useQueryClient()
   return useMutation({
+    mutationKey: skillKeys.save(skillId),
     scope: { id: `skill-draft:${skillId}` },
     mutationFn: (body: SkillDraftUpdate) =>
       unwrap(

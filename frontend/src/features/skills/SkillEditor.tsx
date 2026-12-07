@@ -1,5 +1,5 @@
 import { CircleAlert, FilePlus, Send, Trash2, TriangleAlert } from 'lucide-react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { iconSm } from '@/components/ui/icon'
+import { Skeleton } from '@/components/ui/Skeleton'
 import { Input, Select, Textarea } from '@/components/ui/Input'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { canEditIn } from '@/features/pages/roles'
@@ -47,10 +48,22 @@ export function SkillEditor() {
   const editable = canEditIn(project) && !skill.trashed_at
   // A fresh editor for another skill, or once the latest draft is read again after a conflict.
   const [generation, setGeneration] = useState(0)
+  // A save sent on leaving may still be on its way: start from what it makes.
+  const saving = useIsMutating({ mutationKey: skillKeys.save(skill.id) })
+  const [settled, setSettled] = useState(saving === 0)
+  if (!settled && saving === 0) setSettled(true)
   const reload = () =>
     void queryClient
       .refetchQueries({ queryKey: skillKeys.skill(skill.id), exact: true })
       .then(() => setGeneration((value) => value + 1))
+  if (!settled) {
+    return (
+      <div aria-busy className="grid max-w-260 gap-3 px-4 pt-5 sm:px-8">
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    )
+  }
   return (
     <DraftEditor
       key={`${skill.id}:${generation}`}
@@ -95,6 +108,8 @@ function DraftEditor({
   const failed = useRef<DraftState | null>(null)
   // The save on its way: the next one waits for it, so each starts from the revision it made.
   const inFlight = useRef<Promise<unknown> | null>(null)
+  // What the last save of this editor returned: its issues are the current ones.
+  const lastSaved = useRef<Skill | null>(null)
 
   const flush = useCallback(async (): Promise<Skill | null> => {
     while (inFlight.current) await inFlight.current.catch(() => undefined)
@@ -106,6 +121,7 @@ function DraftEditor({
     inFlight.current = request
     try {
       const result = await request
+      lastSaved.current = result
       saved.current = sending
       revision.current = result.draft_revision
       setSavedDraft(sending)
@@ -145,11 +161,11 @@ function DraftEditor({
     return () => window.removeEventListener('beforeunload', onLeave)
   }, [])
 
-  // Leaving for another tab of the skill saves what is still waiting for the pause.
+  // Leaving for another tab of the skill saves what is still waiting: after any save on its
+  // way, so a change typed back is not lost to it.
   useEffect(
     () => () => {
-      if (!editable || failed.current) return
-      if (changesBetween(saved.current, latest.current)) void flush().catch(() => undefined)
+      if (editable) void flush().catch(() => undefined)
     },
     [editable, flush],
   )
@@ -172,7 +188,7 @@ function DraftEditor({
     } finally {
       setChecking(false)
     }
-    const found = (fresh ?? skill).issues
+    const found = (fresh ?? lastSaved.current ?? skill).issues
     setIssues(found)
     if (found.some((issue) => issue.severity === 'error')) return
     setProposing(true)
@@ -393,6 +409,11 @@ function DraftEditor({
           prepare={async () => {
             // What was typed since the check goes into the proposal too.
             await flush()
+            if (!latest.current.name.trim()) {
+              setProposing(false)
+              setIssues([{ code: 'name.missing', severity: 'error', path: null }])
+              return null
+            }
             return revision.current
           }}
           warnings={(issues ?? []).filter((issue) => issue.severity === 'warning')}
@@ -744,7 +765,7 @@ function ProposeDialog({
   errorText,
 }: {
   skill: Skill
-  prepare: () => Promise<number>
+  prepare: () => Promise<number | null>
   warnings: SkillIssue[]
   onClose: () => void
   onDone: () => void
@@ -755,11 +776,19 @@ function ProposeDialog({
   const propose = usePropose(skill.id)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<unknown>(null)
+  // Gone before the answer came, by a link elsewhere: the answer does not take the person back.
+  const alive = useRef(true)
+  useEffect(
+    () => () => {
+      alive.current = false
+    },
+    [],
+  )
   const scripts = skill.file_changes.filter(
     (item) => item.script && item.status !== 'unchanged',
   ).length
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+    <Dialog open onOpenChange={(open) => (open || busy ? undefined : onClose())}>
       <DialogContent className="w-130">
         <form
           onSubmit={(event) => {
@@ -767,8 +796,12 @@ function ProposeDialog({
             setBusy(true)
             setFailure(null)
             prepare()
-              .then((expected) => propose.mutateAsync({ expected_revision: expected, note }))
-              .then(onDone, setFailure)
+              .then(async (expected) => {
+                if (expected === null) return
+                await propose.mutateAsync({ expected_revision: expected, note })
+                if (alive.current) onDone()
+              })
+              .catch(setFailure)
               .finally(() => setBusy(false))
           }}
         >
@@ -809,7 +842,9 @@ function ProposeDialog({
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild>
-              <Button type="button">{t('actions.cancel')}</Button>
+              <Button type="button" disabled={busy}>
+                {t('actions.cancel')}
+              </Button>
             </DialogClose>
             <Button type="submit" variant="primary" loading={busy}>
               {t('propose.submit')}

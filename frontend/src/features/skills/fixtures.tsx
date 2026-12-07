@@ -183,7 +183,7 @@ export function stubApi(routes: Record<string, unknown | ((request: Request) => 
     bodies.push({ key, body: text ? JSON.parse(text) : null })
     const answer = routes[`${key}${url.search}`] ?? routes[key]
     if (answer === undefined) return Response.json({ detail: 'not stubbed' }, { status: 404 })
-    const value = typeof answer === 'function' ? answer(request) : answer
+    const value: unknown = typeof answer === 'function' ? await answer(request) : answer
     if (value instanceof Response) return value
     return value === null ? new Response(null, { status: 204 }) : Response.json(value)
   }) as typeof fetch
