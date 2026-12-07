@@ -71,6 +71,7 @@ import {
   SourcesDialog,
   useConfirmSummary,
   useOutdatedReasons,
+  summaryTargetOf,
   useSummary,
   useSummaryError,
 } from './summary'
@@ -183,9 +184,11 @@ function DetailBody({
   const failed = (error: unknown) =>
     notify({ tone: 'error', title: t('detail.failed'), description: errorMessage(error) })
 
-  // A fact as a summary: a redo asked of it, and what it is drawn from.
+  // A fact or the mirror of a page as a summary: a redo asked of it, a source changed since,
+  // and for a fact what it is drawn from.
   const factTarget = { kind: 'fact', id: item.id } as const
-  const summary = useSummary(factTarget, item.kind === 'fact').data
+  const summaryTarget = summaryTargetOf(item)
+  const summary = useSummary(summaryTarget ?? factTarget, summaryTarget !== null).data
   const summaryError = useSummaryError()
   // Verifying the fact as it is shown confirms it as a summary too: a redo asked or a
   // source changed since the person looked is refused, never cleared unseen.
@@ -483,6 +486,12 @@ function DetailBody({
           <Notice warning icon={<TriangleAlert aria-hidden />}>
             {t('detail.evidenceLost')}
           </Notice>
+        ) : item.kind === 'page' ? (
+          summary?.possibly_stale && !trashed ? (
+            <Notice warning icon={<History aria-hidden />}>
+              {reasons({ possibly_stale: true })}
+            </Notice>
+          ) : null
         ) : item.evidence_changed || summary?.possibly_stale ? (
           <Notice warning icon={<TriangleAlert aria-hidden />}>
             {t('detail.evidenceChanged')}

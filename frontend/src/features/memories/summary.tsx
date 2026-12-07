@@ -120,6 +120,23 @@ export function DerivedFrom({
 
 export type RedoTarget = { kind: 'page'; id: string } | { kind: 'fact'; id: string }
 
+/**
+ * What a memory item is a summary of itself: a fact, or the page it mirrors (read through
+ * the page, whose flags every reader of it sees). Null for anything else, a whiteboard too.
+ */
+export function summaryTargetOf(item: {
+  id: string
+  kind: string
+  source_type: string
+  external_id?: string | null
+}): RedoTarget | null {
+  if (item.kind === 'fact') return { kind: 'fact', id: item.id }
+  if (item.kind === 'page' && item.source_type !== 'whiteboard' && item.external_id) {
+    return { kind: 'page', id: item.external_id }
+  }
+  return null
+}
+
 export function summaryKey(target: RedoTarget) {
   return target.kind === 'page'
     ? (['pages', 'summary', target.id] as const)
