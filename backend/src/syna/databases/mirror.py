@@ -64,6 +64,7 @@ async def _on_database_change(session: AsyncSession, event: events.Event) -> Non
 
 
 mirror.body_providers[PageKind.ROW] = _row_body
+mirror.title_lines[PageKind.ROW] = rows.title_line
 mirror.body_providers[PageKind.DATABASE] = _database_body
 events.subscribe(_on_row_change, actions=["database_row.create", "database_row.update"])
 events.subscribe(_on_rows_change, actions=["database_row.bulk_update"])

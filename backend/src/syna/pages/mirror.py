@@ -63,6 +63,9 @@ _STRUCTURE_ACTIONS = (
 # Text that a kind of page adds to its mirror, set by the domain that owns the kind
 # (``syna.databases``: the values of a row). It must not go above the page's level.
 body_providers: dict[PageKind, Callable[[AsyncSession, uuid.UUID], Awaitable[str]]] = {}
+# How a kind of page renders its title at the start of that text (a row): a rename is then
+# no rewrite of the page.
+title_lines: dict[PageKind, Callable[[str | None], str]] = {}
 
 _COLUMNS = (
     Page.id,
@@ -107,8 +110,7 @@ async def _mirror(session: AsyncSession, page: Any, writer: Provenance = UNKNOWN
         # The mark is set with every stored change of the text, a rename never sets it: the
         # text is as old as the mark, while the page is waiting for this refresh.
         written_at=page.memory_sync_requested_at or page.updated_at,
-        # A row's text starts with its title (``syna.databases.mirror``): a rename is no rewrite.
-        title_line=page.kind is PageKind.ROW,
+        title_line=title_lines.get(page.kind),
     )
 
     inputs = list(

@@ -1000,9 +1000,10 @@ async def test_renaming_a_row_is_no_rewrite_of_it(world: World) -> None:
     )
     assert asked.status_code == 200, asked.text
 
-    await update_row(world.owner, row, {}, title="Spring fair 2027")
-    await run_job(row["id"])
-    assert (await summary(world.viewer.client, row["id"]))["needs_redo"] is True
+    for title in ("Spring fair 2027", "Spring fair\n2027", ""):
+        await update_row(world.owner, row, {}, title=title)
+        await run_job(row["id"])
+        assert (await summary(world.viewer.client, row["id"]))["needs_redo"] is True
 
     await update_row(world.owner, row, {notes["id"]: "Budget is 4000 euros."})
     await run_job(row["id"])

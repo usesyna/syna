@@ -1979,7 +1979,12 @@ async def row_values(
                     too_large.append(prop.name)
     if used is not None:
         used.take(computer)
-    return row.title or "Untitled", values
+    return title_line(row.title), values
+
+
+def title_line(title: str | None) -> str:
+    """The title of a row as its text starts with it (:func:`row_text`)."""
+    return title or "Untitled"
 
 
 # --- Templates --------------------------------------------------------------
