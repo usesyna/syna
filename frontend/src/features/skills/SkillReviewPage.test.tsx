@@ -268,10 +268,29 @@ describe('the review of a skill version', () => {
     expect(sent('POST', '/api/v1/skill-versions/v5/request-changes')).toEqual([])
   })
 
-  it('leaves withdrawing to the authors while an admin reviews the version', async () => {
-    show()
-    await screen.findByRole('button', { name: 'Ask for changes' })
-    expect(screen.queryByRole('button', { name: 'Withdraw the proposal' })).not.toBeInTheDocument()
+  it('gives the focus back to the button of the decision when its dialog closes', async () => {
+    show(
+      review({
+        files: review().files.map((file) => ({ ...file, seen: true })),
+        can_approve: true,
+        blockers: [],
+        unseen: [],
+      }),
+    )
+    const changes = await screen.findByRole('button', { name: 'Ask for changes' })
+    fireEvent.keyDown(document.body, { key: 'r' })
+    let dialog = await screen.findByRole('dialog', { name: 'Ask for changes' })
+    fireEvent.keyDown(within(dialog).getByLabelText('What needs to change'), { key: 'Escape' })
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    await waitFor(() => expect(changes).toHaveFocus())
+
+    fireEvent.keyDown(document.body, { key: 'a' })
+    dialog = await screen.findByRole('dialog', { name: 'Approve and publish v5?' })
+    fireEvent.keyDown(within(dialog).getByLabelText(/Note for the authors/), { key: 'Escape' })
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Approve and publish v5' })).toHaveFocus(),
+    )
   })
 
   it('says nothing stays in the history when no version is published yet', async () => {
@@ -305,6 +324,12 @@ describe('the review of a skill version', () => {
         'v1 goes back to its authors as a draft. Nothing is published in the meantime.',
       ),
     ).toBeInTheDocument()
+  })
+
+  it('leaves withdrawing to the authors while an admin reviews the version', async () => {
+    show()
+    await screen.findByRole('button', { name: 'Ask for changes' })
+    expect(screen.queryByRole('button', { name: 'Withdraw the proposal' })).not.toBeInTheDocument()
   })
 
   it('leaves A and R to the text while typing a line comment', async () => {

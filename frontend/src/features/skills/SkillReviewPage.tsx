@@ -1,6 +1,6 @@
 import { Check, MessageSquareReply, SquareTerminal, Undo2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { isAdminRole, useMe } from '@/api/hooks'
@@ -116,6 +116,9 @@ function ReviewBody({ review }: { review: SkillReview }) {
   // Its authors withdraw it. The server lets admins withdraw it too, but one reviewing it
   // decides on it instead: only once changes were asked does the bar offer them to withdraw.
   const canWithdraw = writer && (author || (isAdminRole(skill.role) && !inReview))
+  // A dialog opened with its key gives the focus back to the button of its decision.
+  const approveButton = useRef<HTMLButtonElement>(null)
+  const changesButton = useRef<HTMLButtonElement>(null)
   const removeComment = writer
     ? (comment: SkillComment) =>
         deleteComment.mutate(comment.id, {
@@ -395,6 +398,8 @@ function ReviewBody({ review }: { review: SkillReview }) {
           reason={approveReason}
           pending={decide.isPending}
           reviewer={reviewer}
+          approveButton={approveButton}
+          changesButton={changesButton}
           onApprove={approve}
           onRequestChanges={requestChanges}
           withdraw={
@@ -424,6 +429,7 @@ function ReviewBody({ review }: { review: SkillReview }) {
           decision={deciding}
           number={version.number}
           published={skill.published_number !== null}
+          returnTo={deciding === 'approve' ? approveButton : changesButton}
           pending={decide.isPending}
           error={decide.error ? skillError(decide.error) : null}
           onSend={(text) =>
@@ -506,6 +512,8 @@ function DecisionBar({
   reason,
   pending,
   reviewer,
+  approveButton,
+  changesButton,
   onApprove,
   onRequestChanges,
   withdraw,
@@ -516,6 +524,8 @@ function DecisionBar({
   reason: string | null
   pending: boolean
   reviewer: boolean
+  approveButton: RefObject<HTMLButtonElement | null>
+  changesButton: RefObject<HTMLButtonElement | null>
   onApprove: () => void
   onRequestChanges: () => void
   withdraw: ReactNode
@@ -554,6 +564,7 @@ function DecisionBar({
         {withdraw}
         {inReview && reviewer ? (
           <Button
+            ref={changesButton}
             disabled={pending}
             onClick={onRequestChanges}
             aria-keyshortcuts="R"
@@ -568,6 +579,7 @@ function DecisionBar({
         ) : null}
         {inReview ? (
           <Button
+            ref={approveButton}
             variant="primary"
             aria-disabled={!review.can_approve || pending || undefined}
             onClick={onApprove}
@@ -604,6 +616,7 @@ function DecisionDialog({
   decision,
   number,
   published,
+  returnTo,
   pending,
   error,
   onSend,
@@ -613,6 +626,8 @@ function DecisionDialog({
   number: number
   /** Whether clients receive a version now. */
   published: boolean
+  /** The button the focus goes back to once the dialog closes. */
+  returnTo: RefObject<HTMLButtonElement | null>
   pending: boolean
   error: string | null
   onSend: (note: string) => void
@@ -624,7 +639,15 @@ function DecisionDialog({
   const approving = decision === 'approve'
   return (
     <Dialog open onOpenChange={(open) => (open || pending ? undefined : onClose())}>
-      <DialogContent className="w-130">
+      <DialogContent
+        className="w-130"
+        onCloseAutoFocus={(event) => {
+          // Opened with a key, the dialog has no button of its own to go back to.
+          if (!returnTo.current) return
+          event.preventDefault()
+          returnTo.current.focus()
+        }}
+      >
         <form
           onSubmit={(event) => {
             event.preventDefault()
