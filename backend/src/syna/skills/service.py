@@ -1702,6 +1702,31 @@ async def withdraw(
     return found, version
 
 
+async def _compare_open_proposals_with_nothing(
+    session: AsyncSession, skill_ids: Collection[uuid.UUID] | Select
+) -> None:
+    """Once what clients received is suspended, an open proposal is reviewed against nothing,
+    as a new one would be (:func:`_compared_with`): every file of it is seen again, the
+    marks given against the suspended version void, before it can be approved."""
+    rebased = list(
+        await session.scalars(
+            update(SkillVersion)
+            .where(
+                SkillVersion.skill_id.in_(skill_ids),
+                SkillVersion.state.in_(OPEN_STATES),
+                SkillVersion.base_version_id.is_not(None),
+            )
+            .values(base_version_id=None)
+            .returning(SkillVersion.id)
+            .execution_options(synchronize_session="fetch")
+        )
+    )
+    if rebased:
+        await session.execute(
+            delete(SkillReviewMark).where(SkillReviewMark.version_id.in_(rebased))
+        )
+
+
 async def suspend(session: AsyncSession, found: SkillAccess) -> SkillVersion:
     """Take the published version away from every client at once, without an approval.
 
@@ -1714,6 +1739,7 @@ async def suspend(session: AsyncSession, found: SkillAccess) -> SkillVersion:
     latest.suspended_at = _now()
     latest.suspended_by_id = found.principal.user_id
     await session.flush()
+    await _compare_open_proposals_with_nothing(session, [found.skill.id])
     await events.emit(
         session,
         "skill.suspend",
@@ -1771,7 +1797,11 @@ async def leave_project(
             SkillVersion.content_hash,
         )
     )
-    for skill_id, version_id, number, revision, content_hash in suspended.all():
+    suspended_rows = suspended.all()
+    await _compare_open_proposals_with_nothing(
+        session, select(Skill.id).where(Skill.project_id == project_id)
+    )
+    for skill_id, version_id, number, revision, content_hash in suspended_rows:
         await events.emit(
             session,
             "skill.suspend",

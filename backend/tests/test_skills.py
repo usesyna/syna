@@ -552,6 +552,43 @@ async def test_a_suspended_version_comes_back_only_past_someone_who_did_not_writ
     assert (await approve(world.admin, rolled.json())).status_code == 403
 
 
+async def test_a_proposal_open_when_its_base_is_suspended_is_reviewed_in_full(
+    api: Api, world: World
+) -> None:
+    async def proposed_over_published(project_id: str, name: str) -> tuple[dict, dict]:
+        skill = await create(world.editor, project_id, name)
+        await publish(world.editor, world.admin, skill)
+        await save(world.editor, skill, body=BODY + "Only the instructions change.\n")
+        version = await propose(world.editor, skill)
+        seen = await see_all(world.admin, version)
+        assert [file["path"] for file in seen["files"]] == ["SKILL.md"]
+        return skill, version
+
+    def check(current: dict) -> None:
+        assert current["version"]["base_number"] is None
+        assert [(f["path"], f["status"], f["seen"]) for f in current["files"]] == [
+            ("scripts/check.py", "added", False),
+            ("SKILL.md", "added", False),
+        ]
+
+    # Suspended by an admin: the script it served comes back only once seen again.
+    skill, version = await proposed_over_published(world.general, "Suspended")
+    assert (await world.owner.client.post(f"/skills/{skill['id']}/suspend")).status_code == 200
+    check(await review(world.admin, version))
+    refused = await approve(world.admin, version)
+    assert (refused.status_code, refused.json()["code"]) == (409, "skill.unseen_files")
+
+    # Merged into another project: the same.
+    source = await api.create_project(world.owner, world.acme, "Studio")
+    _skill, version = await proposed_over_published(source["id"], "Merged")
+    merged = await world.owner.client.post(
+        f"/projects/{source['id']}/merge-into",
+        json={"target_project_id": world.general, "confirm_name": "Studio"},
+    )
+    assert merged.status_code == 200, merged.text
+    check(await review(world.admin, version))
+
+
 async def test_an_approved_author_reviews_what_others_wrote_next(world: World) -> None:
     skill = await create(world.admin, world.general)
     version = await propose(world.admin, skill)
