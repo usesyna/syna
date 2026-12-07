@@ -1,13 +1,14 @@
 """Projects and their explicit members."""
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import agent_guides, events, permissions, realtime
 from syna.agent_guides import AgentGuideOut, AgentGuideUpdate
@@ -306,7 +307,15 @@ async def get_project_agent_guide(access: AsProjectMember, session: SessionDep) 
     """What the admins of the project tell the agents that work in it. Whoever reaches the
     project reads it."""
     project = await session.get_one(Project, access.project_id)
-    return agent_guides.guide_out(project.agent_guide)
+    return await _guide_out(session, project, admin=access.role.at_least(Role.ADMIN))
+
+
+async def _guide_out(session: AsyncSession, project: Project, *, admin: bool) -> AgentGuideOut:
+    """The guide of ``project``; who changed it last only for those who may change it."""
+    edited_by = (
+        await agent_guides.editor(session, project.agent_guide_edited_by_id) if admin else None
+    )
+    return agent_guides.guide_out(project.agent_guide, project.agent_guide_edited_at, edited_by)
 
 
 @router.put("/projects/{project_id}/agent-guide", responses=responses(422))
@@ -319,6 +328,8 @@ async def update_project_agent_guide(
     if markdown != project.agent_guide:
         project.agent_guide = markdown
         project.agent_guide_withdrawn_at = None if markdown else func.now()
+        project.agent_guide_edited_at = datetime.now(UTC)
+        project.agent_guide_edited_by_id = access.user_id
         await events.emit(
             session,
             "project.change_agent_guide",
@@ -328,7 +339,7 @@ async def update_project_agent_guide(
             metadata={"name": project.name},
         )
     await session.commit()
-    return agent_guides.guide_out(markdown)
+    return await _guide_out(session, project, admin=True)
 
 
 @router.post("/projects/{project_id}/make-default", status_code=204, responses=responses(403, 404))

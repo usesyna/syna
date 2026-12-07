@@ -164,6 +164,11 @@ class Project(UpdatedAtMixin, Base):
     agent_guide: Mapped[str] = mapped_column(Text, server_default=text("''"))
     # When the guide was last cleared (``syna.mcp.guides``), None while it has one.
     agent_guide_withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When the guide last changed, and who changed it.
+    agent_guide_edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    agent_guide_edited_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
 
 
 class ProjectMember(Base):

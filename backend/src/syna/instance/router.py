@@ -167,26 +167,38 @@ async def update_instance_settings(
     return updated
 
 
+async def _instance_guide_out(
+    session: AsyncSession, markdown: str, *, admin: bool
+) -> AgentGuideOut:
+    edited_at, user_id = await agent_guides.instance_guide_edited(session)
+    edited_by = await agent_guides.editor(session, user_id) if admin else None
+    return agent_guides.guide_out(markdown, edited_at, edited_by)
+
+
 @router.get("/agent-guide")
-async def get_instance_agent_guide(_: PrincipalDep, session: SessionDep) -> AgentGuideOut:
+async def get_instance_agent_guide(principal: PrincipalDep, session: SessionDep) -> AgentGuideOut:
     """What the instance admins tell every agent: the MCP server sends it with its
-    instructions. Anyone signed in reads it."""
-    return agent_guides.guide_out(await agent_guides.instance_guide(session))
+    instructions, after the base guide. Anyone signed in reads it; who changed it last is
+    told only to an instance admin."""
+    admin = await permissions.is_instance_admin(session, principal)
+    return await _instance_guide_out(
+        session, await agent_guides.instance_guide(session), admin=admin
+    )
 
 
 @router.put("/agent-guide", responses=responses(422))
 async def update_instance_agent_guide(
-    payload: AgentGuideUpdate, _: InstanceAdmin, session: SessionDep
+    payload: AgentGuideUpdate, principal: InstanceAdmin, session: SessionDep
 ) -> AgentGuideOut:
     """Replace the guide of the instance; an empty one removes it."""
     markdown = agent_guides.markdown_of(payload)
     if markdown != await agent_guides.instance_guide(session):
-        await agent_guides.set_instance_guide(session, markdown)
+        await agent_guides.set_instance_guide(session, markdown, principal.user_id)
         await events.emit(
             session, "instance.change_settings", metadata={"changes": {"agent_guide": True}}
         )
     await session.commit()
-    return agent_guides.guide_out(markdown)
+    return await _instance_guide_out(session, markdown, admin=True)
 
 
 @router.get("/users")

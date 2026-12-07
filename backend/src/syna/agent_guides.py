@@ -8,19 +8,24 @@ and does not count against :data:`MAX_LENGTH`. Each is Markdown with the directi
 ProseMirror JSON. A guide is a setting, not a page: the instance's lives in the instance
 settings (key ``agent_guide``), a project's in ``projects.agent_guide``, and nothing indexes
 either for search or the memory. Every person reads the guide of the instance, and whoever
-reaches a project reads its guide.
+reaches a project reads its guide. Who changed a guide last, and when, is kept with it (the
+instance's under ``agent_guide_edited``) and shown only to those who may change it.
 
 The MCP server sends the guide of the instance with its instructions, and the guide of a
 project with the first result of a call that works in that project (``syna.mcp.guides``).
 """
 
+import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import status
 from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.agent_base_guide import BASE_GUIDE
+from syna.auth.models import User
 from syna.errors import ApiError
 from syna.instance import settings as instance_settings
 from syna.pages.markdown import markdown_to_page_content, page_content_to_markdown
@@ -28,6 +33,8 @@ from syna.pages.markdown import markdown_to_page_content, page_content_to_markdo
 # A guide is read by every agent that starts working: short enough to stay cheap.
 MAX_LENGTH = 8_000
 INSTANCE_KEY = "agent_guide"
+# Who changed the guide of the instance last, and when: {"user_id": ..., "at": ...}.
+INSTANCE_EDITED_KEY = "agent_guide_edited"
 # What a replacement may hold before it is converted: Markdown, and the characters, nodes and
 # depth of a document of the editor (each block of a short guide carries its id and props).
 MAX_INPUT_LENGTH = 4 * MAX_LENGTH
@@ -36,12 +43,23 @@ MAX_CONTENT_NODES = 20_000
 MAX_CONTENT_DEPTH = 64
 
 
+class AgentGuideEditor(BaseModel):
+    user_id: uuid.UUID
+    name: str | None = Field(description="Null when the account no longer exists.")
+
+
 class AgentGuideOut(BaseModel):
     markdown: str = Field(description="The guide as agents read it; empty when there is none.")
     content: dict[str, Any] = Field(
         description="The same guide as ProseMirror JSON, for the editor."
     )
     max_length: int = Field(default=MAX_LENGTH, description="The longest Markdown a guide may be.")
+    edited_at: datetime | None = Field(
+        default=None, description="When the guide last changed; null when that is not known."
+    )
+    edited_by: AgentGuideEditor | None = Field(
+        default=None, description="Who changed it last: only for those who may change it."
+    )
 
 
 class AgentGuideUpdate(BaseModel):
@@ -59,12 +77,28 @@ class AgentGuideUpdate(BaseModel):
         return self
 
 
-def guide_out(markdown: str) -> AgentGuideOut:
-    return AgentGuideOut(markdown=markdown, content=markdown_to_page_content(markdown))
+def guide_out(
+    markdown: str,
+    edited_at: datetime | None = None,
+    edited_by: AgentGuideEditor | None = None,
+) -> AgentGuideOut:
+    return AgentGuideOut(
+        markdown=markdown,
+        content=markdown_to_page_content(markdown),
+        edited_at=edited_at,
+        edited_by=edited_by,
+    )
 
 
 def base_guide() -> str:
     return BASE_GUIDE.strip()
+
+
+async def editor(session: AsyncSession, user_id: uuid.UUID | None) -> AgentGuideEditor | None:
+    if user_id is None:
+        return None
+    name = await session.scalar(select(User.name).where(User.id == user_id))
+    return AgentGuideEditor(user_id=user_id, name=name)
 
 
 def _invalid() -> ApiError:
@@ -193,8 +227,23 @@ async def instance_guide(session: AsyncSession) -> str:
     return value if isinstance(value, str) else ""
 
 
-async def set_instance_guide(session: AsyncSession, markdown: str) -> None:
+async def instance_guide_edited(session: AsyncSession) -> tuple[datetime | None, uuid.UUID | None]:
+    """When the guide of the instance changed last, and who changed it."""
+    value = await instance_settings.get_value(session, INSTANCE_EDITED_KEY)
+    if not isinstance(value, dict):
+        return None, None
+    try:
+        at = datetime.fromisoformat(value["at"])
+        user_id = uuid.UUID(value["user_id"]) if value.get("user_id") else None
+    except (KeyError, TypeError, ValueError):
+        return None, None
+    return at, user_id
+
+
+async def set_instance_guide(session: AsyncSession, markdown: str, user_id: uuid.UUID) -> None:
     if markdown:
         await instance_settings.set_value(session, INSTANCE_KEY, markdown)
     else:
         await instance_settings.delete_value(session, INSTANCE_KEY)
+    edited = {"user_id": str(user_id), "at": datetime.now(UTC).isoformat()}
+    await instance_settings.set_value(session, INSTANCE_EDITED_KEY, edited)

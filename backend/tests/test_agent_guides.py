@@ -594,3 +594,39 @@ async def test_the_instructions_send_an_agent_to_the_base_guide_before_the_insta
     assert instructions is not None
     assert len(instructions) <= guides.MAX_INSTRUCTIONS
     assert instructions.index("base guide") < instructions.index(INSTANCE_GUIDE)
+
+
+async def test_who_changed_a_guide_last_is_kept_and_shown_to_who_may_change_it(
+    world: World,
+) -> None:
+    never = (await world.owner.client.get("/instance/agent-guide")).json()
+    assert never["edited_at"] is None
+    assert never["edited_by"] is None
+
+    saved = await set_instance_guide(world, markdown=INSTANCE_GUIDE)
+    assert saved["edited_at"] is not None
+    assert saved["edited_by"]["name"] == "Olivia Owner"
+    admin = (await world.owner.client.get("/instance/agent-guide")).json()
+    assert admin["edited_by"] == saved["edited_by"]
+    assert admin["edited_at"] == saved["edited_at"]
+    member = (await world.viewer.client.get("/instance/agent-guide")).json()
+    assert member["edited_at"] == saved["edited_at"]
+    assert member["edited_by"] is None
+    # Saving the same guide again changes nothing.
+    assert (await set_instance_guide(world, markdown=INSTANCE_GUIDE))["edited_at"] == saved[
+        "edited_at"
+    ]
+    # Clearing it is a change too.
+    cleared = await set_instance_guide(world, markdown="")
+    assert cleared["edited_at"] != saved["edited_at"]
+    assert cleared["edited_by"]["name"] == "Olivia Owner"
+
+    project = await set_project_guide(world, world.general, markdown=PROJECT_GUIDE)
+    assert project["edited_by"]["name"] == "Olivia Owner"
+    assert project["edited_at"] is not None
+    url = f"/projects/{world.general}/agent-guide"
+    by_admin = (await world.admin.client.get(url)).json()
+    assert by_admin["edited_by"] == project["edited_by"]
+    by_viewer = (await world.viewer.client.get(url)).json()
+    assert by_viewer["edited_at"] == project["edited_at"]
+    assert by_viewer["edited_by"] is None
