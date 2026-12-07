@@ -8,6 +8,7 @@ import os
 import zipfile
 
 import pytest
+from PIL import Image
 from sqlalchemy import select
 
 from syna.claude_code import hook_client
@@ -27,8 +28,19 @@ from .test_skill_sync import HOOK, skills_token
 from .test_skills import create, publish, save
 
 PNG = b"\x89PNG\r\n\x1a\n"
-# A logo as a real skill has it: 256 KB that do not compress.
-LOGO = PNG + os.urandom(256 * 1024 - len(PNG))
+
+
+def picture(kind: str, side: int = 8, *, noise: bool = False) -> bytes:
+    """A real image of that Pillow format, of random pixels when ``noise``."""
+    pixels = os.urandom(side * side * 3) if noise else b"\x80" * (side * side * 3)
+    output = io.BytesIO()
+    Image.frombytes("RGB", (side, side), pixels).save(output, format=kind)
+    return output.getvalue()
+
+
+# A logo as a real skill has it: about 256 KB that do not compress.
+LOGO = picture("PNG", 296, noise=True)
+assert 250 * 1024 < len(LOGO) < content.MAX_IMAGE_BYTES
 
 
 def uri(data: bytes, mime: str = "image/png") -> str:
@@ -38,10 +50,10 @@ def uri(data: bytes, mime: str = "image/png") -> str:
 def test_images_are_checked_by_their_bytes() -> None:
     content.check_file("assets/logo.png", uri(LOGO))
     for path, data, mime in (
-        ("a.jpg", b"\xff\xd8\xff\xe0" + b"j" * 10, "image/jpeg"),
-        ("a.jpeg", b"\xff\xd8\xff\xe0" + b"j" * 10, "image/jpeg"),
-        ("a.gif", b"GIF89a" + b"g" * 10, "image/gif"),
-        ("a.webp", b"RIFF\x00\x00\x00\x00WEBPVP8 ", "image/webp"),
+        ("a.jpg", picture("JPEG"), "image/jpeg"),
+        ("a.jpeg", picture("JPEG"), "image/jpeg"),
+        ("a.gif", picture("GIF"), "image/gif"),
+        ("a.webp", picture("WEBP"), "image/webp"),
     ):
         content.check_file(path, uri(data, mime))
         assert content.check_image(path, data) == uri(data, mime)
@@ -51,7 +63,11 @@ def test_images_are_checked_by_their_bytes() -> None:
     refused = (
         # Text in an image's name, or bytes that are not that image.
         ("logo.png", "not an image"),
-        ("logo.png", uri(b"GIF89a" + b"x" * 10)),
+        ("logo.png", uri(picture("GIF"))),
+        # The right first bytes, then nothing an image viewer reads.
+        ("logo.png", uri(PNG + os.urandom(2048))),
+        ("logo.jpg", uri(b"\xff\xd8\xff\xe0" + b"j" * 10, "image/jpeg")),
+        ("logo.webp", uri(b"RIFF\x00\x00\x00\x00WEBPVP8 ", "image/webp")),
         # A type other than the extension's.
         ("logo.png", uri(LOGO[:100], "image/jpeg")),
         ("logo.jpg", uri(LOGO[:100])),
@@ -71,7 +87,8 @@ def test_images_are_checked_by_their_bytes() -> None:
         content.check_image("a.svgz", PNG)
     assert error.value.code == "skill.file_type_not_allowed"
 
-    largest = PNG + b"\x00" * (content.MAX_IMAGE_BYTES - len(PNG))
+    small = picture("PNG")
+    largest = small + b"\x00" * (content.MAX_IMAGE_BYTES - len(small))
     content.check_file("big.png", uri(largest))
     with pytest.raises(content.ContentError) as error:
         content.check_file("big.png", uri(largest + b"\x00"))
@@ -111,12 +128,13 @@ def test_a_zip_reads_images_as_bytes_and_skips_what_tools_leave() -> None:
         "release-notes/scripts/old.pyo",
     ]
 
-    fake = make_zip(skill_zip(**{"assets/logo.png": b"just text"}))
-    with pytest.raises(importing.ArchiveError) as raised:
-        importing.read_archive(fake, new_skill=True)
-    assert [(p.code, p.path) for p in raised.value.problems] == [
-        ("skill.image_invalid", "assets/logo.png")
-    ]
+    for fake in (b"just text", PNG + os.urandom(1024)):
+        archive = make_zip(skill_zip(**{"assets/logo.png": fake}))
+        with pytest.raises(importing.ArchiveError) as raised:
+            importing.read_archive(archive, new_skill=True)
+        assert [(p.code, p.path) for p in raised.value.problems] == [
+            ("skill.image_invalid", "assets/logo.png")
+        ]
     big = make_zip(skill_zip(**{"big.png": PNG + b"\x00" * content.MAX_IMAGE_BYTES}))
     with pytest.raises(importing.ArchiveError) as raised:
         importing.read_archive(big, new_skill=True)

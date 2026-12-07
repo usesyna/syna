@@ -15,11 +15,15 @@ import base64
 import binascii
 import difflib
 import hashlib
+import io
 import json
 import re
 import unicodedata
+import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+
+from PIL import Image
 
 # The limits of Claude Code, the strictest client, for text; images are a little larger.
 MAX_FILE_BYTES = 100 * 1024
@@ -83,6 +87,14 @@ IMAGE_TYPES = {
     "webp": "image/webp",
 }
 _DATA_URI = re.compile(r"data:(image/[a-z]+);base64,([A-Za-z0-9+/]*={0,2})")
+# What Pillow names each type, and the largest side an image may declare.
+_PIL_FORMATS = {
+    "image/png": "PNG",
+    "image/jpeg": "JPEG",
+    "image/gif": "GIF",
+    "image/webp": "WEBP",
+}
+MAX_IMAGE_SIDE = 8192
 # The longest ``content`` an API takes for one file: an image at its limit as a data URI.
 MAX_CONTENT_LENGTH = 4 * ((MAX_IMAGE_BYTES + 2) // 3) + 64
 
@@ -311,17 +323,29 @@ def _archive(content: str) -> bool:
     return content.startswith(ARCHIVE_SIGNATURES) or content[257:262] == "ustar"
 
 
+def _readable(mime: str, data: bytes) -> bool:
+    """Whether the bytes are an image of that type that a viewer opens: its header parses,
+    its declared size is bounded, and its structure checks out. Pixels are not decoded."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(data), formats=[_PIL_FORMATS[mime]]) as image:
+                if max(image.size) > MAX_IMAGE_SIDE or min(image.size) < 1:
+                    return False
+                image.verify()
+    except Exception:  # any failure to read means not a readable image
+        return False
+    return True
+
+
 def check_image(path: str, data: bytes) -> str:
     """The data URI of an image file read as bytes, or ``ContentError``: an image type by
-    its extension, whose bytes start as that type does."""
+    its extension, at most :data:`MAX_IMAGE_BYTES`, whose bytes start as that type does
+    and read as such an image."""
     mime = IMAGE_TYPES.get(extension(path))
     if mime is None:
         raise ContentError(
             "skill.file_type_not_allowed", "Archives and binaries are not allowed", path=path
-        )
-    if not _image_magic(mime, data):
-        raise ContentError(
-            "skill.image_invalid", "The file is not the image its extension says", path=path
         )
     if len(data) > MAX_IMAGE_BYTES:
         raise ContentError(
@@ -330,6 +354,10 @@ def check_image(path: str, data: bytes) -> str:
             status=413,
             path=path,
             limit=MAX_IMAGE_BYTES,
+        )
+    if not (_image_magic(mime, data) and _readable(mime, data)):
+        raise ContentError(
+            "skill.image_invalid", "The file is not the image its extension says", path=path
         )
     return data_uri(mime, data)
 
