@@ -976,6 +976,25 @@ async def _take_snapshot(
     )
 
 
+async def _content_authors(
+    session: AsyncSession, skill_id: uuid.UUID, content_hash: str
+) -> list[uuid.UUID]:
+    """Who wrote any revision that had this content: proposing it again, or bringing it back,
+    never makes it someone else's work they could approve."""
+    rows = await session.scalars(
+        select(SkillRevision.author_ids)
+        .join(SkillVersion, SkillVersion.id == SkillRevision.version_id)
+        .where(SkillVersion.skill_id == skill_id, SkillRevision.content_hash == content_hash)
+    )
+    return list(dict.fromkeys(author for ids in rows for author in ids))
+
+
+def _compared_with(latest: SkillVersion | None) -> SkillVersion | None:
+    """What a new proposal is reviewed against: what clients receive. After a suspension
+    that is nothing, so every file of it is seen again before it comes back."""
+    return latest if latest is not None and latest.suspended_at is None else None
+
+
 def _invalid(issues: list[content.Issue]) -> ApiError:
     return ApiError(
         422,
@@ -1018,7 +1037,14 @@ async def propose(
     versions = await _versions(session, skill.id)
     latest = _latest_approved(versions)
     proposal = _open(versions)
-    authors = _with_editor(list(skill.draft_editor_ids), user_id)
+    authors = list(
+        dict.fromkeys(
+            [
+                *_with_editor(list(skill.draft_editor_ids), user_id),
+                *await _content_authors(session, skill.id, draft_hash),
+            ]
+        )
+    )
     if proposal is not None:
         if proposal.content_hash == draft_hash and proposal.state is SkillVersionState.IN_REVIEW:
             raise _conflict("skill.no_changes", "The proposal already has this content")
@@ -1065,7 +1091,7 @@ async def propose(
             number=(versions[0].number if versions else 0) + 1,
             revision=1,
             state=SkillVersionState.IN_REVIEW,
-            base_version_id=latest.id if latest else None,
+            base_version_id=base.id if (base := _compared_with(latest)) else None,
             note=note,
             author_ids=authors,
             proposed_by_id=user_id,
@@ -1125,14 +1151,22 @@ async def rollback(
     snapshot = await version_snapshot(session, target)
     content_hash = _check_limits(snapshot)
     # Who wrote what comes back does not approve it again.
-    authors = list(dict.fromkeys([*target.author_ids, found.principal.user_id]))
+    authors = list(
+        dict.fromkeys(
+            [
+                *target.author_ids,
+                *await _content_authors(session, skill.id, target.content_hash),
+                found.principal.user_id,
+            ]
+        )
+    )
     await _check_reviewer(session, skill, reviewer_id, authors)
     version = SkillVersion(
         skill_id=skill.id,
         number=versions[0].number + 1,
         revision=1,
         state=SkillVersionState.IN_REVIEW,
-        base_version_id=latest.id,
+        base_version_id=base.id if (base := _compared_with(latest)) else None,
         rollback_of_id=target.id,
         note=note,
         author_ids=authors,

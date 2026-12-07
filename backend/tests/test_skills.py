@@ -434,6 +434,35 @@ async def test_who_wrote_the_content_never_approves_it_back(world: World) -> Non
     assert (await approve(world.admin, proposal)).status_code == 403
 
 
+async def test_a_suspended_version_comes_back_only_past_someone_who_did_not_write_it(
+    world: World,
+) -> None:
+    skill = await create(world.admin, world.general)
+    await publish(world.admin, world.owner, skill)
+    assert (await world.owner.client.post(f"/skills/{skill['id']}/suspend")).status_code == 200
+
+    # The editor proposes the same content again: the admin wrote it and cannot approve it.
+    again = await propose(world.editor, skill)
+    assert set(again["author_ids"]) == {str(world.admin.id), str(world.editor.id)}
+    # Clients receive nothing now: every file is reviewed again, not an empty diff.
+    assert again["base_number"] is None
+    seen = await see_all(world.admin, again)
+    assert {"author"} <= set(seen["blockers"])
+    assert [file["status"] for file in seen["files"]] == ["added", "added"]
+    own = await approve(world.admin, again)
+    assert (own.status_code, own.json()["code"]) == (403, "skill.author_cannot_approve")
+    await world.editor.client.post(f"/skill-versions/{again['id']}/withdraw")
+
+    # Brought back by a rollback, the same: whoever wrote that content does not approve it.
+    first = (await world.editor.client.get(f"/skills/{skill['id']}/versions")).json()[-1]
+    rolled = await world.editor.client.post(
+        f"/skills/{skill['id']}/rollback", json={"version_id": first["id"]}
+    )
+    assert str(world.admin.id) in rolled.json()["author_ids"]
+    await see_all(world.admin, rolled.json())
+    assert (await approve(world.admin, rolled.json())).status_code == 403
+
+
 async def test_an_approved_author_reviews_what_others_wrote_next(world: World) -> None:
     skill = await create(world.admin, world.general)
     version = await propose(world.admin, skill)
