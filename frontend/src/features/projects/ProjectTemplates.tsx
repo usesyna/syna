@@ -177,7 +177,7 @@ function SavedTemplateList({
       )
     },
     onSuccess: async (template, { action }) => {
-      if (action === 'instance') setOffering(null)
+      if (action === 'instance') setOffering((open) => (open?.id === template.id ? null : open))
       await refreshLists()
       notify({
         title: t(`templates.done.${action}`, { name: template.name }),
@@ -192,6 +192,9 @@ function SavedTemplateList({
     },
   })
 
+  // The offer of the template being confirmed, not of another one.
+  const offered =
+    change.variables?.action === 'instance' && change.variables.template.id === offering?.id
   const editing = renaming ?? saving
   function close() {
     setRenaming(null)
@@ -275,11 +278,15 @@ function SavedTemplateList({
                           aria-describedby={
                             template.include_content ? `template-reach-${template.id}` : undefined
                           }
-                          onClick={() =>
-                            template.instance_wide
-                              ? change.mutate({ template, action: 'workspace' })
-                              : setOffering(template)
-                          }
+                          onClick={() => {
+                            if (template.instance_wide) {
+                              change.mutate({ template, action: 'workspace' })
+                              return
+                            }
+                            // A fresh confirmation: not the outcome of an earlier offer.
+                            change.reset()
+                            setOffering(template)
+                          }}
                         >
                           {t(
                             template.instance_wide
@@ -324,8 +331,8 @@ function SavedTemplateList({
         }}
         title={t('templates.offerTitle', { name: offering?.name ?? '' })}
         confirmLabel={t('templates.offerEverywhere')}
-        pending={change.isPending && change.variables?.action === 'instance'}
-        error={change.variables?.action === 'instance' ? change.error : null}
+        pending={change.isPending && offered}
+        error={offered ? change.error : null}
         onConfirm={() => offering && change.mutate({ template: offering, action: 'instance' })}
       >
         <p>{t('templates.offerBody')}</p>

@@ -57,12 +57,16 @@ const kit: components['schemas']['SavedProjectTemplateOut'] = {
   deleted_at: null,
 }
 
-function show(instanceAdmin = false, shown: Project = project, template = kit) {
+function show(
+  instanceAdmin = false,
+  shown: Project = project,
+  template: typeof kit | (typeof kit)[] = kit,
+) {
   const queries = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   })
   queries.setQueryData(queryKeys.me, { user: { is_instance_admin: instanceAdmin } })
-  queries.setQueryData(projectTemplateKeys.ofProject(project.id), [template])
+  queries.setQueryData(projectTemplateKeys.ofProject(project.id), [template].flat())
   render(
     <QueryClientProvider client={queries}>
       <Toaster>
@@ -158,6 +162,33 @@ describe('the templates of a project', () => {
         body: { instance_wide: true },
       }),
     )
+  })
+
+  it('does not show the failure of one offer when confirming another template', async () => {
+    const user = userEvent.setup()
+    const other = { ...kit, id: 't2', name: 'Field kit' }
+    call.mockImplementation((method: string) =>
+      method === 'PATCH'
+        ? Promise.resolve({
+            error: { detail: 'Nope' },
+            response: new Response(null, { status: 500 }),
+          })
+        : Promise.resolve(ok([kit, other])),
+    )
+    show(true, project, [kit, other])
+    const [first, second] = screen.getAllByRole('button', { name: 'Offer to every workspace' })
+    await user.click(first!)
+    const failed = within(
+      screen.getByRole('dialog', { name: 'Offer “Studio kit” to every workspace?' }),
+    )
+    await user.click(failed.getByRole('button', { name: 'Offer to every workspace' }))
+    expect(await failed.findByRole('alert')).toBeVisible()
+    await user.keyboard('{Escape}')
+    await user.click(second!)
+    const fresh = within(
+      screen.getByRole('dialog', { name: 'Offer “Field kit” to every workspace?' }),
+    )
+    expect(fresh.queryByRole('alert')).toBeNull()
   })
 })
 
