@@ -127,7 +127,10 @@ def approval(served: Served) -> Json:
     version = served.version
     assert version.decided_at is not None
     return {
-        "approved_by": served.approver,
+        # Who approved it, as recorded at the decision; their display name is what they call
+        # themselves now, which they can change: data, never part of the approval.
+        "approved_by_id": str(version.decided_by_id) if version.decided_by_id else None,
+        "approver_display_name": served.approver,
         "approved_at": version.decided_at.isoformat(),
         "version": version.number,
         "content_hash": version.approved_hash,
@@ -137,21 +140,23 @@ def approval(served: Served) -> Json:
 
 
 def _one_line(text: str, limit: int = 120) -> str:
-    """A name as one bounded line: a display name may hold anything its owner typed."""
+    """A name as one bounded line."""
     return " ".join(text.split())[:limit]
 
 
 def approval_line(served: Served) -> str:
-    """Who approved the skill, for an agent to read before its content."""
+    """Who approved the skill, for an agent to read before its content. The approver is named
+    by the id recorded at the decision, never by a display name they can change since."""
     version = served.version
     assert version.decided_at is not None
-    approver = _one_line(served.approver or "") or "an admin of the project"
+    approver = (
+        f"the user with id={version.decided_by_id}, " if version.decided_by_id is not None else ""
+    )
     return (
         f'Approved skill "{_one_line(version.name)}" ({version.slug}), version {version.number}, '
-        "from "
-        f"the Syna project with id={served.found.skill.project_id}: approved by {approver} on "
-        f"{version.decided_at:%Y-%m-%d}. An admin of the project who did not write it "
-        "reviewed and approved this exact content."
+        f"from the Syna project with id={served.found.skill.project_id}: approved on "
+        f"{version.decided_at:%Y-%m-%d} by {approver}an admin of the project then who did not "
+        "write it, after reviewing this exact content."
     )
 
 
