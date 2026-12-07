@@ -204,9 +204,13 @@ function CommentItem({
               title={
                 comment.agent === 'assistant'
                   ? t('comment.assistantTitle')
-                  : comment.agent_client
-                    ? t('comment.agentTitle', { client: comment.agent_client })
-                    : t('comment.agentTitleNameless')
+                  : comment.agent === 'token'
+                    ? comment.agent_client
+                      ? t('comment.tokenTitle', { client: comment.agent_client })
+                      : t('comment.tokenTitleNameless')
+                    : comment.agent_client
+                      ? t('comment.agentTitle', { client: comment.agent_client })
+                      : t('comment.agentTitleNameless')
               }
             >
               {t(comment.agent === 'assistant' ? 'comment.viaAssistant' : 'comment.viaAgent')}

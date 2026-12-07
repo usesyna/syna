@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import i18n from '@/i18n'
@@ -74,17 +74,23 @@ it('marks what an agent wrote for its author, and only that', () => {
             thread={thread([
               comment('c1', { agent: 'mcp', agent_client: 'Desk client' }),
               comment('c2', {}),
+              comment('c3', { agent: 'token', agent_client: 'Nightly sync' }),
             ])}
           />
         </Toaster>
       </TooltipProvider>
     </QueryClientProvider>,
   )
-  const [byAgent, byHand] = screen.getAllByRole('article')
+  const [byAgent, byHand, byToken] = screen.getAllByRole('article')
   expect(byAgent).toHaveTextContent('via an agent')
-  expect(screen.getByText('via an agent')).toHaveAttribute(
+  expect(within(byAgent!).getByText('via an agent')).toHaveAttribute(
     'title',
     'Written by an agent through MCP (Desk client)',
   )
   expect(byHand).not.toHaveTextContent('via an agent')
+  // Through the API with an access token, not through MCP.
+  expect(within(byToken!).getByText('via an agent')).toHaveAttribute(
+    'title',
+    'Written by an agent through the API, with the access token “Nightly sync”',
+  )
 })

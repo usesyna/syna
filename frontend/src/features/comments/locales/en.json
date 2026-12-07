@@ -77,6 +77,8 @@
     "viaAssistant": "via Ask Syna",
     "agentTitle": "Written by an agent through MCP ({{client}})",
     "agentTitleNameless": "Written by an agent through MCP",
+    "tokenTitle": "Written by an agent through the API, with the access token “{{client}}”",
+    "tokenTitleNameless": "Written by an agent through the API, with an access token",
     "assistantTitle": "Written by Ask Syna, as confirmed by the person",
     "edit": "Edit",
     "editLabel": "Edit comment",

@@ -77,6 +77,8 @@
     "viaAssistant": "tramite Chiedi a Syna",
     "agentTitle": "Scritto da un agente tramite MCP ({{client}})",
     "agentTitleNameless": "Scritto da un agente tramite MCP",
+    "tokenTitle": "Scritto da un agente tramite l’API, con il token di accesso «{{client}}»",
+    "tokenTitleNameless": "Scritto da un agente tramite l’API, con un token di accesso",
     "assistantTitle": "Scritto da Chiedi a Syna, con la conferma della persona",
     "edit": "Modifica",
     "editLabel": "Modifica il commento",
