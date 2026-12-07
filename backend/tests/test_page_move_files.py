@@ -234,6 +234,11 @@ async def test_a_file_that_stays_is_named_only_to_who_can_open_it(
         assert [file.name for file in named] == names
         assert [file.id for file in named] == [file.id for file in staying]
         assert {file.reason for file in named} == {"used"}
+    # In the trash it is not named, whatever its project and level.
+    trashed = await world.owner.client.delete(f"/attachments/{plain['id']}")
+    assert trashed.status_code == 204, trashed.text
+    named = await service._named_for(db, world.owner.principal, staying)
+    assert [file.name for file in named] == [None, "salaries.txt"]
 
 
 async def test_a_file_shown_by_a_page_not_yet_indexed_stays(
@@ -577,7 +582,8 @@ async def test_a_file_in_the_trash_stays_when_more_editors_would_see_it_there(
     for attachment in (kept, gone):
         trashed = await world.owner.client.delete(f"/attachments/{attachment['id']}")
         assert trashed.status_code == 204, trashed.text
-    staying = [{"id": kept["id"], "name": "kept.png", "reason": "widening"}]
+    # In the trash: not named.
+    staying = [{"id": kept["id"], "name": None, "reason": "widening"}]
 
     preview = await move(world.owner, plan["id"], world.secret, dry_run=True)
     assert preview["move_change"]["files_staying"] == staying

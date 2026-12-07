@@ -951,7 +951,8 @@ async def _named_for(
     session: AsyncSession, principal: Principal, files: list[StayingFile]
 ) -> list[StayingFile]:
     """The files that stay, each named only when the mover can open it now: their ids are
-    in the pages the mover reads, their names are not."""
+    in the pages the mover reads, their names are not. A file in the trash, or whose memory
+    item is, is never named: who may still see it there is not checked here."""
     if not files:
         return files
     scope = permissions.access_scope_cte(principal)
@@ -964,7 +965,15 @@ async def _named_for(
                     principal, scope, Attachment.project_id, Attachment.level_rank
                 ),
             )
-            .where(Attachment.id.in_([file.id for file in files]))
+            .where(
+                Attachment.id.in_([file.id for file in files]),
+                Attachment.trashed_at.is_(None),
+                ~exists().where(
+                    MemoryFile.attachment_id == Attachment.id,
+                    MemoryItem.id == MemoryFile.item_id,
+                    MemoryItem.trashed_at.is_not(None),
+                ),
+            )
         )
     )
     return [
