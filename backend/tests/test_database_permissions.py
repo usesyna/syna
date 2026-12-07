@@ -450,6 +450,36 @@ async def test_relations_and_rollups_only_use_readable_rows(world: World, linked
     assert "Falcon" not in export.text
 
 
+async def test_list_formulas_only_read_readable_related_rows(world: World, linked: dict) -> None:
+    budgets = await add_property(
+        world.owner,
+        linked["tasks"],
+        "Budgets",
+        "formula",
+        expression='prop("Project").map(current.prop("Budget")).sum()',
+    )
+    found = await add_property(
+        world.owner,
+        linked["tasks"],
+        "Done project",
+        "formula",
+        expression='prop("Project").find(current.prop("Done"))',
+    )
+
+    mine = (await get_row(world.editor, linked["task"]))["values"]
+    assert mine[budgets["id"]] == {"type": "number", "value": 10}
+    assert mine[found["id"]] == {"type": "empty", "value": None}
+    owner = (await get_row(world.owner, linked["task"]))["values"]
+    assert owner[budgets["id"]] == {"type": "number", "value": 1010}
+    assert owner[found["id"]] == {"type": "text", "value": "Project Falcon"}
+    # Only hidden rows read exactly like no rows.
+    lonely = (await get_row(world.editor, linked["lonely"]))["values"]
+    assert lonely[budgets["id"]] == {"type": "number", "value": 0}
+    export = await world.editor.client.get(f"/databases/{linked['tasks']['id']}/export")
+    assert "1010" not in export.text
+    assert "Falcon" not in export.text
+
+
 async def test_a_relation_to_hidden_rows_reads_exactly_like_an_empty_one(
     world: World, linked: dict
 ) -> None:

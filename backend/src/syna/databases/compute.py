@@ -861,7 +861,10 @@ class Computer:
                 env[name] = Failed(f"Unknown property {name!r}")
                 continue
             try:
-                env[name] = await self.value(row, schema, ref, chain)
+                if ref.type is T.RELATION:
+                    env[name] = await self._formula_rows(row, ref, node, chain)
+                else:
+                    env[name] = await self.value(row, schema, ref, chain)
             except FormulaError as error:
                 if error.code == TOO_LARGE:
                     raise
@@ -873,6 +876,41 @@ class Computer:
         result = formula.evaluate(node, env, now=self.now)
         self._produce(result)
         return result
+
+    async def _formula_rows(
+        self,
+        row: RowData,
+        relation: Property,
+        node: formula.Node,
+        chain: tuple[tuple[uuid.UUID, str], ...],
+    ) -> list[formula.Value]:
+        """The readable related rows as a formula reads them: titles carrying the values the
+        formula reads with ``.prop("Name")``, each computed for this reader like a rollup's."""
+        related = await self.related(row, relation)
+        names = formula.row_references(node)
+        if not names or not related:
+            return [formula.Row(item.title, str(item.id), {}) for item in related]
+        target = await self.schema(uuid.UUID(str(relation.config.get("database_id"))))
+        self._spend(len(related) * len(names))
+        rows: list[formula.Value] = []
+        for item in related:
+            values: dict[str, formula.Value | Failed] = {}
+            for name in names:
+                prop = target.by_name(name)
+                if prop is None:
+                    values[name] = Failed(f"Unknown property {name!r} of a related row")
+                    continue
+                try:
+                    value = await self.value(item, target, prop, chain)
+                except FormulaError as error:
+                    if error.code == TOO_LARGE:
+                        raise
+                    values[name] = Failed(f"{name}: {error.message}", error.code)
+                    continue
+                self._produce(value)
+                values[name] = value
+            rows.append(formula.Row(item.title, str(item.id), values))
+        return rows
 
     async def passes_filter(
         self,

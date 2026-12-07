@@ -1125,6 +1125,43 @@ async def test_a_rollup_can_sum_a_formula(world: World, rollup_setup: dict) -> N
     assert cell == {"type": "number", "value": 10}
 
 
+async def test_formulas_read_related_rows_with_list_functions(
+    world: World, rollup_setup: dict
+) -> None:
+    tasks, projects = rollup_setup["tasks"], rollup_setup["projects"]
+    await add_property(world.editor, tasks, "Cost", "formula", expression='prop("Hours") * 10')
+    await add_property(world.editor, projects, "Budget", "number")
+    expressions = {
+        "Done hours": 'prop("Tasks").filter(current.prop("Done")).map(current.prop("Hours")).sum()',
+        "Cost": 'sum(map(prop("Tasks"), current.prop("Cost")))',
+        "Order": 'prop("Tasks").sort(current.prop("Due")).map(current + index).join(" ")',
+        "Tags": 'prop("Tasks").map(current.prop("Tags")).flat().unique()',
+        "Missing": 'prop("Tasks").map(current.prop("Nope"))',
+        "Loop": 'prop("Tasks").map(current.prop("Back")).sum()',
+    }
+    props = {
+        name: await add_property(world.editor, projects, name, "formula", expression=expression)
+        for name, expression in expressions.items()
+    }
+    # A task formula reading the project formula that reads it back.
+    await add_property(
+        world.editor,
+        tasks,
+        "Back",
+        "formula",
+        expression='prop("Project").map(current.prop("Loop")).sum()',
+    )
+
+    values = (await get_row(world.editor, rollup_setup["alpha"]))["values"]
+    cells = {name: values[prop["id"]] for name, prop in props.items()}
+    assert cells["Done hours"] == {"type": "number", "value": 2}
+    assert cells["Cost"] == {"type": "number", "value": 50}
+    assert cells["Order"] == {"type": "text", "value": "T10 T21 T32"}
+    assert cells["Tags"] == {"type": "list", "value": ["a", "b"]}
+    assert cells["Missing"] == {"error": "Unknown property 'Nope' of a related row"}
+    assert cells["Loop"]["code"] == "circular_reference"
+
+
 async def _roll(world: World, setup: dict, expression: str, function: str) -> dict:
     mixed = await add_property(
         world.editor, setup["tasks"], "Mixed", "formula", expression=expression
