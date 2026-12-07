@@ -968,7 +968,8 @@ async def _named_for(
         )
     )
     return [
-        StayingFile(id=file.id, name=file.name if file.id in readable else None) for file in files
+        file.model_copy(update={"name": file.name if file.id in readable else None})
+        for file in files
     ]
 
 
@@ -1106,10 +1107,15 @@ async def _carried_files(
         else set()
     )
     moving = {}
+    # The files held back only because moving them would show them to more people.
+    widening = set()
     for row in rows:
         level = max(row.level_rank, *(page_levels[page_id] for page_id in shown[row.id]))
         hidden = row.item_id is None and row.trashed_at is not None
-        if row.id in used or row.tied or (hidden and any(lo < level <= hi for lo, hi in gains)):
+        if row.id in used or row.tied:
+            continue
+        if hidden and any(lo < level <= hi for lo, hi in gains):
+            widening.add(row.id)
             continue
         moving[row.id] = level
     # The items of the files that stay too: a fact resting on one of them and on a page that
@@ -1148,12 +1154,17 @@ async def _carried_files(
             params={"fact_count": len(plan.split)},
         )
     for item_id in plan.staying:
-        moving.pop(item_of[item_id], None)
+        if moving.pop(item_of[item_id], None) is not None and item_id in plan.widening:
+            widening.add(item_of[item_id])
     return _Carried(
         moving,
         plan.levels,
         [
-            StayingFile(id=row.id, name=row.file_name if row.audience_id is None else None)
+            StayingFile(
+                id=row.id,
+                name=row.file_name if row.audience_id is None else None,
+                reason="widening" if row.id in widening else "used",
+            )
             for row in rows
             if row.id not in moving
         ],

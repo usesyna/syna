@@ -314,6 +314,10 @@ class StayingFile(BaseModel):
     name: str | None = Field(
         description="Null for a file the mover cannot open or kept to the audience of its source."
     )
+    reason: Literal["used", "widening"] = Field(
+        description="Why it stays: `used` by pages or sources outside the move, or `widening` "
+        "because moving it would show it to more people."
+    )
 
 
 class ContentMoveChange(BaseModel):
@@ -335,7 +339,8 @@ class ContentMoveChange(BaseModel):
     files_staying: list[StayingFile] = Field(
         default_factory=list,
         description="Files the moved pages show that stay in the project they leave, because "
-        "pages that stay or other content there use them. The others move with the pages.",
+        "pages that stay or other content there use them, or because moving them would show "
+        "them to more people; each says why. The others move with the pages.",
     )
     site_offline: str | None = Field(
         default=None,

@@ -200,7 +200,7 @@ async def test_a_file_another_page_uses_stays_and_is_named(
     other = await create(world.owner, world.general, "Other", level_rank=0)
     await store(plan["id"], shows(shared["attachment_id"]), shows(own["attachment_id"]))
     await store(other["id"], shows(shared["attachment_id"]))
-    staying = [{"id": shared["attachment_id"], "name": "shared.txt"}]
+    staying = [{"id": shared["attachment_id"], "name": "shared.txt", "reason": "used"}]
 
     preview = await move(world.owner, plan["id"], lab, dry_run=True)
     assert preview["applied"] is False
@@ -223,7 +223,8 @@ async def test_a_file_that_stays_is_named_only_to_who_can_open_it(
         for name, level in (("plan.txt", 0), ("salaries.txt", 30))
     ]
     staying = [
-        StayingFile(id=uuid.UUID(file["id"]), name=file["file_name"]) for file in (plain, secret)
+        StayingFile(id=uuid.UUID(file["id"]), name=file["file_name"], reason="used")
+        for file in (plain, secret)
     ]
     for actor, names in (
         (world.owner, ["plan.txt", "salaries.txt"]),
@@ -232,6 +233,7 @@ async def test_a_file_that_stays_is_named_only_to_who_can_open_it(
         named = await service._named_for(db, actor.principal, staying)
         assert [file.name for file in named] == names
         assert [file.id for file in named] == [file.id for file in staying]
+        assert {file.reason for file in named} == {"used"}
 
 
 async def test_a_file_shown_by_a_page_not_yet_indexed_stays(
@@ -290,7 +292,7 @@ async def test_a_source_a_staying_fact_needs_stays_with_its_evidence_also_after_
 
     # The fact rests on evidence that stays: the source it shares stays too, with its file.
     assert moved["move_change"]["files_staying"] == [
-        {"id": shared["attachment_id"], "name": "shared.txt"}
+        {"id": shared["attachment_id"], "name": "shared.txt", "reason": "used"}
     ]
     assert (await where(db, shared["attachment_id"]))[0] == world.general
     assert str((await item(db, shared["item"]["id"])).project_id) == world.general
@@ -535,7 +537,7 @@ async def test_a_pending_fact_stays_when_more_editors_would_review_it(
     await db.commit()
     plan = await create(world.owner, world.general, "Plan", level_rank=0)
     await store(plan["id"], shows(report["attachment_id"]))
-    staying = [{"id": report["attachment_id"], "name": "report.txt"}]
+    staying = [{"id": report["attachment_id"], "name": "report.txt", "reason": "widening"}]
 
     preview = await move(world.owner, plan["id"], world.secret, dry_run=True)
     assert preview["move_change"]["files_staying"] == staying
@@ -575,7 +577,7 @@ async def test_a_file_in_the_trash_stays_when_more_editors_would_see_it_there(
     for attachment in (kept, gone):
         trashed = await world.owner.client.delete(f"/attachments/{attachment['id']}")
         assert trashed.status_code == 204, trashed.text
-    staying = [{"id": kept["id"], "name": "kept.png"}]
+    staying = [{"id": kept["id"], "name": "kept.png", "reason": "widening"}]
 
     preview = await move(world.owner, plan["id"], world.secret, dry_run=True)
     assert preview["move_change"]["files_staying"] == staying
@@ -658,7 +660,7 @@ async def test_files_in_the_cells_of_rows_go_with_their_database_and_stay_when_s
 
     assert (await where(db, own["attachment_id"]))[0] == lab
     assert moved["move_change"]["files_staying"] == [
-        {"id": shared["attachment_id"], "name": "shared.txt"}
+        {"id": shared["attachment_id"], "name": "shared.txt", "reason": "used"}
     ]
     assert (await where(db, shared["attachment_id"]))[0] == world.general
 
@@ -828,7 +830,9 @@ async def test_imported_files_follow_the_move_decision_and_keep_their_level(
     await imported(db, world, plan["id"], high["id"])
 
     preview = await move(world.owner, plan["id"], lab, dry_run=True)
-    assert preview["move_change"]["files_staying"] == [{"id": shared["id"], "name": "shared.png"}]
+    assert preview["move_change"]["files_staying"] == [
+        {"id": shared["id"], "name": "shared.png", "reason": "used"}
+    ]
     await move(world.owner, plan["id"], lab)
 
     assert await where(db, shared["id"]) == (world.general, 0)
@@ -928,7 +932,9 @@ async def test_the_mcp_move_names_the_files_that_stay(
     async with connect(created["token"]) as client:
         moved = await ok(client, "move_page", id=plan["id"], project_id=lab["id"])
 
-    assert moved.data["files_staying"] == [{"id": shared["attachment_id"], "name": "shared.txt"}]
+    assert moved.data["files_staying"] == [
+        {"id": shared["attachment_id"], "name": "shared.txt", "reason": "used"}
+    ]
     general = (await api.default_project(world.owner, world.acme))["name"]
     assert f"1 file(s) stay in {general}" in moved.text
     assert "shared.txt" in moved.text

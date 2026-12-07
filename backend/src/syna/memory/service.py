@@ -2048,11 +2048,14 @@ def tied_to_project() -> ColumnElement[bool]:
 class SourcesMove:
     """What goes with files to another project: the items that move, at their level there,
     and the sources that stay because something that stays needs them. ``split`` are the
-    facts that stay although they rest on a page that goes: moving it loses their evidence."""
+    facts that stay although they rest on a page that goes: moving it loses their evidence.
+    ``widening`` are the sources among ``staying`` held back only because moving them would
+    show them to more people."""
 
     levels: dict[uuid.UUID, int]
     staying: set[uuid.UUID]
     split: set[uuid.UUID]
+    widening: set[uuid.UUID]
 
 
 async def editors_gain(
@@ -2104,7 +2107,7 @@ async def plan_sources_move(
     back is ``split``: the move must not happen. Nothing is changed.
     """
     if not sources and not mirrors:
-        return SourcesMove({}, set(), set())
+        return SourcesMove({}, set(), set(), set())
     rows = list(
         await session.scalars(
             select(MemoryItem)
@@ -2153,21 +2156,31 @@ async def plan_sources_move(
     while True:
         present = {**{i: r for i, r in levels.items() if i not in staying}, **mirrors}
         moving = {}
-        held = set()
+        # Held for a fact that must stay, apart from those held only so that no more people
+        # see a fact (to say why a source stays).
+        held: set[uuid.UUID] = set()
+        held_widening: set[uuid.UUID] = set()
         for fact in facts:
             level = max(fact.level_rank, *(present.get(i, 0) for i in evidence[fact.id]))
-            if (
-                fact.id in tied
-                or not evidence[fact.id] <= present.keys()
-                or (allowed is not None and fact.id not in allowed)
-                or widens(fact, level)
-            ):
+            if fact.id in tied or (allowed is not None and fact.id not in allowed):
+                held |= evidence[fact.id] & levels.keys()
+            elif widens(fact, level):
+                held_widening |= evidence[fact.id] & levels.keys()
+            elif not evidence[fact.id] <= present.keys():
                 held |= evidence[fact.id] & levels.keys()
             else:
                 moving[fact.id] = level
-        if held <= staying:
+        if held | held_widening <= staying:
             break
-        staying |= held
+        staying |= held | held_widening
+    widening = {
+        item.id
+        for item in rows
+        if item.id in staying
+        and item.id not in kept
+        and (allowed is None or item.id in allowed)
+        and (widens(item, levels[item.id]) or (item.id in held_widening and item.id not in held))
+    }
     needed = {i for fact_id in moving for i in evidence[fact_id] if i in mirrors}
     # The mirror follows its page whatever the facts need: holding the other sources back
     # would not keep such a fact whole.
@@ -2186,6 +2199,7 @@ async def plan_sources_move(
         },
         staying,
         split,
+        widening,
     )
 
 
