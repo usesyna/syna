@@ -61,6 +61,7 @@ class FakeEmbeddings:
     def __init__(self) -> None:
         self.inputs: list[str] = []
         self.models: list[str] = []
+        self.hosts: list[str] = []
         self.status = 200
         self.requests = 0
         self.held = asyncio.Event()
@@ -86,6 +87,7 @@ class FakeEmbeddings:
         self.requests += 1
         self.inputs += body["input"]
         self.models.append(body["model"])
+        self.hosts.append(request.url.host)
         if self.requests == self._hold_at:
             self.held.set()
             await self._gate.wait()

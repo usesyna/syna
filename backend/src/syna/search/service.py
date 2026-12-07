@@ -345,6 +345,7 @@ async def _workspaces(
     workspace_ids: Sequence[uuid.UUID] | None,
     project_ids: Sequence[uuid.UUID] | None = None,
     database_id: uuid.UUID | None = None,
+    connection_id: uuid.UUID | None = None,
 ) -> list[Workspace]:
     """The workspaces searched: reachable, named, and owning a named project the caller reads.
 
@@ -363,6 +364,15 @@ async def _workspaces(
                 select(readable.c.workspace_id).where(readable.c.project_id.in_(list(project_ids)))
             )
         )
+    if connection_id is not None:
+        items = (
+            access.readable_items(principal)
+            .with_only_columns(MemoryItem.workspace_id)
+            .where(MemoryItem.connection_id == connection_id)
+        )
+        if project_ids is not None:
+            items = items.where(MemoryItem.project_id.in_(project_ids))
+        stmt = stmt.where(Workspace.id.in_(items))
     if database_id is not None:
         # Only a database the caller sees: one it cannot is searched like one that does not exist.
         scope = permissions.access_scope_cte(principal)
@@ -1003,7 +1013,7 @@ async def search(
     )
     offset = _decode_cursor(cursor, fingerprint) if cursor else 0
     workspaces = await _workspaces(
-        session, principal, workspace_ids, project_ids, filters.database_id
+        session, principal, workspace_ids, project_ids, filters.database_id, filters.connection_id
     )
     if not query or not workspaces:
         mode, notice = "text", None
@@ -1325,7 +1335,7 @@ async def retrieve(
     """
     query = _clean(query)
     workspaces = await _workspaces(
-        session, principal, workspace_ids, project_ids, filters.database_id
+        session, principal, workspace_ids, project_ids, filters.database_id, filters.connection_id
     )
     if not query or not workspaces:
         return []
