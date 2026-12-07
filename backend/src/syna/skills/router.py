@@ -7,11 +7,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.auth.principal import Principal, PrincipalDep
+from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
 from syna.errors import declares, responses
 from syna.permissions import ProjectAccess, require_project_role
-from syna.skills import service
+from syna.skills import distribution, service
 from syna.skills.schemas import (
     SearchText,
     SkillActivity,
@@ -282,6 +282,25 @@ async def get_skill_version(
     """A version with its content; earlier revisions of a proposal stay readable."""
     found, version = await service.get_version(session, principal, version_id)
     return await service.version_out(session, found, version, revision)
+
+
+@router.get(
+    "/skill-versions/{version_id}/download", response_class=Response, responses=responses(404)
+)
+async def download_skill_version(
+    version_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+) -> Response:
+    """Download an approved Agent Skill and record the version for this user."""
+    slug, number, archive = await distribution.download_version(session, principal, version_id)
+    await session.commit()
+    return Response(
+        archive,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{slug}-v{number}.zip"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.get("/skill-versions/{version_id}/review", responses=responses(404))

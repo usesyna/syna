@@ -2553,6 +2553,18 @@ async def report_usage(
         .order_by(SkillVersion.number.desc())
         .limit(1)
     )
+    await upsert_usage(session, found, client, installation_id, version_id, content_hash)
+
+
+async def upsert_usage(
+    session: AsyncSession,
+    found: SkillAccess,
+    client: SkillClient,
+    installation_id: str,
+    version_id: uuid.UUID | None,
+    content_hash: str,
+) -> None:
+    """Record a client version with the skill already locked and access checked."""
     values = {
         "skill_id": found.skill.id,
         "user_id": found.principal.user_id,
