@@ -8,7 +8,7 @@ import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from pydantic import SecretStr
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
@@ -18,6 +18,7 @@ from syna.db import SessionLocal
 from syna.memory import derivations
 from syna.memory import service as memory_service
 from syna.memory.errors import RuleViolation
+from syna.memory.models import MemoryItem
 from syna.pages import mirror as page_mirror
 
 from .ask_support import ask, ask_stream, install_models
@@ -1546,3 +1547,48 @@ async def test_an_icon_set_after_a_redo_does_not_do_it(world: World) -> None:
     await update_row(world.owner, row, {notes["id"]: "Budget is 5000 euros."})
     await run_job(row["id"])
     assert (await summary(world.viewer.client, row["id"]))["needs_redo"] is False
+
+
+async def _summary_of_source_page(world: World) -> tuple[dict, str, dict]:
+    """A source page, its mirror item and a summary page written from it."""
+    source = await create(world.owner, world.general, "Budget page", level_rank=0)
+    await settle(source["id"], ["Budget for the event is 4000 euros."])
+    source_item = (await summary(world.owner.client, source["id"]))["item_id"]
+    page = await summary_page(world)
+    assert (await set_sources(world.owner.client, page["id"], source_item)).is_success
+    return source, source_item, page
+
+
+async def test_a_stored_source_page_edit_flags_the_summary_before_its_mirror(
+    world: World, db: AsyncSession
+) -> None:
+    source, _, page = await _summary_of_source_page(world)
+    fact = await world.owner.client.post(
+        "/memory/items",
+        json={
+            "kind": "fact",
+            "body": "Budget is 4000.",
+            "evidence_ids": [(await summary(world.owner.client, source["id"]))["item_id"]],
+        },
+    )
+    assert fact.status_code == 201, fact.text
+    await store(source["id"], ["Budget for the event is 5000 euros."])
+    assert (await summary(world.viewer.client, page["id"]))["possibly_stale"] is True
+    assert (await fact_summary(world.viewer.client, fact.json()["id"]))["possibly_stale"] is True
+    # Ask ranks it as flagged too.
+    page_item = uuid.UUID((await summary(world.viewer.client, page["id"]))["item_id"])
+    assert await db.scalar(select(derivations.flagged()).where(MemoryItem.id == page_item))
+
+
+async def test_purging_a_source_page_with_a_stored_edit_keeps_the_summary_stale(
+    world: World,
+) -> None:
+    source, _, page = await _summary_of_source_page(world)
+    await store(source["id"], ["Budget for the event is 5000 euros."])
+    trashed = await world.owner.client.delete(f"/pages/{source['id']}")
+    assert trashed.is_success, trashed.text
+    await run_job(source["id"])
+    purged = await world.owner.client.post(f"/pages/{source['id']}/purge")
+    assert purged.status_code == 204, purged.text
+    shown = await summary(world.viewer.client, page["id"])
+    assert (shown["derived_from"], shown["possibly_stale"]) == ([], True)

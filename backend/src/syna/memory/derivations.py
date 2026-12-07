@@ -32,7 +32,6 @@ from sqlalchemy import (
     case,
     cast,
     delete,
-    false,
     func,
     inspect,
     or_,
@@ -68,6 +67,7 @@ __all__ = [
     "derived_from_any",
     "ensure_revision",
     "flagged",
+    "keep_unmirrored",
     "mirror_ids",
     "page_mirror",
     "rebase_evidence",
@@ -175,25 +175,36 @@ async def signals(
             ).where(MemoryItem.id.in_(ids))
         )
     ).all()
+    # A source page whose new text is stored and not mirrored yet already changed: it counts
+    # at once, as it does in the revision of the summary (:func:`_state`).
     source = aliased(MemoryItem)
+    page, on, unmirrored = _mirrored_page(source)
+    linked = aliased(MemoryItem)
+    linked_page, linked_on, linked_unmirrored = _mirrored_page(linked)
     links = (
         select(
             FactEvidence.fact_id.label("item_id"),
             FactEvidence.source_id,
-            false().label("changed"),
+            linked_unmirrored.is_not(None).label("changed"),
             FactEvidence.created_at,
             FactEvidence.id,
         )
+        .join(linked, linked.id == FactEvidence.source_id)
+        .outerjoin(linked_page, linked_on)
         .where(FactEvidence.fact_id.in_(ids))
         .union_all(
             select(
                 MemoryDerivation.item_id,
                 MemoryDerivation.source_id,
-                (MemoryDerivation.content_hash != source.content_hash).label("changed"),
+                or_(
+                    MemoryDerivation.content_hash != source.content_hash,
+                    unmirrored.is_not(None),
+                ).label("changed"),
                 MemoryDerivation.created_at,
                 MemoryDerivation.id,
             )
             .join(source, source.id == MemoryDerivation.source_id)
+            .outerjoin(page, on)
             .where(MemoryDerivation.item_id.in_(ids))
         )
         .subquery()
@@ -210,8 +221,10 @@ async def signals(
             changed.add(item_id)
     result = {}
     for item_id, kind, evidence_changed, redo_requested_at, note, by_agent, stale_since in rows:
-        stale = stale_since is not None or (
-            evidence_changed if kind is MemoryKind.FACT else item_id in changed
+        stale = (
+            stale_since is not None
+            or item_id in changed
+            or (kind is MemoryKind.FACT and evidence_changed)
         )
         found = Signals(
             needs_redo=redo_requested_at is not None,
@@ -354,13 +367,25 @@ async def summary(session: AsyncSession, principal: Principal, item_id: uuid.UUI
 def flagged(item: type[MemoryItem] = MemoryItem) -> ColumnElement[bool]:
     """In SQL, whether ``item`` is a flagged summary (see :func:`signals`)."""
     source = aliased(MemoryItem)
+    page, on, unmirrored = _mirrored_page(source)
     changed = (
         select(MemoryDerivation.id)
         .join(source, source.id == MemoryDerivation.source_id)
+        .outerjoin(page, on)
         .where(
             MemoryDerivation.item_id == item.id,
-            MemoryDerivation.content_hash != source.content_hash,
+            or_(MemoryDerivation.content_hash != source.content_hash, unmirrored.is_not(None)),
         )
+        .correlate(item)
+        .exists()
+    )
+    evidence = aliased(MemoryItem)
+    evidence_page, evidence_on, evidence_unmirrored = _mirrored_page(evidence)
+    pending = (
+        select(FactEvidence.id)
+        .join(evidence, evidence.id == FactEvidence.source_id)
+        .outerjoin(evidence_page, evidence_on)
+        .where(FactEvidence.fact_id == item.id, evidence_unmirrored.is_not(None))
         .correlate(item)
         .exists()
     )
@@ -369,6 +394,7 @@ def flagged(item: type[MemoryItem] = MemoryItem) -> ColumnElement[bool]:
         item.stale_since.is_not(None),
         and_(item.kind == MemoryKind.FACT, item.evidence_changed.is_(True)),
         changed,
+        pending,
     )
 
 
@@ -537,6 +563,23 @@ async def set_sources(
             )
         )
     await session.flush()
+
+
+async def keep_unmirrored(session: AsyncSession, item_id: uuid.UUID) -> bool:
+    """The mirror of a page leaves the memory (its page is trashed or purged) with a new text
+    of the page stored and never taken in: the summaries written from it keep that change,
+    as if it had been mirrored. Returns whether there was one."""
+    now = (await contents(session, [item_id])).get(item_id)
+    if now is None or now[1] is None:
+        return False
+    for link in (FactEvidence, MemoryDerivation):
+        await session.execute(
+            update(link)
+            .where(link.source_id == item_id)
+            .values(content_hash=CHANGED)
+            .execution_options(synchronize_session=False)
+        )
+    return True
 
 
 async def sources_removed(session: AsyncSession, source_ids: Collection[uuid.UUID]) -> None:

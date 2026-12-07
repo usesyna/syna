@@ -2331,6 +2331,8 @@ async def remove_page_mirror(
     mirror = await _find_page_mirror(session, page_id)
     if mirror is None:
         return False
+    if await derivations.keep_unmirrored(session, mirror.id):
+        await _refresh_evidence_changed(session, [mirror.id], writer)
     if purge:
         await _purge(session, [mirror.id], reason, writer)
     else:
