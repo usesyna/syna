@@ -150,7 +150,10 @@
     "privatePage": "Pagina privata",
     "source": "Fonte",
     "someone": "Qualcuno",
-    "file": "File"
+    "file": "File",
+    "outdated": "Questa pagina potrebbe non essere aggiornata.",
+    "outdatedRedo": "Qualcuno ha chiesto di rifarla.",
+    "outdatedStale": "Qualcosa da cui è stata scritta è cambiato dopo."
   },
   "levelWarning": {
     "raise": "Questa pagina è pubblica. Alzarne il livello la toglie dal link pubblico finché qualcuno non la condivide di nuovo.",

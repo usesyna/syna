@@ -133,6 +133,20 @@ const tickets = shared({
 })
 
 describe('the public page', () => {
+  it('says the page may be outdated, without saying who asked or why', async () => {
+    await open(shared({ needs_redo: true, possibly_stale: true }))
+    expect(
+      screen.getByText('This page may be outdated.').closest('[role="status"]'),
+    ).toHaveTextContent(
+      'This page may be outdated. Someone asked for it to be redone. Something it was written from changed after it was written.',
+    )
+  })
+
+  it('says nothing of a page that holds', async () => {
+    await open(shared({ needs_redo: false, possibly_stale: false }))
+    expect(screen.queryByText('This page may be outdated.')).toBeNull()
+  })
+
   it('lists only the sub-pages the link serves, under the text', async () => {
     await open(shared({ full_width: undefined, show_subpages: undefined }))
     expect(screen.getByRole('main')).toHaveClass('max-w-full')
