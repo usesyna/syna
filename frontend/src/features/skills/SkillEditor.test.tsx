@@ -342,6 +342,37 @@ describe('the skill editor', () => {
     expect(sent('POST', '/api/v1/skills/s1/propose')).toEqual([{ expected_revision: 5, note: '' }])
   })
 
+  it('asks again when the draft was saved while the proposal dialog was open', async () => {
+    const { sent } = stubApi({
+      'GET /api/v1/skills/s1': skill({ has_unproposed_changes: true }),
+      'POST /api/v1/skills/s1/propose': {},
+    })
+    const { client, router } = renderAt('/w/lume/p/ops/skills/s1', routes)
+    fireEvent.click(await screen.findByRole('button', { name: 'Propose for review' }))
+    const dialog = await screen.findByRole('dialog')
+    act(() => {
+      client.setQueryData(
+        skillKeys.skill('s1'),
+        skill({ has_unproposed_changes: true, draft_revision: 5, body: 'Run it twice.' }),
+      )
+    })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Propose' }))
+    })
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'The draft was saved again while this was open and is now draft revision 5.',
+    )
+    expect(sent('POST', '/api/v1/skills/s1/propose')).toEqual([])
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Propose' }))
+    })
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/w/lume/p/ops/skills/s1/review'),
+    )
+    expect(sent('POST', '/api/v1/skills/s1/propose')).toEqual([{ expected_revision: 5, note: '' }])
+  })
+
   it('marks a script in coral and says when the instructions never mention it', async () => {
     stubApi({
       'GET /api/v1/skills/s1': skill({ body: 'No mention here.' }),

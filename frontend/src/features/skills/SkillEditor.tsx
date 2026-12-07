@@ -139,6 +139,9 @@ function DraftEditor({
   const [proposing, setProposing] = useState(false)
   const [issues, setIssues] = useState<SkillIssue[] | null>(null)
   const [checking, setChecking] = useState(false)
+  // The draft revision the proposal dialog shows, and a newer one saved while it was open.
+  const shown = useRef(0)
+  const [newer, setNewer] = useState<number | null>(null)
   const save = useSaveDraft(skill.id)
   const latest = useRef(draft)
   useEffect(() => {
@@ -279,6 +282,8 @@ function DraftEditor({
     const found = savedIssues.current
     setIssues(found)
     if (found.some((issue) => issue.severity === 'error')) return
+    shown.current = revision.current
+    setNewer(null)
     setProposing(true)
   }
 
@@ -510,10 +515,15 @@ function DraftEditor({
               setProposing(false)
               return null
             }
-            if (warningKey(current) !== warningKey(issues ?? [])) return null
+            // Saved again since the dialog showed it: that revision is confirmed afresh.
+            const changed = revision.current !== shown.current
+            shown.current = revision.current
+            if (changed) setNewer(revision.current)
+            if (changed || warningKey(current) !== warningKey(issues ?? [])) return null
             return revision.current
           }}
           warnings={(issues ?? []).filter((issue) => issue.severity === 'warning')}
+          newer={newer}
           onClose={() => setProposing(false)}
           onDone={() => {
             setProposing(false)
@@ -865,6 +875,7 @@ function ProposeDialog({
   skill,
   prepare,
   warnings,
+  newer,
   onClose,
   onDone,
   errorText,
@@ -872,6 +883,7 @@ function ProposeDialog({
   skill: Skill
   prepare: () => Promise<number | null>
   warnings: SkillIssue[]
+  newer: number | null
   onClose: () => void
   onDone: () => void
   errorText: (error: unknown) => string
@@ -922,6 +934,14 @@ function ProposeDialog({
             {scripts > 0 ? (
               <p className="rounded-md bg-accent-soft px-3 py-2 text-sm text-accent-text">
                 {t('propose.scripts', { count: scripts })}
+              </p>
+            ) : null}
+            {newer !== null ? (
+              <p
+                role="alert"
+                className="rounded-md bg-warning-soft px-3 py-2 text-sm text-warning-text"
+              >
+                {t('propose.newer', { revision: newer })}
               </p>
             ) : null}
             {warnings.length ? (

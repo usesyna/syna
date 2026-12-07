@@ -165,6 +165,7 @@
     "scripts_other": "Cambiano {{count}} script: chi approva deve segnarli tutti come visti.",
     "note": "Cosa cambia",
     "noteHelp": "Per chi approva e per la cronologia.",
+    "newer": "La bozza è stata salvata di nuovo mentre questa finestra era aperta ed è ora la revisione {{revision}} della bozza. Chiudi per leggere cosa è cambiato, oppure invia la bozza così com’è ora.",
     "submit": "Invia"
   },
   "file": {

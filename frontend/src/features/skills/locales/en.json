@@ -165,6 +165,7 @@
     "scripts_other": "{{count}} scripts change: the reviewer has to mark each as seen.",
     "note": "What changes",
     "noteHelp": "For the reviewer and the history.",
+    "newer": "The draft was saved again while this was open and is now draft revision {{revision}}. Close this to read what changed, or propose the draft as it is now.",
     "submit": "Propose"
   },
   "file": {
