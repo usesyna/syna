@@ -159,6 +159,8 @@ describe('importing a skill from a zip', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Import a zip' }))
     choose(zip())
     const submit = screen.getByRole('button', { name: 'Import as draft' })
+    // Twice before anything renders: sent once.
+    fireEvent.click(submit)
     fireEvent.click(submit)
     await waitFor(() => expect(submit).toHaveAttribute('aria-busy', 'true'))
     expect(screen.getByRole('button', { name: 'Choose another zip' })).toBeDisabled()

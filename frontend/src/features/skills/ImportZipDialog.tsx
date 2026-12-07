@@ -81,6 +81,8 @@ export function ImportZipDialog({
   const problemText = useProblemText()
   const picker = useRef<HTMLInputElement>(null)
   const chooser = useRef<HTMLButtonElement>(null)
+  // Set as the import is sent, before any render: a second submit in between sends nothing.
+  const inFlight = useRef(false)
   const refuseProject = useContext(ProjectRefusal)
   const [file, setFile] = useState<File | null>(null)
   const [missing, setMissing] = useState(false)
@@ -91,7 +93,7 @@ export function ImportZipDialog({
 
   const close = (next: boolean) => {
     // An import on its way finishes in the dialog: once sent, it is not sent twice.
-    if (!next && sending.isPending) return
+    if (!next && (inFlight.current || sending.isPending)) return
     onOpenChange(next)
     if (!next) {
       setFile(null)
@@ -111,11 +113,15 @@ export function ImportZipDialog({
   }
 
   const submit = () => {
-    if (sending.isPending) return
+    if (inFlight.current || sending.isPending) return
     if (!file) {
       setMissing(true)
       chooser.current?.focus()
       return
+    }
+    inFlight.current = true
+    const onSettled = () => {
+      inFlight.current = false
     }
     if (skill) {
       replace.mutate(
@@ -128,6 +134,7 @@ export function ImportZipDialog({
             toast({ title: t('import.doneVersion') })
           },
           onError,
+          onSettled,
         },
       )
     } else {
@@ -140,6 +147,7 @@ export function ImportZipDialog({
           navigate(skillPaths.skill(workspace.slug, project.slug, created.id))
         },
         onError,
+        onSettled,
       })
     }
   }
