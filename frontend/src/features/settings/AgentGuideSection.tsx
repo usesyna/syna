@@ -226,7 +226,7 @@ export function AgentGuideSection({
           <GuideEdited editedAt={guide.data.edited_at} editedBy={guide.data.edited_by?.name} />
         )}
       </div>
-      {scope.kind === 'instance' && <BaseGuide />}
+      <BaseGuide />
       {guide.isPending ? (
         <ListLoading rows={3} />
       ) : guide.isError ? (

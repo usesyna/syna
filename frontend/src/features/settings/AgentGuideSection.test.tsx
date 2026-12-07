@@ -361,6 +361,14 @@ describe('AgentGuideSection', () => {
     expect(within(preview).getByText('54 characters')).toBeInTheDocument()
   })
 
+  it('shows the base guide read-only on a project too', async () => {
+    serve({})
+    show(PROJECT, true)
+    const base = (await screen.findAllByText('Syna base guide'))[0]!.closest('details')!
+    expect(within(base).getByText('Read-only')).toBeInTheDocument()
+    expect(base).not.toHaveAttribute('open')
+  })
+
   it('shows whether the guide is saved next to its save button', async () => {
     serve({})
     show(PROJECT, true)
