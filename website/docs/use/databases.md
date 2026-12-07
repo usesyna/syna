@@ -74,6 +74,23 @@ if(prop("Status") == "Done", "Shipped " + formatDate(prop("Released"), "D MMMM Y
 - Operators: `+ - * / %`, `^` (power), `== != < <= > >=`, `and` (`&&`), `or` (`||`), `not` (`!`). `+` joins text when either side is text.
 - Functions: `if`, `and`, `or`, `not`, `concat`, `length`, `contains`, `lower`, `upper`, `replace`, `round`, `floor`, `ceil`, `abs`, `min`, `max`, `now`, `today`, `dateAdd`, `dateBetween`, `formatDate`, `empty`, `toNumber`, `format`.
 - Date units for `dateAdd` and `dateBetween`: `years`, `quarters`, `months`, `weeks`, `days`, `hours`, `minutes`, `seconds`.
+- Any function can be called on its first argument: `prop("Tags").join(", ")` is `join(prop("Tags"), ", ")`.
+
+### Lists
+
+Relations, multi-selects, people, files and list rollups are lists, and `[1, 2, 3]` writes one. Inside `map`, `filter`, `find`, `some`, `every` and `sort`, `current` is the item and `index` its position, starting from 0. The rows of a relation read as their titles, and `current.prop("Name")` reads a property of a related row.
+
+```
+prop("Tasks").filter(current.prop("Done")).map(current.prop("Hours")).sum()
+```
+
+- `map(list, value)`, `filter(list, condition)`, `find(list, condition)`, `some(list, condition)`, `every(list, condition)`.
+- `sort(list)` or `sort(list, value)` orders from the smallest, empty values last; `reverse(list)` turns it around.
+- `first`, `last`, `at(list, position)` (negative positions count from the end), `slice(list, start, end)`.
+- `join(list, separator)`, `unique`, `flat`, `length`, `contains`.
+- `sum`, `average`, `min`, `max` take lists and single values.
+
+A formula only lists the related rows you can read, like the relation cell itself.
 
 A formula has up to 2,000 characters. A formula that fails, refers to itself in a loop, or does too much work shows an error in its cell instead of failing the whole view.
 
