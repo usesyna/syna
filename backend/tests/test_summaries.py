@@ -1792,3 +1792,51 @@ async def test_flags_read_again_are_given_only_for_a_summary_still_read(
     assert await derivations.shown(db, world.viewer.principal, [fact_id], recheck=True) == {}
     owner = await derivations.shown(db, world.owner.principal, [fact_id], recheck=True)
     assert owner[fact_id].needs_redo is True
+
+
+async def test_search_shows_a_flagged_verified_fact_as_unverified(api: Api, world: World) -> None:
+    source = await note(world.owner, world.general, "Osprey census")
+    created = await world.owner.client.post(
+        "/memory/items",
+        json={
+            "project_id": world.general,
+            "kind": "fact",
+            "body": "Seven ospreys nest on the east cliff.",
+            "evidence_ids": [source["id"]],
+        },
+    )
+    assert created.status_code == 201, created.text
+    fact_id = created.json()["id"]
+    verified = await world.owner.client.put(
+        f"/memory/items/{fact_id}/verified", json={"verified": True}
+    )
+    assert verified.status_code == 200, verified.text
+    await run_jobs()
+
+    def ids(found: dict) -> set[str]:
+        return {hit["item_id"] for hit in found["hits"]}
+
+    assert fact_id in ids(await search(world.viewer.client, "ospreys east cliff", verified=True))
+    asked = await world.editor.client.post(f"/memory/items/{fact_id}/redo", json={})
+    assert asked.status_code == 200, asked.text
+
+    # As Ask cites it: unverified, out of the verified results, in the unverified ones.
+    found = await search(world.viewer.client, "ospreys east cliff")
+    [hit] = [hit for hit in found["hits"] if hit["item_id"] == fact_id]
+    assert hit["verified"] is False
+    assert hit["needs_redo"] is True
+    assert fact_id not in ids(
+        await search(world.viewer.client, "ospreys east cliff", verified=True)
+    )
+    listed = await world.viewer.client.get(
+        "/memory/items", params={"q": "ospreys east cliff", "verified": False}
+    )
+    assert listed.status_code == 200, listed.text
+    assert fact_id in {item["id"] for item in listed.json()["items"]}
+    _, token = await api.token(world.viewer, read_only=True)
+    async with connect(token["token"]) as mcp:
+        answered = await ok(mcp, "search", query="ospreys east cliff")
+        [entry] = [entry for entry in answered.data["hits"] if entry["id"] == fact_id]
+        assert entry["verified"] is False
+        answered = await ok(mcp, "search", query="ospreys east cliff", verified=True)
+        assert fact_id not in {entry["id"] for entry in answered.data["hits"]}

@@ -423,10 +423,18 @@ def _filtered(stmt: Select, filters: SearchFilters) -> Select:
         stmt = stmt.where(MemoryItem.occurred_at >= filters.since)
     if filters.until is not None:
         stmt = stmt.where(MemoryItem.occurred_at < filters.until)
+    # A verified summary flagged since counts as unverified, as Ask cites it.
     if filters.verified_only:
-        stmt = stmt.where(MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(True))
+        stmt = stmt.where(
+            MemoryItem.kind == MemoryKind.FACT,
+            MemoryItem.verified.is_(True),
+            ~derivations.flagged(),
+        )
     if filters.unverified_only:
-        stmt = stmt.where(MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(False))
+        stmt = stmt.where(
+            MemoryItem.kind == MemoryKind.FACT,
+            or_(MemoryItem.verified.is_(False), derivations.flagged()),
+        )
     if filters.item_types:
         stmt = stmt.where(MemoryItem.item_type.in_(filters.item_types))
     if filters.parent_id is not None:
@@ -1120,8 +1128,19 @@ async def search(
         max_level_rank=filters.max_level_rank,
         recheck=True,
     )
-    hits = [dataclasses.replace(hit, summary=summaries.get(hit.item_id)) for hit in hits]
+    hits = [_with_summary(hit, summaries.get(hit.item_id)) for hit in hits]
     return SearchResults(hits, mode, notice, next_cursor, facets)
+
+
+def _with_summary(hit: SearchHit, summary: derivations.Shown | None) -> SearchHit:
+    """A hit with what is known of it as a summary: flagged, it is no longer shown as
+    verified, as Ask cites it."""
+    if summary is None or not summary.flagged:
+        return dataclasses.replace(hit, summary=summary)
+    verification = hit.page_verification
+    if verification is VerificationState.VERIFIED:
+        verification = VerificationState.UNVERIFIED
+    return dataclasses.replace(hit, summary=summary, verified=False, page_verification=verification)
 
 
 async def _read_final(
