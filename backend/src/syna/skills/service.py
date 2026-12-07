@@ -536,19 +536,23 @@ async def served_skills(
     project_id: uuid.UUID | None = None,
     slug: str | None = None,
     after: tuple[str, uuid.UUID] | None = None,
+    through: tuple[str, uuid.UUID] | None = None,
     limit: int | None = None,
 ) -> list[Served]:
     """The published skills the caller reads, by agent name then project, without their
     content; ``project_id`` and ``slug`` narrow them, ``after`` starts past an (agent name,
-    project) and ``limit`` stops at that many. The digest and size of every file are computed
-    by the database from what it stores, and a version whose files no longer have the
-    approved hash (or hold a path a skill never has) is left out. With ``limit`` skills are
-    read in batches of that many, until enough are served or none are left: only a skill
-    left out for its files takes another batch, as the rest is filtered by the query."""
+    project), ``through`` ends at one (:func:`catalog_end`) and ``limit`` stops at that many.
+    The digest and size of every file are computed by the database from what it stores, and
+    a version whose files no longer have the approved hash (or hold a path a skill never
+    has) is left out. With ``limit`` skills are read in batches of that many, until enough
+    are served or none are left: only a skill left out for its files takes another batch,
+    as the rest is filtered by the query."""
     stmt, _ = _published_rows(principal, project_id=project_id)
     stmt = stmt.order_by(Skill.slug, Skill.project_id).execution_options(populate_existing=True)
     if slug is not None:
         stmt = stmt.where(Skill.slug == slug)
+    if through is not None:
+        stmt = stmt.where(tuple_(Skill.slug, Skill.project_id) <= tuple_(*through))
     if limit is not None:
         stmt = stmt.limit(limit)
     kept: list[tuple[SkillAccess, SkillVersion, list[ServedFile]]] = []
@@ -576,6 +580,20 @@ async def served_skills(
         first = ServedFile(content.SKILL_FILE, content.sha256(skill_md), content.size_of(skill_md))
         served.append(Served(item, version, (first, *stored)))
     return served
+
+
+def catalog_end(principal: Principal, size: int) -> Select:
+    """``SELECT slug, project_id`` of the ``size``-th published skill the caller reads, by
+    agent name then project: where what a client may take of them ends. No row when they
+    read fewer. A skill whose stored files lost the approved content still takes its place,
+    so the end is known without reading any file."""
+    stmt, _ = _published_rows(principal)
+    return (
+        stmt.with_only_columns(Skill.slug, Skill.project_id)
+        .order_by(Skill.slug, Skill.project_id)
+        .offset(size - 1)
+        .limit(1)
+    )
 
 
 def publication(

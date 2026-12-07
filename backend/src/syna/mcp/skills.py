@@ -10,10 +10,12 @@ gets the same answer as for one that does not exist.
   size of each file, and each file is a resource
   ``skill://<project id>/<agent name>/<path>`` read with ``resources/read``. The project is
   named by its id, which no rename changes. Skills are listed :data:`MAX_LISTED` a page,
-  the most a client takes from one server, each page naming the next; ``skills/get`` and a
-  read reach any one by its URI.
+  each page naming the next; ``skills/get`` and a read reach any one by its URI.
 * A prompt per skill, its instructions as text, for clients without the extension.
 * The ``get_skill`` tool, for clients with tools only: ``SKILL.md`` or another file.
+
+Every way serves the same skills: the first :data:`MAX_SKILLS` the caller reads, by agent
+name then project, the most a client takes from one server (:func:`_catalog`).
 
 What they carry is not stored data but what an admin of the project who did not write it
 approved, for that exact content: each says so, with who approved it and when
@@ -49,7 +51,9 @@ from syna.skills.service import Served
 
 EXTENSION = "io.modelcontextprotocol/skills"
 SCHEME = "skill://"
-# The most skills a client takes from one server.
+# The most skills a client takes from one server: no more are served, in any way.
+MAX_SKILLS = 100
+# The skills of a page of a listing.
 MAX_LISTED = 100
 # How long a listing, an entry or a file may be taken as current: never, so that a suspension
 # or a loss of access reaches what a client holds at its next request.
@@ -198,6 +202,16 @@ async def _answer[T](
     return answer
 
 
+async def _catalog(call: Call) -> tuple[str, uuid.UUID] | None:
+    """The (agent name, project) of the last skill served to the caller, None when they read
+    fewer than :data:`MAX_SKILLS`: what comes after it is served in no way. A skill that
+    takes or leaves a place before it meanwhile changes it, and the request with it."""
+    query = skills.catalog_end(call.principal, MAX_SKILLS)
+    rows = [tuple(row) for row in await call.session.execute(query)]
+    call.authorization.recheck(query, rows)
+    return (rows[0][0], rows[0][1]) if rows else None
+
+
 def _watch(call: Call, served: list[Served]) -> list[Served]:
     """What is returned of these skills leaves only while each is still published as it was
     served, with the final check of the request: a suspension or another approval that
@@ -210,7 +224,7 @@ def _watch(call: Call, served: list[Served]) -> list[Served]:
 async def _one(call: Call, project_id: uuid.UUID | None, slug: str) -> Served:
     """The skill with this agent name (in this project): one, or :class:`NotServed`."""
     found = await skills.served_skills(
-        call.session, call.principal, project_id=project_id, slug=slug
+        call.session, call.principal, project_id=project_id, slug=slug, through=await _catalog(call)
     )
     if len(found) != 1:
         raise NotServed
@@ -267,7 +281,13 @@ async def _listing(
     async def listed(call: Call) -> list[Served]:
         return _watch(
             call,
-            await skills.served_skills(call.session, call.principal, after=after, limit=limit),
+            await skills.served_skills(
+                call.session,
+                call.principal,
+                after=after,
+                through=await _catalog(call),
+                limit=limit,
+            ),
         )
 
     for _ in range(2):

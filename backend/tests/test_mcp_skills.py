@@ -375,6 +375,56 @@ async def test_skills_are_listed_a_page_at_a_time_and_any_is_reached_by_its_uri(
         assert (await client.get_prompt(f"{second['slug']}.{world.general}")).messages
 
 
+async def test_no_way_serves_a_skill_past_the_most_a_client_takes(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert mcp_skills.MAX_SKILLS == 100
+    studio = (await api.create_project(world.owner, world.acme, "Studio"))["id"]
+    alpha = await create(world.owner, world.general, "Alpha")
+    beta = await create(world.owner, studio, "Beta")
+    gamma = await create(world.owner, world.general, "Gamma")
+    for skill in (alpha, beta, gamma):
+        await publish(world.owner, world.admin, skill)
+    # Two skills stand for the hundred a client takes; pages of one show the listing ends
+    # with them. Gamma is the one too many, across two projects.
+    monkeypatch.setattr(mcp_skills, "MAX_SKILLS", 2)
+    monkeypatch.setattr(mcp_skills, "MAX_LISTED", 1)
+    gamma_uri = f"{root(world.general, gamma)}/SKILL.md"
+    async with connect(await token(api, world.owner)) as client:
+        listing = await request(client, "skills/list")
+        assert [entry["frontmatter"]["name"] for entry in listing["skills"]] == ["alpha"]
+        listing = await request(client, "skills/list", cursor=listing["nextCursor"])
+        assert [entry["frontmatter"]["name"] for entry in listing["skills"]] == ["beta"]
+        assert "nextCursor" not in listing
+        page = await client.list_prompts()
+        page = await client.list_prompts(cursor=page.next_cursor)
+        assert ([prompt.name for prompt in page.prompts], page.next_cursor) == (
+            [f"beta.{studio}"],
+            None,
+        )
+        with pytest.raises(MCPError):
+            await request(client, "skills/get", uri=gamma_uri)
+        with pytest.raises(MCPError):
+            await client.read_resource(gamma_uri)
+        with pytest.raises(MCPError):
+            await client.get_prompt(f"gamma.{world.general}")
+        assert (await call(client, "get_skill", name="gamma")).error["code"] == "skill.not_found"
+        assert (await request(client, "skills/get", uri=f"{root(studio, beta)}/SKILL.md"))["skill"][
+            "frontmatter"
+        ]["name"] == "beta"
+
+        # A skill taken away makes room: the next one is served, in every way.
+        response = await world.owner.client.post(f"/skills/{alpha['id']}/suspend")
+        assert response.status_code == 200, response.text
+        assert await listed_names(client) == {"beta"}
+        listing = await request(client, "skills/list", cursor=f"{studio}/beta")
+        assert [entry["frontmatter"]["name"] for entry in listing["skills"]] == ["gamma"]
+        assert (await request(client, "skills/get", uri=gamma_uri))["skill"]
+        assert (await client.read_resource(gamma_uri)).contents
+        assert (await client.get_prompt(f"gamma.{world.general}")).messages
+        assert (await ok(client, "get_skill", name="gamma")).text
+
+
 async def test_a_prompt_carries_the_instructions_and_who_approved_them(
     api: Api, world: World
 ) -> None:
