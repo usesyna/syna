@@ -402,6 +402,7 @@
       "untitled": "Untitled",
       "factTitle": "What this fact is drawn from",
       "factLead": "The items this fact was drawn from. They must be in its project and at or below its level. Readers see the ones they can open, and the fact is flagged when one of them changes.",
+      "factEdit": "Edit what it is drawn from",
       "loading": "Loading the sources…"
     },
     "changed": "It changed while you were looking at it: check it again before you save."

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { DerivedFrom, OutdatedMark, SourcesDialog } from './summary'
-import type { DerivedSource, Summary } from './summary'
+import type { DerivedSource, RedoTarget, Summary } from './summary'
 
 afterEach(() => {
   cleanup()
@@ -103,11 +103,11 @@ describe('sources editor', () => {
     await i18n.changeLanguage('en')
   })
 
-  function editor(summary: Summary | undefined) {
+  function editor(summary: Summary | undefined, target: RedoTarget = { kind: 'page', id: 'page' }) {
     return (
       <QueryClientProvider client={new QueryClient()}>
         <SourcesDialog
-          target={{ kind: 'page', id: 'page' }}
+          target={target}
           workspaceId="w"
           summary={summary}
           open
@@ -142,5 +142,28 @@ describe('sources editor', () => {
         'It changed while you were looking at it: check it again before you save.',
       ),
     ).toBeVisible()
+  })
+  it('corrects what a fact is drawn from, searching only sources and pages', async () => {
+    const requests: string[] = []
+    vi.stubGlobal('fetch', async (request: Request) => {
+      const url = new URL(request.url)
+      requests.push(`${request.method} ${url.pathname}${url.search}`)
+      if (url.pathname === '/api/v1/search/suggest') return Response.json([])
+      return Response.json(summaryOf('r2', []))
+    })
+    render(editor(summaryOf('r1', [source('a', 'Budget table')]), { kind: 'fact', id: 'fact' }))
+    expect(screen.getByText('What this fact is drawn from')).toBeVisible()
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Find an item' }), 'Venue')
+    await waitFor(() =>
+      expect(requests.some((entry) => entry.includes('/search/suggest'))).toBe(true),
+    )
+    const suggest = requests.find((entry) => entry.includes('/search/suggest'))!
+    expect(suggest).toContain('kind=source')
+    expect(suggest).toContain('kind=page')
+    expect(suggest).not.toContain('kind=fact')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Budget table' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save sources' }))
+    await waitFor(() => expect(requests).toContain('PUT /api/v1/memory/items/fact/summary/sources'))
   })
 })

@@ -34,7 +34,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
-import { iconSm } from '@/components/ui/icon'
+import { iconSm, iconXs } from '@/components/ui/icon'
 import { FileBlock, isFileItem } from '@/features/files/FileBlock'
 import { BacklinkList } from '@/features/pages/Backlinks'
 import { ItemResults } from '@/features/automations/ItemResults'
@@ -68,6 +68,7 @@ import { NoteDialog } from './NoteDialog'
 import { ReportDialog } from './ReportDialog'
 import {
   RedoDialog,
+  SourcesDialog,
   useConfirmSummary,
   useOutdatedReasons,
   useSummary,
@@ -117,10 +118,21 @@ function DetailSkeleton({ variant }: { variant: 'panel' | 'page' }) {
   )
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  action,
+  children,
+}: {
+  title: string
+  action?: ReactNode
+  children: ReactNode
+}) {
   return (
     <section>
-      <h3 className="mb-1.5 text-xs font-semibold text-fg-subtle">{title}</h3>
+      <h3 className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-fg-subtle">
+        {title}
+        {action}
+      </h3>
       <div className="text-sm text-fg">{children}</div>
     </section>
   )
@@ -149,6 +161,7 @@ function DetailBody({
   const [leveling, setLeveling] = useState(false)
   const [reporting, setReporting] = useState(false)
   const [askingRedo, setAskingRedo] = useState(false)
+  const [editingSources, setEditingSources] = useState(false)
   const reasons = useOutdatedReasons()
 
   const isNote = item.kind === 'source' && item.source_type === 'manual'
@@ -510,7 +523,22 @@ function DetailBody({
           <WhoCanRead item={item} canSeeAudience={can.change_level} projectName={project?.name} />
         )}
         {item.kind === 'fact' ? (
-          <Section title={t('detail.evidence')}>
+          <Section
+            title={t('detail.evidence')}
+            action={
+              canManage && !trashed ? (
+                <button
+                  type="button"
+                  onClick={() => setEditingSources(true)}
+                  aria-label={t('summary.sources.factEdit')}
+                  title={t('summary.sources.factEdit')}
+                  className="grid size-(--control-xs) cursor-pointer place-items-center rounded-xs text-fg-subtle hover:bg-muted hover:text-fg focus-visible:shadow-focus focus-visible:outline-none"
+                >
+                  <Pencil aria-hidden className={iconXs} />
+                </button>
+              ) : null
+            }
+          >
             <RelatedList items={item.evidence} hrefFor={hrefFor} empty={t('detail.noEvidence')} />
           </Section>
         ) : item.kind !== 'page' ? (
@@ -534,6 +562,15 @@ function DetailBody({
       {isNote ? <NoteDialog open={editing} onOpenChange={setEditing} note={item} /> : null}
       <LevelDialog item={item} open={leveling} onOpenChange={setLeveling} />
       <ReportDialog itemId={item.id} open={reporting} onOpenChange={setReporting} />
+      {item.kind === 'fact' && canManage ? (
+        <SourcesDialog
+          target={factTarget}
+          workspaceId={item.workspace_id}
+          summary={summary}
+          open={editingSources}
+          onOpenChange={setEditingSources}
+        />
+      ) : null}
       {item.kind === 'fact' && canManage ? (
         <RedoDialog
           target={{ kind: 'fact', id: item.id }}

@@ -402,6 +402,7 @@
       "untitled": "Senza titolo",
       "factTitle": "Da cosa è ricavato questo fatto",
       "factLead": "Gli elementi da cui è ricavato questo fatto. Devono stare nel suo progetto e al suo livello o sotto. Chi legge vede quelli che può aprire, e il fatto viene segnalato quando uno di loro cambia.",
+      "factEdit": "Modifica da cosa è ricavato",
       "loading": "Caricamento delle fonti…"
     },
     "changed": "È cambiato mentre lo stavi guardando: controllalo di nuovo prima di salvare."
