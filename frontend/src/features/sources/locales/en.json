@@ -896,7 +896,11 @@
     "privateHelp": "Turn it off to share what it files with everyone who can read the project at this level.",
     "examples": "Among what it would take",
     "contains": "contains",
-    "newFrom": "New rule, filled in for you"
+    "newFrom": "New rule, filled in for you",
+    "then": "Then",
+    "valuesPlaceholder": "e.g. urgent, ops-*",
+    "textPlaceholder": "e.g. outage",
+    "fieldPlaceholder": "e.g. repository"
   },
   "routed": {
     "title": "Where items went",

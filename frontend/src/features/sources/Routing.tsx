@@ -10,7 +10,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -73,6 +73,7 @@ import {
 } from './ruleClauses'
 import type { Clause, ClauseDraft, ClauseKind, Route, RuleSeed } from './ruleClauses'
 import { AudiencePanel, assignableLevels } from './target'
+import { ValuesInput } from './ValuesInput'
 
 function Heading({ id, title, lead }: { id: string; title: ReactNode; lead?: ReactNode }) {
   return (
@@ -345,10 +346,27 @@ function nextClause(drafts: ClauseDraft[]): ClauseDraft {
   return { ...EMPTY_CLAUSE, kind: kind ?? 'field' }
 }
 
+/** The word that opens a line of the rule, in a column of its own so the lines align. */
+function Lead({ htmlFor, children }: { htmlFor?: string; children: ReactNode }) {
+  const Tag = htmlFor ? 'label' : 'span'
+  return (
+    <Tag
+      htmlFor={htmlFor}
+      className="flex h-(--control-md) w-14 shrink-0 items-center text-sm font-semibold"
+    >
+      {children}
+    </Tag>
+  )
+}
+
+/** Room for the lines under the first, past the column of the leading words. */
+const PAST_LEAD = 'pl-[calc(3.5rem+0.75rem)]'
+
 function ClauseRow({
   draft,
   first,
   taken,
+  valuesHelp,
   onChange,
   onRemove,
 }: {
@@ -356,15 +374,21 @@ function ClauseRow({
   first: boolean
   /** The kinds other clauses test: each but a field is tested once. */
   taken: ClauseKind[]
+  /** The note on typing values, said once under the clauses. */
+  valuesHelp: string
   onChange: (draft: Partial<ClauseDraft>) => void
   onRemove: () => void
 }) {
   const { t } = useTranslation('sources')
+  const id = useId()
   const { kind } = draft
   return (
-    <div className="grid items-end gap-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto]">
-      <FormField label={first ? t('routing.what') : t('routing.andWhat')}>
+    <div className="flex items-start gap-x-3">
+      <Lead htmlFor={`${id}-kind`}>{first ? t('routing.what') : t('routing.andWhat')}</Lead>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
         <Select
+          id={`${id}-kind`}
+          className="min-w-0 flex-1 basis-40 sm:max-w-52"
           value={kind}
           onChange={(event) => onChange({ kind: event.target.value as ClauseKind })}
         >
@@ -374,35 +398,58 @@ function ClauseRow({
             </option>
           ))}
         </Select>
-      </FormField>
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
         {kind === 'field' ? (
-          <FormField label={t('routing.field')} help={t('routing.fieldHelp')}>
+          <>
             <Input
+              aria-label={t('routing.field')}
+              aria-describedby={`${id}-field-help`}
+              placeholder={t('routing.fieldPlaceholder')}
+              className="min-w-0 grow basis-36 sm:w-36 sm:grow-0"
               value={draft.field}
               maxLength={64}
               onChange={(event) => onChange({ field: event.target.value })}
             />
-          </FormField>
+            <span id={`${id}-field-help`} className="sr-only">
+              {t('routing.fieldHelp')}
+            </span>
+          </>
         ) : null}
-        <FormField
-          label={t(kind === 'text' ? 'routing.contains' : 'routing.values')}
-          help={kind === 'text' ? t('routing.textHelp') : t('routing.valuesHelp')}
-          className={kind === 'field' ? undefined : 'sm:col-span-2'}
-        >
-          <Input
-            value={draft.text}
-            maxLength={500}
-            onChange={(event) => onChange({ text: event.target.value })}
+        <span className="flex min-w-0 flex-[2] basis-56 items-center gap-2 sm:max-w-md">
+          <label htmlFor={`${id}-values`} className="shrink-0 text-sm text-fg-muted">
+            {t(kind === 'text' ? 'routing.contains' : 'routing.values')}
+          </label>
+          {kind === 'text' ? (
+            <Input
+              id={`${id}-values`}
+              aria-describedby={`${id}-text-help`}
+              placeholder={t('routing.textPlaceholder')}
+              className="min-w-0 flex-1"
+              value={draft.text}
+              maxLength={500}
+              onChange={(event) => onChange({ text: event.target.value })}
+            />
+          ) : (
+            <ValuesInput
+              id={`${id}-values`}
+              aria-describedby={valuesHelp}
+              placeholder={t('routing.valuesPlaceholder')}
+              className="min-w-0 flex-1"
+              value={draft.text}
+              onChange={(text) => onChange({ text })}
+            />
+          )}
+          {kind === 'text' ? (
+            <span id={`${id}-text-help`} className="sr-only">
+              {t('routing.textHelp')}
+            </span>
+          ) : null}
+          <IconButton
+            label={t('routing.removeClause')}
+            icon={<X aria-hidden className={iconSm} />}
+            onClick={onRemove}
           />
-        </FormField>
+        </span>
       </div>
-      <IconButton
-        label={t('routing.removeClause')}
-        icon={<X aria-hidden className={iconSm} />}
-        onClick={onRemove}
-        className="sm:mb-6"
-      />
     </div>
   )
 }
@@ -441,6 +488,7 @@ export function RuleComposer({
     rule ? draftsOf(rule.conditions) : seed ? draftsOf(seed.conditions) : [EMPTY_CLAUSE],
   )
   const form = useRef<HTMLFormElement>(null)
+  const valuesHelp = useId()
   // A rule filled in beforehand is what the person came for: bring it into view.
   useEffect(() => {
     if (seed) form.current?.scrollIntoView({ block: 'center' })
@@ -523,112 +571,143 @@ export function RuleComposer({
         {rule ? t('routing.edit') : seed ? t('routing.newFrom') : t('routing.new')}
       </h3>
       {save.isError ? <FormAlert>{errorMessage(save.error)}</FormAlert> : null}
-      <div className="grid gap-3">
+      <div className="grid gap-2">
         {drafts.map((draft, index) => (
           <ClauseRow
             key={index}
             draft={draft}
             first={index === 0}
             taken={drafts.filter((_, at) => at !== index).map((item) => item.kind)}
+            valuesHelp={valuesHelp}
             onChange={(next) => change(index, next)}
             onRemove={() => setDrafts((list) => list.filter((_, at) => at !== index))}
           />
         ))}
         {drafts.length ? null : <p className="text-sm text-fg-muted">{t('routing.catchAll')}</p>}
-        <div>
+        <div
+          className={cn('flex flex-wrap items-center gap-x-3 gap-y-1', drafts.length && PAST_LEAD)}
+        >
           <Button
             type="button"
             size="sm"
             variant="ghost"
+            className="-ml-2"
             onClick={() => setDrafts((list) => [...list, nextClause(list)])}
           >
             <Plus aria-hidden className={iconSm} />
             {t('routing.addClause')}
           </Button>
+          <p
+            id={valuesHelp}
+            className={cn(
+              'text-xs text-fg-subtle',
+              !drafts.some((draft) => draft.kind !== 'text') && 'hidden',
+            )}
+          >
+            {t('routing.valuesHelp')}
+          </p>
         </div>
       </div>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <FormField label={t('routing.workspace')}>
-          <Select
-            value={workspaceId}
-            onChange={(event) => {
-              setWorkspaceId(event.target.value)
-              setProjectId('')
-              setLevelRank(null)
-              setPicked(false)
-            }}
-          >
-            {workspaces.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </Select>
-        </FormField>
-        <FormField label={t('routing.project')}>
-          <Select
-            value={project?.id ?? ''}
-            onChange={(event) => {
-              setProjectId(event.target.value)
-              setLevelRank(null)
-              setPicked(false)
-            }}
-          >
-            {projects.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </Select>
-        </FormField>
-        <FormField label={t('routing.level')}>
-          <Select
-            value={level ?? ''}
-            onChange={(event) => {
-              setLevelRank(Number(event.target.value))
-              setPicked(true)
-            }}
-          >
-            {levels.map((item) => (
-              <option key={item.rank} value={item.rank}>
-                {levelName(item, tCommon)}
-              </option>
-            ))}
-          </Select>
-        </FormField>
-      </div>
-      {personal ? (
-        <div className="grid gap-1">
-          <Switch
-            label={<span className="text-sm font-semibold">{t('routing.private')}</span>}
-            checked={owned}
-            onCheckedChange={setOwned}
-            // A private source keeps what every rule files for its owner.
-            disabled={Boolean(connection.private)}
-          />
-          <p className="pl-9.5 text-xs leading-snug text-fg-subtle">{t('routing.privateHelp')}</p>
+      <div className="grid gap-2">
+        <div className="flex items-start gap-x-3">
+          <Lead>{t('routing.then')}</Lead>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm text-fg-muted">
+            <span>{t('routing.fileIn')}</span>
+            <Select
+              aria-label={t('routing.workspace')}
+              className="min-w-0 flex-1 basis-36 sm:max-w-48"
+              value={workspaceId}
+              onChange={(event) => {
+                setWorkspaceId(event.target.value)
+                setProjectId('')
+                setLevelRank(null)
+                setPicked(false)
+              }}
+            >
+              {workspaces.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </Select>
+            <span className="flex min-w-0 flex-1 basis-44 items-center gap-2 sm:max-w-56">
+              <span aria-hidden>/</span>
+              <Select
+                aria-label={t('routing.project')}
+                className="min-w-0 flex-1"
+                value={project?.id ?? ''}
+                onChange={(event) => {
+                  setProjectId(event.target.value)
+                  setLevelRank(null)
+                  setPicked(false)
+                }}
+              >
+                {projects.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </Select>
+            </span>
+            <span className="flex min-w-0 flex-1 basis-40 items-center gap-2 sm:max-w-48">
+              <span>{t('routing.at')}</span>
+              <Select
+                aria-label={t('routing.level')}
+                className="min-w-0 flex-1"
+                value={level ?? ''}
+                onChange={(event) => {
+                  setLevelRank(Number(event.target.value))
+                  setPicked(true)
+                }}
+              >
+                {levels.map((item) => (
+                  <option key={item.rank} value={item.rank}>
+                    {levelName(item, tCommon)}
+                  </option>
+                ))}
+              </Select>
+            </span>
+          </div>
         </div>
-      ) : null}
-      <div className="flex flex-wrap items-center gap-3">
-        <PreviewSummary active={conditions !== null} preview={preview} />
-        {onDone ? (
-          <Button type="button" size="sm" variant="ghost" onClick={onDone}>
-            {t('routing.cancel')}
-          </Button>
+        {personal ? (
+          <div className={cn('grid gap-1', PAST_LEAD)}>
+            <Switch
+              label={<span className="text-sm font-semibold">{t('routing.private')}</span>}
+              checked={owned}
+              onCheckedChange={setOwned}
+              // A private source keeps what every rule files for its owner.
+              disabled={Boolean(connection.private)}
+            />
+            <p className="pl-9.5 text-xs leading-snug text-fg-subtle">{t('routing.privateHelp')}</p>
+          </div>
         ) : null}
-        <Button
-          type="submit"
-          variant="primary"
-          size="sm"
-          disabled={!conditions || !project || save.isPending}
-        >
-          {rule ? t('routing.save') : t('routing.add')}
-        </Button>
+        {workspaceId !== connection.workspace_id ? (
+          <p className={cn('max-w-(--measure) text-xs text-fg-subtle', PAST_LEAD)}>
+            {t('routing.otherWorkspace')}
+          </p>
+        ) : null}
       </div>
-      {conditions ? <PreviewExamples preview={preview} /> : null}
-      {workspaceId !== connection.workspace_id ? (
-        <p className="text-xs text-fg-subtle">{t('routing.otherWorkspace')}</p>
-      ) : null}
+      <div className="grid gap-3 border-t border-border pt-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <PreviewSummary active={conditions !== null} preview={preview} />
+          <span className="ml-auto flex gap-2">
+            {onDone ? (
+              <Button type="button" size="sm" variant="ghost" onClick={onDone}>
+                {t('routing.cancel')}
+              </Button>
+            ) : null}
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              disabled={!conditions || !project || save.isPending}
+            >
+              {rule ? t('routing.save') : t('routing.add')}
+            </Button>
+          </span>
+        </div>
+        {conditions ? <PreviewExamples preview={preview} /> : null}
+      </div>
     </form>
   )
 }

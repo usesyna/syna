@@ -896,7 +896,11 @@
     "privateHelp": "Disattivala per condividere quello che mette con chi legge il progetto a questo livello.",
     "examples": "Tra quelli che prenderebbe",
     "contains": "contiene",
-    "newFrom": "Nuova regola, già compilata"
+    "newFrom": "Nuova regola, già compilata",
+    "then": "Allora",
+    "valuesPlaceholder": "es. urgente, ops-*",
+    "textPlaceholder": "es. guasto",
+    "fieldPlaceholder": "es. repository"
   },
   "routed": {
     "title": "Dove sono finiti",
