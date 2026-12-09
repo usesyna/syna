@@ -1,0 +1,64 @@
+---
+title: Claude Code
+description: Connect Claude Code to a Syna project with one command, choose which hooks run, and know what the token it uses can reach.
+---
+
+The Claude Code integration connects the coding assistant Claude Code to one Syna project. It does two things. It adds Syna as an MCP server, so Claude Code can search and read your knowledge. And it can install hooks, small steps that run when a session starts or ends: loading project context, saving a note, keeping a diary of sessions, reporting tasks, and syncing approved [skills](../use/skills.md) to disk.
+
+You do not need the integration to use Claude Code with Syna. A plain [agent server](agent-server.md) connection with your own token works too. The integration adds the hooks, and a token limited to one project.
+
+## Requirements
+
+- The agent server is on (`mcp_enabled`, see [Agent server](agent-server.md)).
+- Your instance is reached over HTTPS. Hooks may run over a local address, but the MCP connection needs HTTPS.
+- Python 3 on your computer, for the installer and the hooks.
+- A recent Claude Code, for the MCP connection.
+- You can read the project at the level you choose. For hooks that write, you need editor access to the project.
+
+## Connect
+
+Open **Connect an agent** in the account menu, choose Claude Code (**Connect Claude Code**), then choose:
+
+| Choice | Meaning |
+| --- | --- |
+| Where | **This repository** installs into the repository where you run the command. **This computer** applies to every folder without its own Syna install. |
+| Syna project | The one project Claude Code works with. |
+| Up to level | The highest confidentiality level Claude Code may read. Reports are saved at this level. |
+| What Syna does | The hooks to install, below. |
+
+Syna then gives you a command, valid for 15 minutes and usable once. If you prefer, download the files and follow the `README.txt` in the archive instead. Run the command in a terminal, open the link it prints and check that the code matches the one in your terminal. Approve only an installation you started yourself. The installer merges the Syna settings into your Claude Code settings and keeps your other settings. To change the selection later, generate a new link and run it in the same place.
+
+If two-step verification is on, you may be asked to confirm it before a link is issued. Run `/mcp` in Claude Code to check the connection. With the context hook, Claude Code shows "Syna context" when you open it.
+
+## The hooks
+
+| Hook | What it does | What it sends |
+| --- | --- | --- |
+| Context at start | Loads key decisions, pinned pages and open tasks when Claude Code opens, up to 1,500 words within the token's access. | Nothing from your repository. |
+| Sync skills to disk | Writes the approved skills of the project into your skills folder. Meant for headless sessions, the Agent SDK and CI. Claude Code also receives skills over MCP. | The versions of the skills installed. |
+| Save at the end | Saves a session note in the project when the session closes. | A summary, decisions and file paths written by Claude Code. |
+| Session diary | Adds one row per session to a Claude Code sessions database, created on first use. | A summary, the repository name and the branch. |
+| Tasks and alerts | Adds TODOs and problems to a Claude Code tasks database of the project. Optionally alerts the readers of a channel you pick. | The titles of the reported tasks. |
+
+The write hooks work by asking Claude Code to end a turn with a short fenced report. Syna sends only what is in that report. The text is written by Claude Code, so read it in your session.
+
+## The token
+
+The installer creates a personal access token for this installation. It is limited:
+
+- to the one project you chose,
+- to the level you chose, never above your own clearance,
+- to read-only when you selected only the context and skills hooks. Any write hook makes it a read-write token,
+- without the conversations option, so it never reads conversations.
+
+The token is shown to nobody. It is written to a private file on your computer, and it is activated only after the installation finishes. After that it does not expire. Installing again in the same place replaces the older token and retires it. Revoke it at any time from your **Access tokens** page, and it stops working at once.
+
+Like every agent token, it acts as you and can never reach more than you can. Everything it writes is recorded in the audit log with the token and the client. See [Agent server](agent-server.md).
+
+## Claude on the web and desktop
+
+The same setup page offers a small skill for Claude on the web or desktop, as a zip. It explains how to use your MCP connection: search before answering, cite sources, save decisions, respect levels. It contains no token and no workspace content. Upload the zip in Claude's skill settings.
+
+## For integrations
+
+The installer and the hooks use routes under `/api/v1/mcp/claude-code`: `install` to issue the link and exchange its approval, `hooks/context`, `hooks/finish`, `hooks/tasks`, `hooks/skills` to run the hooks, and `bindings` to list your installations. They need a browser session (setup) or the token of the installation (hooks), not an arbitrary token.
