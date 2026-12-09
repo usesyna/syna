@@ -4,7 +4,7 @@ nav: Roadmap
 description: What Syna intends to build next, in order, and the limits that exist today. There are no dates.
 ---
 
-This page lists what the project intends to do after launch, in the order it plans to do it, and what Syna does not do today. These are intentions, not promises, and there are no dates. To follow the work or ask for something, use GitHub Discussions, or open an issue on the repository.
+This page lists what the project intends to do after launch, in the order it plans to do it, and what Syna does not do today. These are intentions, not promises, and there are no dates. To follow the work or ask for something, use [GitHub Discussions](https://github.com/usesyna/syna/discussions), or open an [issue](https://github.com/usesyna/syna/issues) on the repository.
 
 ## Next
 
