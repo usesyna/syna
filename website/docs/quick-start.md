@@ -1,6 +1,6 @@
 ---
 title: Quick start
-description: Run Syna on your machine with Docker, load the sample company and see how access shapes search, answers and conversations. About ten minutes, most of it spent building the images.
+description: Run Syna on your machine with Docker, load the sample company and see how access shapes search, answers and conversations. About ten minutes, most of it spent pulling the images.
 ---
 
 This guide starts the production stack on one machine, without a domain, and fills it with the sample company: Larchwood, a fictional maker of Dispatch, a scheduling app for maintenance teams. Every account of the sample has a different role and clearance, so you can sign in as several people and compare what each one sees.
@@ -9,36 +9,43 @@ For a real installation, with a domain and HTTPS, follow [Installation](operate/
 
 ## What you need
 
-- Docker with Compose v2, `git` and `make`, on Linux or macOS.
+- Docker with Compose v2 and `curl`, on Linux or macOS. `git` and `make` are needed only to build the images from source.
 - Port 80 free on the machine, or another port of your choice.
 
 No model provider key is needed to start. Pages and full-text search work without one; see [Add a model provider](#add-a-model-provider) at the end.
 
-## 1. Get the code and configure it
+## 1. Download the files and configure them
+
+Syna runs from two files of a release: the Compose file and an example of the configuration. Replace `0.1.0` with the [release](https://github.com/usesyna/syna/releases) you want.
 
 ```bash
-git clone <repository-url> syna && cd syna
-cp .env.production.example .env.production
+VERSION=0.1.0
+mkdir syna && cd syna
+curl -fsSLO "https://raw.githubusercontent.com/usesyna/syna/v$VERSION/docker-compose.prod.yml"
+curl -fsSL "https://raw.githubusercontent.com/usesyna/syna/v$VERSION/.env.production.example" -o .env.production
 ```
 
-Open `.env.production` and set the two required values:
+Open `.env.production` and set three values:
 
 ```env
 SYNA_SECRET_KEY=<output of: openssl rand -hex 32>
 POSTGRES_PASSWORD=<output of: openssl rand -hex 24>
+SYNA_VERSION=0.1.0
 ```
+
+Write the generated values themselves, without the angle brackets. `SYNA_VERSION` is the release whose images run. The images come from `ghcr.io/usesyna/` and are public: no login is needed.
 
 Leave `SYNA_DOMAIN` empty: Syna is then served over plain HTTP at `http://localhost`. If port 80 is taken, set `SYNA_HTTP_PORT=8080` and use `http://localhost:8080` below.
 
 ## 2. Start the stack
 
 ```bash
-make up BUILD=1
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --wait
 ```
 
-`BUILD=1` builds the images from the code you just cloned. The command then applies the database migrations and starts four services: the database, the API, the worker and the web server, and returns when they are healthy. The first build takes several minutes.
+Compose pulls the images, applies the database migrations and starts four services: the database, the API, the worker and the web server. The command returns when they are healthy.
 
-Without `BUILD=1`, `make up` pulls published images instead, from the registry named by `SYNA_IMAGE_PREFIX` in `.env.production`. Use that once you have access to published images; see [Installation](operate/install.md#images).
+To build the images from the source instead, clone `https://github.com/usesyna/syna`, copy `.env.production.example` to `.env.production`, set the first two values and run `make up BUILD=1`. The first build takes several minutes. The rest of this guide works the same way, run from the clone. See [Installation](operate/install.md#images).
 
 ## 3. Load the sample company
 
@@ -83,7 +90,7 @@ The token printed in step 3 works with any client of the Model Context Protocol.
 
 Without a model key, Syna still stores, links and searches everything by its words. A search says that it matched words only, Ask Syna returns the best passages instead of a written answer, and rules that need a model wait.
 
-To turn on answers, rules and meaning-based search, add a key to `.env.production` and start the stack again (`make up BUILD=1`):
+To turn on answers, rules and meaning-based search, add a key to `.env.production` and start the stack again with the command of step 2:
 
 ```env
 ANTHROPIC_API_KEY=...
@@ -100,7 +107,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
   exec api syna demo remove --force
 
 # Stop the stack. The data is kept in Docker volumes.
-make down
+docker compose -f docker-compose.prod.yml --env-file .env.production down
 ```
 
 To delete the data as well, remove the stack's volumes with `docker compose -f docker-compose.prod.yml --env-file .env.production down --volumes`. This cannot be undone.
