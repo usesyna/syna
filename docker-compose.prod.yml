@@ -4,7 +4,7 @@
 #   docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 #
 # Only `web` is published. Configuration: .env.production (see .env.production.example).
-# The images are the published ones, SYNA_IMAGE_PREFIX (ghcr.io/<owner>/) at SYNA_VERSION;
+# The images are the published ones, SYNA_IMAGE_PREFIX (ghcr.io/usesyna/) at SYNA_VERSION;
 # docker-compose.build.yml builds them from this checkout instead.
 name: syna-prod
 
