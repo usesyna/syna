@@ -94,10 +94,10 @@ docker compose -f docker-compose.prod.yml --env-file .env.production exec api sy
 ## Day to day
 
 ```bash
-PROD="docker compose -f docker-compose.prod.yml --env-file .env.production"
-$PROD logs -f --tail 100   # follow the logs of every service
-$PROD down                 # stop everything; the data is kept
-$PROD up -d --wait         # start again, or apply a changed .env.production
+prod() { docker compose -f docker-compose.prod.yml --env-file .env.production "$@"; }
+prod logs -f --tail 100   # follow the logs of every service
+prod down                 # stop everything; the data is kept
+prod up -d --wait         # start again, or apply a changed .env.production
 ```
 
 In a clone, `make logs`, `make down` and `make up` do the same (add `BUILD=1` if you build).
@@ -106,21 +106,22 @@ Every service has a health check. The API answers `GET /api/v1/health` when it c
 
 ## Upgrade
 
-Syna follows semantic versioning from 0.1.0. Before 1.0, a minor release (0.2.0, 0.3.0) may contain breaking changes. The [changelog](https://github.com/usesyna/syna/releases) of each release calls them out: read it before you upgrade. A patch release (0.1.1) only fixes problems.
+Syna follows semantic versioning from 0.1.0. Before 1.0, a minor release (0.2.0, 0.3.0) may contain breaking changes. The changelog, on the [release page](https://github.com/usesyna/syna/releases) of each version, calls them out: read it before you upgrade. A patch release (0.1.1) only fixes problems.
 
-Database migrations only move forward. To go back to an earlier release, restore the backup you took before the upgrade (see [Back up and restore](#back-up-and-restore)).
+Starting the stack applies the database migrations of the new version, and they only move forward. To go back to an earlier release, install that release on an empty database and restore the backup you took before the upgrade (see [Back up and restore](#back-up-and-restore)): a restore refuses a database of a newer version.
 
-1. Back up the instance and read the notes of the new release.
-2. Set `SYNA_VERSION` in `.env.production` to the new release. With `latest`, skip this step.
-3. Pull the images and start the stack:
+1. Back up the instance and read the changelog of the new release.
+2. Download the Compose file and the example configuration of the new release, as in [Install](#install). Compare the example with your `.env.production` and add any new setting to yours; keep your own values.
+3. Set `SYNA_VERSION` in `.env.production` to the new release. With `latest`, skip this step.
+4. Pull the images and start the stack:
 
 ```bash
-PROD="docker compose -f docker-compose.prod.yml --env-file .env.production"
-$PROD pull
-$PROD up -d --wait
+prod() { docker compose -f docker-compose.prod.yml --env-file .env.production "$@"; }
+prod pull
+prod up -d --wait
 ```
 
-The `migrate` service applies the new database migrations before the API and the worker start. If a release changes `docker-compose.prod.yml` or `.env.production.example`, the notes say so: download the new Compose file from the tag, as in [Install](#install), and add any new setting to your `.env.production`.
+The `migrate` service applies the new database migrations before the API and the worker start.
 
 In a clone, `make upgrade` pulls the latest code with `git pull --ff-only`, then the images, and restarts the services. `make upgrade BUILD=1` rebuilds the images from the code instead.
 
@@ -128,7 +129,7 @@ In a clone, `make upgrade` pulls the latest code with `git pull --ff-only`, then
 
 A backup is one archive with the database, every stored file and a manifest (versions, counts, checksums and a fingerprint of the secret key). It never contains `SYNA_SECRET_KEY`. Keep the key separately, for example in a password manager: a restore needs it, and without it the encrypted settings cannot be read (model provider keys, connection secrets, single sign-on client secrets, members' two-step verification, public links, the secrets of bots' outgoing events and of incoming webhooks, push subscription keys).
 
-The commands run in a one-off container of the backend image, which has the PostgreSQL client tools. The containers run as user id 10001, so the host folder that receives the archives must be writable by it. The examples use the published images; if you build your own, define `PROD` with the build file too, `docker compose -f docker-compose.prod.yml -f docker-compose.build.yml --env-file .env.production`, skip `$PROD pull` and use `make up BUILD=1`.
+The commands run in a one-off container of the backend image, which has the PostgreSQL client tools. The containers run as user id 10001, so the host folder that receives the archives must be writable by it. The examples use the published images; if you build your own, define `prod` with the build file too, `docker compose -f docker-compose.prod.yml -f docker-compose.build.yml --env-file .env.production "$@"`, skip `prod pull` and use `make up BUILD=1`.
 
 ### Create and verify a backup
 
@@ -136,9 +137,9 @@ A backup can be taken while Syna runs.
 
 ```bash
 mkdir -p backups && sudo chown 10001:10001 backups   # once
-PROD="docker compose -f docker-compose.prod.yml --env-file .env.production"
-$PROD run --rm --no-deps -v "$PWD/backups:/backups" api syna backup create --output /backups
-$PROD run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup verify /backups/<archive>.tar
+prod() { docker compose -f docker-compose.prod.yml --env-file .env.production "$@"; }
+prod run --rm --no-deps -v "$PWD/backups:/backups" api syna backup create --output /backups
+prod run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup verify /backups/<archive>.tar
 ```
 
 `create` writes `syna-backup-<date>-<time>.tar`, readable only by its owner, and prints the fingerprint of the key it was made with. `verify` checks the manifest, every checksum and that the database dump is readable, without touching any database. Copy the archives off the server.
@@ -148,19 +149,19 @@ $PROD run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup verify /b
 A restore goes into an empty database and file store, with the `.env.production` of the backed-up instance. The restore refuses another secret key, and an archive made by a newer version of Syna. Start only the database, restore, then start everything:
 
 ```bash
-$PROD pull
-$PROD up -d --wait db
-$PROD run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup restore /backups/<archive>.tar
-$PROD up -d --wait
+prod pull
+prod up -d --wait db
+prod run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup restore /backups/<archive>.tar
+prod up -d --wait
 ```
 
-An archive from an older version is migrated to the current version after the restore. To replace an instance that already holds data, stop it first (`$PROD stop api worker`) and add `--force`: the command says what it replaces, refuses while anything else is connected to the database, and never replaces a database of a newer version. It ends with what to check.
+An archive from an older version is migrated to the current version after the restore. To replace an instance that already holds data, stop it first (`prod stop api worker`) and add `--force`: the command says what it replaces, refuses while anything else is connected to the database, and never replaces a database of a newer version. It ends with what to check.
 
 If the secret key does not match the database, the API and the worker refuse to start and say that `SYNA_SECRET_KEY` cannot decrypt the secrets stored in this database. Start them with the key the database was set up with.
 
 ### Practise a restore
 
-Try a restore before you need one: on a spare machine, restore the latest archive with a copy of `.env.production`, sign in, open a few pages and attachments and run a sync of one connection, then remove the trial stack with `$PROD down -v`.
+Try a restore before you need one: on a spare machine, restore the latest archive with a copy of `.env.production`, sign in, open a few pages and attachments and run a sync of one connection, then remove the trial stack with `prod down -v`.
 
 ## Recovery from the command line
 

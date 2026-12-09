@@ -25,15 +25,15 @@ curl -fsSLO "https://raw.githubusercontent.com/usesyna/syna/v$VERSION/docker-com
 curl -fsSL "https://raw.githubusercontent.com/usesyna/syna/v$VERSION/.env.production.example" -o .env.production
 ```
 
-Open `.env.production` and set three values:
+Run `openssl rand -hex 32` and `openssl rand -hex 24` to generate two secrets. Open `.env.production` and set three values, each written after the `=` with nothing around it:
 
-```env
-SYNA_SECRET_KEY=<output of: openssl rand -hex 32>
-POSTGRES_PASSWORD=<output of: openssl rand -hex 24>
-SYNA_VERSION=0.1.0
-```
+| Setting | Value |
+| --- | --- |
+| `SYNA_SECRET_KEY` | The output of `openssl rand -hex 32`. |
+| `POSTGRES_PASSWORD` | The output of `openssl rand -hex 24`. |
+| `SYNA_VERSION` | The release whose images run, for example `0.1.0`. |
 
-Write the generated values themselves, without the angle brackets. `SYNA_VERSION` is the release whose images run. The images come from `ghcr.io/usesyna/` and are public: no login is needed.
+The images come from `ghcr.io/usesyna/` and are public: no login is needed.
 
 Leave `SYNA_DOMAIN` empty: Syna is then served over plain HTTP at `http://localhost`. If port 80 is taken, set `SYNA_HTTP_PORT=8080` and use `http://localhost:8080` below.
 
