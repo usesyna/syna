@@ -52,7 +52,8 @@ services:
         condition: service_healthy
 
   # A single process: open realtime documents live in its memory, so it must not
-  # be scaled or run with several uvicorn workers (see "Realtime" in README.md).
+  # be scaled or run with several uvicorn workers (see "Realtime" in
+  # website/docs/reference/architecture.md).
   api:
     <<: *backend
     restart: unless-stopped
