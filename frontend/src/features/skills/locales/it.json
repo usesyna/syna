@@ -21,7 +21,7 @@
     "neverPublished": "Mai pubblicata"
   },
   "list": {
-    "lead": "Come il team fa le cose, scritto per gli agenti. Ogni versione la pubblica un amministratore diverso da chi l’ha scritta.",
+    "lead": "Come il team fa le cose, scritto per gli agenti. Ogni versione viene pubblicata quando un amministratore del progetto la approva, anche se è l’autore.",
     "audience": "Chi legge questo progetto ne legge le skill. Chi esce dal progetto le perde alla sincronizzazione successiva.",
     "audienceLevel": "Chi legge questo progetto ne legge le skill, fino al livello",
     "audienceLeave": ". Chi esce dal progetto le perde alla sincronizzazione successiva.",

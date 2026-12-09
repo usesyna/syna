@@ -34,7 +34,7 @@ The draft is saved as you type, and earlier saves stay in its history. If someon
 
 ## Propose, review and approve
 
-When the draft is ready, someone with the editor role chooses **Propose for review**, at a browser, with a note about what changes. They can name a reviewer, or leave it to any admin of the project.
+When the draft is ready, someone with the editor role chooses **Propose for review**, at a browser, with a note about what changes. They can name a reviewer, or leave it to any admin of the project. Any admin can approve, including the person who wrote the proposal.
 
 An admin of the project reads the proposal in the **Review** tab, file by file, as a diff against the published version. Images show before and after. The reviewer can comment on a line or a whole file. For each script, Syna adds a hint read from its text: whether it seems to touch files, open network connections or run other programs. It is a hint, not a guarantee.
 
