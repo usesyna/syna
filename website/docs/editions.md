@@ -13,7 +13,7 @@ description: Syna is licensed under the GNU AGPL-3.0. What that means for you, a
 
 ## The licence
 
-Syna is licensed under the GNU Affero General Public License, version 3 (AGPL-3.0). You can use it, change it and host it for your team for free, and there is no limit on users or features. If you offer a modified version of Syna to other people over a network, you must share your changes under the same licence. If you run it unmodified, or only for your own organisation, you have nothing extra to do.
+Syna is licensed under the GNU Affero General Public License, version 3 (AGPL-3.0). You can use it, change it and host it for your team for free, and there is no limit on users or features. If you offer a modified version of Syna to other people over a network, you must share your changes under the same licence. This includes people in your own organisation who use your modified instance: they must be able to get the complete source of the version they use. If you run Syna unmodified, there is nothing extra to share.
 
 The column layout of pages uses `@blocknote/xl-multi-column`, which is licensed GPL-3.0. GPL-3.0 and AGPL-3.0 are compatible, so this dependency can stay.
 
