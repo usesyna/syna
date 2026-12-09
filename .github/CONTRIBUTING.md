@@ -25,9 +25,8 @@ make demo              # optional: demo accounts and a sample company
 Frontend. You need Node.js and pnpm.
 
 ```bash
-cd frontend
-pnpm install
-pnpm dev               # web app on http://localhost:5180
+pnpm --dir frontend install
+pnpm --dir frontend dev   # web app on http://localhost:5180
 ```
 
 Checks to run before you open a pull request:
@@ -35,10 +34,10 @@ Checks to run before you open a pull request:
 ```bash
 make lint              # formatting and lint rules (make format fixes them)
 make test              # backend tests
-cd frontend && pnpm lint && pnpm typecheck && pnpm test
+pnpm --dir frontend lint && pnpm --dir frontend typecheck && pnpm --dir frontend test
 ```
 
-If you change an endpoint or a schema, run `make openapi` and commit the updated `backend/openapi.json`. If you change the database schema, add an Alembic revision.
+If you change an endpoint or a schema, run `make openapi`, then `pnpm --dir frontend gen:api`, and commit the updated `backend/openapi.json` and `frontend/src/api/schema.d.ts`. If you change the database schema, add an Alembic revision.
 
 ## Connectors
 

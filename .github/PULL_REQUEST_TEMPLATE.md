@@ -14,5 +14,5 @@
 
 - [ ] Tests added or updated
 - [ ] Docs updated (README or `website/docs`) if behaviour changed
-- [ ] `backend/openapi.json` regenerated if an endpoint or schema changed
+- [ ] `backend/openapi.json` and `frontend/src/api/schema.d.ts` regenerated if an endpoint or schema changed
 - [ ] Commit messages follow the convention in CONTRIBUTING.md
