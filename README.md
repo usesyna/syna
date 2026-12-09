@@ -38,7 +38,7 @@ Syna works without any AI key. Pages, databases, chat, connectors and full-text 
 
 It gives its best with a model you choose: Claude, OpenAI, or a local model through any server that speaks the OpenAI API, such as Ollama or LM Studio. Meaning-based search needs an embedding model from OpenAI or such a server. See [Model providers](https://usesyna.com/docs/operate/model-providers/).
 
-The code contains no telemetry. Syna contacts other systems for your model provider, the sources of your connections, and features such as e-mail and link previews in conversations (a workspace setting, on by default). [What leaves the instance](https://usesyna.com/docs/concepts/what-leaves/) lists every request.
+The code contains no telemetry. Syna contacts other systems for your model provider, the sources of your connections, and features such as e-mail and link previews in conversations (a workspace setting, on by default). [What leaves the instance](https://usesyna.com/docs/concepts/what-leaves/) describes these requests.
 
 ## Known limits
 
