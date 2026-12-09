@@ -1,7 +1,7 @@
 ---
 title: Licence and editions
 nav: Licence and editions
-description: What is true today about running Syna, and what will be announced with its first public release.
+description: Syna is licensed under the GNU AGPL-3.0. What that means for you, and what is true about running it today.
 ---
 
 ## What is true today
@@ -11,9 +11,13 @@ description: What is true today about running Syna, and what will be announced w
 - **It never checks a licence key.** Everything this documentation describes works without one.
 - **It is in early development.** Screens and APIs still change between versions.
 
-## What is not announced yet
+## The licence
 
-The licence of Syna, and whether there will be editions, will be announced with its first public release. This site makes no claim about either, and gives no dates.
+Syna is licensed under the GNU Affero General Public License, version 3 (AGPL-3.0). You can use it, change it and host it for your team for free, and there is no limit on users or features. If you offer a modified version of Syna to other people over a network, you must share your changes under the same licence. If you run it unmodified, or only for your own organisation, you have nothing extra to do.
+
+The column layout of pages uses `@blocknote/xl-multi-column`, which is licensed GPL-3.0. GPL-3.0 and AGPL-3.0 are compatible, so this dependency can stay.
+
+Whether there will be editions beyond this one is not decided, and this site makes no claim about it.
 
 ## Extension points
 
