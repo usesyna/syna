@@ -100,7 +100,8 @@
     "title": "Reference",
     "pages": [
       "reference/configuration",
-      "reference/cli"
+      "reference/cli",
+      "reference/architecture"
     ]
   },
   {
