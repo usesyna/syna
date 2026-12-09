@@ -27,7 +27,7 @@ A project with the right to publish has a **Site** tab. A project has one site. 
 4. Review the list of pages, databases and whiteboards. Exclude any you do not want. Excluding a page also excludes everything under it. A site holds at most 500 excluded entries and 10,000 pages and rows.
 5. **Preview audience** shows what anyone on the internet would be able to read, including how many files can be downloaded. Confirm that you understand the content will be public, then **Publish site**.
 
-Syna publishes the pages, files and database views you confirmed. If that selection changed between the preview and the confirmation, it asks you to review again. A page that is part of the site is read live when a visitor opens it, so edits to its text show at once, without a new confirmation.
+Syna publishes the pages, files and database views you confirmed. If that selection changed between the preview and the confirmation, it asks you to review again. A page that is part of the site is read live when a visitor opens it, so edits to the text of a regular page show at once, without a new confirmation. An HTML page keeps showing its confirmed source until you confirm again.
 
 ## What a site shows
 
