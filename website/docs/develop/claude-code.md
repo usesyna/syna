@@ -51,7 +51,7 @@ The installer creates a personal access token for this installation. It is limit
 - to read-only when you selected only the context and skills hooks. Any write hook makes it a read-write token,
 - without the conversations option, so it never reads conversations.
 
-The token is shown to nobody. It is written to a private file on your computer, and it is activated only after the installation finishes. After that it does not expire. Installing again in the same place replaces the older token and retires it. Revoke it at any time from your **Access tokens** page, and it stops working at once.
+You never copy the token by hand. It is written to a private file on your computer, and it is activated only after the installation finishes. After that it does not expire. Installing again in the same place replaces the older token and retires it. Revoke it at any time from your **Access tokens** page, and it stops working at once.
 
 Like every agent token, it acts as you and can never reach more than you can. Everything it writes is recorded in the audit log with the token and the client. See [Agent server](agent-server.md).
 
