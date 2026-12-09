@@ -21,6 +21,8 @@ FROM caddy:2.11.7-alpine
 COPY --from=build --chown=10001:10001 /caddy/data/caddy /data/caddy
 COPY --from=build --chown=10001:10001 /caddy/config/caddy /config/caddy
 COPY docker/Caddyfile /etc/caddy/Caddyfile
+# Outside the served root (/srv), so the web server never exposes it.
+COPY LICENSE /usr/share/licenses/syna/LICENSE
 COPY --from=build /frontend/dist /srv
 ENV SYNA_SITE_ADDRESS=:80
 USER 10001:10001

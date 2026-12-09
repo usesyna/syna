@@ -47,6 +47,7 @@ RUN groupadd --system --gid 10001 syna \
     && chown syna:syna /var/cache/syna/connectors \
     && chmod 700 /var/cache/syna/connectors
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/syna-entrypoint
+COPY LICENSE /app/LICENSE
 # The environment apart from the code: a change to the code leaves this layer as it is.
 COPY --from=build /app/.venv /app/.venv
 COPY --from=build /app/packages /app/packages
