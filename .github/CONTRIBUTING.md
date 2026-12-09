@@ -1,0 +1,59 @@
+# Contributing to Syna
+
+Thanks for helping. This page covers how to set up a development environment and how to send a change.
+
+## Questions
+
+Ask in [GitHub Discussions](https://github.com/usesyna/syna/discussions). Use issues for bugs and concrete feature requests. Report security problems as described in [SECURITY.md](SECURITY.md), never in a public issue.
+
+## Set up
+
+The default local ports are PostgreSQL 5440, API 8010 and web 5180. The full guide is the Development section of the [README](../README.md#development).
+
+Backend. You need Docker, [uv](https://docs.astral.sh/uv/) and `make`.
+
+```bash
+cp .env.example .env   # optional: every variable has a development default
+uv sync                # create .venv with the backend and its development tools
+make db-up             # start PostgreSQL with pgvector
+make migrate           # apply the Alembic migrations
+make api               # API with reload on http://localhost:8010
+make worker            # background jobs worker, in another terminal
+make demo              # optional: demo accounts and a sample company
+```
+
+Frontend. You need Node.js and pnpm.
+
+```bash
+cd frontend
+pnpm install
+pnpm dev               # web app on http://localhost:5180
+```
+
+Checks to run before you open a pull request:
+
+```bash
+make lint              # formatting and lint rules (make format fixes them)
+make test              # backend tests
+cd frontend && pnpm lint && pnpm typecheck && pnpm test
+```
+
+If you change an endpoint or a schema, run `make openapi` and commit the updated `backend/openapi.json`. If you change the database schema, add an Alembic revision.
+
+## Connectors
+
+A connector is one Python package with its tests and docs. Read [Writing a connector](https://usesyna.com/docs/develop/connectors) before you start.
+
+## Branches and pull requests
+
+1. Fork the repository and create a branch from `main`.
+2. Keep one logical change per commit and one topic per pull request.
+3. Open the pull request against `main` and fill in the template. CI must pass: the check to watch is `ci-ok`.
+
+## Commit messages
+
+One line, all lowercase, at most 15 words, starting with one of `feat:`, `bugfix:`, `hotfix:`, `chore:` or `refactor:`. For example: `bugfix: keep the cursor in place when a page reloads`.
+
+## Licence
+
+Syna is licensed under the [GNU AGPL-3.0](../LICENSE). By contributing, you agree that your contribution is released under the same licence.
