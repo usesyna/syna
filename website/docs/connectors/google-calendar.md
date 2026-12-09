@@ -6,7 +6,7 @@ description: Import the events of Google calendars with their attendees and link
 
 The Google Calendar connector imports the events of Google calendars, with their attendees, description, location and links, so Syna can prepare a person for each meeting. Each occurrence of a recurring event is its own item. The connector only reads: it asks for read-only access and offers no actions. For the setup steps and rules shared by all connections, see the [overview](index.md).
 
-A connection is meant to be personal. The events of a calendar are visible to its owner alone, unless the owner routes them into a project with a [rule](../use/rules.md).
+A connection is meant to be personal. By default the events of a calendar are visible to its owner alone. If the owner turns that privacy off, or the connection is shared, the events follow the project and level of the connection, so choose them with care. See [shared and personal connections](index.md#shared-and-personal-connections).
 
 ## What it needs
 
@@ -16,14 +16,14 @@ Choose one of three sign-in methods in the connection (Sign-in method, `auth`).
 
 The simplest method, for a personal connection. It uses the Google account you connected in Syna, with access to the calendar:
 
-1. Open Settings, You, Profile, and next to your Google account choose **Allow calendar access**. Accept every permission Google shows.
+1. Open Settings, You, Profile. If no Google account is connected, choose **Connect with calendar access**. If one is already connected without calendar access, choose **Allow calendar access**. Accept every permission Google shows. Connecting also asks for the permission to create Google Meet meetings, which is used for calls, not for the calendar.
 2. Add a personal connection of type Google Calendar and keep the sign-in method `account`.
 
 Syna hands the connector the credentials of that account each time it runs. No secret is stored in the connection, and disconnecting the Google account stops the connection at once. This method needs the Google OAuth client of the instance (below). Without it, or when the account is not connected or lacks calendar access, the check says so and the sync stops until it is fixed. A shared connection cannot use this method: choose a service account.
 
 ### OAuth with your own client (`oauth`)
 
-Create an OAuth client of your own, as for the other Google connectors, and get a refresh token once in the [OAuth 2.0 Playground](https://developers.google.com/oauthplayground) with the scope `https://www.googleapis.com/auth/calendar.readonly`. Enable the **Google Calendar API** in the project of the client first. In the connection, fill the OAuth client ID (`client_id`), the client secret (`client_secret`) and the refresh token (`refresh_token`).
+Create an OAuth client of your own, as for the other Google connectors, of type Web application, with `https://developers.google.com/oauthplayground` as an authorized redirect URI. Enable the **Google Calendar API** in the project of the client. Then get a refresh token once in the [OAuth 2.0 Playground](https://developers.google.com/oauthplayground): choose the settings gear, tick **Use your own OAuth credentials** and enter your client ID and secret, authorize the scope `https://www.googleapis.com/auth/calendar.readonly`, and exchange the code for tokens. In the connection, fill the OAuth client ID (`client_id`), the client secret (`client_secret`) and the refresh token (`refresh_token`).
 
 ### Service account (`service_account`)
 
@@ -32,6 +32,7 @@ For a calendar shared by a team:
 1. In the [Google Cloud console](https://console.cloud.google.com), create a service account with a JSON key and enable the **Google Calendar API**.
 2. Share the calendar with the email of the service account: in Google Calendar, open the settings of the calendar, choose Share with specific people, and give it "See all event details".
 3. Paste the whole key file in the connection (`service_account_json`).
+4. Set Calendars (`calendars`) to the ID of the shared calendar. The default, `primary`, is the calendar of the service account itself, not the one you shared.
 
 With domain-wide delegation and Act as user (`impersonate`), the service account reads the calendars of that person. The scope to delegate is `https://www.googleapis.com/auth/calendar.readonly`.
 
@@ -86,4 +87,4 @@ A cancelled event or occurrence is deleted. A calendar taken out of the connecti
 
 - Read only. There are no actions.
 - No real-time updates: the connector receives no webhooks and imports at the sync interval of the connection.
-- Only events inside the window of days before and after today are imported.
+- Events are imported from the window of days before and after today. An event changed later can still be updated, or moved out of the window, as described under Deletions.
