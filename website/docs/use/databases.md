@@ -135,7 +135,7 @@ In the form settings you choose which properties appear as fields, in what order
 
 A form can be filled in two ways:
 
-- **Internal form link.** Project members submit from inside Syna. This is off by default: turn on **Let project members submit, including members who cannot read the database** to open the internal link, to members who can read the database and to those who cannot. People fields appear only on the internal form.
+- **Internal form link.** Project members submit from inside Syna. This is off by default. To open the internal link, turn on **Let project members submit, including members who cannot read the database** and **Accept responses**. It then works for members who can read the database and for those who cannot. People fields appear only on the internal form.
 - **Public form link.** Anyone with the link can fill in the form, with no account. Only text, number, date, select, multi-select, status, checkbox, URL and email fields can be public, plus the title.
 
 Publishing a public form follows the same rules as a [public link](../admin/public-links.md): the instance and the workspace must allow it, and you need the role the workspace asks for. Syna shows a preview of exactly what visitors will see, which you confirm. The address looks like `<your Syna address>/share/form/<token>`, and anyone who has it can submit, so treat it as a secret. **Revoke public link** stops it, and turning off **Accept responses** closes both links. If the form changes after you confirmed it, the public link waits until you confirm it again. A submission becomes a new row at the confidentiality level of the database, marked as submitted through a public form. Each form accepts at most 60 public submissions a minute.
