@@ -6,7 +6,7 @@ description: Import the events of Google calendars with their attendees and link
 
 The Google Calendar connector imports the events of Google calendars, with their attendees, description, location and links, so Syna can prepare a person for each meeting. Each occurrence of a recurring event is its own item. The connector only reads: it asks for read-only access and offers no actions. For the setup steps and rules shared by all connections, see the [overview](index.md).
 
-A connection is meant to be personal. By default the events of a calendar are visible to its owner alone. If the owner turns that privacy off, or the connection is shared, the events follow the project and level of the connection, so choose them with care. See [shared and personal connections](index.md#shared-and-personal-connections).
+A connection is meant to be personal. By default the events of a calendar are visible to its owner alone. If the owner turns that privacy off, or the connection is shared, new events follow the project and level of the connection, or the destination of a routing rule that matches them, so choose them with care. Events already imported stay private to the owner. See [shared and personal connections](index.md#shared-and-personal-connections).
 
 ## What it needs
 
