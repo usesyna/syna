@@ -3,14 +3,18 @@
 .env.*
 !.env.example
 !.env.production.example
-.claude/*
-!.claude/settings.json
-!.claude/hooks/
+.claude/
+CLAUDE.md
 
 # documentation: only README files are tracked
 *.md
 !README.md
 !website/**/*.md
+!.github/CONTRIBUTING.md
+!.github/SECURITY.md
+!.github/CODE_OF_CONDUCT.md
+!.github/CHANGELOG.md
+!.github/PULL_REQUEST_TEMPLATE.md
 
 # python
 __pycache__/
