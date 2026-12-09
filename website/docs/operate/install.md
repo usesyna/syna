@@ -108,10 +108,18 @@ Every service has a health check. The API answers `GET /api/v1/health` when it c
 
 Syna follows semantic versioning from 0.1.0. Before 1.0, a minor release (0.2.0, 0.3.0) may contain breaking changes. The changelog, on the [release page](https://github.com/usesyna/syna/releases) of each version, calls them out: read it before you upgrade. A patch release (0.1.1) only fixes problems.
 
-Starting the stack applies the database migrations of the new version, and they only move forward. To go back to an earlier release, install that release on an empty database and restore the backup you took before the upgrade (see [Back up and restore](#back-up-and-restore)): a restore refuses a database of a newer version.
+Starting the stack applies the database migrations of the new version, and they only move forward. To go back to an earlier release, set `SYNA_VERSION` back to that release and restore the backup you took before the upgrade into an empty database and file store: stop the stack and remove its volumes first (`prod down --volumes`, which deletes the data), then follow [Restore](#restore). A restore refuses a database of a newer version.
 
 1. Back up the instance and read the changelog of the new release.
-2. Download the Compose file and the example configuration of the new release, as in [Install](#install). Compare the example with your `.env.production` and add any new setting to yours; keep your own values.
+2. Download the Compose file and the example configuration of the new release. The example goes to a separate file, so your `.env.production` is not overwritten:
+
+   ```bash
+   VERSION=0.2.0
+   curl -fsSLO "https://raw.githubusercontent.com/usesyna/syna/v$VERSION/docker-compose.prod.yml"
+   curl -fsSLO "https://raw.githubusercontent.com/usesyna/syna/v$VERSION/.env.production.example"
+   ```
+
+   Compare the example with your `.env.production` and add any new setting to yours; keep your own values.
 3. Set `SYNA_VERSION` in `.env.production` to the new release. With `latest`, skip this step.
 4. Pull the images and start the stack:
 
