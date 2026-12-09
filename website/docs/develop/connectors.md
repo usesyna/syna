@@ -500,6 +500,22 @@ syna-connector-bookmarks = { workspace = true }
 
 Then run `uv sync` so the entry point is registered in the environment. The existing connectors under `connectors/` are the best templates: `connectors/github/` is the most complete one.
 
+## Adding a third-party connector to your instance
+
+Today, adding a connector that is not part of Syna means adding its package to the backend and rebuilding the image. The image contains the connectors installed with the backend, and Syna finds them through their entry points when it starts. There is no way yet to install a connector into a running instance or into the published images.
+
+To do it on a checkout of Syna:
+
+1. Package the connector against the SDK in `packages/connector-sdk`, with an entry point in the `syna.connectors` group, as in [Package layout](#package-layout).
+2. Place it in `connectors/<name>/`. The root `pyproject.toml` already lists `connectors/*` as workspace members.
+3. Add its package name to the `dependencies` of `backend/pyproject.toml`, and `{ workspace = true }` for it under `[tool.uv.sources]` of the same file.
+4. Run `uv sync`. Run `uv lock` first if the lockfile needs updating: the image is built with `uv sync --locked`, which refuses an out-of-date lockfile.
+5. Rebuild and restart the stack with `make up BUILD=1`. See [Installation](../operate/install.md).
+
+After the restart the connector appears in the list of connectors, and an admin can create connections with it. Keep your change on a branch of your own, so that you can merge new releases of Syna into it.
+
+Installing a connector without rebuilding the image is on the [roadmap](../roadmap.md).
+
 ## Versions
 
 `Manifest.sdk_version` records the SDK version a connector was written for. It defaults to the installed one. Syna loads a connector when `is_compatible(manifest.sdk_version)` holds: same major version, and a minor version not newer than the running SDK. Until 1.0 the minor version must match exactly, so pin the dependency as `syna-connector-sdk>=0.1,<0.2`. Patch releases never matter. The SDK is at version 0.1.0.
