@@ -7,11 +7,11 @@ A skill tells agents how your team does one thing, such as writing release notes
 
 Skills live in a project and have a confidentiality level, like pages. Everyone who can read the project at that level can read its skills. Skills are for agents that connect to Syna, such as Claude Code. [Ask Syna](ask.md) does not use them.
 
-Skills are in the **Skills** tab of a project in company workspaces. Personal workspaces have no skills, because nobody else is there to approve them.
+Skills are in the **Skills** tab of a project. The tab is shown in company workspaces and not in personal ones.
 
 ## Why there is a review
 
-An agent follows a skill's instructions, and can run its scripts on the computers of your team. A skill is therefore reviewed before any agent receives it. Agents get only the approved version. A draft, or a version waiting for review, never leaves Syna.
+An agent follows a skill's instructions, and can run its scripts on the computers of your team. A skill is therefore reviewed before any agent receives it. Agents get only the approved version. A draft, or a version waiting for review, is never served to agents, over MCP or through the sync client. People who can read the project can still read drafts in Syna.
 
 ## Write a skill
 
@@ -20,17 +20,17 @@ Editors of the project create skills. Choose **New skill**, or **Import a zip** 
 In the editor you write:
 
 - the name, which people see. Agents know the skill by a name derived from it, made of lowercase letters, digits and single hyphens, up to 64 characters.
-- **When to use it**, up to 1,024 characters. It is the only sentence an agent reads to decide whether to open the skill, so say when to use it and when not to.
+- **When to use it**, up to 1,024 characters when you propose the skill (a draft may hold up to 4,096). It is the only sentence an agent reads to decide whether to open the skill, so say when to use it and when not to.
 - the instructions, in Markdown.
 - other files the instructions point to. Mention each script by its path, so agents know when to run it.
 
-A skill holds at most 100 files and 2 MB in all. A text file is at most 100 KB. Images may be PNG, JPEG, GIF or WebP, up to 512 KB each.
+A skill holds `SKILL.md` and at most 100 other files, and 2 MB in all. A text file is at most 100 KB. Images may be PNG, JPEG, GIF or WebP, up to 512 KB each.
 
 The draft is saved as you type, and earlier saves stay in its history. If someone else saves the draft in the meantime, Syna asks you to load their version instead of overwriting it.
 
 ### Import a zip
 
-**Import a zip** takes a zip in the Agent Skills format: `SKILL.md` with `name` and `description` front matter at the root or in one folder, and the files beside it. The zip is at most 4 MB and 512 entries. It cannot contain archives or other binaries. A zip with problems is refused with every problem listed, so one fix is enough. On an existing skill, **Import new version from zip** replaces the draft and keeps its earlier saves.
+**Import a zip** takes a zip in the Agent Skills format: `SKILL.md` with `name` and `description` front matter at the root or in one folder, and the files beside it. The zip is at most 4 MB and 512 entries. Besides text files and PNG, JPEG, GIF or WebP images, it cannot contain archives or other binaries. A zip with problems is refused with every problem listed, so one fix is enough. On an existing skill, **Import new version from zip** replaces the draft and keeps its earlier saves.
 
 ## Propose, review and approve
 
@@ -43,7 +43,7 @@ To approve, the reviewer marks every changed file as read, then chooses **Approv
 The approved version is published. The **Versions** tab lists every version with who approved it and when. You can also:
 
 - propose an earlier version again (a rollback), which needs a new approval,
-- suspend a skill (admins), which takes it away from every client at once without an approval, because removing runs nothing,
+- suspend a skill (admins), which stops Syna serving it at once, without an approval, because removing runs nothing. A client that synced it to disk removes its copy at its next sync, and a zip already uploaded to Claude.ai stays there until you remove it,
 - move a skill to the trash, where it stays until the instance's trash period ends and can be restored.
 
 A skill can also be duplicated into another project. The copy starts as a draft and needs its own approval.
