@@ -11,7 +11,7 @@ You do not need the integration to use Claude Code with Syna. A plain [agent ser
 
 - The agent server is on (`mcp_enabled`, see [Agent server](agent-server.md)).
 - Your instance is reached over HTTPS. Hooks may run over a local address, but the MCP connection needs HTTPS.
-- Python 3 on your computer, for the installer and the hooks.
+- Python 3 on macOS or Linux, for the installer and the hooks. The installer does not run on native Windows.
 - A recent Claude Code, for the MCP connection.
 - You can read the project at the level you choose. For hooks that write, you need editor access to the project.
 
@@ -40,7 +40,7 @@ If two-step verification is on, you may be asked to confirm it before a link is 
 | Session diary | Adds one row per session to a Claude Code sessions database, created on first use. | A summary, the repository name and the branch. |
 | Tasks and alerts | Adds TODOs and problems to a Claude Code tasks database of the project. Optionally alerts the readers of a channel you pick. | The titles of the reported tasks. |
 
-The write hooks work by asking Claude Code to end a turn with a short fenced report. Syna sends only what is in that report. The text is written by Claude Code, so read it in your session.
+The write hooks work by asking Claude Code to end a turn with a short fenced report. The summary, decisions, files and tasks come from that report, written by Claude Code, so read it in your session. The session diary also sends the session id, the repository name and the branch, which the hook reads on your computer, even if Claude Code wrote no report.
 
 ## The token
 
@@ -51,7 +51,7 @@ The installer creates a personal access token for this installation. It is limit
 - to read-only when you selected only the context and skills hooks. Any write hook makes it a read-write token,
 - without the conversations option, so it never reads conversations.
 
-You never copy the token by hand. It is written to a private file on your computer, and it is activated only after the installation finishes. After that it does not expire. Installing again in the same place replaces the older token and retires it. Revoke it at any time from your **Access tokens** page, and it stops working at once.
+You never copy the token by hand. It is written to a private file on your computer. While the installation runs, the token is short-lived (15 minutes) and is activated just before the installer writes its settings. When the installation finishes, Syna removes its expiry and retires the older tokens of the same place, so after that it does not expire. If the installation is interrupted, the short-lived token expires by itself. The downloadable setup files contain this token, so keep them private and delete them after installing. Revoke it at any time from your **Access tokens** page, and it stops working at once.
 
 Like every agent token, it acts as you and can never reach more than you can. Everything it writes is recorded in the audit log with the token and the client. See [Agent server](agent-server.md).
 
