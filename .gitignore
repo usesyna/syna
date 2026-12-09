@@ -4,9 +4,8 @@
 !.env.example
 !.env.production.example
 .claude/
-CLAUDE.md
 
-# documentation: only README files are tracked
+# documentation: only README files, website docs and community health files are tracked
 *.md
 !README.md
 !website/**/*.md
@@ -15,6 +14,7 @@ CLAUDE.md
 !.github/CODE_OF_CONDUCT.md
 !.github/CHANGELOG.md
 !.github/PULL_REQUEST_TEMPLATE.md
+CLAUDE.md
 
 # python
 __pycache__/
