@@ -40,7 +40,7 @@ If two-step verification is on, you may be asked to confirm it before a link is 
 | Session diary | Adds one row per session to a Claude Code sessions database, created on first use. | A summary, the repository name and the branch. |
 | Tasks and alerts | Adds TODOs and problems to a Claude Code tasks database of the project. Optionally alerts the readers of a channel you pick. | The titles of the reported tasks. |
 
-The write hooks work by asking Claude Code to end a turn with a short fenced report. The summary, decisions, files and tasks come from that report, written by Claude Code, so read it in your session. The session diary also sends the session id, the repository name and the branch, which the hook reads on your computer, even if Claude Code wrote no report.
+The write hooks work by asking Claude Code to end a turn with a short fenced report. The summary, decisions, files and tasks come from that report, written by Claude Code, so read it in your session. The session diary also sends the session id, the repository name and the branch, which the hook reads on your computer, even if Claude Code wrote no report. Outside a Git repository it sends the name of the working folder instead and no branch.
 
 ## The token
 
