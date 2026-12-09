@@ -19,7 +19,7 @@ On top of that, a project must be visible to the whole workspace. A private proj
 
 ## Publish a site
 
-A project with the right to publish has a **Site** tab. A page also has **Publish as a site** in its menu, which starts from that page.
+A project with the right to publish has a **Site** tab. A project has one site. A page also has **Publish as a site** in its toolbar, which opens the same settings with that page as the starting page. Confirming a new starting page changes what the project's site serves, so pages outside it are no longer published.
 
 1. Choose what to publish: the whole project, or a page and its sub-pages.
 2. Choose the **highest published level**. Pages above it stay out of the site.
@@ -27,7 +27,7 @@ A project with the right to publish has a **Site** tab. A page also has **Publis
 4. Review the list of pages, databases and whiteboards. Exclude any you do not want. Excluding a page also excludes everything under it. A site holds at most 500 excluded entries and 10,000 pages and rows.
 5. **Preview audience** shows what anyone on the internet would be able to read, including how many files can be downloaded. Confirm that you understand the content will be public, then **Publish site**.
 
-Syna publishes exactly what you confirmed. If the content changed between the preview and the confirmation, it asks you to review again.
+Syna publishes the pages, files and database views you confirmed. If that selection changed between the preview and the confirmation, it asks you to review again. A page that is part of the site is read live when a visitor opens it, so edits to its text show at once, without a new confirmation.
 
 ## What a site shows
 
