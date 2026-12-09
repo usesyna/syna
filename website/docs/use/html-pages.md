@@ -12,7 +12,7 @@ Create one with **New HTML page**. The page opens with a preview and an **HTML s
 - The source is one document, up to 1 MB by default (`SYNA_HTML_PAGE_MAX_BYTES` on the instance). A larger one is refused.
 - The document runs in a sandbox. It is shown in an isolated frame that cannot reach your Syna session, cookies or data. Scripts, forms, downloads and links that open new windows are allowed inside the frame. It may load resources from other web addresses.
 - The source is saved as you type. HTML pages are not edited by several people at once: if someone saved while you were editing, Syna tells you the page changed and asks you to copy your changes before loading the latest source.
-- The page history keeps a checkpoint of the first save and then one about every ten minutes of editing, not every save.
+- The page history keeps a checkpoint of the first save and then one about every ten minutes of editing in the browser, not every save. Every replacement made by an agent is its own entry.
 - Viewers can open and read an HTML page. Editors of the project change it.
 
 ## Sharing
