@@ -56,15 +56,17 @@ PROD := SYNA_ENV_FILE=$(SYNA_ENV_FILE) docker compose -f docker-compose.prod.yml
 .PHONY: up down logs upgrade setup-token env-check
 
 # Fails while a required value is empty or still a <placeholder>. SYNA_IMAGE_PREFIX is
-# only checked for a placeholder: empty means local images, and BUILD=1 does not pull.
+# checked only without BUILD=1: empty means local images, and a build never pulls.
+# The value is the last KEY=value line, without spaces, quotes or a trailing comment.
 env-check:
 	@test -f $(SYNA_ENV_FILE) || { echo "Missing $(SYNA_ENV_FILE): cp .env.production.example $(SYNA_ENV_FILE) and fill it in"; exit 1; }
-	@for key in SYNA_SECRET_KEY POSTGRES_PASSWORD; do \
-		value=$$(sed -n "s/^$$key=//p" $(SYNA_ENV_FILE) | tail -n 1); \
-		case "$$value" in ""|*"<"*">"*) echo "Set $$key in $(SYNA_ENV_FILE): it is empty or still a placeholder"; exit 1;; esac; \
-	done
-	@value=$$(sed -n "s/^SYNA_IMAGE_PREFIX=//p" $(SYNA_ENV_FILE) | tail -n 1); \
-	case "$$value" in *"<"*">"*) echo "SYNA_IMAGE_PREFIX in $(SYNA_ENV_FILE) is still a placeholder ($$value): use ghcr.io/usesyna/ or your own registry"; exit 1;; esac
+	@value() { sed -n "s/^$$1[[:space:]]*=[[:space:]]*//p" $(SYNA_ENV_FILE) | tail -n 1 | sed "s/[[:space:]]#.*//; s/[[:space:]]*$$//; s/^[\"']//; s/[\"']$$//"; }; \
+	for key in SYNA_SECRET_KEY POSTGRES_PASSWORD; do \
+		case "$$(value $$key)" in ""|*"<"*">"*) echo "Set $$key in $(SYNA_ENV_FILE): it is empty or still a placeholder"; exit 1;; esac; \
+	done; \
+	if [ -z "$(BUILD)" ]; then \
+		case "$$(value SYNA_IMAGE_PREFIX)" in *"<"*">"*) echo "SYNA_IMAGE_PREFIX in $(SYNA_ENV_FILE) is still a placeholder: use ghcr.io/usesyna/ or your own registry"; exit 1;; esac; \
+	fi
 
 up: env-check
 	$(PROD) up -d $(if $(BUILD),--build) --wait
