@@ -35,6 +35,7 @@
       "use/conversations",
       "use/notifications",
       "use/pages",
+      "use/html-pages",
       "use/databases",
       "use/whiteboards",
       "use/comments",
@@ -46,7 +47,9 @@
       "use/captures",
       "use/capture-and-import",
       "use/exports",
-      "use/rules"
+      "use/rules",
+      "use/skills",
+      "use/sites"
     ]
   },
   {
@@ -76,8 +79,10 @@
       "connectors/linear",
       "connectors/slack",
       "connectors/google-drive",
+      "connectors/google-calendar",
       "connectors/gmail",
       "connectors/imap",
+      "connectors/email",
       "connectors/transcripts",
       "connectors/webhook"
     ]
@@ -87,7 +92,8 @@
     "pages": [
       "develop/agent-server",
       "develop/api",
-      "develop/connectors"
+      "develop/connectors",
+      "develop/claude-code"
     ]
   },
   {
@@ -100,7 +106,8 @@
   {
     "title": "Project",
     "pages": [
-      "editions"
+      "editions",
+      "roadmap"
     ]
   }
 ]

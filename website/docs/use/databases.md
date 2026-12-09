@@ -106,10 +106,39 @@ A database has saved views. Each view has a layout and its own settings:
 | `calendar` | Rows on the date of a date property. |
 | `gallery` | Cards with a cover taken from the row's body or a files property, in small, medium or large. |
 | `timeline` | Rows along a date property. |
+| `chart` | Totals of the rows drawn as a chart. See [Charts](#charts). |
+| `form` | A form that adds rows to the database. See [Forms](#forms). |
 
 Views are the tabs above the rows; **Add a view** starts another view of the same rows. Every view can choose its visible properties (**Properties**), filter rows (**Filter**), sort them (**Sort**), and group them (**Group by** a select, status or person property, with the order of the groups, hidden groups and empty groups left out). A board shows a count in each column, and so does a grouped table in each group.
 
 A filter has up to 50 conditions in groups nested up to 3 levels, and a view has up to 10 sorts. Filtering or sorting on a formula or rollup works on databases with up to 2,000 rows you can read.
+
+## Charts
+
+A `chart` view draws the rows of the database as a chart. In the chart settings you choose:
+
+- the type: bar, stacked, line, area, donut or number,
+- the X axis (or the slices of a donut): a select, multi-select, status, person, date or relation property. Dates can be grouped by day, week or month,
+- for a stacked chart, a second property to split each bar,
+- the value: count rows, or count unique values, sum, average, median, minimum or maximum of a number, formula or rollup property,
+- for a line or area chart, a running total, with a date axis and a count or a sum,
+- for a number chart, a comparison with the previous month by a date property,
+- whether to show the values and the legend.
+
+A chart uses the filter of its view, and only counts the rows you can read, like every other view. A row with several options in a multi-select contributes once to each of them, so a count can exceed the number of rows. A chart over more than 20,000 rows asks you to narrow the view with a filter. You can open the rows behind a bar or a slice.
+
+## Forms
+
+A `form` view lets people add rows to the database through a form instead of the table. A form is write-only: a person who fills it in does not see the rows.
+
+In the form settings you choose which properties appear as fields, in what order, and for each its label, help text and whether it is required. You can hide a field and give it a fixed value, or a default value. A field for a select, multi-select or status property can offer only some of the options. You also write a description, a confirmation message or a redirect address (`http` or `https`), and choose people to notify. Only people who can read the new row receive a notification.
+
+A form can be filled in two ways:
+
+- **Internal form link.** Project members submit from inside Syna. This is off by default. To open the internal link, turn on **Let project members submit, including members who cannot read the database** and **Accept responses**. It then works for members who can read the database and for those who cannot. People fields appear only on the internal form.
+- **Public form link.** Anyone with the link can fill in the form, with no account. Only text, number, date, select, multi-select, status, checkbox, URL and email fields can be public, plus the title.
+
+Publishing a public form follows the same rules as a [public link](../admin/public-links.md): the instance and the workspace must allow it, and you need the role the workspace asks for. Syna shows a preview of exactly what visitors will see, which you confirm. The address looks like `<your Syna address>/share/form/<token>`, and anyone who has it can submit, so treat it as a secret. **Revoke public link** stops it, and turning off **Accept responses** closes both links. If the form changes after you confirmed it, the public link waits until you confirm it again. A submission becomes a new row at the confidentiality level of the database, marked as submitted through a public form. Each form accepts at most 60 public submissions a minute.
 
 ## Calculations
 

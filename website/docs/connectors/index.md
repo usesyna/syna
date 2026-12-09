@@ -1,7 +1,7 @@
 ---
 title: Connectors and connections
 nav: Overview
-description: How Syna imports content from other tools, what a connection is, how to choose where its content goes, and the twelve connectors that ship with Syna.
+description: How Syna imports content from other tools, what a connection is, how to choose where its content goes, and the thirteen connectors that ship with Syna.
 ---
 
 A connector is a piece of Syna that knows how to read one kind of source, such as Jira or a Git repository. A connection is a connector configured for one source: its credentials, its settings, and the project and confidentiality level where what it imports will live. Syna reads the source, turns what it finds into items of the workspace, and keeps them up to date. Some connectors can also write back to the source, for example to create an issue or post a message.
@@ -119,6 +119,7 @@ A connection cannot be removed while a sync is running. Pause it first.
 | [Linear](linear.md) | Issues and comments | Yes: create issues, add comments | Yes |
 | [Slack](slack.md) | Threads and days of the channels you choose | Yes: post messages | Yes |
 | [Google Drive](google-drive.md) | Docs, Sheets, Slides, text files, and PDF and Office files by name | No | No |
+| [Google Calendar](google-calendar.md) | Events of Google calendars, with attendees and links, for meeting prep | No | No |
 | [Gmail](gmail.md) | Conversations you label for Syna | Yes: save a draft reply (never sends) | No |
 | [IMAP mail](imap.md) | Conversations from the folders you choose | No | No |
 | [E-mail capture address](email.md) | Mail sent to a private address of the workspace | No | Push only |
@@ -127,4 +128,4 @@ A connection cannot be removed while a sync is running. Pause it first.
 
 ## Other ways in
 
-Content can also be sent to Syna without a connector. The ingest API takes items from your own scripts and tools: see [the API](../develop/api.md). Files you have are imported by uploading them: see [capture and import](../use/capture-and-import.md). To read a source that none of the twelve connectors covers, you can write your own: see [writing a connector](../develop/connectors.md).
+Content can also be sent to Syna without a connector. The ingest API takes items from your own scripts and tools: see [the API](../develop/api.md). Files you have are imported by uploading them: see [capture and import](../use/capture-and-import.md). To read a source that none of the thirteen connectors covers, you can write your own: see [writing a connector](../develop/connectors.md).
