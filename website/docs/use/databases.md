@@ -119,10 +119,11 @@ A `chart` view draws the rows of the database as a chart. In the chart settings 
 
 - the type: bar, stacked, line, area, donut or number,
 - the X axis (or the slices of a donut): a select, multi-select, status, person, date or relation property. Dates can be grouped by day, week or month,
-- an optional split of each bar or line by a second property,
+- for a stacked chart, a second property to split each bar,
 - the value: count rows, or count unique values, sum, average, median, minimum or maximum of a number, formula or rollup property,
-- a running total, for a date axis with a count or a sum,
-- a comparison with the previous month, and whether to show the values and the legend.
+- for a line or area chart, a running total, with a date axis and a count or a sum,
+- for a number chart, a comparison with the previous month by a date property,
+- whether to show the values and the legend.
 
 A chart uses the filter of its view, and only counts the rows you can read, like every other view. A row with several options in a multi-select contributes once to each of them, so a count can exceed the number of rows. A chart over more than 20,000 rows asks you to narrow the view with a filter. You can open the rows behind a bar or a slice.
 
@@ -134,7 +135,7 @@ In the form settings you choose which properties appear as fields, in what order
 
 A form can be filled in two ways:
 
-- **Internal form link.** Project members submit from inside Syna. Turn on **Let project members submit, including members who cannot read the database** to let members who cannot read the database use it too. People fields appear only on the internal form.
+- **Internal form link.** Project members submit from inside Syna. This is off by default: turn on **Let project members submit, including members who cannot read the database** to open the internal link, to members who can read the database and to those who cannot. People fields appear only on the internal form.
 - **Public form link.** Anyone with the link can fill in the form, with no account. Only text, number, date, select, multi-select, status, checkbox, URL and email fields can be public, plus the title.
 
 Publishing a public form follows the same rules as a [public link](../admin/public-links.md): the instance and the workspace must allow it, and you need the role the workspace asks for. Syna shows a preview of exactly what visitors will see, which you confirm. The address looks like `<your Syna address>/share/form/<token>`, and anyone who has it can submit, so treat it as a secret. **Revoke public link** stops it, and turning off **Accept responses** closes both links. If the form changes after you confirmed it, the public link waits until you confirm it again. A submission becomes a new row at the confidentiality level of the database, marked as submitted through a public form. Each form accepts at most 60 public submissions a minute.
