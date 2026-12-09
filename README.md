@@ -38,7 +38,7 @@ Syna works without any AI key. Pages, databases, chat, connectors and full-text 
 
 It gives its best with a model you choose: Claude, OpenAI, or a local model through any server that speaks the OpenAI API, such as Ollama or LM Studio. Meaning-based search needs an embedding model from OpenAI or such a server. See [Model providers](https://usesyna.com/docs/operate/model-providers/).
 
-The code contains no telemetry. Syna only contacts the systems you configure, such as your model provider and the sources of your connectors. See [What leaves the instance](https://usesyna.com/docs/concepts/what-leaves/).
+The code contains no telemetry. Syna contacts other systems for your model provider, the sources of your connections, and features such as e-mail and link previews in conversations (a workspace setting, on by default). [What leaves the instance](https://usesyna.com/docs/concepts/what-leaves/) lists every request.
 
 ## Known limits
 
@@ -65,13 +65,13 @@ In `.env.production`, set `SYNA_SECRET_KEY` (the output of `openssl rand -hex 32
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d --wait
 ```
 
-Load the sample company to explore Syna with several accounts, each with a different role and clearance:
+On a trial instance, load the sample company to explore Syna with several accounts, each with a different role and clearance:
 
 ```bash
 docker compose -f docker-compose.prod.yml --env-file .env.production exec api syna demo seed --force
 ```
 
-The [quick start guide](https://usesyna.com/docs/quick-start/) walks through the sample, connecting an agent and adding a model. For a real server, with HTTPS, backups and upgrades, follow [Installation](https://usesyna.com/docs/operate/install/).
+The command prints the passwords once. On a fresh instance it also creates an instance admin, `operator@demo.example`, and completes the first-time setup, so do not run it on a server you mean to keep. The [quick start guide](https://usesyna.com/docs/quick-start/) walks through the sample, connecting an agent and adding a model. For a real server, with HTTPS, backups and upgrades, follow [Installation](https://usesyna.com/docs/operate/install/).
 
 ## Documentation
 
@@ -93,9 +93,14 @@ The backend is Python 3.12 with FastAPI and PostgreSQL 17 with pgvector; the web
 uv sync         # create .venv with the backend and its development tools
 make db-up      # start PostgreSQL with pgvector on port 5440
 make migrate    # apply the database migrations
-make api        # API with reload on http://localhost:8010
-make worker     # background jobs, in another terminal
 make demo       # optional: demo accounts and a sample company
+```
+
+Then run each of these in a terminal of its own:
+
+```bash
+make api                                  # API with reload on http://localhost:8010
+make worker                               # background jobs
 cd frontend && pnpm install && pnpm dev   # web app on http://localhost:5180
 ```
 
@@ -113,7 +118,7 @@ Do not report security problems in a public issue. Use a [private security advis
 
 Syna is free and stays free to self-host. If it is useful to you, you can support its development through [GitHub Sponsors](https://github.com/sponsors/gabry-ts).
 
-A managed cloud version is being considered. There is a waitlist, coming soon, and no date or promise yet.
+A managed cloud version is being considered. A waitlist will open soon; there is no date or promise yet.
 
 ## License
 
