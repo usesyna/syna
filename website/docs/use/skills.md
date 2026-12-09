@@ -11,7 +11,7 @@ Skills are in the **Skills** tab of a project. The tab is shown in company works
 
 ## Why there is a review
 
-An agent follows a skill's instructions, and can run its scripts on the computers of your team. A skill is therefore reviewed before any agent receives it. Agents get only the approved version. A draft, or a version waiting for review, is never served to agents, over MCP or through the sync client. People who can read the project can still read drafts in Syna.
+An agent follows a skill's instructions, and can run its scripts on the computers of your team. A skill is therefore reviewed before any agent receives it. Agents get only the approved version. A draft, or a version waiting for review, is never served to agents, over MCP or through the sync client. People who can read the skill can still read its drafts in Syna.
 
 ## Write a skill
 
