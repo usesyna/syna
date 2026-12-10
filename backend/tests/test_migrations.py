@@ -1,6 +1,6 @@
 import asyncio
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from io import StringIO
 
@@ -12,10 +12,11 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from psycopg.errors import LockNotAvailable
-from sqlalchemy import Connection, Engine, event, inspect, select, text, update
+from sqlalchemy import Connection, Engine, Select, event, func, inspect, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.audit.models import AuditEvent
 from syna.automations import triggers
 from syna.automations.models import AutomationPageBlock, AutomationRule
 from syna.databases.models import DatabaseRow
@@ -24,7 +25,9 @@ from syna.imports.models import Import, ImportAsset, ImportState
 from syna.imports.plan import ImportFormat
 from syna.memory.models import MemoryItem
 from syna.models import include_name
+from syna.pages import mirror as page_mirror
 from syna.pages.models import Page
+from syna.workspaces.models import Project
 
 from .automation_support import create_rule, install_model, only_defaults, run_due, waiting_jobs
 from .conftest import BACKEND_DIR, Api, World, wait_for_waiters
@@ -311,30 +314,52 @@ async def test_migrations_match_the_models() -> None:
         assert await connection.run_sync(_diff) == []
 
 
-def _recover_on_an_older_schema(connection: Connection, page_id: uuid.UUID) -> tuple:
-    # Before the revisions that add these, as on an installation upgrading from then.
-    connection.execute(text("ALTER TABLE automation_rules DROP COLUMN envelope"))
-    connection.execute(text("ALTER TABLE automation_rules DROP COLUMN definition_revision"))
-    connection.execute(text("ALTER TABLE pages DROP COLUMN updated_level_rank"))
+# Added by revisions after the data migrations that run application code.
+LATER_COLUMNS = {
+    ("automation_rules", "envelope"),
+    ("automation_rules", "definition_revision"),
+    ("pages", "updated_level_rank"),
+}
+
+
+def _upgrade_on_an_older_schema(
+    connection: Connection, revision: str, added_by_revision: Sequence[str], query: Select
+) -> tuple:
+    # Before the later revisions, as on an installation upgrading from then.
+    for table, column in sorted(LATER_COLUMNS):
+        connection.execute(text(f"ALTER TABLE {table} DROP COLUMN {column}"))
     connection.execute(text("DROP TABLE page_contributors"))
+    for statement in added_by_revision:
+        connection.execute(text(statement))
     script = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini"))
     context = MigrationContext.configure(connection)
     with Operations.context(context), context.begin_transaction():
-        script.get_revision("547263946591").module.upgrade()
-    state = connection.scalar(
-        select(AutomationPageBlock.state).where(AutomationPageBlock.page_id == page_id)
-    )
+        script.get_revision(revision).module.upgrade()
     columns = {
         (table, column["name"])
         for table in ("automation_rules", "pages")
         for column in inspect(connection).get_columns(table)
     }
-    return state, columns, set(inspect(connection).get_table_names())
+    tables = set(inspect(connection).get_table_names())
+    return connection.scalar(query), columns, tables
 
 
-async def test_generated_content_recovery_runs_on_a_schema_from_before_later_columns(
+async def _upgrade_in_a_rolled_back_transaction(
+    revision: str, query: Select, added_by_revision: Sequence[str] = ()
+) -> object:
+    async with engine.connect() as connection, connection.begin() as transaction:
+        result, columns, tables = await connection.run_sync(
+            _upgrade_on_an_older_schema, revision, added_by_revision, query
+        )
+        await transaction.rollback()
+    assert not LATER_COLUMNS & columns
+    assert "page_contributors" not in tables
+    return result
+
+
+async def _block_reading_a_raised_note(
     world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
+) -> Select:
     install_model(monkeypatch)
     await only_defaults(world.acme)
     risks = await new_page(world.owner, world.general, "Risks")
@@ -348,21 +373,68 @@ async def test_generated_content_recovery_runs_on_a_schema_from_before_later_col
     # Raised without the event that blanks the block at once: the recovery finds it.
     await db.execute(update(MemoryItem).where(MemoryItem.id == raised.id).values(level_rank=20))
     await db.commit()
-    async with engine.connect() as connection, connection.begin() as transaction:
-        state, columns, tables = await connection.run_sync(
-            _recover_on_an_older_schema, uuid.UUID(risks["id"])
-        )
-        await transaction.rollback()
-    assert state == "pending"
-    assert (
-        not {
-            ("automation_rules", "envelope"),
-            ("automation_rules", "definition_revision"),
-            ("pages", "updated_level_rank"),
-        }
-        & columns
+    return select(AutomationPageBlock.state).where(
+        AutomationPageBlock.page_id == uuid.UUID(risks["id"])
     )
-    assert "page_contributors" not in tables
+
+
+async def test_generated_content_recovery_runs_on_a_schema_from_before_later_columns(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = await _block_reading_a_raised_note(world, db, monkeypatch)
+    assert await _upgrade_in_a_rolled_back_transaction("547263946591", state) == "pending"
+
+
+async def test_trash_recheck_runs_on_a_schema_from_before_later_columns(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = await _block_reading_a_raised_note(world, db, monkeypatch)
+    trashed = await api.create_project(world.owner, world.acme, "Old plans")
+    await db.execute(
+        update(Project).where(Project.id == uuid.UUID(trashed["id"])).values(trashed_at=func.now())
+    )
+    await db.commit()
+    blanked = await _upgrade_in_a_rolled_back_transaction(
+        "ee6734709538",
+        state,
+        [
+            "ALTER TABLE automation_page_blocks DROP COLUMN suspended_content",
+            "ALTER TABLE projects DROP COLUMN trash_replacement_id",
+        ],
+    )
+    assert blanked == "pending"
+
+
+async def test_saved_answer_sources_close_on_a_schema_from_before_later_columns(
+    world: World, db: AsyncSession
+) -> None:
+    saved = await new_page(world.owner, world.general, "Saved answer")
+    await write_page(world.owner, saved, "The answer as saved.")
+    await page_mirror.sync_page(db, uuid.UUID(saved["id"]))
+    # A write whose proposal is gone leaves no reliable audience for the saved text.
+    db.add(
+        AuditEvent(
+            workspace_id=uuid.UUID(world.acme),
+            action="assistant.write",
+            target_type="page",
+            target_id=saved["id"],
+            outcome="success",
+            details={"tool": "create_page", "proposal_id": str(uuid.uuid4())},
+        )
+    )
+    await db.commit()
+    sources = await _upgrade_in_a_rolled_back_transaction(
+        "0973cd0667c4",
+        select(Page.source_ids).where(Page.id == uuid.UUID(saved["id"])),
+        [
+            # The undo trigger of a later revision watches the column.
+            "DROP TRIGGER stamp_undo_update ON pages",
+            "ALTER TABLE pages DROP COLUMN source_ids",
+            # Closing the page also closes its memory mirror.
+            "ALTER TABLE memory_items DROP COLUMN stale_since",
+        ],
+    )
+    assert sources == []
 
 
 async def test_row_automation_upgrade_scrubs_legacy_pause_reasons(world, db):
