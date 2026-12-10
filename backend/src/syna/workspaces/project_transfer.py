@@ -216,9 +216,8 @@ async def _level_plan(session, principal, source, source_access, destination, sc
         )
         writers = select(written_at).where(model.project_id == source.id, written_at.is_not(None))
         required.update(await session.scalars(writers.distinct()))
-    created = select(Page.created_by_agent["level_rank"].as_integer()).where(
-        Page.project_id == source.id, Page.created_by_agent.is_not(None)
-    )
+    created_at = Page.created_by_agent["level_rank"].as_integer()
+    created = select(created_at).where(Page.project_id == source.id, created_at.is_not(None))
     required.update(await session.scalars(created.distinct()))
     # The floor an imported file keeps is mapped with the move, even when nothing else uses it.
     floors = select(ImportAsset.level_floor).where(
