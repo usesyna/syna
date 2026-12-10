@@ -65,7 +65,10 @@ In the snapshot it reads as a mark: ``{"type": "text", "text": "Friday",
 "marks": [{"type": "commentAnchor", "attrs": {"threadId": ...}}]}``. Threads can
 overlap: a mark that does not exclude itself is stored by y-prosemirror under
 the key ``commentAnchor--<hash>``, one per thread, and is read the same way
-(:func:`is_comment_anchor`). The mark carries no comment text, adds
+(:func:`is_comment_anchor`). The suffix is the 8 base64
+characters y-prosemirror derives from the mark (:func:`anchor_key`): it removes a suffix of that
+shape to find the mark, and a key that is neither that nor the plain name is an unknown mark
+that makes it drop the text holding it. The mark carries no comment text, adds
 nothing to the plain text and so never reaches the memory mirror; public share
 links strip it. When it disappears from the document the thread stays, shown
 as detached with the passage quoted when it was created.
@@ -210,6 +213,7 @@ Other kinds of page (whiteboards, databases) lay out their document on their
 own; the server stores and synchronizes it without interpreting it.
 """
 
+import base64
 import hashlib
 import math
 import re
@@ -276,6 +280,48 @@ def is_comment_anchor(mark_type: Any) -> bool:
     )
 
 
+def _varuint(number: int) -> bytes:
+    out = bytearray()
+    while number > 0x7F:
+        out.append(0x80 | (number & 0x7F))
+        number >>= 7
+    out.append(number)
+    return bytes(out)
+
+
+def _varstring(text: str) -> bytes:
+    raw = text.encode()
+    return _varuint(len(raw)) + raw
+
+
+def anchor_key(thread_id: str) -> str:
+    """The key y-prosemirror stores the anchor of a thread under, as the editor writes it.
+
+    ``commentAnchor--`` and the 8 characters y-prosemirror derives from the mark's JSON
+    (``hashOfJSON``: SHA-256 of the lib0 encoding of ``{type, attrs}``, folded to 6 bytes,
+    in base64). The editor takes a key for a mark only when it is the plain name or ends in
+    ``--`` and 8 base64 characters; with any other suffix the mark is unknown to it and it
+    drops the text that holds it.
+    """
+    encoded = (
+        bytes([118])
+        + _varuint(2)
+        + _varstring("type")
+        + bytes([119])
+        + _varstring(COMMENT_ANCHOR)
+        + _varstring("attrs")
+        + bytes([118])
+        + _varuint(1)
+        + _varstring(ANCHOR_ATTRIBUTE)
+        + bytes([119])
+        + _varstring(thread_id)
+    )
+    digest = bytearray(hashlib.sha256(encoded).digest())
+    for index in range(6, len(digest)):
+        digest[index % 6] ^= digest[index]
+    return f"{COMMENT_ANCHOR}--{base64.b64encode(bytes(digest[:6])).decode()}"
+
+
 class AnchorError(ValueError):
     """The passage is not where it was said to be: the block is gone, or its text is not."""
 
@@ -290,6 +336,54 @@ def _is_anchored(node: XmlText, thread_id: str) -> bool:
             ):
                 return True
     return False
+
+
+_VALID_ANCHOR_KEY = re.compile(rf"{COMMENT_ANCHOR}--[a-zA-Z0-9+/=]{{8}}")
+
+
+def _xml_texts(root: XmlElement | XmlFragment) -> Iterator[XmlText]:
+    """Every text of the document, found without recursion (a page may nest very deep)."""
+    pending: list[XmlElement | XmlFragment] = [root]
+    while pending:
+        node = pending.pop()
+        children = list(node.children)
+        for child in children:
+            if isinstance(child, XmlText):
+                yield child
+        pending.extend(child for child in reversed(children) if isinstance(child, XmlElement))
+
+
+def repair_anchor_keys(doc: Doc) -> bool:
+    """Rewrite anchors stored under a key the editor cannot read (see :func:`anchor_key`).
+
+    An earlier server wrote ``commentAnchor--`` followed by 16 hexadecimal digits, which
+    y-prosemirror does not take for the mark and so empties the text that holds it. Each
+    such anchor moves to its proper key, with the same thread. Returns whether the
+    document changed.
+    """
+    changed = False
+    for node in _xml_texts(_fragment(doc)):
+        position = 0
+        repairs: list[tuple[int, int, str, str, Any]] = []
+        for chunk, attributes in node.diff():
+            length = len(chunk.encode()) if isinstance(chunk, str) else 1
+            for key, value in (attributes or {}).items():
+                if (
+                    isinstance(key, str)
+                    and key.startswith(f"{COMMENT_ANCHOR}--")
+                    and not _VALID_ANCHOR_KEY.fullmatch(key)
+                    and isinstance(value, dict)
+                    and isinstance(value.get(ANCHOR_ATTRIBUTE), str)
+                ):
+                    thread_id = value[ANCHOR_ATTRIBUTE].lower()
+                    repairs.append((position, position + length, key, anchor_key(thread_id), value))
+            position += length
+        if repairs:
+            with doc.transaction():
+                for start, end, old, new, value in repairs:
+                    node.format(start, end, {old: None, new: value})
+            changed = True
+    return changed
 
 
 def _find_block(node: XmlElement | XmlFragment, block_id: str) -> XmlElement | None:
@@ -326,9 +420,11 @@ def anchor_passage(
     ``start`` and ``end`` are positions in the text of the block (see "Comment anchors");
     the text between them must be ``quote``, the passage as the thread was opened on it.
     Returns whether the document changed: it does not when the thread is already
-    anchored. Raises :class:`AnchorError` when the passage is not there.
+    anchored, unless an anchor of the page had to be rewritten
+    (:func:`repair_anchor_keys`). Raises :class:`AnchorError` when the passage is not there.
     """
     thread_id = thread_id.lower()
+    repaired = repair_anchor_keys(doc)
     block = _find_block(_fragment(doc), block_id)
     content = None
     if block is not None:
@@ -352,15 +448,11 @@ def anchor_passage(
         else:
             pieces.append((None, _inline(child)))
     if any(node is not None and _is_anchored(node, thread_id) for node, _ in pieces):
-        return False
+        return repaired
     block_text = "".join(text for _, text in pieces)
     if not 0 <= start < end <= _units(block_text) or _slice(block_text, start, end) != quote:
         raise AnchorError("The text there is not the passage of the thread")
-    mark = {
-        f"{COMMENT_ANCHOR}--{hashlib.sha256(thread_id.encode()).hexdigest()[:16]}": {
-            ANCHOR_ATTRIBUTE: thread_id
-        }
-    }
+    mark = {anchor_key(thread_id): {ANCHOR_ATTRIBUTE: thread_id}}
     position = 0
     with doc.transaction():
         for node, text in pieces:

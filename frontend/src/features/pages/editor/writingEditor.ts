@@ -1,6 +1,7 @@
 import { updateYFragment } from 'y-prosemirror'
 import * as Y from 'yjs'
 import type { Schemas } from '@/api/client'
+import { withPlainAnchors } from '@/features/comments/anchor'
 import type { PageBlock, PageEditor } from './schema'
 
 export type WritingAction = Schemas['WritingRequest']['action']
@@ -74,7 +75,7 @@ export function proposalBlocks(action: WritingAction, text: string): PageBlock[]
 }
 
 export function checkedProposal(editor: PageEditor, snapshot: Record<string, unknown>) {
-  const next = editor.prosemirrorState.doc.type.schema.nodeFromJSON(snapshot)
+  const next = editor.prosemirrorState.doc.type.schema.nodeFromJSON(withPlainAnchors(snapshot))
   next.check()
   return next
 }
