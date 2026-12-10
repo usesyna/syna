@@ -216,6 +216,10 @@ async def _level_plan(session, principal, source, source_access, destination, sc
         )
         writers = select(written_at).where(model.project_id == source.id, written_at.is_not(None))
         required.update(await session.scalars(writers.distinct()))
+    created = select(Page.created_by_agent["level_rank"].as_integer()).where(
+        Page.project_id == source.id, Page.created_by_agent.is_not(None)
+    )
+    required.update(await session.scalars(created.distinct()))
     # The floor an imported file keeps is mapped with the move, even when nothing else uses it.
     floors = select(ImportAsset.level_floor).where(
         ImportAsset.attachment_id.in_(_ids(source.id)), ImportAsset.level_floor.is_not(None)
@@ -664,6 +668,8 @@ async def move_content(session, source, target, ranks, container_id):
             ),
         }
 
+    created_rank = Page.created_by_agent["level_rank"].as_integer()
+
     # The composite parent foreign keys are checked at the end of each statement.
     boards = (
         update(Whiteboard)
@@ -686,6 +692,11 @@ async def move_content(session, source, target, ranks, container_id):
             level_rank=mapped_rank(Page, ranks),
             parent_id=func.coalesce(Page.parent_id, container_id, type_=Page.parent_id.type),
             **writer_levels(Page),
+            created_by_agent=func.jsonb_set(
+                Page.created_by_agent,
+                literal_column("'{level_rank}'::text[]"),
+                func.to_jsonb(case(ranks, value=created_rank, else_=created_rank)),
+            ),
         )
         .add_cte(boards)
     )

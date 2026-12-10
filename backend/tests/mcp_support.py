@@ -8,6 +8,7 @@ from typing import Any
 import httpx2
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.types import Implementation
 
 from syna.main import app
 from syna.mcp import content
@@ -31,7 +32,11 @@ def http_client(token: str | None = None, **headers: str) -> httpx2.AsyncClient:
 
 @contextlib.asynccontextmanager
 async def connect(
-    token: str, *, mode: str = "auto", structured: bool = True
+    token: str,
+    *,
+    mode: str = "auto",
+    structured: bool = True,
+    client_info: Implementation | None = None,
 ) -> AsyncIterator[Client]:
     """An MCP client authenticated with a personal access token.
 
@@ -44,7 +49,7 @@ async def connect(
     try:
         async with endpoint.running(), http_client(token) as http:
             transport = streamable_http_client(MCP_URL, http_client=http)
-            async with Client(transport, mode=mode) as client:
+            async with Client(transport, mode=mode, client_info=client_info) as client:
                 yield client
     finally:
         content.STRUCTURED_RESULTS = before

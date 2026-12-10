@@ -231,11 +231,12 @@ class DatabaseUser(BaseModel):
 
 
 class DatabaseRowAgent(BaseModel):
-    """The agent a person wrote through, as the client named itself."""
+    """The agent a person wrote through."""
 
     agent: PageRevisionAgent
     client_name: str | None = Field(
-        description="The name the agent's client gave, when it gave one."
+        description="What to call the agent: the name its client gave, else the name of its "
+        "token, else its user agent without the version. Null when none says anything."
     )
 
 
@@ -268,12 +269,13 @@ class DatabaseRowOut(BaseModel):
     created_at: datetime
     created_by_id: uuid.UUID | None
     created_by_agent: DatabaseRowAgent | None = Field(
-        default=None, description="Set when an agent created the row for its author."
+        default=None, description="Set when an agent created the row on behalf of created_by_id."
     )
     updated_at: datetime
     updated_by_id: uuid.UUID | None
     updated_by_agent: DatabaseRowAgent | None = Field(
-        default=None, description="Set when an agent made the last change for who is named."
+        default=None,
+        description="Set when an agent made the last change on behalf of updated_by_id.",
     )
     trashed_at: datetime | None
     public_form_submission: bool = False

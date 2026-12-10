@@ -874,7 +874,7 @@ async def create_pages(
     ]
     if not anonymous_author and (agent := session.info.get(AgentRevision)):
         for page in created:
-            page.created_by_agent = agent.creator(page.created_by_id)
+            page.created_by_agent = agent.creator(page.created_by_id, page.level_rank)
     session.add_all(created)
     await session.flush()
     for page in created:
@@ -2226,15 +2226,9 @@ class AgentRevision:
             "level_rank": level_rank,
         }
 
-    def creator(self, user_id: uuid.UUID | None) -> dict[str, Any] | None:
+    def creator(self, user_id: uuid.UUID | None, level_rank: int) -> dict[str, Any] | None:
         """What ``Page.created_by_agent`` keeps of the agent that creates the page."""
-        if self.agent is None or user_id is None:
-            return None
-        return {
-            "agent": self.agent.value,
-            "token_id": str(self.token_id) if self.token_id else None,
-            "client_name": self.client_name,
-        }
+        return self.writer(user_id, level_rank) if user_id is not None else None
 
 
 def memory_writer(
