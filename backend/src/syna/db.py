@@ -150,7 +150,12 @@ def lend_current_schema(connection: Connection) -> Iterator[None]:
 
 
 def _fire_deferred_triggers(connection: Connection) -> None:
-    """Run the deferred triggers already queued: PostgreSQL alters no table that has some."""
+    """Run the deferred triggers already queued: PostgreSQL alters no table that has some.
+
+    They stay immediate until the migration commits, as in the revision that alters
+    the tables of the change feed (668d24a45437): another revision of the same
+    transaction may already have made them so.
+    """
     names = connection.scalars(
         text(
             "SELECT DISTINCT quote_ident(conname) FROM pg_constraint"
@@ -159,7 +164,6 @@ def _fire_deferred_triggers(connection: Connection) -> None:
     ).all()
     if names:
         connection.execute(text(f"SET CONSTRAINTS {', '.join(names)} IMMEDIATE"))
-        connection.execute(text(f"SET CONSTRAINTS {', '.join(names)} DEFERRED"))
 
 
 def string_enum(enum_cls: type[enum.StrEnum], name: str, length: int = 16) -> Enum:
