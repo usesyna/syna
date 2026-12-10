@@ -987,6 +987,7 @@ function serverRow(row: RowDetail): (current: Row) => Row {
     version: row.version,
     updated_at: row.updated_at,
     updated_by_id: row.updated_by_id,
+    updated_by_agent: row.updated_by_agent,
     level_rank: row.level_rank,
     values: { ...row.values },
   })

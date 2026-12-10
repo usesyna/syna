@@ -1,6 +1,7 @@
 import { FileText, Info, Paperclip, TriangleAlert } from 'lucide-react'
 import { memo } from 'react'
 import type { ReactNode } from 'react'
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/ui/Avatar'
 import { Tooltip } from '@/components/ui/Tooltip'
@@ -14,6 +15,7 @@ import type {
   FileValue,
   Property,
   RelationValue,
+  RowAgent,
   SelectOption,
   WrapLimit,
 } from '../model/types'
@@ -23,6 +25,8 @@ interface CellDisplayProps {
   prop: Property
   value: unknown
   ctx: CellContext
+  /** For a created-by or last-edited-by cell: the agent the person wrote through. */
+  agent?: RowAgent | null
   /** Lines wrap instead of being cut, as in cards and the wrap option of tables. */
   wrap?: boolean
   /** The line limit of a column in a table. */
@@ -30,6 +34,14 @@ interface CellDisplayProps {
   /** Opens a related row, or a page of a page property. */
   onOpenRelation?: (row: RelationValue) => void
   className?: string
+}
+
+/** How a person's agent reads next to their name: "via Claude Code". */
+function agentLabel(agent: RowAgent, t: TFunction<'databases'>): string {
+  if (agent.agent === 'assistant') return t('cell.viaAssistant')
+  return agent.client_name
+    ? t('cell.viaAgent', { name: agent.client_name })
+    : t('cell.viaAgentNameless')
 }
 
 function isDateValue(value: unknown): value is DateValue {
@@ -83,6 +95,7 @@ export const CellDisplay = memo(function CellDisplay({
   prop,
   value,
   ctx,
+  agent,
   wrap = false,
   lineLimit,
   onOpenRelation,
@@ -206,11 +219,14 @@ export const CellDisplay = memo(function CellDisplay({
           : []
       if (!ids.length) return null
       const people = ids.map((id) => ({ id, name: ctx.userName(id) ?? t('cell.someone') }))
+      const via = agent && prop.type !== 'person' ? agentLabel(agent, t) : null
       return (
         <ChipList
           lineLimit={lineLimit}
           title={
-            lineLimit !== undefined ? people.map((person) => person.name).join(', ') : undefined
+            lineLimit !== undefined
+              ? [people.map((person) => person.name).join(', '), via].filter(Boolean).join(' ')
+              : undefined
           }
           defaultClassName={cn('flex min-w-0 items-center gap-2', wrap && 'flex-wrap')}
           className={className}
@@ -219,6 +235,7 @@ export const CellDisplay = memo(function CellDisplay({
             <span key={id} className="inline-flex min-w-0 items-center gap-1.5 text-fg-muted">
               <Avatar name={name} userId={id} size="xs" decorative />
               <span className="truncate">{name}</span>
+              {via ? <span className="truncate text-fg-subtle">{via}</span> : null}
             </span>
           ))}
         </ChipList>

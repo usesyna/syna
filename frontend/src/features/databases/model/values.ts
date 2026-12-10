@@ -8,6 +8,7 @@ import type {
   Property,
   RelationValue,
   Row,
+  RowAgent,
   SelectOption,
 } from './types'
 
@@ -221,6 +222,16 @@ export function isEmptyValue(value: unknown): boolean {
 
 export function optionById(prop: Property, id: unknown): SelectOption | undefined {
   return optionsOf(prop).find((option) => option.id === id)
+}
+
+/** The agent a person wrote through, for a created-by or last-edited-by cell of the row. */
+export function rowAgent(
+  row: Partial<Pick<Row, 'created_by_agent' | 'updated_by_agent'>>,
+  prop: Pick<Property, 'type'>,
+): RowAgent | null {
+  if (prop.type === 'created_by') return row.created_by_agent ?? null
+  if (prop.type === 'last_edited_by') return row.updated_by_agent ?? null
+  return null
 }
 
 /** The value of a cell, with the title of a row living outside its values. */

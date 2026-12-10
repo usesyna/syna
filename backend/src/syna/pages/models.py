@@ -243,6 +243,12 @@ class Page(ChangeSequence, Base):
     updated_by_agent: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB(none_as_null=True), deferred=True
     )
+    # The agent that created the page for a person, null when they made it by hand: as
+    # ``updated_by_agent``, at the level the page had then. Kept for good, where
+    # ``updated_by_agent`` follows the last edit.
+    created_by_agent: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), deferred=True
+    )
     # Pages trashed together share the same value: the subtree is restored as one.
     trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set in the transaction of a content change; the job that refreshes the memory

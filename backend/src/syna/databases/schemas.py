@@ -8,6 +8,7 @@ from syna.databases.charts import ChartBucketKey, ChartResult
 from syna.databases.models import DatabaseViewLayout
 from syna.databases.properties import MAX_LIST, MAX_OPTIONS, PropertyType
 from syna.errors import ErrorResponse
+from syna.pages.models import PageRevisionAgent
 from syna.pages.schemas import PageBreadcrumb, PageCover
 from syna.workspaces.models import Role
 
@@ -229,6 +230,16 @@ class DatabaseUser(BaseModel):
     name: str
 
 
+class DatabaseRowAgent(BaseModel):
+    """The agent a person wrote through."""
+
+    agent: PageRevisionAgent
+    client_name: str | None = Field(
+        description="What to call the agent: the name its client gave, else the name of its "
+        "token, else its user agent without the version. Null when none says anything."
+    )
+
+
 class DatabaseRowOut(BaseModel):
     """A row with its cells, keyed by property id.
 
@@ -257,8 +268,15 @@ class DatabaseRowOut(BaseModel):
     position: float | None
     created_at: datetime
     created_by_id: uuid.UUID | None
+    created_by_agent: DatabaseRowAgent | None = Field(
+        default=None, description="Set when an agent created the row on behalf of created_by_id."
+    )
     updated_at: datetime
     updated_by_id: uuid.UUID | None
+    updated_by_agent: DatabaseRowAgent | None = Field(
+        default=None,
+        description="Set when an agent made the last change on behalf of updated_by_id.",
+    )
     trashed_at: datetime | None
     public_form_submission: bool = False
     cover: PageCover | None = Field(

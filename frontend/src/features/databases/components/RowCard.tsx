@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { useDatabaseContext } from '../context'
 import type { Property, Row } from '../model/types'
-import { cellValue, isEmptyValue } from '../model/values'
+import { cellValue, isEmptyValue, rowAgent } from '../model/values'
 import { RowButton } from '../automation/RowButton'
 import { CellDisplay } from './CellDisplay'
 import { SubpagesCell } from './SubpagesCell'
@@ -79,6 +79,7 @@ export const RowCard = memo(
                   prop={prop}
                   value={cellValue(row, prop)}
                   ctx={cells}
+                  agent={rowAgent(row, prop)}
                   wrap
                   onOpenRelation={(target) => openRow(target, 'page')}
                   className="text-xs [&]:ml-0"

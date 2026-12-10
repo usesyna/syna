@@ -8,6 +8,7 @@ import {
   parseDateText,
   parseNumber,
   relativeDay,
+  rowAgent,
   writeValueOf,
 } from './values'
 import type { PasteContext } from './values'
@@ -170,5 +171,22 @@ describe('page cells', () => {
   it('show page titles and are written as page ids', () => {
     const value = [{ id: 'a', title: 'Handbook', icon: null }]
     expect(writeValueOf(prop('page'), value)).toEqual(['a'])
+  })
+})
+
+describe('rowAgent', () => {
+  const row = {
+    created_by_agent: { agent: 'mcp', client_name: 'Claude Code' },
+    updated_by_agent: null,
+  } as const
+
+  it('follows the property: creation for created by, last change for last edited by', () => {
+    expect(rowAgent(row, { type: 'created_by' })).toEqual({
+      agent: 'mcp',
+      client_name: 'Claude Code',
+    })
+    expect(rowAgent(row, { type: 'last_edited_by' })).toBeNull()
+    expect(rowAgent(row, { type: 'person' })).toBeNull()
+    expect(rowAgent({}, { type: 'created_by' })).toBeNull()
   })
 })

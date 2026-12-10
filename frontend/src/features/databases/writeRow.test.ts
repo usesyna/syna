@@ -25,6 +25,8 @@ const row = (id: string, title: string): Row => ({
   created_by_id: null,
   updated_at: '2026-11-17T00:00:00Z',
   updated_by_id: null,
+  updated_by_agent: null,
+  created_by_agent: null,
   trashed_at: null,
   public_form_submission: false,
   cover: null,

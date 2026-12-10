@@ -832,7 +832,10 @@ async def test_cross_workspace_move(
     await db.execute(
         update(Page)
         .where(Page.id == uuid.UUID(root["id"]))
-        .values(updated_by_agent={**written, "level_rank": 15})
+        .values(
+            updated_by_agent={**written, "level_rank": 15},
+            created_by_agent={**written, "level_rank": 15},
+        )
     )
     await db.commit()
     ciphertext = connection.secrets
@@ -977,6 +980,9 @@ async def test_cross_workspace_move(
     assert (purged.project_id, purged.level_rank) == (uuid.UUID(project_id), 20)
     assert await db.scalar(
         select(Page.updated_by_agent).where(Page.id == uuid.UUID(root["id"]))
+    ) == {**written, "level_rank": 20}
+    assert await db.scalar(
+        select(Page.created_by_agent).where(Page.id == uuid.UUID(root["id"]))
     ) == {**written, "level_rank": 20}
     asset = await db.scalar(
         select(ImportAsset)

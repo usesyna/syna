@@ -74,7 +74,7 @@ from syna.auth.principal import Principal, is_guest_only, principal_from_mcp_tok
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.instance import settings as instance_settings
-from syna.mcp import content, guides, invoke, skills, tools
+from syna.mcp import clients, content, guides, invoke, skills, tools
 from syna.pages.markdown import CALLOUT_OPTIONS
 
 PATH = "/mcp"
@@ -111,15 +111,16 @@ def _principal(ctx: ServerRequestContext) -> Principal:
 
 
 def _client_name(ctx: ServerRequestContext) -> str | None:
-    """The name the client gives itself, or its user agent."""
+    """What the agent is called: the name its client gave, its token's, or its user agent."""
     params = ctx.session.client_params
-    name = None
-    if params is not None and params.client_info is not None:
-        info = params.client_info
-        name = f"{info.name} {info.version}".strip() if info.version else info.name
-    if not name and ctx.request is not None:
-        name = ctx.request.headers.get("user-agent")
-    return name[:120] if name else None
+    info = params.client_info if params is not None else None
+    request = ctx.request
+    principal = request.scope.get(_PRINCIPAL) if request is not None else None
+    return clients.client_name(
+        info.name if info is not None else None,
+        principal.token_name if isinstance(principal, Principal) else None,
+        request.headers.get("user-agent") if request is not None else None,
+    )
 
 
 def _tool_definition(spec: tools.ToolSpec) -> Tool:
