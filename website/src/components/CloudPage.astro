@@ -1,0 +1,67 @@
+---
+// The managed cloud waitlist. The form posts to functions/api/waitlist.ts; scripts/cloud.js sends it as JSON
+// and shows the answer in place. Without JavaScript the browser posts the form and shows the JSON answer.
+import Base from '../layouts/Base.astro';
+import '../styles/pages.css';
+import Lines from './landing/Lines.astro';
+import { cloud } from '../i18n/cloud';
+import type { Locale } from '../i18n/ui';
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const t = cloud[locale];
+const f = t.form;
+---
+<Base locale={locale} title={t.meta.title} description={t.meta.description} path="/cloud/">
+  <main id="main">
+    <section class="s-dark page-hero short" data-nav="dark">
+      <div class="wrap center">
+        <p class="eyebrow fade" data-auto>{t.eyebrow}</p>
+        <Lines tag="h1" class="h1" lines={t.lines} auto />
+        <p class="lede fade" data-auto set:html={t.lede} />
+      </div>
+    </section>
+
+    <section class="s-grey pad" data-nav="light">
+      <div class="wrap wl">
+        <ul class="wl-points">
+          {t.points.map((p) => <li class="fade"><p set:html={p} /></li>)}
+        </ul>
+        <form class="wl-form fade" method="post" action="/api/waitlist" novalidate data-waitlist
+          data-sending={f.sending} data-success={f.success} data-errors={JSON.stringify(f.errors)}>
+          <h2>{f.title}</h2>
+          <input type="hidden" name="locale" value={locale} />
+          <div class="wl-field">
+            <label for="wl-email">{f.email}</label>
+            <input id="wl-email" name="email" type="email" autocomplete="email" required maxlength="254" spellcheck="false" aria-describedby="wl-status" />
+          </div>
+          <div class="wl-row">
+            <div class="wl-field">
+              <label for="wl-name">{f.name} <span>({f.optional})</span></label>
+              <input id="wl-name" name="name" type="text" autocomplete="name" maxlength="100" />
+            </div>
+            <div class="wl-field">
+              <label for="wl-size">{f.teamSize} <span>({f.optional})</span></label>
+              <select id="wl-size" name="team_size">
+                {f.sizes.map(([v, l]) => <option value={v}>{l}</option>)}
+              </select>
+            </div>
+          </div>
+          <div class="wl-hp" aria-hidden="true">
+            <label for="wl-website">{f.honeypot}</label>
+            <input id="wl-website" name="website" type="text" tabindex="-1" autocomplete="off" />
+          </div>
+          <label class="wl-consent">
+            <input name="consent" type="checkbox" value="on" required />
+            <span set:html={f.consent} />
+          </label>
+          <button class="pill" type="submit"><span>{f.submit}</span></button>
+          <p class="wl-status" id="wl-status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+  </main>
+</Base>
+<script>
+  import '../scripts/cloud.js';
+</script>

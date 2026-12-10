@@ -87,3 +87,33 @@ sup.fn a{color:var(--link)}
   .matrix{border-radius:16px;margin-left:-6px;margin-right:-6px}
 }
 .v.t-{padding-left:0!important}
+
+/* cloud waitlist */
+.wl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(32px,5vw,72px);align-items:start}
+.wl-points{list-style:none;margin:0;padding:0;display:grid;gap:28px}
+.wl-points p{font-size:clamp(19px,1.6vw,21px);line-height:1.4;color:var(--muted)}
+.wl-points strong{color:var(--fg);font-weight:600}
+.wl-points a,.wl-consent a{color:var(--link)}
+.wl-form{background:var(--tile);border-radius:28px;padding:clamp(28px,3.4vw,44px);display:grid;gap:20px}
+.wl-form h2{font-size:clamp(26px,2.4vw,32px);line-height:1.1;letter-spacing:-.01em;font-weight:600}
+.wl-row{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.wl-field{display:grid;gap:8px}
+.wl-field label{font-size:14px;font-weight:600}
+.wl-field label span{font-weight:400;color:var(--muted)}
+.wl-field input,.wl-field select{font:inherit;font-size:17px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-height:48px;width:100%}
+.wl-field select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 20px) 21px,calc(100% - 15px) 21px;background-size:5px 5px;background-repeat:no-repeat;padding-right:36px}
+.wl-field input:focus-visible,.wl-field select:focus-visible{outline:2px solid var(--link);outline-offset:1px;border-color:transparent}
+.wl-field input[aria-invalid=true]{border-color:#c0392b}
+.wl-hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.wl-consent{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:start;font-size:14px;line-height:1.45;color:var(--muted)}
+.wl-consent input{width:18px;height:18px;margin:1px 0 0;accent-color:var(--pine)}
+.wl-form .pill{justify-self:start;border:0;cursor:pointer;font:inherit}
+.wl-form .pill:disabled{opacity:.6;cursor:progress}
+.wl-status{font-size:15px;line-height:1.45;min-height:1.45em}
+.wl-status[data-kind=ok]{color:var(--pine);font-weight:600}
+.wl-status[data-kind=error]{color:#b3261e}
+.wl-form.is-done .wl-field,.wl-form.is-done .wl-row,.wl-form.is-done .wl-consent,.wl-form.is-done .pill{display:none}
+@media (max-width:833px){
+  .wl{grid-template-columns:1fr}
+  .wl-row{grid-template-columns:1fr}
+}
