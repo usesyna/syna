@@ -47,7 +47,7 @@ export function useConversationHref() {
 }
 
 /** The size of the mark of a workspace next to a conversation's name. */
-export const workspaceMark = '[--avatar-size:calc(var(--spacing)*3.5)]'
+export const workspaceMark = '[--avatar-size:--spacing(3.5)]'
 
 /** A quiet mark of the workspace a conversation belongs to, named in its tooltip. */
 export function HomeWorkspaceTag({

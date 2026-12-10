@@ -10,7 +10,7 @@ export function WorkspaceMark({ workspace }: { workspace: Workspace }) {
       icon={workspace.icon}
       shape="square"
       size="xs"
-      className="[--avatar-size:calc(var(--spacing)*3.5)]"
+      className="[--avatar-size:--spacing(3.5)]"
       decorative
     />
   )

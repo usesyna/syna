@@ -237,7 +237,7 @@ function SiteForm({
                         <label
                           className="flex min-h-9 items-center gap-2 px-3 py-1 text-sm"
                           style={{
-                            paddingInlineStart: `calc(var(--spacing) * ${3 + Math.min(depth, 8) * 4})`,
+                            paddingInlineStart: `calc(var(--space-1) * ${3 + Math.min(depth, 8) * 4})`,
                           }}
                         >
                           <input

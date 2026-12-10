@@ -23,7 +23,7 @@ import { isExpired, tokenKeys, useTokens } from './tokens'
 import type { Token } from './tokens'
 
 const rowColumns =
-  'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 @lg:grid-cols-[calc(var(--spacing)*8)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_calc(var(--spacing)*24)_calc(var(--spacing)*4)]'
+  'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 @lg:grid-cols-[--spacing(8)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_--spacing(24)_--spacing(4)]'
 const heading = 'font-display text-xl font-semibold tracking-heading'
 
 export function TokensPage({

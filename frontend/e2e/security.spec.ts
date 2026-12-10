@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
-import type { BrowserContext, Page } from '@playwright/test'
+import type { BrowserContext, Locator, Page } from '@playwright/test'
 import {
   ada,
   addMember,
@@ -175,6 +175,15 @@ test('creating a token asks for a fresh code, then goes on by itself', async () 
       .getByRole('list', { name: 'Your access tokens' })
       .getByRole('button', { name: 'Laptop script' }),
   ).toBeVisible()
+
+  // At a desktop width the row is a table row: six columns, not one stacked column.
+  const columns = (target: Locator) =>
+    target.first().evaluate((node) => getComputedStyle(node).gridTemplateColumns)
+  const header = page.locator('div[aria-hidden="true"]', { hasText: 'What it can reach' })
+  await expect(header).toBeVisible()
+  const rowColumns = await columns(page.locator('[aria-label="Your access tokens"] > li > button'))
+  expect(rowColumns.split(' ')).toHaveLength(6)
+  expect(await columns(header)).toBe(rowColumns)
 
   // Confirmed a moment ago: a second token needs no new code.
   await page.getByRole('button', { name: 'Create token' }).first().click()
