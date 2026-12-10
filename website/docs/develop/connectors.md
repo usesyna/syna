@@ -470,7 +470,7 @@ path = "src/syna_connector_bookmarks/version.py"   # contains: __version__ = "0.
 [tool.hatch.build.targets.wheel]
 packages = ["src/syna_connector_bookmarks"]
 
-# Workspace member only: take the SDK from the repository. Drop it when standalone.
+# Workspace member only: take the SDK from the repository. Standalone, replace this table (see below).
 [tool.uv.sources]
 syna-connector-sdk = { workspace = true }
 
@@ -481,7 +481,13 @@ asyncio_default_fixture_loop_scope = "function"
 ```
 
 - **Workspace member:** put the package under the folder the root `pyproject.toml` lists in `[tool.uv.workspace] members` (for example `connectors/*`), and run `uv run --package syna-connector-bookmarks pytest connectors/bookmarks` from the root.
-- **Standalone:** remove `[tool.uv.sources]`. The SDK is installed from the index, or add `syna-connector-sdk = { path = "../syna-connector-sdk" }` to work against a local copy.
+- **Standalone:** replace the whole `[tool.uv.sources]` table. The SDK is not published to PyPI yet (it is on the [roadmap](../roadmap.md)), so point uv at the repository, or at a local copy of `packages/connector-sdk`:
+
+  ```toml
+  [tool.uv.sources]
+  syna-connector-sdk = { git = "https://github.com/usesyna/syna", subdirectory = "packages/connector-sdk" }
+  # or: syna-connector-sdk = { path = "../syna/packages/connector-sdk" }
+  ```
 - Keep `version` in `Manifest` equal to the package version, and keep a `README.md` next to `pyproject.toml`: `readme` points at it and the build fails without it.
 - The entry point is how Syna discovers the connector. It is named after the connector key and points at the `Connector` subclass, which Syna instantiates without arguments. After changing it, reinstall the package (`uv sync`).
 

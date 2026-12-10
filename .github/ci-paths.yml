@@ -41,6 +41,7 @@ images:
   - '.github/workflows/docker.yml'
   - '.github/scripts/smoke_image.sh'
   - '.dockerignore'
+  - 'LICENSE'
   - 'docker/**'
   - 'pyproject.toml'
   - 'uv.lock'

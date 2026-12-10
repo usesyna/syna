@@ -8,7 +8,8 @@ pass the limit when it is sent in chunks. Routes that take files or large
 documents get their own limit (``main.BODY_LIMITS``: uploads, imports,
 whiteboard scenes), quick capture a smaller one (1 MB), every other request
 ``SYNA_REQUEST_MAX_MB``. The reverse
-proxy should apply the same ceiling (see the README).
+proxy should apply the same ceiling (see "Lifecycle and storage" in
+website/docs/reference/architecture.md).
 """
 
 import re

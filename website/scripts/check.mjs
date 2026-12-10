@@ -13,6 +13,7 @@ const DIST = join(SITE, 'dist');
 // Settings read by the code but absent from the env examples. Each must still appear in the code.
 const CODE_ONLY = {
   SYNA_CONNECTOR_CACHE_DIR: ['connectors/git/src/syna_connector_git/git.py', 'docker/backend.Dockerfile'],
+  SYNA_E2E_BUNDLE: ['frontend/playwright.config.ts'],
 };
 const SETTING = /\b(SYNA_[A-Z0-9_]*[A-Z0-9]|POSTGRES_[A-Z]+|OPENAI_API_KEY|ANTHROPIC_API_KEY)\b/g;
 

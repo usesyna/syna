@@ -36,7 +36,7 @@ How the chat and fast slots are resolved:
 2. The key is `SYNA_LLM_API_KEY`, or else the key of that provider.
 3. The models are `SYNA_LLM_CHAT_MODEL` and `SYNA_LLM_FAST_MODEL`, or else the defaults: `claude-opus-5-5` and `claude-haiku-5-5` with Anthropic, `gpt-5.5` and `gpt-5.4-mini` with an OpenAI-compatible provider.
 
-A slot without a key is not configured. Run `make up` after changing these settings.
+A slot without a key is not configured. Run `make up` after changing these settings, or `prod up -d --wait` if you installed from the downloaded compose file (`prod` is defined in [Installation](install.md#day-to-day)).
 
 ## A model server on your network
 

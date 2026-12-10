@@ -11,6 +11,7 @@
 !frontend
 !docker/Caddyfile
 !docker/entrypoint.sh
+!LICENSE
 
 **/tests
 **/__pycache__

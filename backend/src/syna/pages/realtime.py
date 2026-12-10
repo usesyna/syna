@@ -21,7 +21,8 @@ able to write. Document updates from viewers are dropped; their awareness
 
 Rooms live in the memory of one process. Running several API processes needs
 every connection of a page to reach the same process (routing by page id) or a
-channel that relays updates between processes; see the README. What a process
+channel that relays updates between processes; see "Realtime" in
+website/docs/reference/architecture.md. What a process
 stores, and every change of access, is announced to the others: a stored state
 reaches a client only once its access is checked again.
 """
