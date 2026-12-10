@@ -135,6 +135,12 @@ class UploadFileArgs(UploadTarget):
         return self
 
 
+def _uploader_client(call: Call) -> str | None:
+    """The client a file records as its uploader: never the name of a token, which the files of
+    a project do not tell to who reads them."""
+    return None if call.client_name == call.principal.token_name else call.client_name
+
+
 def _decode(content: str, limit: int) -> bytes:
     length = len(content)
     if length > 4 * ((limit + 2) // 3):
@@ -284,7 +290,7 @@ async def upload_file(call: Call, args: UploadFileArgs) -> Outcome:
                 page.project_id,
                 [upload],
                 level_rank=level_rank,
-                client_name=call.client_name,
+                client_name=_uploader_client(call),
                 use_mime_hint=True,
             )
             return stored
@@ -519,7 +525,7 @@ async def create_upload_link(call: Call, args: UploadLinkArgs) -> Outcome:
             "f": args.filename,
             "m": args.mime_type,
             **target,
-            "c": call.client_name,
+            "c": _uploader_client(call),
             "n": uuid.uuid4().hex,
             "e": expires,
         }
