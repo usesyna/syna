@@ -314,6 +314,7 @@ async def test_migrations_match_the_models() -> None:
 def _recover_on_an_older_schema(connection: Connection, page_id: uuid.UUID) -> tuple:
     # Before the revisions that add these, as on an installation upgrading from then.
     connection.execute(text("ALTER TABLE automation_rules DROP COLUMN envelope"))
+    connection.execute(text("ALTER TABLE automation_rules DROP COLUMN definition_revision"))
     connection.execute(text("ALTER TABLE pages DROP COLUMN updated_level_rank"))
     connection.execute(text("DROP TABLE page_contributors"))
     script = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini"))
@@ -353,7 +354,14 @@ async def test_generated_content_recovery_runs_on_a_schema_from_before_later_col
         )
         await transaction.rollback()
     assert state == "pending"
-    assert not {("automation_rules", "envelope"), ("pages", "updated_level_rank")} & columns
+    assert (
+        not {
+            ("automation_rules", "envelope"),
+            ("automation_rules", "definition_revision"),
+            ("pages", "updated_level_rank"),
+        }
+        & columns
+    )
     assert "page_contributors" not in tables
 
 
