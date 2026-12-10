@@ -1,0 +1,25 @@
+---
+// A call to action that points at GitHub. Before launch (repoPublic false) it is a label with the launch date.
+import { githubUrl, repoPublic, sponsorsUrl } from '../config';
+import { ui, type Locale } from '../i18n/ui';
+
+interface Props {
+  locale: Locale;
+  kind?: 'repo' | 'sponsors';
+  variant?: 'pill' | 'more' | 'nav' | 'text';
+  label: string;
+}
+const { locale, kind = 'repo', variant = 'pill', label } = Astro.props;
+const href = kind === 'sponsors' ? sponsorsUrl : githubUrl;
+const t = ui[locale];
+---
+{repoPublic ? (
+  variant === 'pill' ? <a class="pill mag" href={href}><span>{label}</span></a>
+  : variant === 'nav' ? <a class="pill get" href={href}>{label}</a>
+  : variant === 'more' ? <a class="more" href={href}>{label} <svg aria-hidden="true"><use href="#chev" /></svg></a>
+  : <a href={href}>{label}</a>
+) : (
+  variant === 'pill' || variant === 'nav' ? <span class="soon">{variant === 'nav' ? t.soonShort : t.soon}</span>
+  : variant === 'more' ? <span class="more is-soon">{label}, {t.footer.soon}</span>
+  : <span class="is-soon">{label}, {t.footer.soon}</span>
+)}

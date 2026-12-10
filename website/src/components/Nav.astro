@@ -1,0 +1,42 @@
+---
+// The local navigation bar of draft G. Its colour follows the section under it (see scripts/common.js).
+import GithubCta from './GithubCta.astro';
+import { localize, ui, type Locale } from '../i18n/ui';
+
+interface Props {
+  locale: Locale;
+  mode: 'landing' | 'site' | 'docs';
+  current?: string;
+  light?: boolean;
+}
+const { locale, mode, current = '', light = false } = Astro.props;
+const t = ui[locale];
+const home = localize('/', locale);
+const docsLinks: [string, string][] = [
+  ['/docs/', 'Documentation'],
+  ['/docs/quick-start/', 'Quick start'],
+  ['/docs/operate/install/', 'Install'],
+  ['/docs/develop/agent-server/', 'Agent server'],
+];
+const links: [string, string][] =
+  mode === 'landing' ? t.landingNav.map(([h, l]) => [h, l] as [string, string])
+  : mode === 'docs' ? docsLinks
+  : t.siteNav.map(([h, l]) => [localize(h, locale), l] as [string, string]);
+if (mode !== 'docs') links.push(['/docs/', t.docs]);
+const isCurrent = (href: string) => (mode === 'docs' ? href === current : href === current && href !== home);
+---
+<nav class:list={['ln', { light, 'ln-docs': mode === 'docs' }]} aria-label={t.navLabel}>
+  <div class="in">
+    <a class="ln-title" href={mode === 'landing' ? '#top' : home}><img src="/icon.svg" alt="" width="24" height="24" />Syna{mode === 'docs' && <span class="ln-sub">Docs</span>}</a>
+    <ul class="ln-links" id="ln-links">
+      {links.map(([href, label]) => <li><a href={href} aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a></li>)}
+    </ul>
+    {mode === 'docs' && (
+      <button class="theme-toggle" type="button" data-theme-toggle hidden aria-label="Switch theme">
+        <svg class="i-moon" aria-hidden="true"><use href="#i-moon" /></svg><svg class="i-sun" aria-hidden="true"><use href="#i-sun" /></svg>
+      </button>
+    )}
+    <button class="ln-toggle" type="button" aria-expanded="false" aria-controls="ln-links" aria-label={t.showSections} data-show={t.showSections} data-hide={t.hideSections}><svg aria-hidden="true"><use href="#down" /></svg></button>
+    <GithubCta locale={locale} variant="nav" label={t.get} />
+  </div>
+</nav>

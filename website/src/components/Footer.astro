@@ -1,0 +1,60 @@
+---
+// The footer of draft G: footnotes (home page only), the link columns and the language switch.
+import GithubCta from './GithubCta.astro';
+import { licenceUrl } from '../config';
+import { localize, ui, type Locale } from '../i18n/ui';
+
+interface Props {
+  locale: Locale;
+  /** Path of the same page in the other language, or null when there is none (docs). */
+  alternate: string | null;
+  landing?: boolean;
+}
+const { locale, alternate, landing = false } = Astro.props;
+const t = ui[locale];
+const f = t.footer;
+const home = landing ? '' : localize('/', locale);
+const other: Locale = locale === 'en' ? 'it' : 'en';
+---
+<footer class="s-grey" data-nav="light">
+  <div class="wrap">
+    {landing && <div class="notes"><slot /></div>}
+    <div class="crumb"><img src="/icon.svg" alt="" width="16" height="16" /><svg aria-hidden="true"><use href="#chev" /></svg><span>Syna</span></div>
+    <div class="cols">
+      <div><h2>{f.explore}</h2><ul>
+        <li><a href={`${home}#top`}>{f.overview}</a></li>
+        <li><a href={`${home}#features`}>{f.features}</a></li>
+        <li><a href={`${home}#ai`}>{f.ai}</a></li>
+        <li><a href={`${home}#privacy`}>{f.privacy}</a></li>
+        <li><a href={`${home}#more`}>{f.connectors}</a></li>
+      </ul></div>
+      <div><h2>{f.use}</h2><ul>
+        <li><a href={localize('/for/individuals/', locale)}>{f.individuals}</a></li>
+        <li><a href={localize('/for/companies/', locale)}>{f.companies}</a></li>
+        <li><a href={localize('/for/teams/', locale)}>{f.teams}</a></li>
+        <li><a href={localize('/compare/', locale)}>{f.compare}</a></li>
+        <li><a href={`${home}#faq`}>{f.faq}</a></li>
+      </ul></div>
+      <div><h2>{f.run}</h2><ul>
+        <li><a href="/docs/operate/install/">{f.install}</a></li>
+        <li><a href="/docs/">{f.docsLink}</a></li>
+        <li><a href="/docs/roadmap/">{f.roadmap}</a></li>
+      </ul></div>
+      <div><h2>{f.project}</h2><ul>
+        <li><GithubCta locale={locale} variant="text" label={f.github} /></li>
+        <li><GithubCta locale={locale} kind="sponsors" variant="text" label={f.sponsor} /></li>
+        <li><a href={localize('/cloud/', locale)}>{f.waitlist}</a></li>
+      </ul></div>
+      <div><h2>{f.about}</h2><ul>
+        <li><a href={localize('/privacy/', locale)}>{f.privacyNotice}</a></li>
+        <li><a href={licenceUrl}>{f.licence}</a></li>
+      </ul></div>
+    </div>
+    <div class="last">
+      <span>{f.line}</span>
+      {alternate && (
+        <span class="lang"><b>{t.langName[locale]}</b> | <a href={alternate} lang={other} hreflang={other}>{t.langName[other]}</a></span>
+      )}
+    </div>
+  </div>
+</footer>
