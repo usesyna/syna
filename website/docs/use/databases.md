@@ -41,6 +41,8 @@ A database has exactly one `title` property, which is the title of each row's pa
 | `created_time`, `created_by`, `last_edited_time`, `last_edited_by` | Filled in by Syna. |
 | `unique_id` | A number given to each row, with an optional prefix of 1 to 10 letters or digits (`INC-42`). |
 
+When an agent connected with an access token wrote the row for a person, `created_by` and `last_edited_by` show the person followed by the agent, for example "Maya Rossi via Claude Code". The agent is named by its client, else by its token. A change by hand shows the person alone in `last_edited_by`. Rows created before this was recorded show the agent only when the audit log still has the creation.
+
 Option properties hold up to 200 options, each with a color. Property names have up to 100 characters.
 
 ### Change a property's type
