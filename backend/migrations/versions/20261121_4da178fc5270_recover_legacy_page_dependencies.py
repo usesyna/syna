@@ -19,7 +19,10 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.run_async(_recover)
+    from syna.db import lend_current_schema
+
+    with lend_current_schema(op.get_bind()):
+        op.run_async(_recover)
 
 
 async def _copy_sources(session, copy):
