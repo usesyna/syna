@@ -18,9 +18,9 @@ Both are part of every [backup](../operate/install.md#back-up-and-restore), toge
 | --- | --- | --- |
 | The model provider of the workspace | Embedding content for search, answering a question, rewriting a follow-up question, running a rule that needs a model, testing the model settings | Text within the workspace's ceiling, as described below |
 | The sources of connections | Every sync, every webhook that needs the full object, every write-back action | The credentials of the connection and the requests its connector makes |
-| Google, to connect an account | A person connects, refreshes or disconnects their Google account, when the operator set a Google OAuth client | The OAuth and token requests of that account to Google (`accounts.google.com`, `oauth2.googleapis.com`, `openidconnect.googleapis.com`), including the revocation of the grant when the account is disconnected |
+| Google, to connect an account | A person connects, uses or disconnects their Google account, when the operator set a Google OAuth client | Token, account and revocation requests to `oauth2.googleapis.com` and `openidconnect.googleapis.com`. The consent screen at `accounts.google.com` is opened by the person's browser. When an account is disconnected, Syna revokes the grant at Google unless another Syna user still uses it, and retries later if Google does not confirm |
 | The Google Meet API | Someone starts a Google Meet call from a conversation | A request to `meet.googleapis.com` with that person's grant, to create a meeting; Syna posts the link it returns |
-| The Google Calendar API | A Google Calendar connection that signs in with its owner's Google account syncs | Calendar requests to `www.googleapis.com` with that person's grant |
+| The Google Calendar API | A Google Calendar connection that signs in with its owner's Google account is checked, lists calendars or syncs | Calendar requests to `www.googleapis.com` with that person's grant |
 | Your identity provider | Single sign-on | The standard authorization code flow with PKCE |
 | Anyone with a public link | When a workspace allows public links and someone publishes a page | The published pages, read-only |
 | Your mail server | Invitations and notification e-mails, when the operator configured SMTP | The e-mail; whether it carries message text follows the person's and the workspace's choice |
