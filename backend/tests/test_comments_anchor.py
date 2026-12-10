@@ -1,9 +1,10 @@
 """Anchoring a thread to a passage on behalf of someone who can only view the page."""
 
+import re
 import uuid
 
 import pytest
-from pycrdt import XmlFragment
+from pycrdt import XmlElement, XmlFragment, XmlText
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,9 +15,17 @@ from syna.pages import service as page_service
 from syna.pages.models import Page
 
 from .conftest import Actor, World
-from .test_comments import note, open_thread, page, store, threads
+from .test_comments import build, note, open_thread, page, store, threads
 
 SENTENCE = "The deadline is next Friday"
+
+
+def _texts(node):
+    for child in node.children:
+        if isinstance(child, XmlText):
+            yield child
+        elif isinstance(child, XmlElement):
+            yield from _texts(child)
 
 
 async def stored(db: AsyncSession, page_id: str):
@@ -209,3 +218,26 @@ async def test_whole_block_threads_follow_the_block_id(world: World, db: AsyncSe
 
     [thread] = (await threads(world.viewer, page_id))["items"]
     assert thread["detached"] is True
+
+
+def test_the_anchor_key_is_the_one_the_editor_writes() -> None:
+    # Computed with y-prosemirror's hashOfJSON on {type: "commentAnchor", attrs: {threadId}}.
+    assert document.anchor_key("11111111-1111-1111-1111-111111111111") == "commentAnchor--K+83UaX5"
+    assert document.anchor_key("0f8fad5b-d9cb-469f-a165-70867728950e") == "commentAnchor--5jutzjA0"
+
+
+def test_the_stored_anchor_key_is_read_by_the_editor() -> None:
+    # y-prosemirror reads a hashed mark key only as name--<8 characters of base64>;
+    # any other key is an unknown mark and the block loads empty.
+    state, *_ = build((SENTENCE, None))
+    doc = document.load(state)
+    thread_id = str(uuid.uuid4())
+    assert document.anchor_passage(doc, thread_id, "b1", 16, 27, "next Friday")
+    keys = [
+        key
+        for node in _texts(doc.get(document.FRAGMENT, type=XmlFragment))
+        for _, attributes in node.diff()
+        for key in (attributes or {})
+    ]
+    assert keys == [document.anchor_key(thread_id)]
+    assert re.fullmatch(r"commentAnchor--[a-zA-Z0-9+/=]{8}", keys[0])

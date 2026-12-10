@@ -65,7 +65,9 @@ In the snapshot it reads as a mark: ``{"type": "text", "text": "Friday",
 "marks": [{"type": "commentAnchor", "attrs": {"threadId": ...}}]}``. Threads can
 overlap: a mark that does not exclude itself is stored by y-prosemirror under
 the key ``commentAnchor--<hash>``, one per thread, and is read the same way
-(:func:`is_comment_anchor`). The mark carries no comment text, adds
+(:func:`is_comment_anchor`). The hash is exactly the one y-prosemirror
+computes (:func:`anchor_key`): with another suffix the editor does not know the mark and
+shows the block empty. The mark carries no comment text, adds
 nothing to the plain text and so never reaches the memory mirror; public share
 links strip it. When it disappears from the document the thread stays, shown
 as detached with the passage quoted when it was created.
@@ -210,6 +212,7 @@ Other kinds of page (whiteboards, databases) lay out their document on their
 own; the server stores and synchronizes it without interpreting it.
 """
 
+import base64
 import hashlib
 import math
 import re
@@ -274,6 +277,47 @@ def is_comment_anchor(mark_type: Any) -> bool:
     return isinstance(mark_type, str) and (
         mark_type == COMMENT_ANCHOR or mark_type.startswith(f"{COMMENT_ANCHOR}--")
     )
+
+
+def _varuint(number: int) -> bytes:
+    out = bytearray()
+    while number > 0x7F:
+        out.append(0x80 | (number & 0x7F))
+        number >>= 7
+    out.append(number)
+    return bytes(out)
+
+
+def _varstring(text: str) -> bytes:
+    raw = text.encode()
+    return _varuint(len(raw)) + raw
+
+
+def anchor_key(thread_id: str) -> str:
+    """The key y-prosemirror stores the anchor of a thread under, as the editor writes it.
+
+    ``commentAnchor--`` and the 8 characters y-prosemirror derives from the mark's JSON
+    (``hashOfJSON``: SHA-256 of the lib0 encoding of ``{type, attrs}``, folded to 6 bytes,
+    in base64). The editor reads a key only when it ends this way: any other suffix is an
+    unknown mark to it and the block that holds it loads empty.
+    """
+    encoded = (
+        bytes([118])
+        + _varuint(2)
+        + _varstring("type")
+        + bytes([119])
+        + _varstring(COMMENT_ANCHOR)
+        + _varstring("attrs")
+        + bytes([118])
+        + _varuint(1)
+        + _varstring(ANCHOR_ATTRIBUTE)
+        + bytes([119])
+        + _varstring(thread_id)
+    )
+    digest = bytearray(hashlib.sha256(encoded).digest())
+    for index in range(6, len(digest)):
+        digest[index % 6] ^= digest[index]
+    return f"{COMMENT_ANCHOR}--{base64.b64encode(bytes(digest[:6])).decode()}"
 
 
 class AnchorError(ValueError):
@@ -356,11 +400,7 @@ def anchor_passage(
     block_text = "".join(text for _, text in pieces)
     if not 0 <= start < end <= _units(block_text) or _slice(block_text, start, end) != quote:
         raise AnchorError("The text there is not the passage of the thread")
-    mark = {
-        f"{COMMENT_ANCHOR}--{hashlib.sha256(thread_id.encode()).hexdigest()[:16]}": {
-            ANCHOR_ATTRIBUTE: thread_id
-        }
-    }
+    mark = {anchor_key(thread_id): {ANCHOR_ATTRIBUTE: thread_id}}
     position = 0
     with doc.transaction():
         for node, text in pieces:
