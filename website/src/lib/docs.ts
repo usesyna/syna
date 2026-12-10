@@ -158,9 +158,9 @@ function renderMarkdown(slug: string, markdown: string) {
 
 let cache: { nav: NavSection[]; order: string[]; pages: Map<string, DocPage> } | null = null;
 
-/** Every documentation page, in the order of nav.json. */
+/** Every documentation page, in the order of nav.json. Read again on every call in dev, so edits show on reload. */
 export function loadDocs() {
-  if (cache) return cache;
+  if (cache && !import.meta.env.DEV) return cache;
   const { nav, order } = loadNav();
   const pages = new Map<string, DocPage>();
   for (const slug of order) {
