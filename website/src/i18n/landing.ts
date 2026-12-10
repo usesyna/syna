@@ -52,7 +52,7 @@ const en = {
       {
         key: 'chart',
         name: 'Chart',
-        cap: '<strong>Chart.</strong> Count the rows by any property, split by another.',
+        cap: '<strong>Chart.</strong> Count the rows by a select, status, person or date, split by another property.',
         alt: 'The Roadmap as a bar chart, counting items by area and split by status.',
       },
       {
@@ -67,7 +67,7 @@ const en = {
     heading: 'Syna in numbers',
     items: [
       { k: 'About', n: 140, from: 0, p: 'tools in the built-in MCP server.' },
-      { k: 'Every database has', n: 8, from: 0, p: 'views, from table to form.' },
+      { k: 'Every database can use', n: 8, from: 0, p: 'kinds of view, from table to form.' },
       { k: 'There are', n: 0, from: 100, p: 'limits on users, pages or features.' },
     ],
   },
@@ -184,7 +184,7 @@ const en = {
     steps: [
       '<strong>Download.</strong> The Compose file and the settings.',
       '<strong>Set two secrets.</strong> A key and a database password.',
-      '<strong>Start.</strong> Then open it in the browser.',
+      '<strong>Start.</strong> Print the setup token, then open it in the browser.',
     ],
     termLabel: 'Install commands',
     homeAlt: 'Syna on first open: the Home page greets Maya, with a first-steps checklist and a box to ask the first question.',
@@ -222,7 +222,7 @@ const en = {
       ['Is it really free?', 'Yes. The code is under the AGPL-3.0. There are no limits on users or features, and no locked tier.'],
       [
         'Do I need an AI key?',
-        'No. Pages, databases, chat, connectors and full-text search all work without one. With your own model (Claude, OpenAI, or a local one through Ollama or LM Studio) Ask Syna writes answers and semantic search turns on.',
+        'No. Pages, databases, chat, connectors and full-text search all work without one. With your own model (Claude, OpenAI, or a local one through Ollama or LM Studio) Ask Syna writes answers. Semantic search also needs an embedding model, from OpenAI or any OpenAI-compatible server, local ones included.',
       ],
       ['Can I use local models?', 'Yes. Ollama and LM Studio work for chat and embeddings, and so does any OpenAI-compatible server.'],
       [
@@ -265,8 +265,8 @@ const en = {
       ['type', 'me', '> Add the follow-ups from today’s garage test at the Lisbon depot to Launch tasks.'],
       ['line', '', ''],
       ['call', 'search', ' query="garage test Lisbon"', '3 results, from what this token can read'],
-      ['call', 'query_database', ' database="Launch tasks"', '4 rows'],
-      ['call', 'create_rows', ' database="Launch tasks" rows=3', '3 rows created, marked as written by an agent', 'rows'],
+      ['call', 'query_database', ' database_id=<Launch tasks>', '4 rows'],
+      ['call', 'create_rows', ' database_id=<Launch tasks> rows=[3 rows]', '3 rows created, marked as written by an agent', 'rows'],
       ['line', '', ''],
       ['line', 'me', 'Added three tasks to Launch tasks, for Tomás and Priya.'],
     ],
@@ -286,9 +286,10 @@ const en = {
     },
     who: {
       maya: { role: 'Owner', why: 'Owner. The Restricted reviews are in.' },
-      priya: { role: 'Editor', why: 'Editor. The Restricted ones are not.' },
+      priya: { role: 'Editor', why: 'Cleared up to Internal. The Restricted ones are not.' },
     },
     install: '# paste it as SYNA_SECRET_KEY, and a second one as POSTGRES_PASSWORD',
+    setupToken: '# the one-time token that creates the first account, the admin',
   },
 };
 
@@ -344,7 +345,7 @@ const it: LandingCopy = {
       {
         key: 'chart',
         name: 'Grafico',
-        cap: '<strong>Grafico.</strong> Conta le righe per qualsiasi proprietà, divise per un’altra.',
+        cap: '<strong>Grafico.</strong> Conta le righe per selezione, stato, persona o data, divise per un’altra proprietà.',
         alt: 'La Roadmap come grafico a barre, che conta gli elementi per area divisi per stato.',
       },
       {
@@ -359,7 +360,7 @@ const it: LandingCopy = {
     heading: 'Syna in numeri',
     items: [
       { k: 'Circa', n: 140, from: 0, p: 'strumenti nel server MCP integrato.' },
-      { k: 'Ogni database ha', n: 8, from: 0, p: 'viste, dalla tabella al modulo.' },
+      { k: 'Ogni database può usare', n: 8, from: 0, p: 'tipi di vista, dalla tabella al modulo.' },
       { k: 'Ci sono', n: 0, from: 100, p: 'limiti a utenti, pagine o funzioni.' },
     ],
   },
@@ -476,7 +477,7 @@ const it: LandingCopy = {
     steps: [
       '<strong>Scarica.</strong> Il file Compose e le impostazioni.',
       '<strong>Imposta due segreti.</strong> Una chiave e la password del database.',
-      '<strong>Avvia.</strong> Poi aprilo nel browser.',
+      '<strong>Avvia.</strong> Genera il token di setup, poi aprilo nel browser.',
     ],
     termLabel: 'Comandi di installazione',
     homeAlt: 'Syna alla prima apertura: la Home saluta Maya, con una lista dei primi passi e un riquadro per la prima domanda.',
@@ -514,7 +515,7 @@ const it: LandingCopy = {
       ['È davvero gratis?', 'Sì. Il codice è sotto AGPL-3.0. Non ci sono limiti di utenti o di funzioni, e nessun livello bloccato.'],
       [
         'Serve una chiave AI?',
-        'No. Pagine, database, chat, connettori e ricerca testuale funzionano anche senza. Con il tuo modello (Claude, OpenAI, o uno locale con Ollama o LM Studio) Ask Syna scrive le risposte e si accende la ricerca semantica.',
+        'No. Pagine, database, chat, connettori e ricerca testuale funzionano anche senza. Con il tuo modello (Claude, OpenAI, o uno locale con Ollama o LM Studio) Ask Syna scrive le risposte. La ricerca semantica richiede anche un modello di embedding, di OpenAI o di un server compatibile con OpenAI, anche locale.',
       ],
       ['Posso usare modelli locali?', 'Sì. Ollama e LM Studio funzionano per chat ed embedding, e va bene anche qualsiasi server compatibile con OpenAI.'],
       [
@@ -557,8 +558,8 @@ const it: LandingCopy = {
       ['type', 'me', '> Aggiungi ad Attività di lancio i seguiti del test in garage di oggi al deposito di Lisbona.'],
       ['line', '', ''],
       ['call', 'search', ' query="test garage Lisbona"', '3 risultati, da ciò che questo token può leggere'],
-      ['call', 'query_database', ' database="Attività di lancio"', '4 righe'],
-      ['call', 'create_rows', ' database="Attività di lancio" rows=3', '3 righe create, segnate come scritte da un agente', 'rows'],
+      ['call', 'query_database', ' database_id=<Attività di lancio>', '4 righe'],
+      ['call', 'create_rows', ' database_id=<Attività di lancio> rows=[3 righe]', '3 righe create, segnate come scritte da un agente', 'rows'],
       ['line', '', ''],
       ['line', 'me', 'Ho aggiunto tre attività ad Attività di lancio, per Tomás e Priya.'],
     ],
@@ -578,9 +579,10 @@ const it: LandingCopy = {
     },
     who: {
       maya: { role: 'Proprietaria', why: 'Proprietaria. Le revisioni Riservate ci sono.' },
-      priya: { role: 'Editor', why: 'Editor. Quelle Riservate no.' },
+      priya: { role: 'Editor', why: 'Autorizzata fino a Internal. Quelle Riservate no.' },
     },
     install: '# incollala come SYNA_SECRET_KEY, e una seconda come POSTGRES_PASSWORD',
+    setupToken: '# il token monouso che crea il primo account, l’amministratore',
   },
 };
 

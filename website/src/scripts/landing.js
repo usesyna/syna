@@ -474,6 +474,7 @@
   var iterm = d.getElementById('inst-term'), stagebox = $('.stagebox'), steps3 = $$('.steps3 li'), instRun = 0, instStarted = false;
   var URL = 'https://raw.githubusercontent.com/usesyna/syna/v$VERSION';
   var INST = [
+    [0, 'cmd', 'VERSION=0.1.0'],
     [0, 'cmd', 'curl -fsSLO "' + URL + '/docker-compose.prod.yml"'],
     [0, 'cmd', 'curl -fsSL "' + URL + '/.env.production.example" -o .env.production'],
     [1, 'cmd', 'openssl rand -hex 32'],
@@ -485,6 +486,8 @@
     [2, 'ok', ' ✔ Container syna-prod-api-1      Healthy'],
     [2, 'ok', ' ✔ Container syna-prod-worker-1   Started'],
     [2, 'ok', ' ✔ Container syna-prod-web-1      Healthy'],
+    [2, 'cmd', 'docker compose -f docker-compose.prod.yml --env-file .env.production exec api syna admin setup-token'],
+    [2, 'dm', T.setupToken],
     [2, 'cmd', 'open http://localhost']
   ];
   function setStep(k) { steps3.forEach(function (li, i) { li.classList.toggle('on', i === k); li.classList.toggle('done', i < k || k > 2); }); }
