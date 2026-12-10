@@ -88,8 +88,8 @@
         },
         "connectors": {
           "value": "partial",
-          "note": "Enterprise Search across connected apps (e.g. Slack, GitHub) is Enterprise only and marked Beta.",
-          "source": "https://www.notion.com/pricing"
+          "note": "Enterprise Search across connected apps (for example Slack, GitHub) is on the Business and Enterprise plans.",
+          "source": "https://www.notion.com/help/enterprise-search"
         },
         "ai": {
           "value": "paid add-on",
@@ -125,8 +125,8 @@
         },
         "docs": {
           "value": "partial",
-          "note": "Canvases exist but are not on the Free plan; no wiki/page tree is claimed here.",
-          "source": "https://slack.com/pricing"
+          "note": "Channel and DM canvases are on every plan; standalone canvases need a paid plan. No wiki or page tree.",
+          "source": "https://slack.com/help/articles/33536064287891-Manage-canvas-settings-in-Slack"
         },
         "databases": {
           "value": "partial",
@@ -315,9 +315,9 @@
           "source": "https://github.com/AppFlowy-IO/AppFlowy"
         },
         "databases": {
-          "value": "partial",
-          "note": "Databases with Kanban and rows; relations not verified.",
-          "source": "https://github.com/AppFlowy-IO/AppFlowy"
+          "value": "yes",
+          "note": "Grid, board, calendar and other views, with relation and rollup properties.",
+          "source": "https://appflowy.com/blog/appflowy-updates-space-permissions-member-groups-database-rollups-and-more"
         },
         "chat": {
           "value": "no",
@@ -325,9 +325,9 @@
           "source": "https://github.com/AppFlowy-IO/AppFlowy"
         },
         "mcp": {
-          "value": "unknown",
-          "note": "Only community servers confirmed; a third-party page says the commercial self-hosted edition ships one (unverified).",
-          "source": "https://appflowy.com/docs/Self-hosted-Plans-and-Pricing"
+          "value": "partial",
+          "note": "Official MCP server with plugins for Claude and Codex. Self-hosted it needs an AppFlowy One, Team or Enterprise licence; the AppFlowy Cloud endpoint was not live yet when checked.",
+          "source": "https://github.com/AppFlowy-IO/appflowy-ai-plugins"
         },
         "ai_permissions": {
           "value": "unknown",
@@ -355,7 +355,7 @@
           "source": "https://raw.githubusercontent.com/AppFlowy-IO/AppFlowy-Cloud/main/README.md"
         }
       },
-      "fair_summary": "AppFlowy has native desktop and mobile apps and strong local AI via Ollama. Syna differs by having a fully open server with no seat cap, plus chat, MCP with OAuth and permission-aware cited answers."
+      "fair_summary": "AppFlowy has native desktop and mobile apps and strong local AI via Ollama. Syna differs by having a fully open server with no seat cap or paid licence, plus team chat, an MCP server included for free, and permission-aware cited answers."
     },
     {
       "name": "Anytype",

@@ -16,7 +16,7 @@ const en = {
   diff:
     'Docs, databases and team chat in one app you host. <strong>An MCP server that applies the same confidentiality levels as search,</strong> with tokens limited to projects and a maximum level, that reads and writes pages, databases, chat, files and skills. <strong>Free under the AGPL-3.0, with no paid tier.</strong>',
   mcpNote:
-    'Having an MCP server is not rare any more: Notion, Slack, Outline, Docmost, AFFiNE and Mattermost ship official ones. The difference is what it respects and what it can reach.',
+    'Having an MCP server is not rare any more: Notion, Slack, Outline, Docmost, AFFiNE, AppFlowy and Mattermost ship official ones. The difference is what it respects and what it can reach.',
   tableLines: ['Side by side.'],
   tableLabel: 'Syna compared with nine other tools',
   product: 'Product',
@@ -49,7 +49,7 @@ const it: CompareCopy = {
   diff:
     'Documenti, database e chat di team in un’unica app che ospiti tu. <strong>Un server MCP che applica gli stessi livelli di riservatezza della ricerca,</strong> con token limitati a progetti e a un livello massimo, che legge e scrive pagine, database, chat, file e skills. <strong>Gratis con licenza AGPL-3.0, senza piani a pagamento.</strong>',
   mcpNote:
-    'Avere un server MCP non è più raro: Notion, Slack, Outline, Docmost, AFFiNE e Mattermost ne hanno uno ufficiale. La differenza è cosa rispetta e cosa può raggiungere.',
+    'Avere un server MCP non è più raro: Notion, Slack, Outline, Docmost, AFFiNE, AppFlowy e Mattermost ne hanno uno ufficiale. La differenza è cosa rispetta e cosa può raggiungere.',
   tableLines: ['Uno accanto all’altro.'],
   tableLabel: 'Syna a confronto con altri nove strumenti',
   product: 'Prodotto',
@@ -116,7 +116,7 @@ const it: CompareCopy = {
     AFFiNE:
       'AFFiNE è più forte sulla tela local-first che unisce documenti e lavagna. Syna si distingue per la chat di team, la memoria alimentata dai connettori, le risposte AI con fonti che rispettano i permessi e l’assenza di limiti di posti.',
     AppFlowy:
-      'AppFlowy ha app native per desktop e mobile e un buon supporto all’AI locale con Ollama. Syna si distingue per un server interamente aperto senza limiti di posti, più chat, MCP con OAuth e risposte con fonti che rispettano i permessi.',
+      'AppFlowy ha app native per desktop e mobile e un buon supporto all’AI locale con Ollama. Syna si distingue per un server interamente aperto, senza limiti di posti né licenze a pagamento, più la chat di team, un server MCP incluso gratis e risposte con fonti che rispettano i permessi.',
     Anytype:
       'Anytype è avanti sulla privacy by design: local-first con cifratura end-to-end. Syna è uno spazio di team su server, con ricerca condivisa, connettori, AI e controllo dei permessi, non un archivio personale cifrato.',
     Outline:
