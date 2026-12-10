@@ -74,7 +74,7 @@ async def test_a_row_created_through_the_api_with_a_token_names_the_token(
     assert row["created_by_agent"] == {"agent": "mcp", "client_name": "Importer"}
 
 
-async def test_rows_created_through_a_token_before_the_column_existed_are_named_again(
+async def test_rows_an_agent_created_before_it_was_recorded_are_named_from_the_audit(
     api: Api, world: World
 ) -> None:
     database = await create_database(world.editor, world.general, "Leads")
@@ -86,8 +86,9 @@ async def test_rows_created_through_a_token_before_the_column_existed_are_named_
         )
     row_id = added.data["rows"][0]["id"]
 
-    await run_migration("3b9e5c7a1d24", downgrade=True)
-    await run_migration("3b9e5c7a1d24")
+    async with SessionLocal.begin() as session:
+        await session.execute(text("UPDATE pages SET created_by_agent = NULL"))
+    await run_migration("5c1f8a3d6e72")
 
     async with SessionLocal() as session:
         found = dict(
@@ -103,6 +104,7 @@ async def test_rows_created_through_a_token_before_the_column_existed_are_named_
     assert found[row_id]["token_id"] == created["id"]
     assert found[row_id]["user_id"] == str(world.editor.id)
     assert found[row_id]["client_name"]
+    assert isinstance(found[row_id]["level_rank"], int)
 
 
 async def test_the_agent_is_not_named_once_the_row_was_made_less_confidential(
@@ -157,7 +159,7 @@ async def test_a_file_an_agent_uploads_never_shows_the_name_of_its_token(
     api: Api, world: World
 ) -> None:
     page = await create_page(world.editor, world.general, "Notes")
-    _, created = await api.token(world.editor, name="Laptop secret label")
+    _, created = await api.token(world.editor, name="Laptop  secret label")
     # The older protocol keeps no session: the client gave no name when the file arrives.
     async with connect(created["token"], mode="legacy") as client:
         await ok(
@@ -171,4 +173,4 @@ async def test_a_file_an_agent_uploads_never_shows_the_name_of_its_token(
     assert response.status_code == 200, response.text
     [entry] = response.json()["files"]
     assert entry["uploader"]["kind"] == "agent"
-    assert "Laptop secret label" not in response.text
+    assert "secret label" not in response.text
