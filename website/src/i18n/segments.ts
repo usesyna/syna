@@ -69,7 +69,7 @@ const en: Record<SegmentKey, Segment> = {
     ctaLines: ['Start on your', 'own machine.'],
     ctaLede: 'Docker Compose on Linux or macOS. About ten minutes with the sample workspace.',
     primary: { label: 'Quick start', href: '/docs/quick-start/' },
-    secondary: { label: 'Capture and import', href: '/docs/use/captures/' },
+    secondary: { label: 'Capture and import', href: '/docs/use/capture-and-import/' },
     github: 'View on GitHub',
   },
   companies: {
@@ -104,8 +104,8 @@ const en: Record<SegmentKey, Segment> = {
       },
       {
         img: 'search-clearance-B-priya',
-        text: '<strong>Same search, other results.</strong> Priya is an editor. Restricted pages never reach her, in search or in answers.',
-        alt: 'Search results for sync as Priya Nair, an editor: 19 results, all at the Internal level.',
+        text: '<strong>Same search, other results.</strong> Priya is cleared up to Internal. Restricted pages never reach her, in search or in answers.',
+        alt: 'Search results for sync as Priya Nair, cleared up to Internal: 19 results, all at the Internal level.',
       },
       {
         img: 'activity-people-and-agents',
@@ -135,7 +135,7 @@ const en: Record<SegmentKey, Segment> = {
       '<strong>Docs and databases.</strong> Pages, plus board, timeline, calendar and five more views of the same rows.',
       '<strong>Chat beside the work.</strong> Channels, threads, bots and webhooks. Messages link to the pages they are about.',
       '<strong>Connectors.</strong> GitHub, Jira, Linear, Confluence, Slack and Google Drive feed one searchable memory, with rules that file each item.',
-      '<strong>Skills.</strong> Write a playbook once. A project admin approves the diff, and every connected agent follows the approved version.',
+      '<strong>Skills.</strong> Write a playbook once. A project admin reviews the diff before a change goes live, and agents connected over MCP get the approved version.',
     ],
     momentsLines: ['What it looks like.'],
     moments: [
@@ -213,7 +213,7 @@ const it: Record<SegmentKey, Segment> = {
     ctaLines: ['Parti dal tuo', 'computer.'],
     ctaLede: 'Docker Compose su Linux o macOS. Una decina di minuti, con lo spazio di esempio.',
     primary: { label: 'Guida rapida', href: '/docs/quick-start/' },
-    secondary: { label: 'Cattura e importazione', href: '/docs/use/captures/' },
+    secondary: { label: 'Cattura e importazione', href: '/docs/use/capture-and-import/' },
     github: 'Vedi su GitHub',
   },
   companies: {
@@ -248,8 +248,8 @@ const it: Record<SegmentKey, Segment> = {
       },
       {
         img: 'search-clearance-B-priya',
-        text: '<strong>Stessa ricerca, altri risultati.</strong> Priya è editor. Le pagine Riservate non le arrivano mai, né nella ricerca né nelle risposte.',
-        alt: 'I risultati della ricerca sync per Priya Nair, editor: 19 risultati, tutti a livello Internal.',
+        text: '<strong>Stessa ricerca, altri risultati.</strong> Priya è autorizzata fino a Internal. Le pagine Riservate non le arrivano mai, né nella ricerca né nelle risposte.',
+        alt: 'I risultati della ricerca sync per Priya Nair, autorizzata fino a Internal: 19 risultati, tutti a livello Internal.',
       },
       {
         img: 'activity-people-and-agents',
@@ -279,7 +279,7 @@ const it: Record<SegmentKey, Segment> = {
       '<strong>Documenti e database.</strong> Pagine, più bacheca, timeline, calendario e altre cinque viste sulle stesse righe.',
       '<strong>La chat accanto al lavoro.</strong> Canali, thread, bot e webhook. I messaggi rimandano alle pagine di cui parlano.',
       '<strong>Connettori.</strong> GitHub, Jira, Linear, Confluence, Slack e Google Drive alimentano una memoria in cui cercare, con regole che archiviano ogni elemento.',
-      '<strong>Skills.</strong> Scrivi un manuale una volta. L’amministratore del progetto approva le differenze, e ogni agente collegato segue la versione approvata.',
+      '<strong>Skills.</strong> Scrivi un manuale una volta. L’amministratore del progetto rivede le differenze prima che una modifica entri in uso, e gli agenti collegati via MCP ricevono la versione approvata.',
     ],
     momentsLines: ['Com’è fatto.'],
     moments: [
