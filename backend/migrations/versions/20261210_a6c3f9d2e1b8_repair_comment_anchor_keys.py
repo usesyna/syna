@@ -30,7 +30,13 @@ log = logging.getLogger(__name__)
 
 def upgrade() -> None:
     if op.get_context().as_sql:
-        # The pages to repair are found in the database: a script cannot do it.
+        # The pages to repair are found in the database, which a script cannot do: it stops
+        # where there is something to repair, so that the revision is not recorded as applied.
+        op.execute(
+            "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pages WHERE " + _LEGACY + ") OR EXISTS ("
+            "SELECT 1 FROM page_revisions WHERE " + _LEGACY + ") THEN RAISE EXCEPTION "
+            "'Comment anchors need repairing: run this revision online'; END IF; END $$"
+        )
         return
     bind = op.get_bind()
     limit = get_settings().realtime_max_document_bytes
