@@ -532,7 +532,7 @@ function DecisionBar({
   return (
     <section
       aria-labelledby="skill-decision"
-      className="glass-bar sticky bottom-0 z-(--z-bar) border-t border-border px-4 pt-2.5 pb-[calc(var(--spacing)*2.5+env(safe-area-inset-bottom))] sm:px-8"
+      className="glass-bar sticky bottom-0 z-(--z-bar) border-t border-border px-4 pt-2.5 pb-[calc(--spacing(2.5)+env(safe-area-inset-bottom))] sm:px-8"
     >
       <div className="flex max-w-260 flex-wrap items-center gap-x-3 gap-y-2">
         <h3 id="skill-decision" className="sr-only">
