@@ -249,12 +249,6 @@
 .free{font-size:clamp(72px,12vw,176px);line-height:.95;font-weight:600;letter-spacing:-.04em}
 .free-block .fine{margin-top:18px}
 
-/* tilt and light: very small */
-.tilt{position:relative;transform:perspective(1400px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .9s var(--e-out)}
-.tilt.live{transition:transform .25s var(--e-out)}
-.tilt::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(520px circle at var(--mx,50%) var(--my,0%),rgba(255,255,255,.07),transparent 45%);opacity:0;transition:opacity .6s var(--e-std);z-index:5}
-.tilt.live::after{opacity:1}
-
 /* ============ COMPARE, SUPPORT, FAQ, FOOTER ============ */
 .cmp{margin-top:clamp(48px,6vw,72px);border-top:1px solid var(--line)}
 .cmp .row{display:grid;grid-template-columns:1.1fr repeat(3,1fr);border-bottom:1px solid var(--line);align-items:baseline}

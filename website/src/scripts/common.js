@@ -20,6 +20,9 @@
     revealEls.forEach(function (el) { rio.observe(el); });
   }
 
+  // Pages without the home page's hero show their opening copy at once (the hero script does it on the home page).
+  if (!d.getElementById('hero')) requestAnimationFrame(function () { $$('[data-auto]').forEach(function (el) { el.classList.add('in'); }); });
+
   /* ---------- nav colour follows the section under it ---------- */
   var nav = $('.ln'), zones = $$('[data-nav]');
   function navH() { return parseFloat(getComputedStyle(root).getPropertyValue('--nav-h')) || 52; }

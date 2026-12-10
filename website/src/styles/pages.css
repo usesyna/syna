@@ -1,0 +1,33 @@
+/* Pages beyond the home page (for, compare, cloud, privacy, 404), in draft G's language. */
+.eyebrow{font-size:clamp(19px,1.7vw,21px);font-weight:600;color:var(--link);letter-spacing:.011em;margin-bottom:14px}
+.page-hero{padding:clamp(72px,10vw,128px) 0 clamp(72px,9vw,120px);overflow:hidden}
+.page-hero .h1{max-width:14em;margin:0 auto}
+.page-hero.short{padding-bottom:clamp(56px,7vw,88px)}
+.big{font-size:clamp(56px,9vw,128px);line-height:.95;font-weight:600;letter-spacing:-.04em}
+.k{font-size:14px;font-weight:600;color:var(--muted);letter-spacing:-.016em;margin-bottom:16px}
+strong{font-weight:600}
+.statement strong,.gives strong,.moment figcaption strong,.sg-shot figcaption strong{color:var(--fg)}
+
+/* for pages */
+.sg-shot{width:min(1100px,100% - 32px);margin:clamp(56px,7vw,88px) auto 0}
+.sg-shot .tilt{border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 40px 90px -30px rgba(0,0,0,.9)}
+.sg-shot figcaption{margin-top:24px;font-size:clamp(19px,1.7vw,24px);line-height:1.32;font-weight:600;color:var(--muted);max-width:640px}
+.statement{font-size:clamp(28px,3.6vw,48px);line-height:1.14;font-weight:600;letter-spacing:-.015em;color:var(--muted);text-wrap:pretty}
+.gives{list-style:none;margin:clamp(56px,6vw,80px) 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.gives li{background:var(--tile);border-radius:24px;padding:36px 36px 40px}
+.gives p{font-size:clamp(19px,1.6vw,21px);line-height:1.38;color:var(--muted)}
+.moments .h2{margin-bottom:clamp(48px,6vw,80px)}
+.moment{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:clamp(28px,4vw,64px);align-items:center;margin:0 0 clamp(72px,9vw,120px)}
+.moment:last-child{margin-bottom:0}
+.moment.flip{grid-template-columns:minmax(0,1fr) minmax(0,1.7fr)}
+.moment.flip .moment-pic{order:2}
+.moment-pic{border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.08),0 2px 4px rgba(16,38,30,.06),0 40px 80px -40px rgba(16,38,30,.32)}
+.moment figcaption{font-size:clamp(21px,2vw,28px);line-height:1.28;font-weight:600;color:var(--muted);letter-spacing:.004em}
+.sg-others{list-style:none;margin:64px auto 0;padding:28px 0 0;border-top:1px solid var(--line);display:flex;gap:12px 36px;justify-content:center;flex-wrap:wrap;max-width:640px}
+
+@media (max-width:833px){
+  .gives{grid-template-columns:1fr}
+  .gives li{padding:28px 26px 30px}
+  .moment,.moment.flip{grid-template-columns:1fr;gap:20px}
+  .moment.flip .moment-pic{order:0}
+}

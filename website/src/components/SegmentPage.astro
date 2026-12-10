@@ -1,0 +1,76 @@
+---
+// A "for" page in draft G's language: the person, the pain, what Syna gives, four moments, a call to action.
+import Base from '../layouts/Base.astro';
+import '../styles/pages.css';
+import Lines from './landing/Lines.astro';
+import GithubCta from './GithubCta.astro';
+import { segments, segmentKeys, type SegmentKey } from '../i18n/segments';
+import { landing } from '../i18n/landing';
+import { localize, type Locale } from '../i18n/ui';
+
+interface Props { locale: Locale; segment: SegmentKey }
+const { locale, segment } = Astro.props;
+const s = segments[locale][segment];
+const others = landing[locale].teams.items.filter((item) => item.href !== `/for/${segment}/`);
+---
+<Base locale={locale} title={s.meta.title} description={s.meta.description} path={`/for/${segment}/`}>
+  <main id="main">
+    <section class="s-dark page-hero" data-nav="dark">
+      <div class="wrap center">
+        <p class="eyebrow fade" data-auto>{s.eyebrow}</p>
+        <Lines tag="h1" class="h1" lines={s.lines} auto />
+        <p class="lede fade" data-auto set:html={s.lede} />
+        <div class="actions fade" data-auto>
+          <a class="pill mag" href={s.primary.href}><span>{s.primary.label}</span></a>
+          <GithubCta locale={locale} variant="more" label={s.github} />
+        </div>
+      </div>
+      <figure class="sg-shot fade" data-auto>
+        <div class="tilt"><img src={`/img/for/${s.moments[0].img}.webp`} srcset={`/img/for/${s.moments[0].img}-1x.webp 800w, /img/for/${s.moments[0].img}.webp 1600w`} sizes="(max-width: 700px) 92vw, 1100px" width="1600" height="1000" alt={s.moments[0].alt} fetchpriority="high" /></div>
+        <figcaption set:html={s.moments[0].text} />
+      </figure>
+    </section>
+
+    <section class="s-light pad" data-nav="light">
+      <div class="wrap">
+        <p class="k fade">{s.whoLabel}</p>
+        <p class="statement fade" set:html={s.statement} />
+      </div>
+    </section>
+
+    <section class="s-grey pad" data-nav="light">
+      <div class="wrap">
+        <Lines lines={s.givesLines} class="h2 center" />
+        <ul class="gives">
+          {s.gives.map((g) => <li class="fade"><p set:html={g} /></li>)}
+        </ul>
+      </div>
+    </section>
+
+    <section class="s-light pad moments" data-nav="light">
+      <div class="wide">
+        <Lines lines={s.momentsLines} class="h2 center" />
+        {s.moments.slice(1).map((m, i) => (
+          <figure class:list={['moment', { flip: i % 2 === 1 }]}>
+            <div class="tilt moment-pic fade"><img src={`/img/for/${m.img}.webp`} srcset={`/img/for/${m.img}-1x.webp 800w, /img/for/${m.img}.webp 1600w`} sizes="(max-width: 833px) 92vw, 820px" width="1600" height="1000" loading="lazy" decoding="async" alt={m.alt} /></div>
+            <figcaption class="fade" set:html={m.text} />
+          </figure>
+        ))}
+      </div>
+    </section>
+
+    <section class="s-dark pad" data-nav="dark">
+      <div class="wrap center">
+        <Lines tag="h2" class="big" lines={s.ctaLines} />
+        <p class="lede fade">{s.ctaLede}</p>
+        <div class="actions fade">
+          <a class="pill mag" href={s.primary.href}><span>{s.primary.label}</span></a>
+          <a class="more" href={s.secondary.href}>{s.secondary.label} <svg aria-hidden="true"><use href="#chev" /></svg></a>
+        </div>
+        <ul class="sg-others fade">
+          {others.map((o) => <li><a class="more" href={localize(o.href, locale)}>{o.link} <svg aria-hidden="true"><use href="#chev" /></svg></a></li>)}
+        </ul>
+      </div>
+    </section>
+  </main>
+</Base>
