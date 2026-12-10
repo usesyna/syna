@@ -21,39 +21,6 @@ def upgrade() -> None:
         "pages",
         sa.Column("created_by_agent", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
     )
-    # The rows an agent created through ``create_rows``, as the audit of that call tells, at
-    # the level they have now: no other creation of a page was recorded.
-    op.execute(
-        sa.text(
-            """
-            UPDATE pages SET created_by_agent = jsonb_build_object(
-                'agent', created.agent,
-                'token_id', created.token_id,
-                'client_name', created.client_name,
-                'user_id', pages.created_by_id,
-                'level_rank', pages.level_rank
-            )
-            FROM (
-                SELECT DISTINCT ON (row_id)
-                    row_id::uuid AS row_id,
-                    CASE WHEN e.action = 'assistant.write' THEN 'assistant' ELSE 'mcp' END AS agent,
-                    e.metadata ->> 'token_id' AS token_id,
-                    CASE WHEN e.action = 'assistant.write' THEN NULL
-                        ELSE NULLIF(e.metadata ->> 'client_name', '') END AS client_name
-                FROM audit_events e,
-                    jsonb_array_elements_text(e.metadata -> 'row_ids') AS row_id
-                WHERE e.action IN ('mcp.write', 'assistant.write')
-                    AND e.metadata ->> 'tool' = 'create_rows'
-                    AND jsonb_typeof(e.metadata -> 'row_ids') = 'array'
-                ORDER BY row_id, e.created_at
-            ) AS created
-            WHERE pages.id = created.row_id
-                AND pages.kind = 'row'
-                AND pages.created_by_id IS NOT NULL
-                AND pages.created_by_agent IS NULL
-            """
-        )
-    )
 
 
 def downgrade() -> None:
