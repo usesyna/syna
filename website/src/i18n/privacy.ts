@@ -22,13 +22,13 @@ const en = {
     },
     {
       h: 'What is collected',
-      p: ['Only when you join the managed cloud waitlist:'],
+      p: ['Only when you send the managed cloud waitlist form:'],
       list: [
         'your email address;',
         'your name and team size, if you give them;',
         'the language of the page you used (English or Italian);',
         'the date and time you joined, and the time you gave consent;',
-        'a salted hash of your IP address, used only to limit repeated attempts. The address itself is not stored, and the hash is deleted within 24 hours.',
+        'a salted hash of your IP address, recorded each time the form is sent, even when the entry is refused, and used only to limit repeated attempts. The address itself is not stored. Hashes older than 24 hours are deleted the next time anyone sends the form.',
       ],
     },
     {
@@ -91,13 +91,13 @@ const it: PrivacyCopy = {
     },
     {
       h: 'Cosa viene raccolto',
-      p: ['Solo quando ti iscrivi alla lista d’attesa del cloud gestito:'],
+      p: ['Solo quando invii il modulo della lista d’attesa del cloud gestito:'],
       list: [
         'il tuo indirizzo email;',
         'il tuo nome e la dimensione del team, se li indichi;',
         'la lingua della pagina che hai usato (inglese o italiano);',
         'la data e l’ora dell’iscrizione e del consenso;',
-        'un hash con sale del tuo indirizzo IP, usato solo per limitare i tentativi ripetuti. L’indirizzo non viene salvato, e l’hash viene cancellato entro 24 ore.',
+        'un hash con sale del tuo indirizzo IP, registrato a ogni invio del modulo, anche quando l’iscrizione viene rifiutata, e usato solo per limitare i tentativi ripetuti. L’indirizzo non viene salvato. Gli hash più vecchi di 24 ore vengono cancellati al primo invio successivo del modulo, da parte di chiunque.',
       ],
     },
     {
