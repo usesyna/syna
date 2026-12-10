@@ -1,0 +1,59 @@
+---
+// Every page of website/docs, in the order of docs/nav.json. English only.
+import Base from '../../layouts/Base.astro';
+import DocsSidebar from '../../components/DocsSidebar.astro';
+import '../../styles/docs.css';
+import { loadDocs, type DocPage } from '../../lib/docs';
+
+export function getStaticPaths() {
+  const { order, pages } = loadDocs();
+  return order.map((slug, i) => ({
+    params: { slug: slug === 'index' ? undefined : slug.replace(/\/index$/, '') },
+    props: { slug, previous: i > 0 ? pages.get(order[i - 1]) : null, next: i < order.length - 1 ? pages.get(order[i + 1]) : null },
+  }));
+}
+
+interface Props { slug: string; previous: DocPage | null; next: DocPage | null }
+const { slug, previous, next } = Astro.props;
+const { nav, pages } = loadDocs();
+const page = pages.get(slug)!;
+const toc = page.headings.length > 24 ? page.headings.filter((h) => h.depth === 2) : page.headings;
+const title = slug === 'index' ? 'Syna documentation' : `${page.title} · Syna documentation`;
+---
+<Base locale="en" title={title} description={page.description || page.title} path={page.url} translated={false} nav="docs">
+  <div class="docs">
+    <aside class="docs-side">
+      <div class="dsearch" data-search hidden>
+        <label class="sr" for="search-input">Search the documentation</label>
+        <div class="dsearch-field"><svg aria-hidden="true"><use href="#i-search" /></svg><input id="search-input" type="search" placeholder="Search the documentation" autocomplete="off" spellcheck="false" role="combobox" aria-controls="search-results" aria-expanded="false" aria-autocomplete="list" /><kbd>/</kbd></div>
+        <ul class="dsearch-results" id="search-results" role="listbox" aria-label="Search results" hidden></ul>
+      </div>
+      <nav class="docs-nav" aria-label="Documentation"><DocsSidebar nav={nav} pages={pages} current={slug} /></nav>
+      <details class="docs-menu">
+        <summary><span>Contents</span><span class="docs-menu-current">{page.title}</span></summary>
+        <nav aria-label="Documentation, compact"><DocsSidebar nav={nav} pages={pages} current={slug} /></nav>
+      </details>
+    </aside>
+    <main id="main" class="docs-main">
+      <article class="doc" data-pagefind-body>
+        <p class="doc-section" data-pagefind-ignore>{page.section}</p>
+        <h1 data-pagefind-meta="title">{page.title}</h1>
+        {page.description && <p class="doc-lead">{page.description}</p>}
+        <Fragment set:html={page.html} />
+        <nav class="pager" aria-label="Previous and next" data-pagefind-ignore>
+          {previous ? <a class="pager-prev" href={previous.url} rel="prev"><span>Previous</span>{previous.title}</a> : <span></span>}
+          {next ? <a class="pager-next" href={next.url} rel="next"><span>Next</span>{next.title}</a> : <span></span>}
+        </nav>
+      </article>
+    </main>
+    <aside class="docs-toc">
+      {toc.length >= 2 && (
+        <nav class="toc" aria-label="On this page">
+          <h2>On this page</h2>
+          <ul>{toc.map((h) => <li class={`toc-${h.depth}`}><a href={`#${h.id}`}>{h.text}</a></li>)}</ul>
+        </nav>
+      )}
+    </aside>
+  </div>
+  <script>import '../../scripts/docs.js';</script>
+</Base>

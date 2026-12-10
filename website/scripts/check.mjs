@@ -17,6 +17,11 @@ const CODE_ONLY = {
 };
 const SETTING = /\b(SYNA_[A-Z0-9_]*[A-Z0-9]|POSTGRES_[A-Z]+|OPENAI_API_KEY|ANTHROPIC_API_KEY)\b/g;
 
+// The only outside resource a page may load: the Cloudflare Web Analytics beacon, when its token is set.
+const ALLOWED_HOSTS = ['https://static.cloudflareinsights.com/'];
+// The site's own copy, checked like the docs for setting and tool names.
+const COPY = join(SITE, 'src', 'i18n');
+
 const problems = [];
 const problem = (file, message) => problems.push(`${relative(SITE, file)}: ${message}`);
 
@@ -56,11 +61,12 @@ for (const file of files(DIST, '.html')) {
   // Resources the browser loads by itself: they must be local.
   const resources = [
     ...[...html.matchAll(/<(?:img|script|source|iframe|audio|video|embed)\b[^>]*\ssrc="([^"]*)"/g)].map((m) => m[1]),
-    ...[...html.matchAll(/<link\b[^>]*\shref="([^"]*)"/g)].map((m) => m[1]),
+    // Canonical and alternate links name addresses; they are not loaded.
+    ...[...html.matchAll(/<link\b[^>]*\shref="([^"]*)"/g)].filter((m) => !/\srel="(?:canonical|alternate)"/.test(m[0])).map((m) => m[1]),
     ...[...html.matchAll(/url\(\s*['"]?([^'")]+)/g)].map((m) => m[1]),
   ];
   for (const url of resources) {
-    if (url.startsWith('data:')) continue;
+    if (url.startsWith('data:') || ALLOWED_HOSTS.some((host) => url.startsWith(host))) continue;
     if (external.test(url)) problem(file, `loads a resource from another host: ${url}`);
     else if (!existsSync(target(url.split(/[?#]/)[0]))) problem(file, `missing file: ${url}`);
   }
@@ -100,7 +106,7 @@ for (const [name, paths] of Object.entries(CODE_ONLY)) {
     problems.push(`scripts/check.mjs: ${name} is listed as read by the code, but ${paths.join(', ')} no longer mention it`);
   }
 }
-for (const file of [...files(join(SITE, 'docs'), '.md'), join(SITE, 'src', 'landing.html')]) {
+for (const file of [...files(join(SITE, 'docs'), '.md'), ...files(COPY, '.ts')]) {
   const text = readFileSync(file, 'utf8');
   for (const [name] of text.matchAll(SETTING)) {
     if (!known.has(name) && !(name in CODE_ONLY)) problem(file, `mentions ${name}, which is in neither env example`);
@@ -112,7 +118,7 @@ for (const file of [...files(join(SITE, 'docs'), '.md'), join(SITE, 'src', 'land
 // and so are the fields below, which are arguments, not tools.
 const tools = new Set([...agentToolNames(REPO), 'read_only']);
 const TOOL = /`((?:list|get|read|search|create|update|delete|add|trash|restore|duplicate|query|calculate|import|post|edit|react|pin|save|mark|schedule|cancel|archive|join|leave|open|rename|move|find|recent)_[a-z_]+)`/g;
-for (const file of [...files(join(SITE, 'docs'), '.md'), join(SITE, 'src', 'landing.html')]) {
+for (const file of [...files(join(SITE, 'docs'), '.md'), ...files(COPY, '.ts')]) {
   if (file.includes('/docs/connectors/')) continue;
   const text = readFileSync(file, 'utf8').replace(/<\/?code>/g, '`');
   for (const [, name] of text.matchAll(TOOL)) {

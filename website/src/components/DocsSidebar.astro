@@ -1,0 +1,20 @@
+---
+import type { DocPage, NavSection } from '../lib/docs';
+interface Props { nav: NavSection[]; pages: Map<string, DocPage>; current: string }
+const { nav, pages, current } = Astro.props;
+---
+<ul class="dnav">
+  {nav.map((section) => (
+    <li class="dnav-section">
+      <details open={section.pages.includes(current)}>
+        <summary>{section.title}</summary>
+        <ul>
+          {section.pages.map((slug) => {
+            const page = pages.get(slug)!;
+            return <li><a href={page.url} aria-current={slug === current ? 'page' : undefined}>{page.nav || page.title}</a></li>;
+          })}
+        </ul>
+      </details>
+    </li>
+  ))}
+</ul>
