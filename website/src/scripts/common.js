@@ -29,10 +29,13 @@
   function navTheme() {
     if (!nav || !zones.length) return;
     var y = navH() / 2;
-    for (var i = 0; i < zones.length; i++) {
+    // The zone under the middle of the nav, or the first zone when the nav sits above all of them (page top).
+    var zone = zones[0].getBoundingClientRect().top > y ? zones[0] : null;
+    for (var i = 0; !zone && i < zones.length; i++) {
       var r = zones[i].getBoundingClientRect();
-      if (r.top <= y && r.bottom > y) { nav.classList.toggle('light', zones[i].dataset.nav === 'light'); return; }
+      if (r.top <= y && r.bottom > y) zone = zones[i];
     }
+    if (zone) nav.classList.toggle('light', zone.dataset.nav === 'light');
   }
   var queued = false;
   function onScroll() { if (queued) return; queued = true; requestAnimationFrame(function () { queued = false; navTheme(); }); }
