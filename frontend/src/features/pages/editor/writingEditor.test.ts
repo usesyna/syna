@@ -1,8 +1,12 @@
 import { BlockNoteEditor } from '@blocknote/core'
 import { describe, expect, it } from 'vitest'
-import { prosemirrorToYDoc, yDocToProsemirrorJSON } from 'y-prosemirror'
+import {
+  prosemirrorToYDoc,
+  yDocToProsemirrorJSON,
+  yXmlFragmentToProseMirrorRootNode,
+} from 'y-prosemirror'
 import * as Y from 'yjs'
-import { pageSchema } from './schema'
+import { pageExtensions, pageSchema } from './schema'
 import {
   PAGE_FRAGMENT,
   checkedProposal,
@@ -107,5 +111,37 @@ describe('writing proposals', () => {
       type: 'checkListItem',
       content: expect.arrayContaining([{ type: 'userMention', attrs: { userId: 'member-id' } }]),
     })
+  })
+
+  it('keeps the text of a passage anchored under a hashed mark key and proposes against it', () => {
+    const editor = BlockNoteEditor.create({ schema: pageSchema, extensions: pageExtensions })
+    const schema = editor.prosemirrorState.doc.type.schema
+    const threadId = '11111111-1111-1111-1111-111111111111'
+    const shared = new Y.Doc()
+    const group = new Y.XmlElement('blockGroup')
+    const container = new Y.XmlElement('blockContainer')
+    container.setAttribute('id', 'b1')
+    const paragraph = new Y.XmlElement('paragraph')
+    const text = new Y.XmlText()
+    // The key the server writes for an anchor (hashOfJSON of the mark).
+    text.insert(0, 'Due Friday')
+    text.format(4, 6, { 'commentAnchor--K+83UaX5': { threadId } })
+    paragraph.insert(0, [text])
+    container.insert(0, [paragraph])
+    group.insert(0, [container])
+    shared.getXmlFragment(PAGE_FRAGMENT).insert(0, [group])
+
+    const root = yXmlFragmentToProseMirrorRootNode(shared.getXmlFragment(PAGE_FRAGMENT), schema)
+    expect(root.textContent).toBe('Due Friday')
+    const marked: string[] = []
+    root.descendants((node) => {
+      if (node.marks.some((mark) => mark.type.name === 'commentAnchor')) marked.push(node.text!)
+    })
+    expect(marked).toEqual(['Friday'])
+    // The snapshot the server proposes against carries the hashed name as the mark type.
+    const proposal = root.toJSON()
+    const run = proposal.content[0].content[0].content[0].content[1]
+    run.marks[0].type = 'commentAnchor--K+83UaX5'
+    expect(() => checkedProposal(editor, proposal)).not.toThrow()
   })
 })
