@@ -35,6 +35,7 @@ from syna.files import library
 from syna.files import service as files
 from syna.files.library import FileFilters, FileLens, FileState
 from syna.files.schemas import FileOrigin, ProjectFileOut, ProjectFilePage, TypeGroup
+from syna.mcp import clients
 from syna.mcp.models import RedeemedUploadLink
 from syna.mcp.tools import (
     Arguments,
@@ -138,7 +139,8 @@ class UploadFileArgs(UploadTarget):
 def _uploader_client(call: Call) -> str | None:
     """The client a file records as its uploader: never the name of a token, which the files of
     a project do not tell to who reads them."""
-    return None if call.client_name == call.principal.token_name else call.client_name
+    name = call.client_name
+    return None if name is not None and name == clients.clean(call.principal.token_name) else name
 
 
 def _decode(content: str, limit: int) -> bytes:
@@ -525,7 +527,7 @@ async def create_upload_link(call: Call, args: UploadLinkArgs) -> Outcome:
             "f": args.filename,
             "m": args.mime_type,
             **target,
-            "c": _uploader_client(call),
+            "c": call.client_name,
             "n": uuid.uuid4().hex,
             "e": expires,
         }
