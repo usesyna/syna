@@ -104,7 +104,7 @@ def lend_current_schema(connection: Connection) -> Iterator[None]:
     written there; the later revisions add it as usual. On a schema at head
     this does nothing.
     """
-    from syna import models
+    from syna import derived, models
 
     inspector = inspect(connection)
     present = set(inspector.get_table_names())
@@ -131,6 +131,17 @@ def lend_current_schema(connection: Connection) -> Iterator[None]:
                 columns.append(lent)
     preparer = connection.dialect.identifier_preparer
     Base.metadata.create_all(connection, tables=tables)
+    # The views of the tenancy of inputs come later too: lent empty, as no input is recorded yet.
+    views = [
+        table
+        for table in (derived.item_inputs, derived.block_inputs)
+        if table.name not in set(inspector.get_view_names())
+    ]
+    for view in views:
+        selected = ", ".join(f"NULL::uuid AS {preparer.quote(column.name)}" for column in view.c)
+        connection.execute(
+            text(f"CREATE VIEW {preparer.quote(view.name)} AS SELECT {selected} WHERE false")
+        )
     if columns:
         _fire_deferred_triggers(connection)
     for column in columns:
@@ -146,6 +157,8 @@ def lend_current_schema(connection: Connection) -> Iterator[None]:
                 f" DROP COLUMN {preparer.format_column(column)}"
             )
         )
+    for view in views:
+        connection.execute(text(f"DROP VIEW {preparer.quote(view.name)}"))
     Base.metadata.drop_all(connection, tables=tables)
 
 

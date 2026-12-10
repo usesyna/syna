@@ -455,6 +455,9 @@ async def test_saved_answer_sources_close_on_a_schema_from_before_later_columns(
             "ALTER TABLE pages DROP COLUMN source_ids",
             # Closing the page also closes its memory mirror.
             "ALTER TABLE memory_items DROP COLUMN stale_since",
+            # The mirror reads the tenancy of its inputs through views a later revision adds.
+            "DROP VIEW block_input_dependencies",
+            "DROP VIEW memory_input_dependencies",
         ],
         {("memory_items", "stale_since")},
     )
