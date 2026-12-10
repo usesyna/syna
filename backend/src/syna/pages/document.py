@@ -65,9 +65,10 @@ In the snapshot it reads as a mark: ``{"type": "text", "text": "Friday",
 "marks": [{"type": "commentAnchor", "attrs": {"threadId": ...}}]}``. Threads can
 overlap: a mark that does not exclude itself is stored by y-prosemirror under
 the key ``commentAnchor--<hash>``, one per thread, and is read the same way
-(:func:`is_comment_anchor`). The hash is exactly the one y-prosemirror
-computes (:func:`anchor_key`): with another suffix the editor does not know the mark and
-shows the block empty. The mark carries no comment text, adds
+(:func:`is_comment_anchor`). The suffix is the 8 base64
+characters y-prosemirror derives from the mark (:func:`anchor_key`): it removes a suffix of that
+shape to find the mark, and a key that is neither that nor the plain name is an unknown mark
+that makes it drop the text holding it. The mark carries no comment text, adds
 nothing to the plain text and so never reaches the memory mirror; public share
 links strip it. When it disappears from the document the thread stays, shown
 as detached with the passage quoted when it was created.
@@ -298,8 +299,9 @@ def anchor_key(thread_id: str) -> str:
 
     ``commentAnchor--`` and the 8 characters y-prosemirror derives from the mark's JSON
     (``hashOfJSON``: SHA-256 of the lib0 encoding of ``{type, attrs}``, folded to 6 bytes,
-    in base64). The editor reads a key only when it ends this way: any other suffix is an
-    unknown mark to it and the block that holds it loads empty.
+    in base64). The editor takes a key for a mark only when it is the plain name or ends in
+    ``--`` and 8 base64 characters; with any other suffix the mark is unknown to it and it
+    drops the text that holds it.
     """
     encoded = (
         bytes([118])
@@ -336,6 +338,50 @@ def _is_anchored(node: XmlText, thread_id: str) -> bool:
     return False
 
 
+_VALID_ANCHOR_KEY = re.compile(rf"{COMMENT_ANCHOR}--[a-zA-Z0-9+/=]{{8}}")
+
+
+def _xml_texts(node: XmlElement | XmlFragment) -> Iterator[XmlText]:
+    for child in node.children:
+        if isinstance(child, XmlText):
+            yield child
+        elif isinstance(child, XmlElement):
+            yield from _xml_texts(child)
+
+
+def repair_anchor_keys(doc: Doc) -> bool:
+    """Rewrite anchors stored under a key the editor cannot read (see :func:`anchor_key`).
+
+    An earlier server wrote ``commentAnchor--`` followed by 16 hexadecimal digits, which
+    y-prosemirror does not take for the mark and so empties the text that holds it. Each
+    such anchor moves to its proper key, with the same thread. Returns whether the
+    document changed.
+    """
+    changed = False
+    for node in _xml_texts(_fragment(doc)):
+        position = 0
+        repairs: list[tuple[int, int, str, str, Any]] = []
+        for chunk, attributes in node.diff():
+            length = len(chunk.encode()) if isinstance(chunk, str) else 1
+            for key, value in (attributes or {}).items():
+                if (
+                    isinstance(key, str)
+                    and key.startswith(f"{COMMENT_ANCHOR}--")
+                    and not _VALID_ANCHOR_KEY.fullmatch(key)
+                    and isinstance(value, dict)
+                    and isinstance(value.get(ANCHOR_ATTRIBUTE), str)
+                ):
+                    thread_id = value[ANCHOR_ATTRIBUTE].lower()
+                    repairs.append((position, position + length, key, anchor_key(thread_id), value))
+            position += length
+        if repairs:
+            with doc.transaction():
+                for start, end, old, new, value in repairs:
+                    node.format(start, end, {old: None, new: value})
+            changed = True
+    return changed
+
+
 def _find_block(node: XmlElement | XmlFragment, block_id: str) -> XmlElement | None:
     for child in node.children:
         if not isinstance(child, XmlElement):
@@ -370,9 +416,11 @@ def anchor_passage(
     ``start`` and ``end`` are positions in the text of the block (see "Comment anchors");
     the text between them must be ``quote``, the passage as the thread was opened on it.
     Returns whether the document changed: it does not when the thread is already
-    anchored. Raises :class:`AnchorError` when the passage is not there.
+    anchored, unless an anchor of the page had to be rewritten
+    (:func:`repair_anchor_keys`). Raises :class:`AnchorError` when the passage is not there.
     """
     thread_id = thread_id.lower()
+    repaired = repair_anchor_keys(doc)
     block = _find_block(_fragment(doc), block_id)
     content = None
     if block is not None:
@@ -396,7 +444,7 @@ def anchor_passage(
         else:
             pieces.append((None, _inline(child)))
     if any(node is not None and _is_anchored(node, thread_id) for node, _ in pieces):
-        return False
+        return repaired
     block_text = "".join(text for _, text in pieces)
     if not 0 <= start < end <= _units(block_text) or _slice(block_text, start, end) != quote:
         raise AnchorError("The text there is not the passage of the thread")

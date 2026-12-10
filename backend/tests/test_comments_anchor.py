@@ -15,6 +15,7 @@ from syna.pages import service as page_service
 from syna.pages.models import Page
 
 from .conftest import Actor, World
+from .migration_support import run_migration
 from .test_comments import build, note, open_thread, page, store, threads
 
 SENTENCE = "The deadline is next Friday"
@@ -241,3 +242,53 @@ def test_the_stored_anchor_key_is_read_by_the_editor() -> None:
     ]
     assert keys == [document.anchor_key(thread_id)]
     assert re.fullmatch(r"commentAnchor--[a-zA-Z0-9+/=]{8}", keys[0])
+
+
+def test_anchors_stored_under_the_old_key_move_to_the_one_the_editor_reads() -> None:
+    thread_id = str(uuid.uuid4())
+    legacy = f"commentAnchor--{'ab12cd34ef56ab78'}"
+    state, *_ = build(("Cosi, ", None), ("next Friday", None), (" ok", None), mark=legacy)
+    doc = document.load(state)
+    node = next(_texts(doc.get(document.FRAGMENT, type=XmlFragment)))
+    node.format(6, 17, {legacy: {document.ANCHOR_ATTRIBUTE: thread_id}})
+
+    assert document.repair_anchor_keys(doc) is True
+
+    runs = [(text, attributes) for text, attributes in node.diff()]
+    assert runs == [
+        ("Cosi, ", None),
+        ("next Friday", {document.anchor_key(thread_id): {document.ANCHOR_ATTRIBUTE: thread_id}}),
+        (" ok", None),
+    ]
+    assert document.repair_anchor_keys(doc) is False
+    # Asking to anchor a thread that is already marked under the old key repairs it too.
+    other = document.load(state)
+    other_node = next(_texts(other.get(document.FRAGMENT, type=XmlFragment)))
+    other_node.format(6, 17, {legacy: {document.ANCHOR_ATTRIBUTE: thread_id}})
+    assert document.anchor_passage(other, thread_id, "b1", 6, 17, "next Friday") is True
+    assert [key for _, attributes in other_node.diff() for key in (attributes or {})] == [
+        document.anchor_key(thread_id)
+    ]
+
+
+async def test_the_migration_repairs_pages_anchored_under_the_old_key(
+    world: World, db: AsyncSession
+) -> None:
+    legacy = "commentAnchor--ab12cd34ef56ab78"
+    thread_id = str(uuid.uuid4())
+    target = await page(world.owner, world.general, level_rank=0)
+    await store(target["id"], ("Due ", None), ("Friday", thread_id), mark=legacy)
+    before = await stored(db, target["id"])
+
+    await run_migration("a6c3f9d2e1b8")
+
+    after = await stored(db, target["id"])
+    assert after.version == before.version + 1
+    assert after.content_text == "Due Friday"
+    node = next(_texts(document.load(after.state).get(document.FRAGMENT, type=XmlFragment)))
+    assert [key for _, attributes in node.diff() for key in (attributes or {})] == [
+        document.anchor_key(thread_id)
+    ]
+    assert targets.anchors(after.content_json) == {thread_id}
+    await run_migration("a6c3f9d2e1b8")
+    assert (await stored(db, target["id"])).version == after.version

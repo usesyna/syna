@@ -1,0 +1,57 @@
+"""repair comment anchors stored under a key the editor cannot read
+
+Revision ID: a6c3f9d2e1b8
+Revises: 4d8e2a6c1f93
+Create Date: 2026-12-10 10:00:00.000000
+
+"""
+
+from collections.abc import Sequence
+
+import sqlalchemy as sa
+from alembic import op
+from sqlalchemy.dialects import postgresql
+
+from syna.pages import document
+
+revision: str = "a6c3f9d2e1b8"
+down_revision: str | Sequence[str] | None = "4d8e2a6c1f93"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+_MARKER = "position('commentAnchor--'::bytea in state) > 0"
+
+
+def upgrade() -> None:
+    bind = op.get_bind()
+    pages = sa.table(
+        "pages",
+        sa.column("id", sa.UUID()),
+        sa.column("state", sa.LargeBinary()),
+        sa.column("content_text", sa.Text()),
+        sa.column("content_json", postgresql.JSONB()),
+        sa.column("version", sa.Integer()),
+    )
+    revisions = sa.table(
+        "page_revisions", sa.column("id", sa.UUID()), sa.column("state", sa.LargeBinary())
+    )
+    for table in (pages, revisions):
+        rows = bind.execute(sa.select(table.c.id, table.c.state).where(sa.text(_MARKER))).all()
+        for row_id, state in rows:
+            doc = document.load(state)
+            if not document.repair_anchor_keys(doc):
+                continue
+            values: dict[str, object] = {"state": doc.get_update()}
+            if table is pages:
+                text, snapshot = document.derive(doc)
+                values |= {
+                    "content_text": text,
+                    "content_json": snapshot,
+                    "version": pages.c.version + 1,
+                }
+            bind.execute(table.update().where(table.c.id == row_id).values(**values))
+
+
+def downgrade() -> None:
+    # The anchors stay under the key the editor reads.
+    pass
