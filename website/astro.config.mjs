@@ -8,6 +8,7 @@ import sitemap from '@astrojs/sitemap';
 const SCREENS = fileURLToPath(new URL('./assets/screens', import.meta.url));
 
 // The documentation's screenshots live in assets/screens/ and are served at /assets/screens/.
+/** @type {import('astro').AstroIntegration} */
 const screens = {
   name: 'syna-doc-screens',
   hooks: {

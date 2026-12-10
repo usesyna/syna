@@ -10,9 +10,7 @@ import ini from 'highlight.js/lib/languages/ini';
 import json from 'highlight.js/lib/languages/json';
 import python from 'highlight.js/lib/languages/python';
 import yaml from 'highlight.js/lib/languages/yaml';
-// @ts-expect-error plain ES module without types
 import { configurationReference } from '../../scripts/env.mjs';
-// @ts-expect-error plain ES module without types
 import { agentToolsReference } from '../../scripts/tools.mjs';
 
 // The build runs from website/ (pnpm --dir website build).
