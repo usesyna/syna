@@ -47,15 +47,16 @@
   // Show the field only when the index exists (it is built by `pnpm build`).
   fetch(path, { method: 'HEAD' }).then(function (r) { if (r.ok) search.hidden = false; }, function () {});
 
-  function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
+  // Closing also drops any search still on its way, so it cannot reopen the list.
+  function close() { seq++; list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
   function render(query) {
-    var run = ++seq;
     if (!query.trim()) { close(); return; }
+    var run = ++seq;
     load().then(function (pf) { return pf.debouncedSearch(query, {}, 120); }).then(function (res) {
       if (run !== seq || !res) return null;
       return Promise.all(res.results.slice(0, 8).map(function (r) { return r.data(); }));
     }).then(function (hits) {
-      if (!hits) return;
+      if (!hits || run !== seq) return;
       selected = -1;
       list.textContent = '';
       if (!hits.length) {
