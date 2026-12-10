@@ -10,7 +10,7 @@ import logging
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import context, op
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 from syna.config import get_settings
@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 
 
 def upgrade() -> None:
-    if context.is_offline_mode():
+    if op.get_context().as_sql:
         # The pages to repair are found in the database: a script cannot do it.
         return
     bind = op.get_bind()
