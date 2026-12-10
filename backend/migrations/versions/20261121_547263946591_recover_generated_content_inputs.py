@@ -31,7 +31,10 @@ def upgrade() -> None:
             ) WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(t.provenance) p
                             WHERE p->>'kind' = 'memory_item' AND p ? 'conversation_id')
         """)
-    op.run_async(_recover)
+    from syna.db import lend_current_schema
+
+    with lend_current_schema(op.get_bind()):
+        op.run_async(_recover)
 
 
 async def _recover(connection):
