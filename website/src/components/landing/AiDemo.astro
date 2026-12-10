@@ -1,0 +1,75 @@
+---
+// AI: Ask Syna streams a cited answer; an MCP client writes rows into a database.
+import Lines from './Lines.astro';
+import type { LandingCopy } from '../../i18n/landing';
+interface Props { t: LandingCopy }
+const a = Astro.props.t.ai;
+const st = (k: string) => (k === 'b' ? 'st st-b' : 'st st-p');
+---
+<section class="s-dark pad ai" id="ai" data-nav="dark">
+  <div class="wide center">
+    <Lines lines={a.lines} />
+    <p class="lede fade" set:html={a.lede} />
+  </div>
+
+  <div class="wide demo-wrap">
+    <div class="seg" role="tablist" aria-label={a.segLabel}>
+      <button role="tab" id="tab-ask" aria-controls="panel-ask" aria-selected="true">{a.tabAsk}</button>
+      <button role="tab" id="tab-mcp" aria-controls="panel-mcp" aria-selected="false" tabindex="-1">{a.tabMcp}</button>
+      <span class="seg-thumb" aria-hidden="true"></span>
+    </div>
+
+    <div class="panel" id="panel-ask" role="tabpanel" aria-labelledby="tab-ask">
+      <div class="app app-d ask-app">
+        <div class="ask-main">
+          <div class="ask-top"><svg class="ic" aria-hidden="true"><use href="#i-chat" /></svg><span>Ask Syna</span><span class="dim">Northwind Studio</span></div>
+          <div class="ask-thread">
+            <p class="q">{a.question}</p>
+            <div class="a" id="answer" aria-live="polite"><p>{a.answer}</p></div>
+            <div class="srcs-meta" id="srcs-meta"><span>{a.sourcesCount}</span></div>
+          </div>
+          <div class="composer"><span>{a.composer}</span><span class="send" aria-hidden="true"><svg><use href="#i-up" /></svg></span></div>
+          <p class="ask-note">{a.note}</p>
+        </div>
+        <ol class="ask-srcs" aria-label={a.sourcesLabel}>
+          {a.sources.map((s, i) => (
+            <li data-src={i + 1}><span class="no">{i + 1}</span><svg class="ic" aria-hidden="true"><use href={`#i-${s.icon}`} /></svg><span class="t"><b>{s.title}</b><span>{s.sub}</span></span><span class="lv lv-i"><svg aria-hidden="true"><use href="#i-shield" /></svg>{a.internal}</span></li>
+          ))}
+        </ol>
+      </div>
+      <div class="demo-foot">
+        <p set:html={a.askFoot} />
+        <button class="replay" type="button" data-replay="ask"><svg aria-hidden="true"><use href="#i-replay" /></svg>{a.askAgain}</button>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-mcp" role="tabpanel" aria-labelledby="tab-mcp" hidden>
+      <div class="mcp">
+        <div class="term" role="group" aria-label={a.termLabel}>
+          <div class="term-bar"><i></i><i></i><i></i><span>{a.termTitle}</span></div>
+          <pre class="term-body" id="mcp-term"></pre>
+        </div>
+        <div class="app app-d db">
+          <div class="db-head"><span class="db-title">{a.dbTitle}</span><span class="lv lv-i"><svg aria-hidden="true"><use href="#i-shield" /></svg>{a.internal}</span></div>
+          <div class="db-table" role="table" aria-label={a.dbTitle}>
+            <div class="tr th" role="row"><span role="columnheader">{a.cols[0]}</span><span role="columnheader" class="c-own">{a.cols[1]}</span><span role="columnheader">{a.cols[2]}</span><span role="columnheader" class="c-due">{a.cols[3]}</span><span role="columnheader">{a.cols[4]}</span></div>
+            <div class="tbody" id="db-body">
+              {a.rows.map((r) => (
+                <div class="tr" role="row"><span role="cell">{r[0]}</span><span role="cell" class="c-own"><i aria-hidden="true" class="av" style={`--c:${r[2]}`}>{r[1]}</i>{r[3]}</span><span role="cell"><b class={st(r[4])}>{r[5]}</b></span><span role="cell" class="c-due">{r[6]}</span><span role="cell"><i aria-hidden="true" class="av" style={`--c:${r[8]}`}>{r[7]}</i>{r[9]}</span></div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="demo-foot">
+        <p set:html={a.mcpFoot} />
+        <button class="replay" type="button" data-replay="mcp"><svg aria-hidden="true"><use href="#i-replay" /></svg>{a.runAgain}</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap center clients">
+    <p class="fade" set:html={a.clients} />
+    <p class="fine fade">{a.byo}<sup class="fn"><a href="#fn1" aria-label={a.note1}>1</a></sup></p>
+  </div>
+</section>

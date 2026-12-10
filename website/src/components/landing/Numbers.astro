@@ -1,0 +1,13 @@
+---
+import type { LandingCopy } from '../../i18n/landing';
+interface Props { t: LandingCopy }
+const n = Astro.props.t.numbers;
+---
+<section class="s-dark numbers" data-nav="dark" aria-labelledby="num-h">
+  <h2 class="sr" id="num-h">{n.heading}</h2>
+  <div class="wide nums">
+    {n.items.map((it) => (
+      <div class="num"><span class="k">{it.k}</span><span class="n" data-count={it.n} data-from={it.from || undefined}>{it.n}</span><p>{it.p}</p></div>
+    ))}
+  </div>
+</section>
