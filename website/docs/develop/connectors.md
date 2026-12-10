@@ -470,7 +470,7 @@ path = "src/syna_connector_bookmarks/version.py"   # contains: __version__ = "0.
 [tool.hatch.build.targets.wheel]
 packages = ["src/syna_connector_bookmarks"]
 
-# Workspace member only: take the SDK from the repository. Drop it when standalone.
+# Workspace member only: take the SDK from the repository. Standalone, replace this table (see below).
 [tool.uv.sources]
 syna-connector-sdk = { workspace = true }
 
@@ -481,7 +481,7 @@ asyncio_default_fixture_loop_scope = "function"
 ```
 
 - **Workspace member:** put the package under the folder the root `pyproject.toml` lists in `[tool.uv.workspace] members` (for example `connectors/*`), and run `uv run --package syna-connector-bookmarks pytest connectors/bookmarks` from the root.
-- **Standalone:** replace the workspace line in `[tool.uv.sources]`. The SDK is not published to PyPI yet (it is on the [roadmap](../roadmap.md)), so point uv at the repository, or at a local copy of `packages/connector-sdk`:
+- **Standalone:** replace the whole `[tool.uv.sources]` table. The SDK is not published to PyPI yet (it is on the [roadmap](../roadmap.md)), so point uv at the repository, or at a local copy of `packages/connector-sdk`:
 
   ```toml
   [tool.uv.sources]
