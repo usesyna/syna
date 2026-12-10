@@ -6,10 +6,11 @@ Create Date: 2026-12-10 10:00:00.000000
 
 """
 
+import logging
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
+from alembic import context, op
 from sqlalchemy.dialects import postgresql
 
 from syna.config import get_settings
@@ -24,7 +25,13 @@ depends_on: str | Sequence[str] | None = None
 _LEGACY = "encode(state, 'escape') ~ 'commentAnchor--[0-9a-f]{16}'"
 
 
+log = logging.getLogger(__name__)
+
+
 def upgrade() -> None:
+    if context.is_offline_mode():
+        # The pages to repair are found in the database: a script cannot do it.
+        return
     bind = op.get_bind()
     limit = get_settings().realtime_max_document_bytes
     pages = sa.table(
@@ -44,13 +51,22 @@ def upgrade() -> None:
             # One row at a time, locked: a save in between cannot be overwritten.
             state = bind.execute(
                 sa.select(table.c.state).where(table.c.id == row_id).with_for_update()
-            ).scalar_one()
+            ).scalar_one_or_none()
+            if state is None:
+                # Purged since it was listed: nothing left to repair.
+                continue
             doc = document.load(state)
             if not document.repair_anchor_keys(doc):
                 continue
             repaired = doc.get_update()
             if len(repaired) > limit:
-                # Past the size the server accepts: leave it as it was.
+                # Past the size the server accepts: leave it as it was, and say which.
+                log.warning(
+                    "Comment anchors of %s %s not repaired: the result would exceed %s bytes",
+                    table.name,
+                    row_id,
+                    limit,
+                )
                 continue
             values: dict[str, object] = {"state": repaired}
             if table is pages:
