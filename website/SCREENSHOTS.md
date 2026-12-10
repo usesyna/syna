@@ -1,6 +1,6 @@
 # Screenshot slots
 
-The landing page shows real screenshots of the app in named slots. Each slot has an HTML vignette built from the product's design language, shown while `website/assets/screens/<slot>.png` is missing. The alt text of each slot is written in `src/landing.html`.
+These are real screenshots of the app in named slots, saved as `website/assets/screens/<slot>.png`. The documentation embeds some of them (today `passkeys` and `project-sources`), and the build serves them at `/assets/screens/`. The site pages use their own images in `public/img/`.
 
 ## Take them
 
