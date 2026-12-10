@@ -176,6 +176,14 @@ test('creating a token asks for a fresh code, then goes on by itself', async () 
       .getByRole('button', { name: 'Laptop script' }),
   ).toBeVisible()
 
+  // At a desktop width the row is a table row: six columns, not one stacked column.
+  const columns = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').length)
+  expect(await columns('[aria-label="Your access tokens"] > li > button')).toBe(6)
+
   // Confirmed a moment ago: a second token needs no new code.
   await page.getByRole('button', { name: 'Create token' }).first().click()
   await create.getByRole('textbox', { name: 'Name' }).fill('Second script')
