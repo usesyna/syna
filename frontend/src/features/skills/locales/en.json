@@ -21,7 +21,7 @@
     "neverPublished": "Never published"
   },
   "list": {
-    "lead": "How the team does things, written for agents. Each version is published when an admin of the project approves it, the author included.",
+    "lead": "How the team does things, written for agents. Each version is published when an admin of the project who can read it approves it, the author included.",
     "audience": "Everyone who reads this project reads its skills. Whoever leaves the project loses them at their next sync.",
     "audienceLevel": "Everyone who reads this project reads its skills, up to",
     "audienceLeave": ". Whoever leaves the project loses them at their next sync.",
