@@ -9,13 +9,25 @@ visible to other sessions goes through :func:`after_outer_commit`.
 import enum
 import uuid
 import weakref
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import BigInteger, DateTime, Enum, MetaData, Uuid, func, inspect, text
+from sqlalchemy import (
+    BigInteger,
+    Column,
+    DateTime,
+    DefaultClause,
+    Enum,
+    MetaData,
+    Table,
+    Uuid,
+    func,
+    inspect,
+    text,
+)
 from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import (
@@ -26,6 +38,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, SessionTransaction, mapped_column
+from sqlalchemy.schema import CreateColumn
 
 from syna.config import get_settings
 
@@ -79,6 +92,57 @@ async def has_change_writers(session: AsyncSession) -> bool:
         return True
     columns = await session.bind.run_sync(lambda conn: inspect(conn).get_columns("pages"))
     return any(column["name"] == "updated_level_rank" for column in columns)
+
+
+@contextmanager
+def lend_current_schema(connection: Connection) -> Iterator[None]:
+    """Give today's models the tables and columns that later revisions add.
+
+    A data migration that runs application code reads and writes through the
+    current models, which may map more than its revision has. What is missing
+    exists only while the block runs and is dropped afterwards with whatever was
+    written there; the later revisions add it as usual. On a schema at head
+    this does nothing.
+    """
+    from syna import models
+
+    inspector = inspect(connection)
+    present = set(inspector.get_table_names())
+    mapped = [
+        table
+        for table in Base.metadata.sorted_tables
+        if models.include_name(table.name, "table", {})
+    ]
+    tables = [table for table in mapped if table.name not in present]
+    columns = []
+    for table in mapped:
+        if table.name not in present:
+            continue
+        existing = {column["name"] for column in inspector.get_columns(table.name)}
+        for column in table.columns:
+            if column.name not in existing:
+                default = column.server_default
+                lent = Column(
+                    column.name,
+                    column.type,
+                    server_default=default.arg if isinstance(default, DefaultClause) else None,
+                )
+                Table(table.name, MetaData(), lent)
+                columns.append(lent)
+    preparer = connection.dialect.identifier_preparer
+    Base.metadata.create_all(connection, tables=tables)
+    for column in columns:
+        spec = CreateColumn(column).compile(dialect=connection.dialect)
+        connection.execute(text(f"ALTER TABLE {preparer.format_table(column.table)} ADD {spec}"))
+    yield
+    for column in columns:
+        connection.execute(
+            text(
+                f"ALTER TABLE {preparer.format_table(column.table)}"
+                f" DROP COLUMN {preparer.format_column(column)}"
+            )
+        )
+    Base.metadata.drop_all(connection, tables=tables)
 
 
 def string_enum(enum_cls: type[enum.StrEnum], name: str, length: int = 16) -> Enum:

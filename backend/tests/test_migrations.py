@@ -12,14 +12,14 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from psycopg.errors import LockNotAvailable
-from sqlalchemy import Connection, Engine, event, select, text, update
+from sqlalchemy import Connection, Engine, event, inspect, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.automations import triggers
 from syna.automations.models import AutomationPageBlock, AutomationRule
 from syna.databases.models import DatabaseRow
-from syna.db import Base, engine
+from syna.db import Base, engine, lend_current_schema
 from syna.imports.models import Import, ImportAsset, ImportState
 from syna.imports.plan import ImportFormat
 from syna.models import include_name
@@ -307,6 +307,30 @@ def _diff(connection: Connection) -> list:
 async def test_migrations_match_the_models() -> None:
     async with engine.connect() as connection:
         assert await connection.run_sync(_diff) == []
+
+
+def _read_through_lent_schema(connection: Connection) -> tuple[set[str], set[str]]:
+    from syna.pages.models import PageContributor
+
+    with lend_current_schema(connection):
+        connection.execute(select(AutomationRule)).all()
+        connection.execute(select(PageContributor)).all()
+    columns = {column["name"] for column in inspect(connection).get_columns("automation_rules")}
+    return columns, set(inspect(connection).get_table_names())
+
+
+async def test_data_migrations_read_the_current_models_on_an_older_schema() -> None:
+    # A revision before these were added still runs code that maps them.
+    async with engine.connect() as connection, connection.begin() as transaction:
+        await connection.execute(text("ALTER TABLE automation_rules DROP COLUMN envelope"))
+        await connection.execute(
+            text("ALTER TABLE automation_rules DROP COLUMN definition_revision")
+        )
+        await connection.execute(text("DROP TABLE page_contributors"))
+        columns, tables = await connection.run_sync(_read_through_lent_schema)
+        await transaction.rollback()
+    assert not {"envelope", "definition_revision"} & columns
+    assert "page_contributors" not in tables
 
 
 async def test_row_automation_upgrade_scrubs_legacy_pause_reasons(world, db):
