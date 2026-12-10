@@ -93,6 +93,9 @@ class RowData:
     updated_by_id: uuid.UUID | None
     trashed_at: datetime | None
     public_form_submission: bool = False
+    # The agent that created the row, or made its last change, for the person above.
+    created_by_agent: dict[str, Any] | None = None
+    updated_by_agent: dict[str, Any] | None = None
     # The cover of the row's page (``syna.pages.schemas.cover_of``).
     cover_attachment_id: uuid.UUID | None = None
     cover_token: str | None = None
@@ -129,6 +132,8 @@ def rows_select(property_id: str | None = None) -> Select:
             Page.cover_attachment_id,
             Page.cover_token,
             Page.cover_offset,
+            Page.created_by_agent,
+            Page.updated_by_agent,
         )
         .select_from(Page)
         .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
@@ -157,6 +162,8 @@ def row_from(record: Any) -> RowData:
         cover_attachment_id=record.cover_attachment_id,
         cover_token=record.cover_token,
         cover_offset=record.cover_offset,
+        created_by_agent=record.created_by_agent,
+        updated_by_agent=record.updated_by_agent,
     )
 
 

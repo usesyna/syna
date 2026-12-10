@@ -1085,6 +1085,15 @@ class QueryResult:
     filter_revision: int | None = None
 
 
+def _agent_of(
+    writer: Mapping[str, Any] | None, user_id: uuid.UUID | None = None
+) -> dict[str, Any] | None:
+    """The agent a person wrote through, for a person it still wrote for."""
+    if not writer or (user_id is not None and writer.get("user_id") not in (None, str(user_id))):
+        return None
+    return {"agent": writer["agent"], "client_name": writer.get("client_name")}
+
+
 def row_json(row: RowData, cells: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": row.id,
@@ -1098,8 +1107,10 @@ def row_json(row: RowData, cells: dict[str, Any]) -> dict[str, Any]:
         "position": row.position,
         "created_at": row.created_at,
         "created_by_id": row.created_by_id,
+        "created_by_agent": _agent_of(row.created_by_agent),
         "updated_at": row.updated_at,
         "updated_by_id": row.updated_by_id,
+        "updated_by_agent": _agent_of(row.updated_by_agent, row.updated_by_id),
         "trashed_at": row.trashed_at,
         "public_form_submission": row.public_form_submission,
         "cover": cover_of(row.cover_attachment_id, row.cover_token, row.cover_offset),

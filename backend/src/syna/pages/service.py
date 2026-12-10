@@ -872,6 +872,9 @@ async def create_pages(
         )
         for index, (title, icon) in enumerate(entries)
     ]
+    if not anonymous_author and (agent := session.info.get(AgentRevision)):
+        for page in created:
+            page.created_by_agent = agent.creator(page.created_by_id)
     session.add_all(created)
     await session.flush()
     for page in created:
@@ -2221,6 +2224,16 @@ class AgentRevision:
             "client_name": self.client_name,
             "user_id": str(user_id) if user_id else None,
             "level_rank": level_rank,
+        }
+
+    def creator(self, user_id: uuid.UUID | None) -> dict[str, Any] | None:
+        """What ``Page.created_by_agent`` keeps of the agent that creates the page."""
+        if self.agent is None or user_id is None:
+            return None
+        return {
+            "agent": self.agent.value,
+            "token_id": str(self.token_id) if self.token_id else None,
+            "client_name": self.client_name,
         }
 
 

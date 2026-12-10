@@ -12573,6 +12573,32 @@
         "title": "DatabaseRelationGroupLabel",
         "type": "object"
       },
+      "DatabaseRowAgent": {
+        "description": "The agent a person wrote through, as the client named itself.",
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/PageRevisionAgent"
+          },
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name the agent's client gave, when it gave one.",
+            "title": "Client Name"
+          }
+        },
+        "required": [
+          "agent",
+          "client_name"
+        ],
+        "title": "DatabaseRowAgent",
+        "type": "object"
+      },
       "DatabaseRowCreate": {
         "properties": {
           "before_id": {
@@ -12662,6 +12688,17 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "created_by_agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseRowAgent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when an agent created the row for its author."
           },
           "created_by_id": {
             "anyOf": [
@@ -12760,6 +12797,17 @@
             "title": "Updated At",
             "type": "string"
           },
+          "updated_by_agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseRowAgent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when an agent made the last change for who is named."
+          },
           "updated_by_id": {
             "anyOf": [
               {
@@ -12803,8 +12851,10 @@
           "position",
           "created_at",
           "created_by_id",
+          "created_by_agent",
           "updated_at",
           "updated_by_id",
+          "updated_by_agent",
           "trashed_at",
           "public_form_submission",
           "cover",
@@ -12905,6 +12955,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "created_by_agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseRowAgent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when an agent created the row for its author."
+          },
           "created_by_id": {
             "anyOf": [
               {
@@ -12995,6 +13056,17 @@
             "title": "Updated At",
             "type": "string"
           },
+          "updated_by_agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseRowAgent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when an agent made the last change for who is named."
+          },
           "updated_by_id": {
             "anyOf": [
               {
@@ -13030,8 +13102,10 @@
           "position",
           "created_at",
           "created_by_id",
+          "created_by_agent",
           "updated_at",
           "updated_by_id",
+          "updated_by_agent",
           "trashed_at",
           "public_form_submission",
           "cover",
@@ -13170,6 +13244,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "created_by_agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseRowAgent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when an agent created the row for its author."
+          },
           "created_by_id": {
             "anyOf": [
               {
@@ -13270,6 +13355,17 @@
             "title": "Updated At",
             "type": "string"
           },
+          "updated_by_agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatabaseRowAgent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when an agent made the last change for who is named."
+          },
           "updated_by_id": {
             "anyOf": [
               {
@@ -13313,8 +13409,10 @@
           "position",
           "created_at",
           "created_by_id",
+          "created_by_agent",
           "updated_at",
           "updated_by_id",
+          "updated_by_agent",
           "trashed_at",
           "public_form_submission",
           "cover",
