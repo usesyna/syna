@@ -107,6 +107,43 @@ async def test_rows_an_agent_created_before_it_was_recorded_are_named_from_the_a
     assert isinstance(found[row_id]["level_rank"], int)
 
 
+async def test_the_backfill_uses_the_level_of_the_creation_and_replaces_an_earlier_record(
+    api: Api, world: World
+) -> None:
+    database = await create_database(world.editor, world.general, "Leads")
+    _, created = await api.token(world.editor, name="Sales agent")
+    async with connect(created["token"]) as client:
+        added = await ok(
+            client, "create_rows", database_id=database["id"], rows=[{"title": "By an agent"}]
+        )
+    row_id = added.data["rows"][0]["id"]
+
+    # Stamped by an earlier version at a level the row never had at its creation.
+    async with SessionLocal.begin() as session:
+        await session.execute(
+            text(
+                "UPDATE pages SET created_by_agent = jsonb_build_object('agent', 'mcp', "
+                "'level_rank', 99) WHERE id::text = :id"
+            ),
+            {"id": row_id},
+        )
+    await run_migration("5c1f8a3d6e72")
+
+    async with SessionLocal() as session:
+        stamped, recorded = (
+            await session.execute(
+                text(
+                    "SELECT p.created_by_agent ->> 'level_rank', "
+                    "(SELECT e.metadata ->> 'level_rank' FROM audit_events e "
+                    "WHERE e.action = 'page.create' AND e.target_id = p.id::text) "
+                    "FROM pages p WHERE p.id::text = :id"
+                ),
+                {"id": row_id},
+            )
+        ).one()
+    assert stamped == recorded
+
+
 async def test_the_agent_is_not_named_once_the_row_was_made_less_confidential(
     api: Api, world: World
 ) -> None:

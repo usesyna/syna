@@ -16,9 +16,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # The level the row had when it was created is not kept: the most confidential one it is
-    # known to have had stands for it, so that the agent is never shown to who could not have
-    # read the row then.
+    # The level the row was created at is the one its page.create event recorded in the workspace
+    # it is in now. Without it the level is not known and the agent stays hidden. A record from an
+    # earlier version of this change, made at the level the row had by then, is replaced too.
     op.execute(
         sa.text(
             """
@@ -27,13 +27,7 @@ def upgrade() -> None:
                 'token_id', created.token_id,
                 'client_name', created.client_name,
                 'user_id', pages.created_by_id,
-                'level_rank', GREATEST(
-                    pages.level_rank,
-                    COALESCE(pages.updated_level_rank, 0),
-                    COALESCE((
-                        SELECT max(r.level_rank) FROM page_revisions r WHERE r.page_id = pages.id
-                    ), 0)
-                )
+                'level_rank', created.level_rank
             )
             FROM (
                 SELECT DISTINCT ON (row_id)
@@ -41,7 +35,15 @@ def upgrade() -> None:
                     CASE WHEN e.action = 'assistant.write' THEN 'assistant' ELSE 'mcp' END AS agent,
                     e.metadata ->> 'token_id' AS token_id,
                     CASE WHEN e.action = 'assistant.write' THEN NULL
-                        ELSE NULLIF(e.metadata ->> 'client_name', '') END AS client_name
+                        ELSE NULLIF(e.metadata ->> 'client_name', '') END AS client_name,
+                    (
+                        SELECT (c.metadata ->> 'level_rank')::int
+                        FROM audit_events c JOIN pages p ON p.id = row_id::uuid
+                        WHERE c.action = 'page.create' AND c.target_type = 'page'
+                            AND c.target_id = row_id AND c.workspace_id = p.workspace_id
+                            AND c.metadata ->> 'level_rank' ~ '^[0-9]{1,4}$'
+                        ORDER BY c.created_at LIMIT 1
+                    ) AS level_rank
                 FROM audit_events e,
                     jsonb_array_elements_text(e.metadata -> 'row_ids') AS row_id
                 WHERE e.action IN ('mcp.write', 'assistant.write')
@@ -52,7 +54,7 @@ def upgrade() -> None:
             WHERE pages.id = created.row_id
                 AND pages.kind = 'row'
                 AND pages.created_by_id IS NOT NULL
-                AND pages.created_by_agent IS NULL
+                AND created.level_rank IS NOT NULL
             """
         )
     )
