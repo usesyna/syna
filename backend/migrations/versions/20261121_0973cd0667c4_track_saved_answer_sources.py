@@ -18,6 +18,21 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+STALE = sa.text("""
+    SELECT p.id FROM pages p WHERE EXISTS (
+        SELECT 1 FROM unnest(p.source_ids) s(id)
+        LEFT JOIN pages src ON src.id = s.id
+        LEFT JOIN memory_items m ON m.id = s.id
+        LEFT JOIN projects pr ON pr.id = coalesce(src.project_id, m.project_id)
+        WHERE (pr.visibility = 'private' AND pr.id <> p.project_id)
+           OR s.id = p.id OR src.audience_id IS NOT NULL OR m.audience_id IS NOT NULL
+           OR src.trashed_at IS NOT NULL OR m.trashed_at IS NOT NULL
+           OR greatest(src.level_rank, m.level_rank) > p.level_rank
+           OR (src.id IS NULL AND m.id IS NULL)
+    )
+""")
+
+
 def upgrade() -> None:
     op.add_column(
         "pages",
@@ -49,44 +64,27 @@ def upgrade() -> None:
         FROM writes w LEFT JOIN ask_proposals p ON p.id::text = w.proposal
         WHERE pages.id = w.page
     """)
-    from syna.db import lend_current_schema
+    # A missing proposal/source, or a restriction applied since the save,
+    # leaves no reliable audience for the copied text.
+    ids = list(op.get_bind().scalars(STALE))
+    if ids:
+        from syna.db import lend_current_schema
 
-    with lend_current_schema(op.get_bind()):
-        op.run_async(_close_stale)
+        with lend_current_schema(op.get_bind()):
+            op.run_async(_close_stale, ids)
 
 
-async def _close_stale(connection):
+async def _close_stale(connection, ids):
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from syna.pages.models import Page
     from syna.pages.privacy import close_saved_pages
 
-    # A missing proposal/source, or a restriction applied since the save,
-    # leaves no reliable audience for the copied text.
-    rows = await connection.execute(
-        sa.text("""
-        SELECT p.id FROM pages p WHERE EXISTS (
-            SELECT 1 FROM unnest(p.source_ids) s(id)
-            LEFT JOIN pages src ON src.id = s.id
-            LEFT JOIN memory_items m ON m.id = s.id
-            LEFT JOIN projects pr ON pr.id = coalesce(src.project_id, m.project_id)
-            WHERE (pr.visibility = 'private' AND pr.id <> p.project_id)
-               OR s.id = p.id OR src.audience_id IS NOT NULL OR m.audience_id IS NOT NULL
-               OR src.trashed_at IS NOT NULL OR m.trashed_at IS NOT NULL
-               OR greatest(src.level_rank, m.level_rank) > p.level_rank
-               OR (src.id IS NULL AND m.id IS NULL)
+    async with AsyncSession(bind=connection, join_transaction_mode="create_savepoint") as session:
+        await close_saved_pages(
+            session, list(await session.scalars(sa.select(Page).where(Page.id.in_(ids))))
         )
-    """)
-    )
-    ids = list(rows.scalars())
-    if ids:
-        async with AsyncSession(
-            bind=connection, join_transaction_mode="create_savepoint"
-        ) as session:
-            await close_saved_pages(
-                session, list(await session.scalars(sa.select(Page).where(Page.id.in_(ids))))
-            )
-            await session.commit()
+        await session.commit()
 
 
 def downgrade() -> None:

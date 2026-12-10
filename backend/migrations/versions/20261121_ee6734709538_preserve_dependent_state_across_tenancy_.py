@@ -19,14 +19,14 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
-async def _recheck_existing_trash(connection: AsyncConnection) -> None:
-    workspaces = await connection.scalars(
-        sa.text(
-            "SELECT DISTINCT projects.workspace_id FROM projects "
-            "JOIN workspaces ON workspaces.id = projects.workspace_id "
-            "WHERE projects.trashed_at IS NOT NULL AND workspaces.trashed_at IS NULL"
-        )
-    )
+TRASHED = sa.text(
+    "SELECT DISTINCT projects.workspace_id FROM projects "
+    "JOIN workspaces ON workspaces.id = projects.workspace_id "
+    "WHERE projects.trashed_at IS NOT NULL AND workspaces.trashed_at IS NULL"
+)
+
+
+async def _recheck_existing_trash(connection: AsyncConnection, workspaces: list) -> None:
     from syna.automations.provenance import recheck_workspace
 
     async with AsyncSession(bind=connection, join_transaction_mode="create_savepoint") as session:
@@ -49,11 +49,11 @@ def upgrade() -> None:
     op.execute(
         "UPDATE ask_turns SET query = NULL WHERE query <> question AND cardinality(item_ids) = 0"
     )
-    if not op.get_context().as_sql:
+    if not op.get_context().as_sql and (workspaces := list(op.get_bind().scalars(TRASHED))):
         from syna.db import lend_current_schema
 
         with lend_current_schema(op.get_bind()):
-            op.run_async(_recheck_existing_trash)
+            op.run_async(_recheck_existing_trash, workspaces)
 
 
 def downgrade() -> None:
