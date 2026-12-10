@@ -57,7 +57,9 @@ def _mark(doc: Doc, quote: str, thread_id: uuid.UUID) -> None:
         plain = "".join(chunk for chunk, *_ in text.diff() if isinstance(chunk, str))
         start = plain.find(quote)
         if start >= 0:
-            anchor = {document.COMMENT_ANCHOR: {document.ANCHOR_ATTRIBUTE: str(thread_id)}}
+            anchor = {
+                document.anchor_key(str(thread_id)): {document.ANCHOR_ATTRIBUTE: str(thread_id)}
+            }
             with doc.transaction():
                 text.format(start, start + len(quote), anchor)
             return
