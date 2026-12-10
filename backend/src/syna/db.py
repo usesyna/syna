@@ -131,10 +131,14 @@ def lend_current_schema(connection: Connection) -> Iterator[None]:
                 columns.append(lent)
     preparer = connection.dialect.identifier_preparer
     Base.metadata.create_all(connection, tables=tables)
+    if columns:
+        _fire_deferred_triggers(connection)
     for column in columns:
         spec = CreateColumn(column).compile(dialect=connection.dialect)
         connection.execute(text(f"ALTER TABLE {preparer.format_table(column.table)} ADD {spec}"))
     yield
+    if columns:
+        _fire_deferred_triggers(connection)
     for column in columns:
         connection.execute(
             text(
@@ -143,6 +147,19 @@ def lend_current_schema(connection: Connection) -> Iterator[None]:
             )
         )
     Base.metadata.drop_all(connection, tables=tables)
+
+
+def _fire_deferred_triggers(connection: Connection) -> None:
+    """Run the deferred triggers already queued: PostgreSQL alters no table that has some."""
+    names = connection.scalars(
+        text(
+            "SELECT DISTINCT quote_ident(conname) FROM pg_constraint"
+            " WHERE condeferred AND connamespace = current_schema()::regnamespace"
+        )
+    ).all()
+    if names:
+        connection.execute(text(f"SET CONSTRAINTS {', '.join(names)} IMMEDIATE"))
+        connection.execute(text(f"SET CONSTRAINTS {', '.join(names)} DEFERRED"))
 
 
 def string_enum(enum_cls: type[enum.StrEnum], name: str, length: int = 16) -> Enum:
