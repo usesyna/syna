@@ -62,7 +62,7 @@ env-check:
 	@test -f $(SYNA_ENV_FILE) || { echo "Missing $(SYNA_ENV_FILE): cp .env.production.example $(SYNA_ENV_FILE) and fill it in"; exit 1; }
 	@value() { sed -n "s/^$$1[[:space:]]*=[[:space:]]*//p" $(SYNA_ENV_FILE) | tail -n 1 | sed "/^[\"']/!{s/^#.*//; s/[[:space:]]#.*//;}; s/[[:space:]]*$$//; s/^[\"']//; s/[\"']$$//"; }; \
 	for key in SYNA_SECRET_KEY POSTGRES_PASSWORD; do \
-		case "$$(value $$key)" in ""|*"<"*">"*) echo "Set $$key in $(SYNA_ENV_FILE): it is empty or still a placeholder"; exit 1;; esac; \
+		case "$$(value $$key)" in ""|"<"*">") echo "Set $$key in $(SYNA_ENV_FILE): it is empty or still a placeholder"; exit 1;; esac; \
 	done; \
 	if [ -z "$(BUILD)" ]; then \
 		case "$$(value SYNA_IMAGE_PREFIX)" in *"<"*">"*) echo "SYNA_IMAGE_PREFIX in $(SYNA_ENV_FILE) is still a placeholder: use ghcr.io/usesyna/ or your own registry"; exit 1;; esac; \

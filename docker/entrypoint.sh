@@ -11,7 +11,7 @@ case "${SYNA_SECRET_KEY:-}" in
     "") fail "SYNA_SECRET_KEY is empty. Generate one with: openssl rand -hex 32" ;;
     change-me-in-production)
         fail "SYNA_SECRET_KEY is the development key. Generate one with: openssl rand -hex 32" ;;
-    *"<"*">"*)
+    "<"*">")
         fail "SYNA_SECRET_KEY is still a placeholder such as <...>. Generate one with: openssl rand -hex 32" ;;
 esac
 
