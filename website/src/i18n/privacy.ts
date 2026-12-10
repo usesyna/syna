@@ -9,7 +9,6 @@ const en = {
     title: 'Privacy notice · Syna',
     description: 'What usesyna.com collects, why, where it is stored, for how long, and how to have it deleted.',
   },
-  eyebrow: 'Privacy',
   lines: ['Privacy notice.'],
   updated: 'Last updated 10 December 2026.',
   intro:
@@ -79,7 +78,6 @@ const it: PrivacyCopy = {
     title: 'Informativa privacy · Syna',
     description: 'Cosa raccoglie usesyna.com, perché, dove lo conserva, per quanto tempo e come farlo cancellare.',
   },
-  eyebrow: 'Privacy',
   lines: ['Informativa privacy.'],
   updated: 'Ultimo aggiornamento: 10 dicembre 2026.',
   intro:

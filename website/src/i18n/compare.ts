@@ -9,7 +9,6 @@ const en = {
     description:
       'How Syna compares with nine tools teams use for docs, chat or both: hosting, licence, databases, chat, MCP, permissions for AI, connectors and limits. Every cell links to its source.',
   },
-  eyebrow: 'Compare',
   lines: ['Syna and the', 'tools you know.'],
   lede: 'Nine tools teams pick for docs, chat or both. <strong>Every cell links to where it was checked.</strong> What we could not confirm says unknown.',
   asOf: (date: string) => `Checked in ${date}. Products change, so a cell may be out of date.`,
@@ -43,7 +42,6 @@ const it: CompareCopy = {
     description:
       'Come si confronta Syna con nove strumenti che i team usano per documenti, chat o entrambi: hosting, licenza, database, chat, MCP, permessi per l’AI, connettori e limiti. Ogni cella rimanda alla sua fonte.',
   },
-  eyebrow: 'Confronto',
   lines: ['Syna e gli strumenti', 'che conosci.'],
   lede: 'Nove strumenti che i team scelgono per documenti, chat o entrambi. <strong>Ogni cella rimanda a dove è stata verificata.</strong> Quello che non abbiamo potuto confermare è segnato come non noto.',
   asOf: (date: string) => `Verificato a ${date}. I prodotti cambiano, quindi qualche cella potrebbe non essere aggiornata.`,

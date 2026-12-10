@@ -9,7 +9,6 @@ interface Moment { img: string; text: string; alt: string }
 interface Action { label: string; href: string }
 export interface Segment {
   meta: { title: string; description: string };
-  eyebrow: string;
   lines: string[];
   lede: string;
   whoLabel: string;
@@ -32,7 +31,6 @@ const en: Record<SegmentKey, Segment> = {
       description:
         'Notes, links, mail and code context in one place you run. Claude, ChatGPT, Cursor or a local model read and write in it through MCP.',
     },
-    eyebrow: 'Syna for individuals',
     lines: ['A second brain', 'you host yourself.'],
     lede: 'Your notes, links, mail and code context, in one place you run. <strong>Claude, ChatGPT, Cursor or a local model work from it through MCP.</strong>',
     whoLabel: 'Who it is for',
@@ -80,7 +78,6 @@ const en: Record<SegmentKey, Segment> = {
       description:
         'A self-hosted workspace with roles, groups and confidentiality levels that search, Ask Syna and MCP all respect. Your model, your infrastructure.',
     },
-    eyebrow: 'Syna for companies',
     lines: ['AI on what you know.', 'On your servers.'],
     lede: 'Pages, databases, chat and imported sources on your own infrastructure. <strong>Everyone sees only what they should, the AI included.</strong>',
     whoLabel: 'Who it is for',
@@ -128,7 +125,6 @@ const en: Record<SegmentKey, Segment> = {
       description:
         'For product and engineering teams of three to thirty people. Docs, databases, chat and connectors feed one memory that people and agents both use.',
     },
-    eyebrow: 'Syna for teams',
     lines: ['Docs, tasks and talk.', 'One workspace.'],
     lede: 'For product and engineering teams of three to thirty people. <strong>Connectors bring GitHub, Jira, Linear, Confluence and Slack into one memory.</strong>',
     whoLabel: 'Who it is for',
@@ -179,7 +175,6 @@ const it: Record<SegmentKey, Segment> = {
       description:
         'Appunti, link, mail e contesto del codice in un posto che gestisci tu. Claude, ChatGPT, Cursor o un modello locale ci leggono e ci scrivono tramite MCP.',
     },
-    eyebrow: 'Syna per te',
     lines: ['Un secondo cervello', 'che ospiti tu.'],
     lede: 'Appunti, link, mail e contesto del codice, in un posto che gestisci tu. <strong>Claude, ChatGPT, Cursor o un modello locale ci lavorano tramite MCP.</strong>',
     whoLabel: 'Per chi è',
@@ -227,7 +222,6 @@ const it: Record<SegmentKey, Segment> = {
       description:
         'Uno spazio di lavoro self-hosted con ruoli, gruppi e livelli di riservatezza rispettati da ricerca, Ask Syna e MCP. Il tuo modello, la tua infrastruttura.',
     },
-    eyebrow: 'Syna per le aziende',
     lines: ['L’AI su ciò che sai.', 'Sui tuoi server.'],
     lede: 'Pagine, database, chat e fonti importate sulla tua infrastruttura. <strong>Ognuno vede solo ciò che deve vedere, AI compresa.</strong>',
     whoLabel: 'Per chi è',
@@ -275,7 +269,6 @@ const it: Record<SegmentKey, Segment> = {
       description:
         'Per team di prodotto e di sviluppo da tre a trenta persone. Documenti, database, chat e connettori alimentano una memoria che usano persone e agenti.',
     },
-    eyebrow: 'Syna per i team',
     lines: ['Documenti, attività, chat.', 'Un solo spazio.'],
     lede: 'Per team di prodotto e di sviluppo da tre a trenta persone. <strong>I connettori portano GitHub, Jira, Linear, Confluence e Slack in una sola memoria.</strong>',
     whoLabel: 'Per chi è',

@@ -6,7 +6,6 @@ const en = {
     title: 'Syna managed cloud · Waitlist',
     description: 'A managed cloud for Syna is not available. Join the waitlist and you will get one email when there is news.',
   },
-  eyebrow: 'Managed cloud',
   lines: ['Not available yet.'],
   lede: 'Syna runs on your own server today. A hosted version, run for you, does not exist. <strong>Join the waitlist and I will write when I know more.</strong> No promises beyond that.',
   points: [
@@ -49,7 +48,6 @@ const it: CloudCopy = {
     title: 'Syna cloud gestito · Lista d’attesa',
     description: 'Un cloud gestito per Syna per ora non esiste. Iscriviti alla lista d’attesa e riceverai una email quando ci saranno novità.',
   },
-  eyebrow: 'Cloud gestito',
   lines: ['Non ancora disponibile.'],
   lede: 'Oggi Syna gira sul tuo server. Una versione ospitata, gestita per te, non esiste. <strong>Iscriviti alla lista d’attesa e ti scrivo quando ne so di più.</strong> Nessuna promessa oltre a questa.',
   points: [
