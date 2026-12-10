@@ -7,6 +7,7 @@ export type View = Schemas['DatabaseViewOut']
 export type Layout = Schemas['DatabaseViewLayout']
 export type Row = Schemas['DatabaseRowOut']
 export type RowDetail = Schemas['DatabaseRowDetail']
+export type RowAgent = Schemas['DatabaseRowAgent']
 export type Template = Schemas['DatabaseTemplateOut']
 export type QueryResult = Schemas['DatabaseQueryResult']
 export type ChartConfig = Required<Schemas['ChartConfig']>

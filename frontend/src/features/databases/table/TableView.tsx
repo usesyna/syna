@@ -89,7 +89,7 @@ import type { CalculationResult } from '../model/calculations'
 import { columnWrapLimit, isEditable } from '../model/types'
 import type { GroupKey, Property, PropertyType, QueryGroup, Row, WrapLimit } from '../model/types'
 import { defaultColumnWidth } from '../model/layout'
-import { cellValue, sameCellValue, writeValueOf } from '../model/values'
+import { cellValue, rowAgent, sameCellValue, writeValueOf } from '../model/values'
 import { orderGroups } from '../model/viewState'
 import { AddProperty, uniquePropertyName } from '../properties/AddProperty'
 import type { PropertySetup } from '../properties/AddProperty'
@@ -2091,6 +2091,7 @@ const TableRow = memo(function TableRow({
                 prop={prop}
                 value={future ? future.display : isEditing ? editor.snapshot.value : value}
                 ctx={cells}
+                agent={rowAgent(row, prop)}
                 wrap={column.wraps && column.lineLimit === undefined}
                 lineLimit={column.lineLimit}
                 onOpenRelation={future ? undefined : (target) => openRow(target, 'page')}

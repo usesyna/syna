@@ -16712,6 +16712,18 @@ export interface components {
       /** Title */
       title: string
     }
+    /**
+     * DatabaseRowAgent
+     * @description The agent a person wrote through, as the client named itself.
+     */
+    DatabaseRowAgent: {
+      agent: components['schemas']['PageRevisionAgent']
+      /**
+       * Client Name
+       * @description The name the agent's client gave, when it gave one.
+       */
+      client_name: string | null
+    }
     /** DatabaseRowCreate */
     DatabaseRowCreate: {
       /**
@@ -16751,6 +16763,8 @@ export interface components {
        * Format: date-time
        */
       created_at: string
+      /** @description Set when an agent created the row for its author. */
+      created_by_agent: components['schemas']['DatabaseRowAgent'] | null
       /** Created By Id */
       created_by_id: string | null
       /**
@@ -16793,6 +16807,8 @@ export interface components {
        * Format: date-time
        */
       updated_at: string
+      /** @description Set when an agent made the last change for who is named. */
+      updated_by_agent: components['schemas']['DatabaseRowAgent'] | null
       /** Updated By Id */
       updated_by_id: string | null
       /**
@@ -16853,6 +16869,8 @@ export interface components {
        * Format: date-time
        */
       created_at: string
+      /** @description Set when an agent created the row for its author. */
+      created_by_agent: components['schemas']['DatabaseRowAgent'] | null
       /** Created By Id */
       created_by_id: string | null
       /**
@@ -16892,6 +16910,8 @@ export interface components {
        * Format: date-time
        */
       updated_at: string
+      /** @description Set when an agent made the last change for who is named. */
+      updated_by_agent: components['schemas']['DatabaseRowAgent'] | null
       /** Updated By Id */
       updated_by_id: string | null
       /** Values */
@@ -16960,6 +16980,8 @@ export interface components {
        * Format: date-time
        */
       created_at: string
+      /** @description Set when an agent created the row for its author. */
+      created_by_agent: components['schemas']['DatabaseRowAgent'] | null
       /** Created By Id */
       created_by_id: string | null
       /**
@@ -17003,6 +17025,8 @@ export interface components {
        * Format: date-time
        */
       updated_at: string
+      /** @description Set when an agent made the last change for who is named. */
+      updated_by_agent: components['schemas']['DatabaseRowAgent'] | null
       /** Updated By Id */
       updated_by_id: string | null
       /**

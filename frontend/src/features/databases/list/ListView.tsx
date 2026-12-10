@@ -9,7 +9,7 @@ import { SubpagesCell } from '../components/SubpagesCell'
 import { useVirtualRows } from '../components/useVirtualRows'
 import { useDatabaseContext } from '../context'
 import type { Property, Row } from '../model/types'
-import { cellValue, isEmptyValue } from '../model/values'
+import { cellValue, isEmptyValue, rowAgent } from '../model/values'
 import { RevealRowContext } from '../row/navigation'
 import { useViewControls } from '../viewContext'
 
@@ -227,6 +227,7 @@ const ListItem = memo(function ListItem({
                   prop={prop}
                   value={value}
                   ctx={cells}
+                  agent={rowAgent(row, prop)}
                   onOpenRelation={(target) => openRow(target, 'page')}
                 />
               </span>

@@ -152,3 +152,57 @@ describe('page cells', () => {
     expect(screen.getByRole('button', { name: 'Untitled' })).toBeInTheDocument()
   })
 })
+
+describe('author cells', () => {
+  const people = { locale: 'en-US', userName: () => 'Maya Rossi' }
+
+  it('name the agent a person wrote through, after their name', async () => {
+    await i18n.changeLanguage('en')
+    const agent = { agent: 'mcp', client_name: 'Claude Code' } as const
+    render(<CellDisplay prop={prop('created_by')} value="u1" ctx={people} agent={agent} />)
+    expect(screen.getByText('Maya Rossi')).toBeInTheDocument()
+    expect(screen.getByText('via Claude Code')).toBeInTheDocument()
+  })
+
+  it('say an agent did it when its client gave no name, and say it in Italian', async () => {
+    const agent = { agent: 'mcp', client_name: null } as const
+    const { unmount } = render(
+      <CellDisplay prop={prop('last_edited_by')} value="u1" ctx={people} agent={agent} />,
+    )
+    expect(screen.getByText('via an agent')).toBeInTheDocument()
+    unmount()
+    await i18n.changeLanguage('it')
+    render(<CellDisplay prop={prop('last_edited_by')} value="u1" ctx={people} agent={agent} />)
+    expect(screen.getByText('tramite un agente')).toBeInTheDocument()
+    await i18n.changeLanguage('en')
+  })
+
+  it('say the assistant did it', async () => {
+    await i18n.changeLanguage('en')
+    render(
+      <CellDisplay
+        prop={prop('created_by')}
+        value="u1"
+        ctx={people}
+        agent={{ agent: 'assistant', client_name: null }}
+      />,
+    )
+    expect(screen.getByText('via the assistant')).toBeInTheDocument()
+  })
+
+  it('show only the person for a hand-made row, and ignore the agent on a person property', async () => {
+    await i18n.changeLanguage('en')
+    const { container } = render(
+      <>
+        <CellDisplay prop={prop('created_by')} value="u1" ctx={people} agent={null} />
+        <CellDisplay
+          prop={prop('person')}
+          value={['u1']}
+          ctx={people}
+          agent={{ agent: 'mcp', client_name: 'Claude Code' }}
+        />
+      </>,
+    )
+    expect(container.textContent).not.toContain('via')
+  })
+})

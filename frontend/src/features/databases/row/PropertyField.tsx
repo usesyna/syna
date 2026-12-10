@@ -9,14 +9,14 @@ import { SubpagesCell } from '../components/SubpagesCell'
 import { useDatabaseContext } from '../context'
 import { isEditable } from '../model/types'
 import type { Property, RelationValue, Row } from '../model/types'
-import { isEmptyValue } from '../model/values'
+import { isEmptyValue, rowAgent } from '../model/values'
 
 interface PropertyFieldProps {
   prop: Property
   value: unknown
   editable: boolean
   rowLevel: number
-  row?: Pick<Row, 'id' | 'project_id'>
+  row?: Pick<Row, 'id' | 'project_id'> & Partial<Pick<Row, 'created_by_agent' | 'updated_by_agent'>>
   getCurrentValue?: () => unknown
   onChange: (display: unknown) => void
   onOpenRelation?: (row: RelationValue) => void
@@ -88,6 +88,7 @@ export function PropertyField({
             prop={prop}
             value={value}
             ctx={cells}
+            agent={row ? rowAgent(row, prop) : null}
             wrap
             onOpenRelation={onOpenRelation}
             // Values line up with the others here, numbers included: only table columns align right.

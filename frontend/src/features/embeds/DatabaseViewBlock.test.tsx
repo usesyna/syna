@@ -46,6 +46,8 @@ const rows: Row[] = Array.from({ length: 76 }, (_, index) => ({
   trashed_at: null,
   created_by_id: null,
   updated_by_id: null,
+  updated_by_agent: null,
+  created_by_agent: null,
   public_form_submission: false,
   cover: null,
   automation_suggestions: {},

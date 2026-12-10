@@ -67,6 +67,8 @@ const initialRow: RowDetail = {
   created_by_id: null,
   updated_at: NOW,
   updated_by_id: null,
+  updated_by_agent: null,
+  created_by_agent: null,
   trashed_at: null,
   public_form_submission: false,
   cover: null,
