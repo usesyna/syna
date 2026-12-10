@@ -65,7 +65,10 @@ def upgrade() -> None:
         INSERT INTO content_dependencies(workspace_id, target_kind, target_id, source_ids)
         SELECT workspace_id, 'page', id, source_ids FROM pages WHERE cardinality(source_ids) > 0
     """)
-    op.run_async(_recover_writes)
+    from syna.db import lend_current_schema
+
+    with lend_current_schema(op.get_bind()):
+        op.run_async(_recover_writes)
     # Earlier rendered images and archives do not identify the generated content they contain.
     op.execute(
         "UPDATE whiteboards SET preview = NULL, preview_type = NULL WHERE preview IS NOT NULL"
