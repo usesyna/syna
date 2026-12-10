@@ -1,0 +1,10 @@
+# Cloudflare Pages project of usesyna.com: the static site in dist/ and the functions in functions/.
+name = "syna-website"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "WAITLIST_DB"
+database_name = "syna-waitlist"
+database_id = "REPLACE_AFTER_D1_CREATE"
+migrations_dir = "migrations"
