@@ -36,10 +36,35 @@ async function sha256(text: string) {
 const clean = (value: unknown, max: number) =>
   typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '';
 
+// Reads at most MAX_BODY bytes, whatever Content-Length says. Null when the body is longer.
+async function readText(request: Request): Promise<string | null> {
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
 async function readBody(request: Request): Promise<Record<string, unknown> | null> {
   const type = request.headers.get('content-type') || '';
-  const raw = await request.text();
-  if (raw.length > MAX_BODY) return null;
+  const raw = await readText(request);
+  if (raw === null) return null;
   if (type.includes('application/json')) {
     try {
       const data = JSON.parse(raw);
@@ -85,8 +110,9 @@ export async function onRequest({ request, env }: Context): Promise<Response> {
   // The honeypot field is hidden from people: whatever fills it is a bot. Answer as if it worked.
   if (clean(body.website, 200)) return json(200, { ok: true });
 
-  const email = clean(body.email, 254);
-  if (!EMAIL.test(email)) return json(400, { ok: false, error: 'invalid_email' });
+  // An address longer than the limit is refused, never shortened into a different one.
+  const email = clean(body.email, 1000);
+  if (email.length > 254 || !EMAIL.test(email)) return json(400, { ok: false, error: 'invalid_email' });
   const consent = body.consent === true || body.consent === 'true' || body.consent === 'on' || body.consent === '1';
   if (!consent) return json(400, { ok: false, error: 'consent_required' });
   const name = clean(body.name, 100) || null;
