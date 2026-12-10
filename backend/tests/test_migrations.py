@@ -19,13 +19,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.automations import triggers
 from syna.automations.models import AutomationPageBlock, AutomationRule
 from syna.databases.models import DatabaseRow
-from syna.db import Base, engine, lend_current_schema
+from syna.db import Base, engine
 from syna.imports.models import Import, ImportAsset, ImportState
 from syna.imports.plan import ImportFormat
+from syna.memory.models import MemoryItem
 from syna.models import include_name
 from syna.pages.models import Page
 
-from .automation_support import create_rule, only_defaults, waiting_jobs
+from .automation_support import create_rule, install_model, only_defaults, run_due, waiting_jobs
 from .conftest import BACKEND_DIR, Api, World, wait_for_waiters
 from .database_support import add_property, create_database, create_row
 from .mcp_support import connect, ok
@@ -36,6 +37,7 @@ from .migration_support import (
     historical_downgrade,
     run_migration,
 )
+from .search_support import note
 from .test_pages import create as new_page
 from .test_pages import write as write_page
 from .test_sharing import allow, page, publish
@@ -309,27 +311,49 @@ async def test_migrations_match_the_models() -> None:
         assert await connection.run_sync(_diff) == []
 
 
-def _read_through_lent_schema(connection: Connection) -> tuple[set[str], set[str]]:
-    from syna.pages.models import PageContributor
+def _recover_on_an_older_schema(connection: Connection, page_id: uuid.UUID) -> tuple:
+    # Before the revisions that add these, as on an installation upgrading from then.
+    connection.execute(text("ALTER TABLE automation_rules DROP COLUMN envelope"))
+    connection.execute(text("ALTER TABLE pages DROP COLUMN updated_level_rank"))
+    connection.execute(text("DROP TABLE page_contributors"))
+    script = ScriptDirectory.from_config(Config(BACKEND_DIR / "alembic.ini"))
+    context = MigrationContext.configure(connection)
+    with Operations.context(context), context.begin_transaction():
+        script.get_revision("547263946591").module.upgrade()
+    state = connection.scalar(
+        select(AutomationPageBlock.state).where(AutomationPageBlock.page_id == page_id)
+    )
+    columns = {
+        (table, column["name"])
+        for table in ("automation_rules", "pages")
+        for column in inspect(connection).get_columns(table)
+    }
+    return state, columns, set(inspect(connection).get_table_names())
 
-    with lend_current_schema(connection):
-        connection.execute(select(AutomationRule)).all()
-        connection.execute(select(PageContributor)).all()
-    columns = {column["name"] for column in inspect(connection).get_columns("automation_rules")}
-    return columns, set(inspect(connection).get_table_names())
 
-
-async def test_data_migrations_read_the_current_models_on_an_older_schema() -> None:
-    # A revision before these were added still runs code that maps them.
+async def test_generated_content_recovery_runs_on_a_schema_from_before_later_columns(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_model(monkeypatch)
+    await only_defaults(world.acme)
+    risks = await new_page(world.owner, world.general, "Risks")
+    raised = await note(db, world.owner, world.general, "Supplier", "vendor risk: supplier")
+    block = await world.owner.client.post(
+        f"/pages/{risks['id']}/living-blocks",
+        json={"instruction": "vendor risk", "trigger": {"type": "manual"}},
+    )
+    assert block.status_code == 201, block.text
+    await run_due()
+    # Raised without the event that blanks the block at once: the recovery finds it.
+    await db.execute(update(MemoryItem).where(MemoryItem.id == raised.id).values(level_rank=20))
+    await db.commit()
     async with engine.connect() as connection, connection.begin() as transaction:
-        await connection.execute(text("ALTER TABLE automation_rules DROP COLUMN envelope"))
-        await connection.execute(
-            text("ALTER TABLE automation_rules DROP COLUMN definition_revision")
+        state, columns, tables = await connection.run_sync(
+            _recover_on_an_older_schema, uuid.UUID(risks["id"])
         )
-        await connection.execute(text("DROP TABLE page_contributors"))
-        columns, tables = await connection.run_sync(_read_through_lent_schema)
         await transaction.rollback()
-    assert not {"envelope", "definition_revision"} & columns
+    assert state == "pending"
+    assert not {("automation_rules", "envelope"), ("pages", "updated_level_rank")} & columns
     assert "page_contributors" not in tables
 
 
