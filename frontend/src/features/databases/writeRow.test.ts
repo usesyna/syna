@@ -103,6 +103,30 @@ describe('writing a row', () => {
     expect(flattenRows(read())[0]!.version).toBe(2)
   })
 
+  it('drops the creator agent the server no longer names', async () => {
+    const client = new QueryClient()
+    const read = cached(client)
+    const named = { agent: 'mcp' as const, client_name: 'Sales agent' }
+    client.setQueryData<InfiniteData<QueryResult>>(
+      databaseKeys.query(
+        'db',
+        { filter: null, sorts: [], group_by: null, search: '' },
+        undefined,
+        100,
+      ),
+      (data) => {
+        data!.pages[0]!.rows[0]!.created_by_agent = named
+        return data
+      },
+    )
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async () =>
+      answer(200, { ...row('a', 'Renamed'), version: 2, role: 'editor', users: [] }),
+    )
+    await writeRow(client, 'db', 'a', { title: 'Renamed' })
+    expect(flattenRows(read())[0]!.created_by_agent).toBeNull()
+  })
+
   it('keeps the checked version through a history write conflict', async () => {
     const client = new QueryClient()
     const read = cached(client)
