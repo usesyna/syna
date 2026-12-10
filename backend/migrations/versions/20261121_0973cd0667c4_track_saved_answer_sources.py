@@ -49,7 +49,10 @@ def upgrade() -> None:
         FROM writes w LEFT JOIN ask_proposals p ON p.id::text = w.proposal
         WHERE pages.id = w.page
     """)
-    op.run_async(_close_stale)
+    from syna.db import lend_current_schema
+
+    with lend_current_schema(op.get_bind()):
+        op.run_async(_close_stale)
 
 
 async def _close_stale(connection):

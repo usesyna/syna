@@ -50,7 +50,10 @@ def upgrade() -> None:
         "UPDATE ask_turns SET query = NULL WHERE query <> question AND cardinality(item_ids) = 0"
     )
     if not op.get_context().as_sql:
-        op.run_async(_recheck_existing_trash)
+        from syna.db import lend_current_schema
+
+        with lend_current_schema(op.get_bind()):
+            op.run_async(_recheck_existing_trash)
 
 
 def downgrade() -> None:
