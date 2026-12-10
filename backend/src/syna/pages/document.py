@@ -341,12 +341,16 @@ def _is_anchored(node: XmlText, thread_id: str) -> bool:
 _VALID_ANCHOR_KEY = re.compile(rf"{COMMENT_ANCHOR}--[a-zA-Z0-9+/=]{{8}}")
 
 
-def _xml_texts(node: XmlElement | XmlFragment) -> Iterator[XmlText]:
-    for child in node.children:
-        if isinstance(child, XmlText):
-            yield child
-        elif isinstance(child, XmlElement):
-            yield from _xml_texts(child)
+def _xml_texts(root: XmlElement | XmlFragment) -> Iterator[XmlText]:
+    """Every text of the document, found without recursion (a page may nest very deep)."""
+    pending: list[XmlElement | XmlFragment] = [root]
+    while pending:
+        node = pending.pop()
+        children = list(node.children)
+        for child in children:
+            if isinstance(child, XmlText):
+                yield child
+        pending.extend(child for child in reversed(children) if isinstance(child, XmlElement))
 
 
 def repair_anchor_keys(doc: Doc) -> bool:

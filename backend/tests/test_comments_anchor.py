@@ -292,3 +292,13 @@ async def test_the_migration_repairs_pages_anchored_under_the_old_key(
     assert targets.anchors(after.content_json) == {thread_id}
     await run_migration("a6c3f9d2e1b8")
     assert (await stored(db, target["id"])).version == after.version
+
+
+def test_repairing_anchors_survives_a_very_deep_page() -> None:
+    doc = document.load(None)
+    fragment = doc.get(document.FRAGMENT, type=XmlFragment)
+    with doc.transaction():
+        node = fragment.children.append(XmlElement("blockGroup"))
+        for _ in range(3000):
+            node = node.children.append(XmlElement("blockGroup"))
+    assert document.repair_anchor_keys(doc) is False

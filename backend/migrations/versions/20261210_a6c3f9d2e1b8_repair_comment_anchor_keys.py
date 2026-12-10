@@ -12,6 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
+from syna.config import get_settings
 from syna.pages import document
 
 revision: str = "a6c3f9d2e1b8"
@@ -19,11 +20,13 @@ down_revision: str | Sequence[str] | None = "4d8e2a6c1f93"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_MARKER = "position('commentAnchor--'::bytea in state) > 0"
+# The keys the earlier server wrote: 16 hexadecimal digits after the two dashes.
+_LEGACY = "encode(state, 'escape') ~ 'commentAnchor--[0-9a-f]{16}'"
 
 
 def upgrade() -> None:
     bind = op.get_bind()
+    limit = get_settings().realtime_max_document_bytes
     pages = sa.table(
         "pages",
         sa.column("id", sa.UUID()),
@@ -36,12 +39,20 @@ def upgrade() -> None:
         "page_revisions", sa.column("id", sa.UUID()), sa.column("state", sa.LargeBinary())
     )
     for table in (pages, revisions):
-        rows = bind.execute(sa.select(table.c.id, table.c.state).where(sa.text(_MARKER))).all()
-        for row_id, state in rows:
+        ids = bind.execute(sa.select(table.c.id).where(sa.text(_LEGACY))).scalars().all()
+        for row_id in ids:
+            # One row at a time, locked: a save in between cannot be overwritten.
+            state = bind.execute(
+                sa.select(table.c.state).where(table.c.id == row_id).with_for_update()
+            ).scalar_one()
             doc = document.load(state)
             if not document.repair_anchor_keys(doc):
                 continue
-            values: dict[str, object] = {"state": doc.get_update()}
+            repaired = doc.get_update()
+            if len(repaired) > limit:
+                # Past the size the server accepts: leave it as it was.
+                continue
+            values: dict[str, object] = {"state": repaired}
             if table is pages:
                 text, snapshot = document.derive(doc)
                 values |= {
