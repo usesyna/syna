@@ -28,7 +28,7 @@ const en = {
         'your name and team size, if you give them;',
         'the language of the page you used (English or Italian);',
         'the date and time you joined, and the time you gave consent;',
-        'a salted hash of your IP address, recorded each time the form is sent, even when the entry is refused, and used only to limit repeated attempts. The address itself is not stored. Hashes older than 24 hours are deleted the next time anyone sends the form.',
+        'a salted hash of your IP address, recorded for each submission the server processes, even when the entry is refused, and used only to limit repeated attempts. The address itself is not stored. Hashes older than 24 hours are deleted when the server processes the next submission, from anyone.',
       ],
     },
     {
@@ -97,7 +97,7 @@ const it: PrivacyCopy = {
         'il tuo nome e la dimensione del team, se li indichi;',
         'la lingua della pagina che hai usato (inglese o italiano);',
         'la data e l’ora dell’iscrizione e del consenso;',
-        'un hash con sale del tuo indirizzo IP, registrato a ogni invio del modulo, anche quando l’iscrizione viene rifiutata, e usato solo per limitare i tentativi ripetuti. L’indirizzo non viene salvato. Gli hash più vecchi di 24 ore vengono cancellati al primo invio successivo del modulo, da parte di chiunque.',
+        'un hash con sale del tuo indirizzo IP, registrato per ogni invio che il server elabora, anche quando l’iscrizione viene rifiutata, e usato solo per limitare i tentativi ripetuti. L’indirizzo non viene salvato. Gli hash più vecchi di 24 ore vengono cancellati quando il server elabora l’invio successivo, da parte di chiunque.',
       ],
     },
     {
