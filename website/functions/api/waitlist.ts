@@ -36,7 +36,8 @@ async function sha256(text: string) {
 const clean = (value: unknown, max: number) =>
   typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '';
 
-// Reads at most MAX_BODY bytes, whatever Content-Length says. Null when the body is longer.
+// Keeps at most MAX_BODY bytes, whatever Content-Length says, and stops reading at the first chunk
+// that goes past it. Null when the body is longer.
 async function readText(request: Request): Promise<string | null> {
   if (!request.body) return '';
   const reader = request.body.getReader();
