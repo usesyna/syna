@@ -58,8 +58,8 @@ const en = {
       {
         key: 'chat',
         name: 'Chat',
-        cap: '<strong>Chat.</strong> Channels, threads, mentions and reactions, next to the work they are about.',
-        alt: 'The #product channel, with messages that link to pages and a thread open on the right.',
+        cap: '<strong>Chat.</strong> Channels, threads, mentions and reactions, next to the work they are about. Ask @Syna in a thread and the answer cites its sources.',
+        alt: 'The #product channel with a thread open on the right, where Syna answers a question with numbered sources.',
       },
     ],
   },
@@ -351,8 +351,8 @@ const it: LandingCopy = {
       {
         key: 'chat',
         name: 'Chat',
-        cap: '<strong>Chat.</strong> Canali, thread, menzioni e reazioni, accanto al lavoro di cui parlano.',
-        alt: 'Il canale #product, con messaggi che rimandano alle pagine e un thread aperto sulla destra.',
+        cap: '<strong>Chat.</strong> Canali, thread, menzioni e reazioni, accanto al lavoro di cui parlano. Chiedi a @Syna in un thread e la risposta cita le sue fonti.',
+        alt: 'Il canale #product con un thread aperto sulla destra, in cui Syna risponde a una domanda con fonti numerate.',
       },
     ],
   },
