@@ -1,0 +1,38 @@
+---
+// GALLERY: horizontal, pinned on wide screens; a swipeable row on small ones.
+import Lines from './Lines.astro';
+import type { LandingCopy } from '../../i18n/landing';
+interface Props { t: LandingCopy }
+const g = Astro.props.t.gallery;
+const pic = (key: string, w: number, h: number, alt: string, wide: boolean) => ({ key, w, h, alt, sizes: wide ? '(max-width: 700px) 84vw, 760px' : '(max-width: 700px) 84vw, 560px' });
+const tiles = [
+  { wide: true, cap: g.connectors, names: g.names, pic: pic('routing', 1600, 848, g.routingAlt, true) },
+  { wide: false, cap: g.sites, fn: true, pic: pic('site', 1600, 733, g.siteAlt, false) },
+  { wide: false, cap: g.forms, pic: pic('form', 1600, 1374, g.formAlt, false) },
+  { wide: true, cap: g.boards, pic: pic('board', 1600, 676, g.boardAlt, true) },
+  { wide: false, cap: g.skills, pic: pic('skill', 1600, 988, g.skillAlt, false) },
+];
+---
+<section class="s-dark gallery" id="more" data-nav="dark">
+  <div class="wrap center gal-head">
+    <Lines lines={g.lines} />
+  </div>
+  <div class="gal-track" id="gal">
+    <div class="gal-stick">
+      <ul class="gal-row" id="gal-row">
+        {tiles.map((tile) => (
+          <li class:list={['tile', { 't-wide': tile.wide }]}>
+            <p class="cap"><Fragment set:html={tile.cap} />{tile.fn && <sup class="fn"><a href="#fn2" aria-label={g.note2}>2</a></sup>}</p>
+            {tile.names && <p class="names">{tile.names}</p>}
+            <div class="pic"><img src={`/img/g-${tile.pic.key}.webp`} srcset={`/img/g-${tile.pic.key}-1x.webp 800w, /img/g-${tile.pic.key}.webp 1600w`} sizes={tile.pic.sizes} width={tile.pic.w} height={tile.pic.h} loading="lazy" decoding="async" alt={tile.pic.alt} /></div>
+          </li>
+        ))}
+        <li class="tile t-word">
+          <p class="cap" set:html={g.automations} />
+          <p class="word">{g.word}<span>{g.wordSub}</span></p>
+        </li>
+      </ul>
+      <div class="gal-progress" aria-hidden="true"><i id="gal-bar"></i></div>
+    </div>
+  </div>
+</section>

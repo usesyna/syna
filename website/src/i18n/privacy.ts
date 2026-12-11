@@ -1,0 +1,143 @@
+// Privacy notice of usesyna.com (GDPR, articles 13 and 14). It covers the waitlist and the visit statistics.
+import type { Locale } from './ui';
+import { privacyEmail } from '../config';
+
+const mail = `<a href="mailto:${privacyEmail}">${privacyEmail}</a>`;
+
+const en = {
+  meta: {
+    title: 'Privacy notice · Syna',
+    description: 'What usesyna.com collects, why, where it is stored, for how long, and how to have it deleted.',
+  },
+  lines: ['Privacy notice.'],
+  updated: 'Last updated 10 December 2026.',
+  intro:
+    'This page explains what this website collects about you and what happens to it. The Syna software you install on your own server is a different matter: it sends nothing to its makers, and the data in it is yours.',
+  sections: [
+    {
+      h: 'Who is responsible',
+      p: [
+        `The controller is Gabriele Partiti, a private individual based in Italy. For anything about your data, write to ${mail}.`,
+      ],
+    },
+    {
+      h: 'What is collected',
+      p: ['Only when you send the managed cloud waitlist form:'],
+      list: [
+        'your email address;',
+        'your name and team size, if you give them;',
+        'the language of the page you used (English or Italian);',
+        'the date and time you joined, and the time you gave consent;',
+        'a salted hash of your IP address, recorded for each submission the server processes, even when the entry is refused, and used only to limit repeated attempts. The address itself is not stored. Hashes older than 24 hours are deleted when the server processes the next submission, from anyone.',
+      ],
+    },
+    {
+      h: 'Why, and on what legal basis',
+      p: [
+        'The only purpose is to tell you about the managed cloud for Syna, by email, when there is news. The legal basis is your consent (GDPR article 6(1)(a)), given with the checkbox on the form. The IP hash serves to protect the form from abuse, a legitimate interest (article 6(1)(f)).',
+        'Your data is not sold, not shared for marketing, and not used for profiling.',
+      ],
+    },
+    {
+      h: 'Where it is stored',
+      p: [
+        'The waitlist is stored in Cloudflare D1, a database run by Cloudflare, Inc., which acts as a processor under its data processing agreement. Cloudflare may process data outside the European Union, covered by the EU-US Data Privacy Framework and standard contractual clauses.',
+      ],
+    },
+    {
+      h: 'How long it is kept',
+      p: [
+        'Until the managed cloud launches and you have been told, or until you withdraw consent, whichever comes first. In any case no longer than 24 months from the day you joined.',
+      ],
+    },
+    {
+      h: 'Your rights',
+      p: [
+        `You can ask to see your data, correct it, or have it deleted, and you can withdraw consent at any time, with the same effect as deletion. Write to ${mail}. Withdrawing consent does not affect what happened before.`,
+        'You can also complain to a data protection authority. In Italy that is the <a href="https://www.garanteprivacy.it/" rel="noopener">Garante per la protezione dei dati personali</a>.',
+      ],
+    },
+    {
+      h: 'Cookies and statistics',
+      p: [
+        'This site sets no cookies and uses no tracking. The only stored setting is the light or dark theme of the documentation, kept in your browser and never sent anywhere.',
+        'Visits may be counted with Cloudflare Web Analytics, which does not use cookies and does not follow you across sites. It reports aggregate figures, such as page views and countries, not individual visitors.',
+      ],
+    },
+    {
+      h: 'Changes',
+      p: ['If this notice changes, the new version is published on this page with a new date.'],
+    },
+  ],
+};
+
+export type PrivacyCopy = typeof en;
+
+const it: PrivacyCopy = {
+  meta: {
+    title: 'Informativa privacy · Syna',
+    description: 'Cosa raccoglie usesyna.com, perché, dove lo conserva, per quanto tempo e come farlo cancellare.',
+  },
+  lines: ['Informativa privacy.'],
+  updated: 'Ultimo aggiornamento: 10 dicembre 2026.',
+  intro:
+    'Questa pagina spiega cosa raccoglie questo sito su di te e cosa succede a quei dati. Il software Syna che installi sul tuo server è un’altra cosa: non manda nulla a chi lo sviluppa, e i dati che contiene sono tuoi.',
+  sections: [
+    {
+      h: 'Chi è il titolare',
+      p: [
+        `Il titolare del trattamento è Gabriele Partiti, persona fisica residente in Italia. Per qualsiasi domanda sui tuoi dati scrivi a ${mail}.`,
+      ],
+    },
+    {
+      h: 'Cosa viene raccolto',
+      p: ['Solo quando invii il modulo della lista d’attesa del cloud gestito:'],
+      list: [
+        'il tuo indirizzo email;',
+        'il tuo nome e la dimensione del team, se li indichi;',
+        'la lingua della pagina che hai usato (inglese o italiano);',
+        'la data e l’ora dell’iscrizione e del consenso;',
+        'un hash con sale del tuo indirizzo IP, registrato per ogni invio che il server elabora, anche quando l’iscrizione viene rifiutata, e usato solo per limitare i tentativi ripetuti. L’indirizzo non viene salvato. Gli hash più vecchi di 24 ore vengono cancellati quando il server elabora l’invio successivo, da parte di chiunque.',
+      ],
+    },
+    {
+      h: 'Perché, e su quale base giuridica',
+      p: [
+        'L’unico scopo è avvisarti via email del cloud gestito di Syna, quando ci sono novità. La base giuridica è il tuo consenso (art. 6, par. 1, lett. a GDPR), dato con la casella del modulo. L’hash dell’IP serve a proteggere il modulo dagli abusi, un legittimo interesse (art. 6, par. 1, lett. f).',
+        'I tuoi dati non vengono venduti, non vengono ceduti per marketing e non servono a profilarti.',
+      ],
+    },
+    {
+      h: 'Dove sono conservati',
+      p: [
+        'La lista d’attesa è conservata in Cloudflare D1, un database gestito da Cloudflare, Inc., che agisce come responsabile del trattamento secondo il suo accordo sul trattamento dei dati. Cloudflare può trattare dati fuori dall’Unione europea, con le garanzie del Data Privacy Framework UE-USA e delle clausole contrattuali standard.',
+      ],
+    },
+    {
+      h: 'Per quanto tempo',
+      p: [
+        'Fino al lancio del cloud gestito e al relativo avviso, oppure fino a quando revochi il consenso, se avviene prima. In ogni caso non oltre 24 mesi dall’iscrizione.',
+      ],
+    },
+    {
+      h: 'I tuoi diritti',
+      p: [
+        `Puoi chiedere di vedere i tuoi dati, correggerli o cancellarli, e puoi revocare il consenso in qualsiasi momento, con lo stesso effetto della cancellazione. Scrivi a ${mail}. La revoca non tocca quanto avvenuto prima.`,
+        'Puoi anche presentare reclamo al <a href="https://www.garanteprivacy.it/" rel="noopener">Garante per la protezione dei dati personali</a>.',
+      ],
+    },
+    {
+      h: 'Cookie e statistiche',
+      p: [
+        'Questo sito non imposta cookie e non usa sistemi di tracciamento. L’unica impostazione salvata è il tema chiaro o scuro della documentazione, che resta nel tuo browser e non viene inviata da nessuna parte.',
+        'Le visite possono essere contate con Cloudflare Web Analytics, che non usa cookie e non ti segue tra un sito e l’altro. Fornisce solo dati aggregati, come pagine viste e paesi, non dati sui singoli visitatori.',
+      ],
+    },
+    {
+      h: 'Modifiche',
+      p: ['Se questa informativa cambia, la nuova versione viene pubblicata in questa pagina con una nuova data.'],
+    },
+  ],
+};
+
+export const privacy: Record<Locale, PrivacyCopy> = { en, it };

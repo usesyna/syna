@@ -1,0 +1,33 @@
+---
+import Base from '../layouts/Base.astro';
+import '../styles/pages.css';
+import Lines from './landing/Lines.astro';
+import { privacy } from '../i18n/privacy';
+import type { Locale } from '../i18n/ui';
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const t = privacy[locale];
+---
+<Base locale={locale} title={t.meta.title} description={t.meta.description} path="/privacy/">
+  <main id="main">
+    <section class="s-dark page-hero short" data-nav="dark">
+      <div class="wrap center">
+        <Lines tag="h1" class="h1" lines={t.lines} auto />
+        <p class="fine fade cmp-asof" data-auto>{t.updated}</p>
+      </div>
+    </section>
+    <section class="s-light pad" data-nav="light">
+      <div class="wrap legal">
+        <p class="legal-intro">{t.intro}</p>
+        {t.sections.map((s) => (
+          <section>
+            <h2>{s.h}</h2>
+            {s.p.map((p) => <p set:html={p} />)}
+            {'list' in s && s.list && <ul>{s.list.map((li) => <li>{li}</li>)}</ul>}
+          </section>
+        ))}
+      </div>
+    </section>
+  </main>
+</Base>

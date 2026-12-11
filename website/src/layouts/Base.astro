@@ -1,0 +1,101 @@
+---
+// The frame of every page: head with meta, Open Graph, canonical and hreflang, the nav, the footer.
+import '@fontsource-variable/inter';
+import '../styles/base.css';
+import Sprite from '../components/Sprite.astro';
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
+import { beaconToken, site } from '../config';
+import { localize, ui, type Locale } from '../i18n/ui';
+
+interface Props {
+  locale: Locale;
+  title: string;
+  description: string;
+  /** Locale-neutral path of the page, with trailing slash: '/', '/compare/', '/docs/x/'. */
+  path: string;
+  /** False for pages that exist in English only (docs, 404). */
+  translated?: boolean;
+  nav?: 'landing' | 'site' | 'docs';
+  /** Start the nav in its light colours (pages that open on a light section). */
+  lightNav?: boolean;
+  bodyClass?: string;
+  noindex?: boolean;
+  themeColor?: string;
+}
+const {
+  locale,
+  title,
+  description,
+  path,
+  translated = true,
+  nav = 'site',
+  lightNav = false,
+  bodyClass,
+  noindex = false,
+  themeColor = '#000000',
+} = Astro.props;
+const t = ui[locale];
+const url = (l: Locale) => new URL(localize(path, l), site).href;
+const canonical = translated ? url(locale) : new URL(path, site).href;
+const alternate = translated ? localize(path, locale === 'en' ? 'it' : 'en') : null;
+const ogImage = new URL(`/og/og-${locale}.png`, site).href;
+const isDocs = nav === 'docs';
+---
+<!DOCTYPE html>
+<html lang={locale} class:list={{ 'is-docs': isDocs }}>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{title}</title>
+<meta name="description" content={description} />
+{isDocs ? (
+  <>
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+  </>
+) : <meta name="theme-color" content={themeColor} />}
+{noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
+{translated && !noindex && (
+  <>
+    <link rel="alternate" hreflang="en" href={url('en')} />
+    <link rel="alternate" hreflang="it" href={url('it')} />
+    <link rel="alternate" hreflang="x-default" href={url('en')} />
+  </>
+)}
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="sitemap" href="/sitemap-index.xml" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Syna" />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+<meta property="og:url" content={canonical} />
+<meta property="og:image" content={ogImage} />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content={locale === 'it' ? 'Syna: una memoria per il tuo team e per i tuoi agenti.' : 'Syna: one memory for your team and your agents.'} />
+<meta property="og:locale" content={locale === 'it' ? 'it_IT' : 'en_GB'} />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content={title} />
+<meta name="twitter:description" content={description} />
+<meta name="twitter:image" content={ogImage} />
+{isDocs && (
+  <script is:inline>(function(){var r=document.documentElement,t=null;try{t=localStorage.getItem("syna-site-theme")}catch(e){}if(t==="dark"||t==="light")r.dataset.theme=t})();</script>
+)}
+<script is:inline>document.documentElement.classList.add('js');if(matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.classList.add('rm');</script>
+<slot name="head" />
+</head>
+<body class={bodyClass}>
+<a class="skip" href="#main">{t.skip}</a>
+<Sprite />
+<Nav locale={locale} mode={nav} current={isDocs ? path : localize(path, locale)} light={lightNav} />
+<slot />
+<Footer locale={locale} alternate={alternate} landing={nav === 'landing'}><slot name="notes" /></Footer>
+{beaconToken && (
+  <script is:inline defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon={JSON.stringify({ token: beaconToken })}></script>
+)}
+<script>import '../scripts/common.js';</script>
+</body>
+</html>

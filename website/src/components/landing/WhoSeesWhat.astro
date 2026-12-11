@@ -1,0 +1,55 @@
+---
+// PRIVACY: the same search, two clearances.
+import Lines from './Lines.astro';
+import type { LandingCopy } from '../../i18n/landing';
+interface Props { t: LandingCopy }
+const p = Astro.props.t.privacy;
+const counts = ['24,19', '18,14', '6,5'];
+const initial = ['24', '18', '6', '0'];
+---
+<section class="s-grey pad privacy" id="privacy" data-nav="light">
+  <div class="wide center">
+    <Lines lines={p.lines} />
+    <p class="lede fade" set:html={p.lede} />
+  </div>
+
+  <div class="wide wsw" id="wsw">
+    <div class="wsw-side">
+      <div class="people" role="radiogroup" aria-label={p.searchAs}>
+        <button role="radio" aria-checked="true" data-who="maya"><i aria-hidden="true" class="av" style="--c:#96690f">MR</i><span><b>Maya Rossi</b>{p.owner}</span></button>
+        <button role="radio" aria-checked="false" data-who="priya" tabindex="-1"><i aria-hidden="true" class="av" style="--c:#5965c8">PN</i><span><b>Priya Nair</b>{p.editor}</span></button>
+      </div>
+      <div class="count"><span class="big" id="wsw-n">24</span><span class="count-l">{p.resultsFor}</span></div>
+      <p class="wsw-why" id="wsw-why" aria-live="polite">{p.why}</p>
+    </div>
+
+    <div class="app app-l search-app" role="group" aria-label={p.appLabel}>
+      <aside class="mini-sb" aria-hidden="true">
+        <div class="ws"><img src="/icon.svg" alt="" width="18" height="18" /><b>Northwind Studio</b></div>
+        <div class="sb-search"><svg><use href="#i-search" /></svg>{p.searchOrJump}</div>
+        <p class="sb-h">{p.projects}</p>
+        <ul class="sb-list" id="sb-list">
+          <li>{p.allProjects} <span id="sb-count">5</span></li>
+          <li>Studio</li>
+          <li>Design System</li>
+          <li>Engineering</li>
+          <li data-only="maya">Leadership</li>
+          <li>Product</li>
+        </ul>
+        <div class="sb-me"><i aria-hidden="true" class="av" style="--c:#96690f" id="me-av">MR</i><span><b id="me-name">Maya Rossi</b><span id="me-role">{p.owner}</span></span></div>
+      </aside>
+      <div class="res">
+        <div class="q-line"><svg aria-hidden="true"><use href="#i-search" /></svg><span>sync</span></div>
+        <div class="tabs" aria-hidden="true">
+          {p.tabs.map((label, i) => <span class={i === 0 ? 'on' : undefined}>{label} {i < 3 ? <em data-n={counts[i]}>{initial[i]}</em> : <em>0</em>}</span>)}
+        </div>
+        <p class="res-meta"><b><span data-n="24,19">24</span> {p.results}</b> {p.depends}</p>
+        <ul class="rows" id="rows"></ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap trio">
+    {p.trio.map((line) => <p set:html={line} />)}
+  </div>
+</section>

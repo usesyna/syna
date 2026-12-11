@@ -1,0 +1,44 @@
+---
+// HERO: the window assembles, then the camera moves into the page.
+import Lines from './Lines.astro';
+import GithubCta from '../GithubCta.astro';
+import type { LandingCopy } from '../../i18n/landing';
+import type { Locale } from '../../i18n/ui';
+interface Props { t: LandingCopy; locale: Locale }
+const { t, locale } = Astro.props;
+const h = t.hero;
+---
+<section class="s-dark hero" id="top" data-nav="dark">
+  <div class="hero-track" id="hero">
+    <div class="hero-stick">
+      <div class="hero-copy wrap">
+        <p class="product"><img src="/icon.svg" alt="" width="30" height="30" />Syna</p>
+        <Lines tag="h1" class="h1" lines={h.lines} auto />
+        <p class="lede fade" data-auto set:html={h.lede} />
+        <div class="actions fade" data-auto>
+          <GithubCta locale={locale} label={h.github} />
+          <a class="more" href="#self-host">{h.install} <svg aria-hidden="true"><use href="#chev" /></svg></a>
+        </div>
+        <p class="fine fade" data-auto>{h.fine}</p>
+      </div>
+
+      <div class="hero-stage">
+        <div class="win" id="win" role="img" aria-label={h.win}>
+          <div class="cam">
+            <div class="ly ly-bg"></div>
+            <div class="ly ly-sh"><img src="/img/hero-sh.webp" srcset="/img/hero-sh-1x.webp 971w, /img/hero-sh.webp 1942w, /img/hero-sh-full.webp 2331w" sizes="(max-width: 700px) 75vw, 960px" width="1942" height="1476" alt="" fetchpriority="high" /></div>
+            <div class="ly ly-sb"><img src="/img/hero-sb.webp" srcset="/img/hero-sb-1x.webp 208w, /img/hero-sb.webp 417w" sizes="(max-width: 700px) 17vw, 205px" width="417" height="1472" alt="" /></div>
+            <div class="ly ly-c1"><img src="/img/hero-c1.webp" srcset="/img/hero-c1-1x.webp 241w, /img/hero-c1.webp 482w" sizes="(max-width: 700px) 20vw, 237px" width="482" height="268" alt="" /></div>
+            <div class="ly ly-c2"><img src="/img/hero-c2.webp" srcset="/img/hero-c2-1x.webp 241w, /img/hero-c2.webp 482w" sizes="(max-width: 700px) 20vw, 237px" width="482" height="110" alt="" /></div>
+          </div>
+        </div>
+      </div>
+      <div class="scrim" aria-hidden="true"></div>
+
+      <div class="hero-after wrap center">
+        <Lines lines={h.after} scrub />
+        <p class="lede" set:html={h.afterLede} />
+      </div>
+    </div>
+  </div>
+</section>

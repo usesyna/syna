@@ -1,0 +1,29 @@
+---
+// One 404 page for the whole site (Cloudflare Pages serves dist/404.html). English first, Italian below.
+import Base from '../layouts/Base.astro';
+import '../styles/pages.css';
+import { ui } from '../i18n/ui';
+
+const en = ui.en.notFound;
+const it = ui.it.notFound;
+---
+<Base locale="en" title={en.title} description={en.body} path="/404/" translated={false} noindex>
+  <main id="main">
+    <section class="s-dark page-hero nf" data-nav="dark">
+      <div class="wrap center">
+        <h1 class="h1">{en.heading}</h1>
+        <p class="lede">{en.body}</p>
+        <div class="actions">
+          <a class="pill" href="/"><span>{en.home}</span></a>
+          <a class="more" href="/docs/">{en.docs}</a>
+        </div>
+        <div class="nf-it" lang="it">
+          <p class="lede"><strong>{it.heading}</strong> {it.body}</p>
+          <div class="actions">
+            <a class="more" href="/it/">{it.home}</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</Base>

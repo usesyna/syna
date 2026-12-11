@@ -1,0 +1,6 @@
+---
+// A headline whose lines rise from a mask (draft G's .mh .l > span).
+interface Props { lines: string[]; tag?: 'h1' | 'h2' | 'p'; class?: string; id?: string; auto?: boolean; scrub?: boolean }
+const { lines, tag: Tag = 'h2', class: cls = 'h2', id, auto = false, scrub = false } = Astro.props;
+---
+<Tag class:list={[cls, 'mh']} id={id} data-auto={auto ? '' : undefined} data-scrub={scrub ? '' : undefined}>{lines.map((line) => <span class="l"><span set:html={line} /></span>)}</Tag>

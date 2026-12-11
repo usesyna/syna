@@ -1,0 +1,64 @@
+---
+// The home page (draft G), in one language.
+import Base from '../layouts/Base.astro';
+import '@fontsource-variable/figtree';
+import '@fontsource-variable/bricolage-grotesque';
+import '../styles/landing.css';
+import Hero from './landing/Hero.astro';
+import Film from './landing/Film.astro';
+import Numbers from './landing/Numbers.astro';
+import AiDemo from './landing/AiDemo.astro';
+import WhoSeesWhat from './landing/WhoSeesWhat.astro';
+import Gallery from './landing/Gallery.astro';
+import Teams from './landing/Teams.astro';
+import SelfHost from './landing/SelfHost.astro';
+import Closing from './landing/Closing.astro';
+import { landing } from '../i18n/landing';
+import type { Locale } from '../i18n/ui';
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const t = landing[locale];
+const d = t.demo;
+const data = {
+  src: t.ai.sources.map((s) => s.title),
+  answer: d.answer,
+  reading: d.reading,
+  source: d.source,
+  newRows: d.newRows,
+  mcp: d.mcp,
+  notStarted: d.notStarted,
+  viaAgent: d.viaAgent,
+  rows: d.rows,
+  who: d.who,
+  page: d.page,
+  internal: d.internal,
+  restricted: d.restricted,
+  unverified: d.unverified,
+  install: d.install,
+  setupToken: d.setupToken,
+};
+---
+<Base locale={locale} title={t.meta.title} description={t.meta.description} path="/" nav="landing">
+  <link slot="head" rel="preload" as="image" href="/img/hero-sh.webp" imagesrcset="/img/hero-sh-1x.webp 971w, /img/hero-sh.webp 1942w, /img/hero-sh-full.webp 2331w" imagesizes="(max-width: 700px) 75vw, 960px" fetchpriority="high" />
+  <main id="main">
+    <Hero t={t} locale={locale} />
+    <Film t={t} />
+    <Numbers t={t} />
+    <AiDemo t={t} />
+    <WhoSeesWhat t={t} />
+    <Gallery t={t} />
+    <Teams t={t} locale={locale} />
+    <SelfHost t={t} />
+    <Closing t={t} locale={locale} />
+  </main>
+  <Fragment slot="notes">
+    <ol>
+      <li id="fn1">{t.notes.fn1}</li>
+      <li id="fn2">{t.notes.fn2}</li>
+    </ol>
+    <p>{t.notes.more}</p>
+  </Fragment>
+  <script type="application/json" id="landing-data" set:html={JSON.stringify(data)} />
+  <script>import '../scripts/landing.js';</script>
+</Base>

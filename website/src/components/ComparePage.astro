@@ -1,0 +1,135 @@
+---
+// The comparison, rendered from src/data/compare.json. Each cell's source is a numbered footnote.
+import Base from '../layouts/Base.astro';
+import '../styles/pages.css';
+import Lines from './landing/Lines.astro';
+import data from '../data/compare.json';
+import { compare } from '../i18n/compare';
+import type { Locale } from '../i18n/ui';
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const t = compare[locale];
+
+interface Cell { value: string; note: string; source: string }
+interface Product { name: string; tagline_one_line: string; cells: Record<string, Cell>; fair_summary?: string }
+const columns: { key: string; label: string }[] = data.columns;
+const syna = data.syna as Product;
+const products = data.products as Product[];
+const all = [syna, ...products];
+
+// One footnote per distinct source, numbered in the order the table shows them.
+const sources: string[] = [];
+const sourceNo = (url: string) => {
+  if (!url) return 0;
+  let i = sources.indexOf(url);
+  if (i < 0) i = sources.push(url) - 1;
+  return i + 1;
+};
+for (const p of all) for (const c of columns) sourceNo(p.cells[c.key]?.source ?? '');
+
+const label = (key: string, fallback: string) => t.columns[key] ?? fallback;
+const value = (v: string) => t.values[v] ?? v;
+const tone = (v: string) => {
+  const x = v.toLowerCase();
+  if (x === 'unknown') return 'u';
+  if (x === 'no' || x === 'proprietary' || x === 'n/a') return 'n';
+  if (x === 'partial' || x.startsWith('paid') || x.includes('seat') || x.includes('messages') || x === 'community edition') return 'p';
+  if (x.startsWith('yes') || x === 'none') return 'y';
+  return '';
+};
+const [year, month] = String(data.as_of).split('-').map(Number);
+const asOf = new Date(Date.UTC(year, (month || 1) - 1, 1)).toLocaleDateString(locale === 'it' ? 'it-IT' : 'en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const tagline = (p: Product) => t.taglines[p.name] ?? p.tagline_one_line;
+const summary = (p: Product) => t.summaries[p.name] ?? p.fair_summary ?? '';
+const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+---
+<Base locale={locale} title={t.meta.title} description={t.meta.description} path="/compare/">
+  <main id="main">
+    <section class="s-dark page-hero short" data-nav="dark">
+      <div class="wrap center">
+        <Lines tag="h1" class="h1" lines={t.lines} auto />
+        <p class="lede fade" data-auto set:html={t.lede} />
+        <p class="fine fade cmp-asof" data-auto>{t.asOf(asOf)}</p>
+      </div>
+    </section>
+
+    <section class="s-light pad" data-nav="light">
+      <div class="wrap">
+        <p class="k fade">{t.diffLabel}</p>
+        <p class="statement fade" set:html={t.diff} />
+        <p class="cmp-note fade">{t.mcpNote}</p>
+      </div>
+    </section>
+
+    <section class="s-grey pad" data-nav="light">
+      <div class="wide">
+        <Lines lines={t.tableLines} class="h2 center" />
+        <p class="fine center cmp-hint scroll">{t.scrollHint}</p>
+        <div class="matrix" role="region" aria-label={t.tableLabel} tabindex="0">
+          <table>
+            <caption class="sr">{t.tableLabel}</caption>
+            <thead>
+              <tr><th scope="col">{t.product}</th>{columns.map((c) => <th scope="col">{label(c.key, c.label)}</th>)}</tr>
+            </thead>
+            <tbody>
+              {all.map((p, row) => (
+                <tr class={row === 0 ? 'is-syna' : undefined}>
+                  <th scope="row"><a href={`#p-${slug(p.name)}`}>{p.name}</a></th>
+                  {columns.map((c) => {
+                    const cell = p.cells[c.key];
+                    const n = sourceNo(cell?.source ?? '');
+                    return (
+                      <td title={cell?.note || undefined}>
+                        <span class={`v t-${tone(cell?.value ?? 'unknown')}`}>{value(cell?.value ?? 'unknown')}</span>
+                        {n > 0 && <sup class="fn"><a href={`#src-${n}`} aria-label={`${t.source} ${n}`}>{n}</a></sup>}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="s-light pad" data-nav="light">
+      <div class="wrap">
+        <Lines lines={t.detailLines} class="h2 center" />
+        {t.notesInEnglish && <p class="fine center cmp-hint">{t.notesInEnglish}</p>}
+        <div class="cards">
+          {all.map((p, i) => (
+            <article class:list={['card', { 'is-syna': i === 0 }]} id={`p-${slug(p.name)}`}>
+              <h3>{p.name}</h3>
+              <p class="tag">{tagline(p)}</p>
+              {i > 0 && summary(p) && <p class="fair"><strong>{t.better}.</strong> {summary(p)}</p>}
+              <dl>
+                {columns.map((c) => {
+                  const cell = p.cells[c.key];
+                  const n = sourceNo(cell?.source ?? '');
+                  return (
+                    <div>
+                      <dt>{label(c.key, c.label)}</dt>
+                      <dd><b class={`v t-${tone(cell?.value ?? 'unknown')}`}>{value(cell?.value ?? 'unknown')}</b>{cell?.note && <span lang={locale === 'it' ? 'en' : undefined}> {cell.note}</span>}{n > 0 && <sup class="fn"><a href={`#src-${n}`} aria-label={`${t.source} ${n}`}>{n}</a></sup>}</dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    <section class="s-grey pad sources" data-nav="light">
+      <div class="wrap">
+        <Lines lines={t.sourcesLines} class="h2" />
+        <p class="lede left">{t.sourcesLede}</p>
+        <ol>
+          {sources.map((url, i) => <li id={`src-${i + 1}`}><a href={url} rel="noopener">{url.replace(/^https:\/\//, '')}</a></li>)}
+        </ol>
+      </div>
+    </section>
+  </main>
+</Base>
