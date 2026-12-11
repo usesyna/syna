@@ -13,3 +13,4 @@ export const licenceUrl = repoPublic ? `${githubUrl}/blob/main/LICENSE` : 'https
 export const beaconToken: string = (import.meta.env.PUBLIC_CF_BEACON_TOKEN ?? '').trim();
 
 export const privacyEmail = 'privacy@usesyna.com';
+export const contactEmail = 'hello@usesyna.com';

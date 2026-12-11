@@ -1,7 +1,7 @@
 ---
 // The footer of draft G: footnotes (home page only), the link columns and the language switch.
 import GithubCta from './GithubCta.astro';
-import { licenceUrl } from '../config';
+import { contactEmail, licenceUrl } from '../config';
 import { localize, ui, type Locale } from '../i18n/ui';
 
 interface Props {
@@ -48,6 +48,7 @@ const other: Locale = locale === 'en' ? 'it' : 'en';
       <div><h2>{f.about}</h2><ul>
         <li><a href={localize('/privacy/', locale)}>{f.privacyNotice}</a></li>
         <li><a href={licenceUrl}>{f.licence}</a></li>
+        <li><a href={`mailto:${contactEmail}`}>{f.contact}</a></li>
       </ul></div>
     </div>
     <div class="last">
