@@ -6,16 +6,20 @@ import '../../styles/docs.css';
 import { loadDocs, type DocPage } from '../../lib/docs';
 
 export function getStaticPaths() {
-  const { order, pages } = loadDocs();
-  return order.map((slug, i) => ({
+  const { order } = loadDocs();
+  return order.map((slug) => ({
     params: { slug: slug === 'index' ? undefined : slug.replace(/\/index$/, '') },
-    props: { slug, previous: i > 0 ? pages.get(order[i - 1]) : null, next: i < order.length - 1 ? pages.get(order[i + 1]) : null },
+    props: { slug },
   }));
 }
 
-interface Props { slug: string; previous: DocPage | null; next: DocPage | null }
-const { slug, previous, next } = Astro.props;
-const { nav, pages } = loadDocs();
+interface Props { slug: string }
+const { slug } = Astro.props;
+// The pager comes from the same load as the sidebar, so both show the same titles in dev.
+const { nav, order, pages } = loadDocs();
+const at = order.indexOf(slug);
+const previous: DocPage | null = at > 0 ? pages.get(order[at - 1])! : null;
+const next: DocPage | null = at < order.length - 1 ? pages.get(order[at + 1])! : null;
 const page = pages.get(slug)!;
 const toc = page.headings.length > 24 ? page.headings.filter((h) => h.depth === 2) : page.headings;
 const title = slug === 'index' ? 'Syna documentation' : `${page.title} · Syna documentation`;
