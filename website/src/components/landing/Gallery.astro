@@ -8,7 +8,7 @@ const pic = (key: string, w: number, h: number, alt: string, wide: boolean) => (
 const tiles = [
   { wide: true, cap: g.connectors, names: g.names, pic: pic('routing', 1600, 848, g.routingAlt, true) },
   { wide: false, cap: g.sites, fn: true, pic: pic('site', 1600, 733, g.siteAlt, false) },
-  { wide: false, cap: g.forms, pic: pic('form', 1600, 1374, g.formAlt, false) },
+  { wide: false, cap: g.forms, pic: pic('form', 1600, 1375, g.formAlt, false) },
   { wide: true, cap: g.boards, pic: pic('board', 1600, 676, g.boardAlt, true) },
   { wide: false, cap: g.skills, pic: pic('skill', 1600, 988, g.skillAlt, false) },
 ];
@@ -29,6 +29,7 @@ const tiles = [
         ))}
         <li class="tile t-word">
           <p class="cap" set:html={g.automations} />
+          <div class="pic"><img src="/img/g-auto.webp" srcset="/img/g-auto-1x.webp 800w, /img/g-auto.webp 1600w" sizes="(max-width: 700px) 84vw, 500px" width="1600" height="845" loading="lazy" decoding="async" alt={g.autoAlt} /></div>
           <p class="word">{g.word}<span>{g.wordSub}</span></p>
         </li>
       </ul>

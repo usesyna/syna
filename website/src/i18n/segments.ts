@@ -53,7 +53,7 @@ const en: Record<SegmentKey, Segment> = {
       {
         img: 'tokens-level-ceiling',
         text: '<strong>Connect an agent.</strong> Each token says what it can reach and when it was last used. Claude Code connects from the same page.',
-        alt: 'Tokens and agents settings: a laptop agent that reads and writes two projects up to Internal, a script that only reads, and a Connect Claude Code button.',
+        alt: 'Tokens and agents settings: Claude Code and a laptop agent that read and write two projects up to Internal, a release notes script that only reads, and a Connect Claude Code button.',
       },
       {
         img: 'page-history',
@@ -105,12 +105,17 @@ const en: Record<SegmentKey, Segment> = {
       {
         img: 'search-clearance-B-priya',
         text: '<strong>Same search, other results.</strong> Priya is cleared up to Internal. Restricted pages never reach her, in search or in answers.',
-        alt: 'Search results for sync as Priya Nair, cleared up to Internal: 19 results, all at the Internal level.',
+        alt: 'Search results for sync as Priya Nair, cleared up to Internal: 29 results, none above the Internal level.',
+      },
+      {
+        img: 'ask-answer-sources',
+        text: '<strong>Answers with sources.</strong> Ask Syna numbers every source it used and lists them under the answer, with the level of each one when it has one.',
+        alt: 'Ask Syna answering how sync conflicts are resolved, with numbered references in the text and a list of sources below, each marked Internal.',
       },
       {
         img: 'activity-people-and-agents',
         text: '<strong>A trail.</strong> Agent writes and access changes are logged, with who made them and through which token.',
-        alt: 'The workspace activity log: database rows updated by an agent with an access token, and settings changed by Maya Rossi.',
+        alt: 'The workspace activity log: database rows added to Launch tasks by Claude Code for Maya Rossi, pages created with an access token, and access tokens revoked.',
       },
     ],
     ctaLines: ['Run it where', 'your data lives.'],
@@ -142,7 +147,12 @@ const en: Record<SegmentKey, Segment> = {
       {
         img: 'database-tasks-agent-rows',
         text: '<strong>Plan.</strong> A task database with owners, status and due dates. Agents add rows over MCP.',
-        alt: 'The Launch tasks database: nine tasks with owner, status, due date, priority and who created each one.',
+        alt: 'The Launch tasks database: twelve tasks with owner, status, due date, priority and who created each one.',
+      },
+      {
+        img: 'database-agent-rows-via',
+        text: '<strong>See who wrote it.</strong> A row an agent adds says so, for example “Maya Rossi via Claude Code”: the person it acted for and the client it used.',
+        alt: 'A task row in the Launch tasks database, created by Maya Rossi via Claude Code.',
       },
       {
         img: 'chat-channel-thread',
@@ -197,7 +207,7 @@ const it: Record<SegmentKey, Segment> = {
       {
         img: 'tokens-level-ceiling',
         text: '<strong>Collega un agente.</strong> Ogni token dice cosa può raggiungere e quando è stato usato l’ultima volta. Claude Code si collega dalla stessa pagina.',
-        alt: 'Le impostazioni Token e agenti: un agente sul portatile che legge e scrive due progetti fino a Interno, uno script che può solo leggere e il pulsante per collegare Claude Code.',
+        alt: 'Le impostazioni Token e agenti: Claude Code e un agente sul portatile che leggono e scrivono due progetti fino a Interno, uno script per le note di rilascio che può solo leggere e il pulsante per collegare Claude Code.',
       },
       {
         img: 'page-history',
@@ -249,12 +259,17 @@ const it: Record<SegmentKey, Segment> = {
       {
         img: 'search-clearance-B-priya',
         text: '<strong>Stessa ricerca, altri risultati.</strong> Priya è autorizzata fino a Interno. Le pagine Riservate non le arrivano mai, né nella ricerca né nelle risposte.',
-        alt: 'I risultati della ricerca sync per Priya Nair, autorizzata fino a Interno: 19 risultati, tutti a livello Interno.',
+        alt: 'I risultati della ricerca sync per Priya Nair, autorizzata fino a Interno: 29 risultati, nessuno sopra il livello Interno.',
+      },
+      {
+        img: 'ask-answer-sources',
+        text: '<strong>Risposte con le fonti.</strong> Ask Syna numera ogni fonte che ha usato e le elenca sotto la risposta, con il livello di ognuna quando ce l’ha.',
+        alt: 'Ask Syna risponde su come si risolvono i conflitti di sincronizzazione, con riferimenti numerati nel testo e un elenco di fonti sotto, ognuna a livello Interno.',
       },
       {
         img: 'activity-people-and-agents',
         text: '<strong>Una traccia.</strong> Le scritture degli agenti e i cambi di accesso restano nel registro, con chi li ha fatti e con quale token.',
-        alt: 'Il registro attività dello spazio: righe di database aggiornate da un agente con un token di accesso, e impostazioni cambiate da Maya Rossi.',
+        alt: 'Il registro attività dello spazio: righe aggiunte a Launch tasks da Claude Code per conto di Maya Rossi, pagine create con un token di accesso e token di accesso revocati.',
       },
     ],
     ctaLines: ['Dove stanno', 'i tuoi dati.'],
@@ -286,7 +301,12 @@ const it: Record<SegmentKey, Segment> = {
       {
         img: 'database-tasks-agent-rows',
         text: '<strong>Pianifica.</strong> Un database di attività con responsabili, stato e scadenze. Gli agenti aggiungono righe via MCP.',
-        alt: 'Il database Launch tasks: nove attività con responsabile, stato, scadenza, priorità e chi ha creato ognuna.',
+        alt: 'Il database Launch tasks: dodici attività con responsabile, stato, scadenza, priorità e chi ha creato ognuna.',
+      },
+      {
+        img: 'database-agent-rows-via',
+        text: '<strong>Vedi chi l’ha scritta.</strong> Una riga aggiunta da un agente lo dice, per esempio “Maya Rossi via Claude Code”: la persona per cui ha agito e il client che ha usato.',
+        alt: 'Una riga di attività nel database Launch tasks, creata da Maya Rossi via Claude Code.',
       },
       {
         img: 'chat-channel-thread',

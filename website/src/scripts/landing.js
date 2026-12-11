@@ -396,8 +396,8 @@
   /* ---------- Who sees what: same search, two clearances ---------- */
   var ROWS = T.rows;
   var WHO = {
-    maya: { ids: ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'], n: 24, idx: 0, av: 'MR', c: '#96690f', name: 'Maya Rossi', role: T.who.maya.role, why: T.who.maya.why, projects: 5 },
-    priya: { ids: ['m1', 'm3', 'm4', 'm6', 'p1', 'p2'], n: 19, idx: 1, av: 'PN', c: '#5965c8', name: 'Priya Nair', role: T.who.priya.role, why: T.who.priya.why, projects: 4 }
+    maya: { ids: ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'], n: 36, idx: 0, av: 'MR', c: '#96690f', name: 'Maya Rossi', role: T.who.maya.role, why: T.who.maya.why, projects: 5 },
+    priya: { ids: ['m1', 'm3', 'm4', 'm6', 'p1', 'p2'], n: 29, idx: 1, av: 'PN', c: '#5965c8', name: 'Priya Nair', role: T.who.priya.role, why: T.who.priya.why, projects: 4 }
   };
   var rowsEl = d.getElementById('rows'), wswN = d.getElementById('wsw-n'), who = 'maya', touched = false;
   function rowLi(id) {

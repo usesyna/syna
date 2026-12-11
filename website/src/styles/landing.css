@@ -19,8 +19,8 @@
 .ly-bg{inset:0;border-radius:clamp(10px,1.1vw,16px);background:radial-gradient(100% 75% at 0% 0%,rgba(44,148,118,.26) 0%,rgba(44,148,118,0) 60%),radial-gradient(60% 55% at 100% 0%,rgba(255,122,84,.09) 0%,rgba(255,122,84,0) 62%),radial-gradient(90% 80% at 100% 100%,rgba(27,127,101,.11) 0%,rgba(27,127,101,0) 62%),linear-gradient(180deg,#0b110f 0%,#070b0a 100%);box-shadow:0 0 0 1px rgba(255,255,255,.1)}
 .ly-sb{left:.625%;top:.889%;width:17.361%;height:98.111%}
 .ly-sh{left:18.542%;top:.778%;width:80.938%;height:98.389%}
-.ly-c1{left:74.965%;top:36.278%;width:20.069%;height:17.889%}
-.ly-c2{left:74.965%;top:91.833%;width:20.069%;height:7.333%}
+.ly-c1{left:74.965%;top:39%;width:20.069%;height:17.889%}
+.ly-c2{left:74.965%;top:94.389%;width:20.069%;height:4.667%}
 .js:not(.rm):not(.ready) .ly{opacity:0}
 .scrim{position:absolute;inset:0;z-index:2;background:#000;opacity:0;pointer-events:none}
 .hero-after{position:absolute;inset:0;z-index:4;display:grid;place-content:center;pointer-events:none;padding:0 22px}
@@ -215,6 +215,7 @@
 .tile .names{padding:12px 36px 0;font-size:14px;line-height:1.5;color:var(--soft);max-width:44em}
 .tile .pic{margin-top:auto;padding:28px 0 0 36px;min-height:0;flex:1;display:flex;align-items:flex-end}
 .tile .pic img{width:100%;height:100%;object-fit:cover;object-position:0 0;border-radius:12px 0 0 0;box-shadow:0 0 0 1px rgba(255,255,255,.06)}
+.tile.t-word .pic{padding-bottom:28px}
 .tile .word{margin-top:auto;padding:0 36px 40px;font-size:clamp(56px,6vw,88px);line-height:1;font-weight:600;letter-spacing:-.035em}
 .tile .word span{display:block;font-size:19px;letter-spacing:-.01em;font-weight:400;color:var(--muted);margin-top:16px}
 .gal-progress{width:min(240px,50vw);height:2px;margin:0 auto;border-radius:2px;background:#2a2a2c;overflow:hidden}
