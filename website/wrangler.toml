@@ -6,6 +6,5 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "WAITLIST_DB"
 database_name = "syna-waitlist"
-# Placeholder: put here the id that `wrangler d1 create syna-waitlist` prints, before the first deploy.
-database_id = "REPLACE_AFTER_D1_CREATE"
+database_id = "97f26f08-df13-4b2a-a91b-05784bb06854"
 migrations_dir = "migrations"
