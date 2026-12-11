@@ -215,6 +215,7 @@
 .tile .names{padding:12px 36px 0;font-size:14px;line-height:1.5;color:var(--soft);max-width:44em}
 .tile .pic{margin-top:auto;padding:28px 0 0 36px;min-height:0;flex:1;display:flex;align-items:flex-end}
 .tile .pic img{width:100%;height:100%;object-fit:cover;object-position:0 0;border-radius:12px 0 0 0;box-shadow:0 0 0 1px rgba(255,255,255,.06)}
+.tile.t-word .pic{padding-bottom:28px}
 .tile .word{margin-top:auto;padding:0 36px 40px;font-size:clamp(56px,6vw,88px);line-height:1;font-weight:600;letter-spacing:-.035em}
 .tile .word span{display:block;font-size:19px;letter-spacing:-.01em;font-weight:400;color:var(--muted);margin-top:16px}
 .gal-progress{width:min(240px,50vw);height:2px;margin:0 auto;border-radius:2px;background:#2a2a2c;overflow:hidden}
