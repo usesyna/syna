@@ -52,7 +52,7 @@ const en = {
       {
         key: 'chart',
         name: 'Chart',
-        cap: '<strong>Chart.</strong> Count the rows by a select, status, person or date, split by another property.',
+        cap: '<strong>Chart.</strong> Rows counted by area and split by status.',
         alt: 'The Roadmap as a bar chart, counting items by area and split by status.',
       },
       {
@@ -183,8 +183,8 @@ const en = {
     stepsLabel: 'Three steps',
     steps: [
       '<strong>Download.</strong> The Compose file and the settings.',
-      '<strong>Set two secrets.</strong> A key and a database password.',
-      '<strong>Start.</strong> Print the setup token, then open it in the browser.',
+      '<strong>Set the secrets.</strong> A key, a database password and the version.',
+      '<strong>Start.</strong> Print the setup token, open Syna in the browser and enter it.',
     ],
     termLabel: 'Install commands',
     homeAlt: 'Syna on first open: the Home page greets Maya, with a first-steps checklist and a box to ask the first question.',
@@ -288,7 +288,7 @@ const en = {
       maya: { role: 'Owner', why: 'Owner. The Restricted reviews are in.' },
       priya: { role: 'Editor', why: 'Cleared up to Internal. The Restricted ones are not.' },
     },
-    install: '# paste it as SYNA_SECRET_KEY, and a second one as POSTGRES_PASSWORD',
+    install: '# paste it as SYNA_SECRET_KEY, a second one as POSTGRES_PASSWORD, and set SYNA_VERSION=0.1.0',
     setupToken: '# the one-time token that creates the first account, the admin',
   },
 };
@@ -345,7 +345,7 @@ const it: LandingCopy = {
       {
         key: 'chart',
         name: 'Grafico',
-        cap: '<strong>Grafico.</strong> Conta le righe per selezione, stato, persona o data, divise per un’altra proprietà.',
+        cap: '<strong>Grafico.</strong> Righe contate per area e divise per stato.',
         alt: 'La Roadmap come grafico a barre, che conta gli elementi per area divisi per stato.',
       },
       {
@@ -476,8 +476,8 @@ const it: LandingCopy = {
     stepsLabel: 'Tre passaggi',
     steps: [
       '<strong>Scarica.</strong> Il file Compose e le impostazioni.',
-      '<strong>Imposta due segreti.</strong> Una chiave e la password del database.',
-      '<strong>Avvia.</strong> Genera il token di setup, poi aprilo nel browser.',
+      '<strong>Imposta i segreti.</strong> Una chiave, la password del database e la versione.',
+      '<strong>Avvia.</strong> Genera il token di setup, apri Syna nel browser e inseriscilo.',
     ],
     termLabel: 'Comandi di installazione',
     homeAlt: 'Syna alla prima apertura: la Home saluta Maya, con una lista dei primi passi e un riquadro per la prima domanda.',
@@ -579,9 +579,9 @@ const it: LandingCopy = {
     },
     who: {
       maya: { role: 'Proprietaria', why: 'Proprietaria. Le revisioni Riservate ci sono.' },
-      priya: { role: 'Editor', why: 'Autorizzata fino a Internal. Quelle Riservate no.' },
+      priya: { role: 'Editor', why: 'Autorizzata fino a Interno. Quelle Riservate no.' },
     },
-    install: '# incollala come SYNA_SECRET_KEY, e una seconda come POSTGRES_PASSWORD',
+    install: '# incollala come SYNA_SECRET_KEY, una seconda come POSTGRES_PASSWORD, e imposta SYNA_VERSION=0.1.0',
     setupToken: '# il token monouso che crea il primo account, l’amministratore',
   },
 };
