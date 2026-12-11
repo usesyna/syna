@@ -248,8 +248,8 @@ const it: Record<SegmentKey, Segment> = {
       },
       {
         img: 'search-clearance-B-priya',
-        text: '<strong>Stessa ricerca, altri risultati.</strong> Priya è autorizzata fino a Internal. Le pagine Riservate non le arrivano mai, né nella ricerca né nelle risposte.',
-        alt: 'I risultati della ricerca sync per Priya Nair, autorizzata fino a Internal: 19 risultati, tutti a livello Internal.',
+        text: '<strong>Stessa ricerca, altri risultati.</strong> Priya è autorizzata fino a Interno. Le pagine Riservate non le arrivano mai, né nella ricerca né nelle risposte.',
+        alt: 'I risultati della ricerca sync per Priya Nair, autorizzata fino a Interno: 19 risultati, tutti a livello Interno.',
       },
       {
         img: 'activity-people-and-agents',
