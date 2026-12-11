@@ -109,13 +109,13 @@ const en: Record<SegmentKey, Segment> = {
       },
       {
         img: 'ask-answer-sources',
-        text: '<strong>Answers with sources.</strong> Ask Syna numbers every source it used and lists them under the answer, with each source’s level.',
+        text: '<strong>Answers with sources.</strong> Ask Syna numbers every source it used and lists them under the answer, with the level of each one when it has one.',
         alt: 'Ask Syna answering how sync conflicts are resolved, with numbered references in the text and a list of sources below, each marked Internal.',
       },
       {
         img: 'activity-people-and-agents',
         text: '<strong>A trail.</strong> Agent writes and access changes are logged, with who made them and through which token.',
-        alt: 'The workspace activity log: database rows updated by an agent with an access token, and settings changed by Maya Rossi.',
+        alt: 'The workspace activity log: database rows added to Launch tasks by Claude Code for Maya Rossi, pages created with an access token, and access tokens revoked.',
       },
     ],
     ctaLines: ['Run it where', 'your data lives.'],
@@ -151,7 +151,7 @@ const en: Record<SegmentKey, Segment> = {
       },
       {
         img: 'database-agent-rows-via',
-        text: '<strong>See who wrote it.</strong> A row added by an agent says so: the person it acted for, and the client it used.',
+        text: '<strong>See who wrote it.</strong> A row an agent adds says so, for example “Maya Rossi via Claude Code”: the person it acted for and the client it used.',
         alt: 'A task row in the Launch tasks database, created by Maya Rossi via Claude Code.',
       },
       {
@@ -263,13 +263,13 @@ const it: Record<SegmentKey, Segment> = {
       },
       {
         img: 'ask-answer-sources',
-        text: '<strong>Risposte con le fonti.</strong> Ask Syna numera ogni fonte che ha usato e le elenca sotto la risposta, con il livello di ciascuna.',
+        text: '<strong>Risposte con le fonti.</strong> Ask Syna numera ogni fonte che ha usato e le elenca sotto la risposta, con il livello di ognuna quando ce l’ha.',
         alt: 'Ask Syna risponde su come si risolvono i conflitti di sincronizzazione, con riferimenti numerati nel testo e un elenco di fonti sotto, ognuna a livello Interno.',
       },
       {
         img: 'activity-people-and-agents',
         text: '<strong>Una traccia.</strong> Le scritture degli agenti e i cambi di accesso restano nel registro, con chi li ha fatti e con quale token.',
-        alt: 'Il registro attività dello spazio: righe di database aggiornate da un agente con un token di accesso, e impostazioni cambiate da Maya Rossi.',
+        alt: 'Il registro attività dello spazio: righe aggiunte a Launch tasks da Claude Code per conto di Maya Rossi, pagine create con un token di accesso e token di accesso revocati.',
       },
     ],
     ctaLines: ['Dove stanno', 'i tuoi dati.'],
@@ -305,7 +305,7 @@ const it: Record<SegmentKey, Segment> = {
       },
       {
         img: 'database-agent-rows-via',
-        text: '<strong>Vedi chi l’ha scritta.</strong> Una riga aggiunta da un agente lo dice: la persona per cui ha agito e il client che ha usato.',
+        text: '<strong>Vedi chi l’ha scritta.</strong> Una riga aggiunta da un agente lo dice, per esempio “Maya Rossi via Claude Code”: la persona per cui ha agito e il client che ha usato.',
         alt: 'Una riga di attività nel database Launch tasks, creata da Maya Rossi via Claude Code.',
       },
       {
