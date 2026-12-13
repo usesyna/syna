@@ -319,6 +319,8 @@ test('files are uploaded with the message and shown in it', async () => {
 })
 
 test('older history loads upwards and the messages in view stay in place', async () => {
+  // Writing the 65 messages one after the other takes most of the default time on a CI runner.
+  test.slow()
   const created = await adaContext.request.post(`/api/v1/projects/${projectId}/channels`, {
     data: { name: 'history' },
   })
