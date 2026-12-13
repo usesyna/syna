@@ -211,13 +211,21 @@ export function CommentsProvider({
   }, [textAnchors, blockPositions, blockAnchors])
 
   // Someone else opened a thread on a passage: fetch it now rather than at the next refresh.
+  // Their passage can arrive before the thread exists: a change of the text within the
+  // interval asks again once the interval has passed, instead of being dropped.
   const { refetch } = query
   useEffect(() => {
     if (!data) return
     const unknown = [...order.keys()].some((id) => !known.has(id) && id !== draft?.id)
-    if (!unknown || Date.now() - lastUnknownFetch.current < UNKNOWN_REFETCH_MS) return
-    lastUnknownFetch.current = Date.now()
-    void refetch()
+    if (!unknown) return
+    const fetchNow = () => {
+      lastUnknownFetch.current = Date.now()
+      void refetch()
+    }
+    const wait = lastUnknownFetch.current + UNKNOWN_REFETCH_MS - Date.now()
+    if (wait <= 0) return fetchNow()
+    const timer = setTimeout(fetchNow, wait)
+    return () => clearTimeout(timer)
   }, [order, known, data, draft, refetch])
 
   const isOrphaned = useCallback(
