@@ -244,6 +244,9 @@ test.afterAll(async () => {
 test('comment on selected text, and a collaborator sees the highlight live', async ({
   browser,
 }) => {
+  // A reply reaches the other person at the next refresh of the threads, up to 10 seconds
+  // later: with two people set up first, more than the default time on a CI runner.
+  test.slow()
   const graceContext = await signedIn(browser, grace)
   const gracePage = await graceContext.newPage()
   await gracePage.goto(pageUrl)
