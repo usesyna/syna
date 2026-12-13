@@ -869,7 +869,13 @@ async def test_a_living_block_is_written_live_without_touching_the_rest_of_the_p
     rule = await add_block(world.editor, page)
     alice = await Collaborator.join(server, world.editor, page)
     bob = await Collaborator.join(server, world.admin, page)
-    await eventually(lambda: "This block is being prepared." in bob.text)
+    # Alice types into the page she received, not into a document of her own beside it.
+    await eventually(
+        lambda: (
+            "This block is being prepared." in alice.text
+            and "This block is being prepared." in bob.text
+        )
+    )
     await alice.type("Typed live")
     await eventually(lambda: "Typed live" in bob.text)
     before = living.strip_living(document.to_json(bob.doc))
