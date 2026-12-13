@@ -6,8 +6,7 @@
 
 Syna is a self-hosted workspace where people and AI agents work on the same shared memory.
 
-[![CI status](https://img.shields.io/github/actions/workflow/status/usesyna/syna/ci.yml?branch=main&label=CI&style=flat)](https://github.com/usesyna/syna/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/usesyna/syna?style=flat)](https://github.com/usesyna/syna/releases/latest)
+[![CI](https://github.com/usesyna/syna/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/usesyna/syna/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-usesyna.com-blue?style=flat)](https://usesyna.com/docs/)
 [![Container images](https://img.shields.io/badge/images-GHCR-blue?style=flat)](https://github.com/orgs/usesyna/packages?repo_name=syna)
