@@ -516,7 +516,10 @@ test('edit cells with the keyboard only', async () => {
 
   // Priority: typing starts the picker, and Enter creates the option on the spot.
   await page.keyboard.press('ArrowRight')
-  await page.keyboard.type('High')
+  await page.keyboard.type('H')
+  // The rest once the picker has the keyboard: it opens a moment later on a slow runner.
+  await expect(page.getByRole('combobox')).toHaveValue('H')
+  await page.keyboard.type('igh')
   await page.keyboard.press('Enter')
   await expect(cell(page, 'Write the press kit', 2)).toContainText('High')
 
