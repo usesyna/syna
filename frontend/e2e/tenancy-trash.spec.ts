@@ -107,6 +107,8 @@ test('offline edits survive the read-only snapshot and sync after restore', asyn
   const editor = page.locator('.syna-editor [contenteditable=true]').first()
   await expect(editor).toContainText('Procedures for reviewers')
   await expect(page.getByRole('main').getByText('Saved', { exact: true })).toBeVisible()
+  const summary = () => page.request.get(`/api/v1/pages/${doc.id}/summary`)
+  const summaryBefore = (await (await summary()).json()).revision
   const status = page.getByRole('button', { name: 'Unverified', exact: true })
   const verification = page.getByRole('dialog', { name: 'Verification' })
   const verify = verification.getByRole('button', { name: 'Verify page' })
@@ -137,6 +139,12 @@ test('offline edits survive the read-only snapshot and sync after restore', asyn
       return (await response.json()).text
     })
     .toContain('Keep this offline edit')
+  // Verifying confirms the summary the page shows, which the edit changed once it was taken in.
+  await expect.poll(async () => (await (await summary()).json()).revision).not.toBe(summaryBefore)
+  await page.reload()
+  await expect(editor).toContainText('Keep this offline edit')
+  await status.click()
+  await expect(verify).toBeEnabled()
   const [verified] = await Promise.all([
     page.waitForResponse(
       (response) =>
