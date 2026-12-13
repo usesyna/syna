@@ -475,6 +475,8 @@ test('a guest is invited to one channel, sees only that, and is tagged', async (
 })
 
 test('who may invite guests follows the workspace setting, chosen under People', async () => {
+  // Ten page loads for two people: longer than the default time on a CI runner.
+  test.slow()
   const managed = await adaContext.request.put(
     `/api/v1/conversations/${channelId}/members/${idaId}`,
     { data: { is_manager: true } },
