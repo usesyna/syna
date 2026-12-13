@@ -49,6 +49,8 @@ test('global Messages keeps the selected workspace, merges history and respects 
   const selectedPeer = await browser.newContext()
   try {
     await signInAdmin(owner.request)
+    // Earlier specs leave unread conversations of their own in the shared instance.
+    expect((await owner.request.put('/api/v1/global-messages/read')).ok()).toBeTruthy()
     const ada = await data<Person>(await owner.request.get('/api/v1/auth/me'))
     const acme = await data<Workspace>(
       await owner.request.post('/api/v1/workspaces', { data: { name: 'Acme' } }),
