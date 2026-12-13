@@ -204,6 +204,10 @@ jobs:
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      # The type check of the whole app needs more than the 2 GB heap Node gives itself on
+      # the runner's 8 GB (about 2.3 GB at the end of 2026).
+      NODE_OPTIONS: --max-old-space-size=4096
     defaults:
       run:
         working-directory: frontend
