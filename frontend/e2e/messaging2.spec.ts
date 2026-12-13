@@ -386,6 +386,8 @@ test('an incoming webhook is created from the channel details and posts as an in
 })
 
 test('a guest is invited to one channel, sees only that, and is tagged', async ({ browser }) => {
+  // Two people and a dozen page loads: longer than the default time on a CI runner.
+  test.slow()
   await adaPage.goto(`/w/${slug}/c/${channelId}`)
   await adaPage.getByRole('button', { name: 'More', exact: true }).click()
   await adaPage.getByRole('menuitem', { name: 'Details' }).click()
