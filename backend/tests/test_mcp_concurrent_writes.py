@@ -588,6 +588,9 @@ async def test_an_access_change_waits_for_a_write_that_holds_the_token(
 
     monkeypatch.setattr(messages, "post_message", hold_write)
     async with connect(created["token"]) as client:
+        # The client checks a result against the tool list it fetches on first use: fetched
+        # now, the write's result needs no request that could meet the changed token.
+        await client.list_tools()
         async with asyncio.timeout(15), asyncio.TaskGroup() as tasks:
             tasks.create_task(ok(client, "post_message", conversation_id=channel["id"], text="one"))
             await locked.wait()
