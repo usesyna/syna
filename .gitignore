@@ -5,6 +5,9 @@
 !.env.production.example
 .claude/
 
+# local design mockups, archived outside the repository
+design/mockups/
+
 # documentation: only README files, website docs and community health files are tracked
 *.md
 !README.md
