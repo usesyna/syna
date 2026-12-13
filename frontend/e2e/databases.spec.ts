@@ -1240,6 +1240,9 @@ test('several thousand rows scroll without the page growing', async () => {
 })
 
 test('changing column wrap keeps the top visible row and its offset deep in the table', async () => {
+  // Importing 900 rows, loading them all and scrolling deep takes most of the default time
+  // on a CI runner.
+  test.slow()
   const database = await json<{ id: string; views: { id: string }[] }>(
     adaContext.request,
     'post',
@@ -1301,7 +1304,7 @@ test('changing column wrap keeps the top visible row and its offset deep in the 
           }
           return false
         }),
-      { timeout: 15_000 },
+      { timeout: 30_000 },
     )
     .toBe(true)
 
