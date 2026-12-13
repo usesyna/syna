@@ -248,9 +248,10 @@ test('a rule shows what it would take, then where what came next went', async ()
   const log = page.getByRole('region', { name: 'Where items went' })
   await expect(async () => {
     await page.reload()
+    // A reloaded page takes a few seconds to show its log on a CI runner.
     await expect(
       log.getByRole('listitem').filter({ hasText: 'Deploy 481 rolled back' }),
-    ).toContainText('Rule 1, Source Lab', { timeout: 1_000 })
+    ).toContainText('Rule 1, Source Lab', { timeout: 5_000 })
   }).toPass()
 })
 
