@@ -230,7 +230,9 @@
     "hideEmpty": "Hide empty groups",
     "showEmptyNoValue": "Show empty 'No value' group",
     "rowsShown": "Rows shown",
-    "allRows": "All"
+    "allRows": "All",
+    "lanes": "Lanes by",
+    "noLanes": "No lanes"
   },
   "coloring": {
     "title": "Conditional colors",
@@ -243,6 +245,13 @@
     "moveUp": "Move up",
     "cancel": "Cancel",
     "save": "Save"
+  },
+  "nesting": {
+    "title": "Sub-items",
+    "toggle": "{{title}}: {{count}} sub-items",
+    "add": "Add a sub-item",
+    "parent": "Parent item",
+    "items": "Sub-items"
   },
   "adhoc": {
     "unsaved": "Only you see these changes, until they are saved",
@@ -876,7 +885,8 @@
     "setupTitle": "Choose the columns of the board",
     "setup": "Each option, person or related row gets its own column.",
     "setupNone": "Add a select, multi-select, status, person or relation property to create columns.",
-    "choose": "Group by…"
+    "choose": "Group by…",
+    "lane": "Lane {{name}}"
   },
   "calendar": {
     "mode": "Calendar range",

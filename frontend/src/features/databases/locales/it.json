@@ -230,7 +230,9 @@
     "hideEmpty": "Nascondi i gruppi vuoti",
     "showEmptyNoValue": "Mostra il gruppo «Senza valore» anche se vuoto",
     "rowsShown": "Righe da mostrare",
-    "allRows": "Tutte"
+    "allRows": "Tutte",
+    "lanes": "Corsie per",
+    "noLanes": "Nessuna corsia"
   },
   "coloring": {
     "title": "Colori condizionali",
@@ -243,6 +245,13 @@
     "moveUp": "Sposta su",
     "cancel": "Annulla",
     "save": "Salva"
+  },
+  "nesting": {
+    "title": "Sotto-elementi",
+    "toggle": "{{title}}: {{count}} sotto-elementi",
+    "add": "Aggiungi un sotto-elemento",
+    "parent": "Elemento padre",
+    "items": "Sotto-elementi"
   },
   "adhoc": {
     "unsaved": "Queste modifiche le vedi solo tu, finché non le salvi",
@@ -876,7 +885,8 @@
     "setupTitle": "Scegli le colonne della bacheca",
     "setup": "Ogni opzione, persona o riga collegata ha una colonna.",
     "setupNone": "Aggiungi una proprietà di selezione, selezione multipla, stato, persona o relazione per creare le colonne.",
-    "choose": "Raggruppa per…"
+    "choose": "Raggruppa per…",
+    "lane": "Corsia {{name}}"
   },
   "calendar": {
     "mode": "Intervallo del calendario",

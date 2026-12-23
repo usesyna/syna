@@ -36,6 +36,7 @@ import { countLeaves } from '../model/filters'
 import {
   DATE_TYPES,
   GROUPABLE_TYPES,
+  subItemsOf,
   GROUP_DATES_BY,
   NOT_SORTABLE,
   PAGE_COVER,
@@ -48,6 +49,7 @@ import { useNewRow } from '../useNewRow'
 import { useViewControls } from '../viewContext'
 import { FilterBuilder } from './FilterBuilder'
 import { LAYOUT_ICONS, LAYOUTS } from './layouts'
+import { uniquePropertyName } from '../properties/AddProperty'
 import { ColorRulesDialog } from './ColorRulesDialog'
 import { TaskSettings } from './TaskSettings'
 import { TemplatesMenu } from './TemplatesMenu'
@@ -545,7 +547,35 @@ function SettingsMenu() {
   const [open, setOpen] = useState(false)
   const [savingRowMode, setSavingRowMode] = useState(false)
   const [coloring, setColoring] = useState(false)
+  const [nesting, setNesting] = useState(false)
   if (!canEdit) return null
+  /** Shows sub-items under their parent, through the relation that says so or a new one. */
+  async function nest(on: boolean) {
+    if (!on) {
+      controls.saveConfig({ nest_by: null })
+      return
+    }
+    const { properties } = database
+    // Of the two sides of the relation, the parent is the one that takes one row only.
+    const parent = properties.find((prop) => prop.config.single && subItemsOf(prop, properties))
+    if (parent) {
+      controls.saveConfig({ nest_by: parent.id })
+      return
+    }
+    setNesting(true)
+    const made = await actions.addProperty({
+      name: uniquePropertyName(t('nesting.parent'), properties),
+      type: 'relation',
+      config: {
+        database_id: database.id,
+        two_way: true,
+        single: true,
+        related_property_name: uniquePropertyName(t('nesting.items'), properties),
+      },
+    })
+    setNesting(false)
+    if (made) controls.saveConfig({ nest_by: made.id })
+  }
   const dates = database.properties.filter((prop) => DATE_TYPES.has(prop.type))
   const files = database.properties.filter((prop) => prop.type === 'files')
   return (
@@ -705,6 +735,36 @@ function SettingsMenu() {
                 <option value="">{t('settings.allRows')}</option>
               </Select>
             </label>
+          ) : null}
+          {view.layout === 'board' ? (
+            <label className="grid gap-1 text-sm">
+              <span className="text-xs font-semibold text-fg-subtle">{t('settings.lanes')}</span>
+              <Select
+                value={saved.subgroup_by ?? ''}
+                onChange={(event) =>
+                  controls.saveConfig({ subgroup_by: event.target.value || null })
+                }
+                className="[&_select]:h-(--control-sm) [&_select]:text-sm"
+              >
+                <option value="">{t('settings.noLanes')}</option>
+                {database.properties
+                  .filter((prop) => GROUPABLE_TYPES.has(prop.type) && prop.id !== saved.group_by)
+                  .map((prop) => (
+                    <option key={prop.id} value={prop.id}>
+                      {prop.name}
+                    </option>
+                  ))}
+              </Select>
+            </label>
+          ) : null}
+          {view.layout === 'table' ? (
+            <Switch
+              checked={Boolean(saved.nest_by)}
+              disabled={nesting}
+              onCheckedChange={(on) => void nest(on)}
+              label={t('nesting.title')}
+              className="text-sm"
+            />
           ) : null}
           {view.layout === 'table' ? (
             <Switch

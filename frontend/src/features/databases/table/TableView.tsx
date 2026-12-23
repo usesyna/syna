@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   GripVertical,
+  ListTree,
   Maximize2,
   PanelRight,
   Plus,
@@ -18,6 +19,7 @@ import {
 import { ContextMenu as ContextMenuPrimitive } from 'radix-ui'
 import { createPortal } from 'react-dom'
 import {
+  createContext,
   memo,
   useCallback,
   useContext,
@@ -52,7 +54,7 @@ import { useToastHandle } from '@/lib/toast'
 import { historyDirection, historyOrder } from '@/lib/historyShortcut'
 import type { HistoryDirection } from '@/lib/historyShortcut'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
-import { flattenRows, useCalculations, useRows } from '../api'
+import { flattenRows, invalidateRows, useCalculations, useRows, useSubItems } from '../api'
 import { RowButton } from '../automation/RowButton'
 import { AutomationPreviewContext } from '../automation/preview'
 import { CellDisplay } from '../components/CellDisplay'
@@ -87,7 +89,7 @@ import type { CellPos } from '../model/grid'
 import { groupResults, usableCalculations } from '../model/calculations'
 import type { CalculationResult } from '../model/calculations'
 import { newRowInGroup } from '../model/groups'
-import { columnWrapLimit, isEditable } from '../model/types'
+import { columnWrapLimit, isEditable, subItemsOf } from '../model/types'
 import type { GroupKey, Property, PropertyType, QueryGroup, Row, WrapLimit } from '../model/types'
 import { defaultColumnWidth } from '../model/layout'
 import { cellValue, rowAgent, sameCellValue, writeValueOf } from '../model/values'
@@ -163,6 +165,49 @@ function widthOf(prop: Property, widths: Record<string, number>): number {
   return widths[prop.id] ?? defaultColumnWidth(prop.type)
 }
 
+interface Tree {
+  /** How deep each row shown stands under the first level. */
+  depths: Map<string, number>
+  /** The property that lists the sub-items of a row. */
+  subItems: Property
+  open: Set<string>
+  toggle: (rowId: string) => void
+}
+
+const TreeContext = createContext<Tree | null>(null)
+
+/** The indent of a row in a table of sub-items, and the arrow that opens those it holds. */
+function TreeToggle({ row, tree }: { row: Row; tree: Tree }) {
+  const { t } = useTranslation('databases')
+  const held = cellValue(row, tree.subItems)
+  const count = Array.isArray(held) ? held.length : 0
+  const open = tree.open.has(row.id)
+  const Chevron = open ? ChevronDown : ChevronRight
+  return (
+    <span
+      className="flex shrink-0 justify-end"
+      style={{ width: 20 + (tree.depths.get(row.id) ?? 0) * 20 }}
+    >
+      {count ? (
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-expanded={open}
+          aria-label={t('nesting.toggle', { title: row.title || t('untitled'), count })}
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation()
+            tree.toggle(row.id)
+          }}
+          className="grid size-5 cursor-pointer place-items-center rounded-xs text-fg-subtle hover:bg-muted hover:text-fg"
+        >
+          <Chevron aria-hidden className="size-3.5" />
+        </button>
+      ) : null}
+    </span>
+  )
+}
+
 /** The table layout: a spreadsheet of the rows, edited in place, read from the keyboard. */
 export function TableView({
   scroller,
@@ -186,18 +231,36 @@ export function TableView({
     ? database.properties.find((prop) => prop.id === spec.group_by)
     : undefined
 
+  // Items and sub-items: rows open onto those they hold, on tables that are not grouped.
+  const parentProp = database.properties.find((prop) => prop.id === config.nest_by)
+  const subItems = grouped ? null : subItemsOf(parentProp, database.properties)
+  const nestBy = subItems ? parentProp!.id : null
+  const rootSpec = useMemo(() => (nestBy ? { ...spec, roots_by: nestBy } : spec), [spec, nestBy])
+  const [openRows, setOpenRows] = useState<string[]>([])
+  const toggleOpen = useCallback(
+    (id: string) =>
+      setOpenRows((current) =>
+        current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+      ),
+    [],
+  )
+
   // --- Data ------------------------------------------------------------------
 
   const revealRow = useContext(RevealRowContext)
   const [newRowId, setNewRowId] = useState<string | null>(null)
   const revealId = newRowId ?? revealRow?.id
-  const { key, count, ensureVisible, showMore } = useRowWindow(database.id, spec, config.row_limit)
+  const { key, count, ensureVisible, showMore } = useRowWindow(
+    database.id,
+    rootSpec,
+    config.row_limit,
+  )
   const pageSize = config.row_limit ?? PAGE_SIZE
-  const flat = useRows(database.id, spec, { pageSize, enabled: !grouped })
+  const flat = useRows(database.id, rootSpec, { pageSize, enabled: !grouped })
   const groupsQuery = useRows(database.id, spec, { pageSize: 1, enabled: grouped })
   const loading = grouped ? groupsQuery.isPending : flat.isPending
   const {
-    rows: flatRows,
+    rows: firstRows,
     loaded: loadedFlatRows,
     total: flatTotal,
   } = usePagedRows(
@@ -205,6 +268,24 @@ export function TableView({
     grouped ? undefined : count,
     !grouped && revealRow?.seek ? revealRow.id : undefined,
   )
+  const children = useSubItems(database.id, spec, nestBy, openRows)
+  const tree = useMemo(() => {
+    if (!nestBy || !subItems) return null
+    const rows: Row[] = []
+    const depths = new Map<string, number>()
+    const walk = (level: Row[], depth: number) => {
+      for (const row of level) {
+        // A row under two parents, or under itself, shows once.
+        if (depths.has(row.id)) continue
+        depths.set(row.id, depth)
+        rows.push(row)
+        if (openRows.includes(row.id)) walk(children.get(row.id) ?? [], depth + 1)
+      }
+    }
+    walk(firstRows, 0)
+    return { rows, depths, subItems, open: new Set(openRows), toggle: toggleOpen }
+  }, [nestBy, subItems, firstRows, children, openRows, toggleOpen])
+  const flatRows = tree?.rows ?? firstRows
   const sentinel = useLoadMoreRows(flat, !grouped && count === undefined)
   const flatRevealIndex =
     !grouped && revealId ? loadedFlatRows.findIndex((row) => row.id === revealId) : -1
@@ -262,7 +343,7 @@ export function TableView({
   )
   useReportRows(
     flatRows,
-    flat.isError ? null : { spec, pageSize },
+    flat.isError ? null : { spec: rootSpec, pageSize },
     0,
     !grouped && !flat.isPlaceholderData,
   )
@@ -371,6 +452,7 @@ export function TableView({
     [actions, announce],
   )
   // Only contiguous versions acknowledged by our own saves can advance an editor's snapshot.
+  const afterMenu = useRef<(() => void) | null>(null)
   const [menuCell, setMenuCell] = useState<CellPos | null>(null)
   const [pendingPaste, setPendingPaste] = useState<PastePlan | null>(null)
   const [pasteReport, setPasteReport] = useState<Pick<PastePlan, 'anchor' | 'issues'> | null>(null)
@@ -1696,21 +1778,23 @@ export function TableView({
                 ))}
               </div>
             ) : (
-              <TableRows
-                api={api}
-                scroller={scroller}
-                rows={flatRows}
-                selected={selected}
-                rowScrollers={rowScrollers}
-                rowLayout={rowLayout}
-              />
+              <TreeContext.Provider value={tree}>
+                <TableRows
+                  api={api}
+                  scroller={scroller}
+                  rows={flatRows}
+                  selected={selected}
+                  rowScrollers={rowScrollers}
+                  rowLayout={rowLayout}
+                />
+              </TreeContext.Provider>
             )}
 
             {!loading && !grouped && count !== undefined ? (
               <ShowMoreRows
                 key={key}
                 query={flat}
-                shown={flatRows.length}
+                shown={firstRows.length}
                 total={flatTotal}
                 count={count}
                 onShowMore={showMore}
@@ -1775,6 +1859,8 @@ export function TableView({
             onCloseAutoFocus={(event) => {
               event.preventDefault()
               focusGrid()
+              afterMenu.current?.()
+              afterMenu.current = null
             }}
           >
             {menuRow ? (
@@ -1793,6 +1879,24 @@ export function TableView({
                   <Maximize2 aria-hidden />
                   {t('rows.openPage')}
                 </ContextMenuPrimitive.Item>
+                {canEdit && nestBy ? (
+                  <ContextMenuPrimitive.Item
+                    className={menuItemClasses}
+                    onSelect={() => {
+                      setOpenRows((current) =>
+                        current.includes(menuRow.id) ? current : [...current, menuRow.id],
+                      )
+                      // Once the menu gave the focus back: the name is typed right away.
+                      afterMenu.current = () =>
+                        void addRow({ [nestBy]: [menuRow.id] }).then(() =>
+                          invalidateRows(queryClient, database.id),
+                        )
+                    }}
+                  >
+                    <ListTree aria-hidden />
+                    {t('nesting.add')}
+                  </ContextMenuPrimitive.Item>
+                ) : null}
                 {menuProp && quickFilter(menuProp, menuValue) ? (
                   <>
                     <ContextMenuPrimitive.Separator className={menuSeparatorClasses} />
@@ -1981,6 +2085,7 @@ const TableRow = memo(function TableRow({
   const { t } = useTranslation('databases')
   const { database, cells, openRow } = useDatabaseContext()
   const open = useContext(OpenRowContext) === row.id
+  const tree = useContext(TreeContext)
   const simulated = useContext(AutomationPreviewContext).get(row.id)
   const slice = parseSlice(useRowSlice(api.store, index))
   const { columns, canEdit, phone } = api
@@ -2091,6 +2196,7 @@ const TableRow = memo(function TableRow({
             )}
             style={column.frozen ? { left: column.left } : undefined}
           >
+            {pinned && tree ? <TreeToggle row={row} tree={tree} /> : null}
             {pinned && row.icon && !inline ? (
               <span aria-hidden className="shrink-0 text-sm">
                 {row.icon}
