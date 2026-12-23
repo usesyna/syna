@@ -97,7 +97,7 @@ export function Toolbar({
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-[min(44rem,calc(100vw-1rem))]">
-          <FilterBuilder filter={config.filter} onChange={controls.setFilter} />
+          <FilterBuilder thisPage filter={config.filter} onChange={controls.setFilter} />
           {canEditView && needsFilterReview(controls.adhoc) ? (
             <Button
               size="sm"

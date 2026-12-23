@@ -250,6 +250,8 @@
     "valuePlaceholder": "Valore",
     "chooseOption": "Scegli un'opzione",
     "chooseRow": "Scegli una riga",
+    "thisPage": "Questa pagina",
+    "needsPage": "Questa vista mostra le righe collegate alla pagina in cui si trova. Inseriscila nella pagina di una riga collegata, per esempio la scheda di un cliente, per vederle.",
     "choosePage": "Scegli una pagina",
     "searchPages": "Cerca pagine",
     "restrictedPage": "Pagina riservata",

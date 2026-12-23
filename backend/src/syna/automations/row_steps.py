@@ -111,6 +111,7 @@ async def validate_steps(
         )
     if action.filter:
         tree = query.clean_filter(action.filter, schema)
+        query.refuse_this_page(tree)
         # Conditions must be evaluable from the row itself, with the same operators as a view.
         for leaf in query._leaves(tree):
             prop = schema.require(leaf["property"])

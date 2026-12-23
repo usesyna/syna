@@ -95,6 +95,9 @@ export const RELATIVE_DATES = [
   'one_month_from_now',
 ] as const
 
+/** A relation condition on the page the view is shown in, whichever that is. */
+export const THIS_PAGE = 'this_page'
+
 export type ValueKind =
   | 'none'
   | 'text'
@@ -271,6 +274,36 @@ export function fromRootGroup(join: 'and' | 'or', children: FilterNode[]): Filte
   return children.length ? makeGroup(join, children) : null
 }
 
+export interface ShownIn {
+  id: string
+  parentId: string | null
+}
+
+function relatesTo(prop: Property, page: ShownIn): boolean {
+  return (prop.config as { database_id?: string }).database_id === page.parentId
+}
+
+export function namesThisPage(node: FilterNode | null): boolean {
+  if (!node) return false
+  return isGroup(node) ? groupChildren(node).some(namesThisPage) : node.value === THIS_PAGE
+}
+
+/** Whether a filter names the page it is shown in where that can match nothing: outside a
+ * page, or in one that is not a row of the related database. */
+export function lacksThisPage(
+  node: FilterNode | null,
+  properties: Property[],
+  shownIn: ShownIn | null,
+): boolean {
+  if (!node) return false
+  if (isGroup(node)) {
+    return groupChildren(node).some((child) => lacksThisPage(child, properties, shownIn))
+  }
+  if (node.value !== THIS_PAGE) return false
+  const prop = properties.find((item) => item.id === node.property)
+  return !shownIn || !prop || !relatesTo(prop, shownIn)
+}
+
 /** The leaves joined by AND at the top of a filter: the conditions every row satisfies. */
 function requiredLeaves(node: FilterNode | null): FilterLeaf[] {
   if (!node) return []
@@ -287,6 +320,8 @@ export function valuesForFilter(
   node: FilterNode | null,
   properties: Property[],
   meId: string,
+  /** The page the view is shown in, and the database it is a row of. */
+  shownIn?: ShownIn | null,
 ): Record<string, unknown> {
   const values: Record<string, unknown> = {}
   for (const leaf of requiredLeaves(toApiFilter(node))) {
@@ -306,6 +341,11 @@ export function valuesForFilter(
         break
       case 'person':
         if (operator === 'contains') values[prop.id] = [value === 'me' ? meId : value]
+        break
+      case 'relation':
+        if (operator === 'contains' && value === THIS_PAGE && shownIn && relatesTo(prop, shownIn)) {
+          values[prop.id] = [shownIn.id]
+        }
         break
       case 'checkbox':
         if (operator === 'equals') values[prop.id] = value === true
@@ -464,6 +504,7 @@ export function leafFits(prop: Property | undefined, leaf: FilterLeaf): boolean 
     case 'person':
       return value === 'me' || (typeof value === 'string' && UUID.test(value))
     case 'relation':
+      return value === THIS_PAGE || (typeof value === 'string' && UUID.test(value))
     case 'page':
       return typeof value === 'string' && UUID.test(value)
     case 'checkbox':

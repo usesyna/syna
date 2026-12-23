@@ -11271,6 +11271,19 @@
             "description": "Omit to inherit the view grouping. Null disables grouping.",
             "title": "Group By"
           },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page the view is shown in: what `this_page` stands for in the value of a relation condition. Without it, a filter with such a condition matches nothing.",
+            "title": "Page Id"
+          },
           "search": {
             "anyOf": [
               {
@@ -12417,6 +12430,19 @@
             "minimum": 1.0,
             "title": "Limit",
             "type": "integer"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page the view is shown in: what `this_page` stands for in the value of a relation condition. Without it, a filter with such a condition matches nothing.",
+            "title": "Page Id"
           },
           "search": {
             "anyOf": [

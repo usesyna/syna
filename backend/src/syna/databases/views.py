@@ -313,6 +313,8 @@ async def _hidden_conditions(
         value = leaf.get("value")
         if not isinstance(value, str):
             continue
+        if value == query.THIS_PAGE:
+            continue
         prop = schema.get(str(leaf.get("property")), deleted=True)
         reference = leaf.get("reference")
         if leaf.get("needs_repair"):

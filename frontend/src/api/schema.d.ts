@@ -16201,6 +16201,11 @@ export interface components {
        */
       group_by?: string | null
       /**
+       * Page Id
+       * @description The page the view is shown in: what `this_page` stands for in the value of a relation condition. Without it, a filter with such a condition matches nothing.
+       */
+      page_id?: string | null
+      /**
        * Search
        * @description Matches titles.
        */
@@ -16668,6 +16673,11 @@ export interface components {
       group_by?: string | null
       /** Limit */
       limit?: number
+      /**
+       * Page Id
+       * @description The page the view is shown in: what `this_page` stands for in the value of a relation condition. Without it, a filter with such a condition matches nothing.
+       */
+      page_id?: string | null
       /**
        * Search
        * @description Matches titles.

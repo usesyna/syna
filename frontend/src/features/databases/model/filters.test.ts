@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   countLeaves,
   defaultLeaf,
+  lacksThisPage,
   leafFits,
   quickFilter,
   toApiFilter,
   valueKind,
+  THIS_PAGE,
   valuesForFilter,
   withOperator,
 } from './filters'
@@ -187,5 +189,32 @@ describe('the filter model', () => {
       operator: 'equals',
       value: '2026-11-17',
     })
+  })
+})
+
+describe('the page a view is shown in', () => {
+  const client = {
+    id: 'c',
+    name: 'Client',
+    type: 'relation',
+    config: { database_id: 'clients' },
+    deleted_at: null,
+  } as Property
+  const filter = { and: [{ property: 'c', operator: 'contains', value: THIS_PAGE }] }
+
+  it('fits a relation, and gives new rows the page when it is a row of the related database', () => {
+    expect(leafFits(client, filter.and[0]!)).toBe(true)
+    expect(valuesForFilter(filter, [client], 'u1', { id: 'acme', parentId: 'clients' })).toEqual({
+      c: ['acme'],
+    })
+    expect(valuesForFilter(filter, [client], 'u1', { id: 'note', parentId: null })).toEqual({})
+    expect(valuesForFilter(filter, [client], 'u1')).toEqual({})
+  })
+
+  it('has nothing to match outside a page, or in a page that is not a related row', () => {
+    expect(lacksThisPage(filter, [client], { id: 'acme', parentId: 'clients' })).toBe(false)
+    expect(lacksThisPage(filter, [client], { id: 'note', parentId: null })).toBe(true)
+    expect(lacksThisPage(filter, [client], null)).toBe(true)
+    expect(lacksThisPage({ and: [] }, [client], null)).toBe(false)
   })
 })

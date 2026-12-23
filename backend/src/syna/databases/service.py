@@ -430,6 +430,7 @@ async def _complete_config(
                 project_id=target.page.project_id,
                 record_references=True,
             )
+        query.refuse_this_page(cleaned["filter"])
         target_prop = target_schema.get(str(cleaned.get("target_property_id")))
         if target_prop is None:
             raise invalid("A rollup needs a property of the related database")

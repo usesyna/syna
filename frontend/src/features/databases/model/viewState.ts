@@ -5,6 +5,7 @@ import {
   isComplete,
   leafFits,
   toApiFilter,
+  namesThisPage,
 } from './filters'
 import type { FilterNode, GroupKey, Property, QueryGroup, Sort, ViewConfig } from './types'
 import { GROUPABLE_TYPES, NOT_SORTABLE } from './types'
@@ -210,6 +211,8 @@ export interface QuerySpec {
   view_id?: string
   filter_revision?: number
   filter_suspended?: true
+  /** The page the view is shown in, when its filter names it. */
+  page_id?: string
 }
 
 /**
@@ -223,6 +226,7 @@ export function querySpec(
   viewId: string,
   filterRevision: number,
   suspended = false,
+  pageId?: string,
 ): QuerySpec {
   const known = new Map(properties.map((prop) => [prop.id, prop]))
   const prune = (node: FilterNode | null): FilterNode | null => {
@@ -247,6 +251,7 @@ export function querySpec(
     search: search.trim(),
     view_id: viewId,
     filter_revision: filterRevision,
+    ...(pageId && namesThisPage(config.filter) ? { page_id: pageId } : {}),
   }
 }
 

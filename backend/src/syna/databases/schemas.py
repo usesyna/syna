@@ -451,6 +451,11 @@ class DatabaseGroupKey(BaseModel):
 
 class DatabaseQuery(BaseModel):
     view_id: uuid.UUID | None = None
+    page_id: uuid.UUID | None = Field(
+        default=None,
+        description="The page the view is shown in: what `this_page` stands for in the value of "
+        "a relation condition. Without it, a filter with such a condition matches nothing.",
+    )
     filter: dict[str, Any] | None = Field(
         default=None, description="AND-ed with the filter of the view (see filter_mode)."
     )
@@ -520,6 +525,11 @@ class DatabaseCalculationQuery(BaseModel):
     """What to calculate over: a view and, on top of it, an ad-hoc filter, as in a query."""
 
     view_id: uuid.UUID | None = None
+    page_id: uuid.UUID | None = Field(
+        default=None,
+        description="The page the view is shown in: what `this_page` stands for in the value of "
+        "a relation condition. Without it, a filter with such a condition matches nothing.",
+    )
     filter: dict[str, Any] | None = Field(
         default=None, description="AND-ed with the filter of the view (see filter_mode)."
     )

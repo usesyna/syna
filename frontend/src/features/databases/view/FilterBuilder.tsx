@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ListPlus, Plus, Trash2, TriangleAlert } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Input'
@@ -18,6 +18,7 @@ import {
   makeGroup,
   OPERATORS,
   RELATIVE_DATES,
+  THIS_PAGE,
   valueKind,
   withOperator,
 } from '../model/filters'
@@ -29,6 +30,9 @@ const fieldClasses = '[&_select]:h-(--control-sm) [&_select]:text-sm'
 const inputClasses =
   'h-(--control-sm) w-full min-w-0 rounded-sm border border-border-control bg-surface px-2 text-sm caret-accent outline-none focus-visible:border-focus focus-visible:shadow-[inset_0_0_0_0.5px_var(--color-focus),0_0_0_3px_var(--color-focus-soft)]'
 
+/** Whether relation conditions can name the page the filter is shown in. */
+const ThisPageContext = createContext(false)
+
 /**
  * Conditions that read as a sentence: "Where Status is Done, and Due is
  * before today". Each group has its own and / or.
@@ -37,8 +41,11 @@ export function FilterBuilder({
   filter,
   onChange,
   allowedProperties,
+  thisPage = false,
 }: {
   allowedProperties?: Property[]
+  /** The filter of a view, which can be shown in pages. */
+  thisPage?: boolean
   filter: FilterNode | null
   onChange: (filter: FilterNode | null) => void
 }) {
@@ -53,7 +60,9 @@ export function FilterBuilder({
       {root.children.length === 0 ? (
         <p className="px-1 text-sm text-fg-subtle">{t('filter.empty')}</p>
       ) : null}
-      <GroupEditor {...root} properties={properties} depth={1} onChange={onChange} />
+      <ThisPageContext.Provider value={thisPage}>
+        <GroupEditor {...root} properties={properties} depth={1} onChange={onChange} />
+      </ThisPageContext.Provider>
     </div>
   )
 }
@@ -468,6 +477,7 @@ function RelationValue({
   onChange: (value: unknown) => void
 }) {
   const { t } = useTranslation('databases')
+  const thisPage = useContext(ThisPageContext)
   const target = (prop.config as { database_id?: string }).database_id ?? ''
   const client = useQueryClient()
   const rows = useQuery({
@@ -484,6 +494,9 @@ function RelationValue({
       className={fieldClasses}
     >
       <option value="">{t('filter.chooseRow')}</option>
+      {thisPage || value === THIS_PAGE ? (
+        <option value={THIS_PAGE}>{t('filter.thisPage')}</option>
+      ) : null}
       {(rows.data?.rows ?? []).map((row) => (
         <option key={row.id} value={row.id}>
           {row.title || t('untitled')}

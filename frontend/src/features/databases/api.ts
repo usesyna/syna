@@ -204,6 +204,7 @@ function scopeOf(spec: QuerySpec) {
   // A suspended client leaves filtering to the server, including after another editor repairs it.
   if (spec.filter_suspended) return { view_id: spec.view_id }
   return {
+    ...(spec.page_id ? { page_id: spec.page_id } : {}),
     filter: (spec.filter as Record<string, unknown> | null) ?? null,
     ...(spec.view_id ? { view_id: spec.view_id, filter_mode: 'replace' as const } : {}),
   }

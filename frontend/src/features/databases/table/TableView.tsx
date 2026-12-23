@@ -169,7 +169,7 @@ export function TableView({
 }) {
   const { t } = useTranslation('databases')
   const context = useDatabaseContext()
-  const { database, canEdit, actions, cells, me, learnUsers } = context
+  const { database, canEdit, actions, cells, me, learnUsers, shownIn } = context
   // Widths and the order of columns are settings of the view shown.
   const canEditView = useCanEditView()
   const controls = useViewControls()
@@ -644,7 +644,10 @@ export function TableView({
 
   const addRow = useCallback(
     async (extra: Record<string, unknown> = {}, focus = true) => {
-      const values = { ...valuesForFilter(config.filter, database.properties, me.id), ...extra }
+      const values = {
+        ...valuesForFilter(config.filter, database.properties, me.id, shownIn),
+        ...extra,
+      }
       const row = await actions.createRow({ title: '', values })
       if (!row || !focus) return
       setNewRowId(row.id)
@@ -665,7 +668,17 @@ export function TableView({
       requestAnimationFrame(focusNew)
       announce(t('announce.rowAdded'))
     },
-    [config.filter, database.properties, me.id, actions, scrollToCell, startEdit, announce, t],
+    [
+      config.filter,
+      database.properties,
+      me.id,
+      shownIn,
+      actions,
+      scrollToCell,
+      startEdit,
+      announce,
+      t,
+    ],
   )
 
   // --- Keyboard and clipboard -----------------------------------------------
@@ -1086,7 +1099,7 @@ export function TableView({
     if (!targets.length) return
     let end = targets.at(-1)!.row + 1
     let destination = grouped ? rowsRef.current : loadedFlatRows
-    const defaults = valuesForFilter(config.filter, database.properties, me.id)
+    const defaults = valuesForFilter(config.filter, database.properties, me.id, shownIn)
     if (grouped && end > destination.length && groupProp) {
       const expanded = sections.filter((section) => !collapsed.has(section.group.key))
       const lastGroup = expanded.at(-1)

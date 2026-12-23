@@ -9,14 +9,14 @@ import { useViewControls } from './viewContext'
  * as "Status is Done" gives it that status, so it does not vanish once made.
  */
 export function useNewRow() {
-  const { database, actions, me, openRow } = useDatabaseContext()
+  const { database, actions, me, openRow, shownIn } = useDatabaseContext()
   const { config } = useViewControls()
   return useCallback(
     async (
       options: { templateId?: string; values?: Record<string, unknown>; open?: boolean } = {},
     ): Promise<Row | null> => {
       const values = {
-        ...valuesForFilter(config.filter, database.properties, me.id),
+        ...valuesForFilter(config.filter, database.properties, me.id, shownIn),
         ...(options.values ?? {}),
       }
       const row = await actions.createRow({
@@ -27,6 +27,6 @@ export function useNewRow() {
       if (row && options.open !== false) openRow(row, 'peek')
       return row
     },
-    [config.filter, database.properties, me.id, actions, openRow],
+    [config.filter, database.properties, me.id, shownIn, actions, openRow],
   )
 }

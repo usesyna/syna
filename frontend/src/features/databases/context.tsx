@@ -3,6 +3,7 @@ import type { Project, Workspace } from '@/api/hooks'
 import type { Member } from '@/features/people/api'
 import type { CellContext, PasteContext } from './model/values'
 import type { Database, Property, Row } from './model/types'
+import type { ShownIn } from './model/filters'
 import type { DatabaseActions } from './useDatabaseActions'
 
 export interface DatabaseContextValue {
@@ -15,6 +16,8 @@ export interface DatabaseContextValue {
   canEditView?: boolean
   /** Whether the view shown can be renamed, locked and unlocked, when not as the database. */
   canManageView?: boolean
+  /** The page the view is embedded in; null on the database's own page, undefined until read. */
+  shownIn?: ShownIn | null
   actions: DatabaseActions
   me: { id: string; name: string }
   members: Member[]

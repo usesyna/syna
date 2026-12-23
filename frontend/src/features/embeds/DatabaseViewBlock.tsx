@@ -60,13 +60,14 @@ import type { ViewControls } from '@/features/databases/viewContext'
 import { AdhocBar } from '@/features/databases/view/AdhocBar'
 import { LayoutBody } from '@/features/databases/view/LayoutBody'
 import { Toolbar } from '@/features/databases/view/Toolbar'
+import { ThisPageNotice } from '@/features/databases/view/ThisPageNotice'
 import { ViewRepairNotice } from '@/features/databases/view/ViewRepairNotice'
 import { ViewTabs } from '@/features/databases/view/ViewTabs'
 import { pagePaths } from '@/features/pages/paths'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
 import { PageIcon } from '@/features/pages/PageIcon'
 import { useMembers } from '@/features/people/api'
-import { useRestorePage } from '@/features/pages/api'
+import { usePage, useRestorePage } from '@/features/pages/api'
 import { cn } from '@/lib/cn'
 import { useHistoryShortcut } from '@/lib/historyShortcut'
 import { useToast } from '@/lib/toast'
@@ -282,6 +283,11 @@ export function EmbeddedView({
   const queryClient = useQueryClient()
   const notify = useToast()
   const me = useMe().data!.user
+  const hostPage = usePage(pageId).data
+  const shownIn = useMemo(
+    () => (pageId ? hostPage && { id: hostPage.id, parentId: hostPage.parent_id ?? null } : null),
+    [pageId, hostPage],
+  )
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const baseActions = useDatabaseActions(database)
   const phone = useMediaQuery(PHONE)
@@ -383,8 +389,17 @@ export function EmbeddedView({
   const search = ui.search
   const suspended = filterNeedsRepair(saved.filter)
   const spec = useMemo(
-    () => querySpec(config, database.properties, search, view.id, view.filter_revision, suspended),
-    [config, database.properties, search, suspended, view.id, view.filter_revision],
+    () =>
+      querySpec(
+        config,
+        database.properties,
+        search,
+        view.id,
+        view.filter_revision,
+        suspended,
+        pageId,
+      ),
+    [config, database.properties, search, suspended, view.id, view.filter_revision, pageId],
   )
   const visible = useMemo(
     () => visibleProperties(database.properties, config),
@@ -555,6 +570,7 @@ export function EmbeddedView({
       canEdit,
       canEditView,
       canManageView,
+      shownIn,
       actions,
       me: { id: me.id, name: me.name },
       members: memberList,
@@ -570,6 +586,7 @@ export function EmbeddedView({
       canEdit,
       canEditView,
       canManageView,
+      shownIn,
       actions,
       me.id,
       me.name,
@@ -711,6 +728,7 @@ export function EmbeddedView({
                   }}
                 />
                 <ViewRepairNotice key={view.id} />
+                {shownIn === undefined ? null : <ThisPageNotice />}
                 <AdhocBar />
               </>
             )}

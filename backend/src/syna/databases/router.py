@@ -849,6 +849,7 @@ async def _run_query(
         found,
         QuerySpec(
             view_id=payload.view_id,
+            page_id=payload.page_id,
             filter=payload.filter,
             filter_mode=payload.filter_mode,
             sorts=[sort.model_dump() for sort in payload.sorts]
@@ -931,6 +932,7 @@ async def _run_calculations(
         found,
         QuerySpec(
             view_id=payload.view_id,
+            page_id=payload.page_id,
             filter=payload.filter,
             filter_mode=payload.filter_mode,
             search=payload.search,

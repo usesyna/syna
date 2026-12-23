@@ -179,6 +179,10 @@ _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 # --- Filters ----------------------------------------------------------------
 
+# The operand of a relation condition that stands for the page a view is shown in: one view
+# of the tasks shows, in the page of each client, the tasks of that client.
+THIS_PAGE = "this_page"
+
 
 def _day(value: Any) -> str:
     if isinstance(value, str) and (value in RELATIVE_DATES or _DAY.fullmatch(value)):
@@ -232,7 +236,7 @@ def _filter_value(prop: Property, operator: str, value: Any) -> Any:
     if kind in (T.PERSON, T.CREATED_BY, T.LAST_EDITED_BY):
         return "me" if value == "me" else _uuid_text(value, "a person")
     if kind is T.RELATION:
-        return _uuid_text(value, "a row")
+        return THIS_PAGE if value == THIS_PAGE else _uuid_text(value, "a row")
     if kind is T.PAGE:
         return _uuid_text(value, "a page")
     if kind is T.CHECKBOX:
@@ -411,6 +415,25 @@ def _leaves(node: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
     if "and" in node or "or" in node:
         return [leaf for child in node.get("and", node.get("or", [])) for leaf in _leaves(child)]
     return [node]
+
+
+def names_this_page(node: Mapping[str, Any] | None) -> bool:
+    return any(leaf.get("value") == THIS_PAGE for leaf in _leaves(node))
+
+
+def refuse_this_page(node: Mapping[str, Any] | None) -> None:
+    """For filters that are never shown in a page, such as those of rollups and automations."""
+    if names_this_page(node):
+        raise invalid("Only the filter of a view can refer to the page it is shown in")
+
+
+def _on_page(node: Mapping[str, Any], page_id: uuid.UUID) -> dict[str, Any]:
+    """The filter with :data:`THIS_PAGE` replaced by the page, then checked for the reader like
+    any row a filter names."""
+    for join in ("and", "or"):
+        if join in node:
+            return {join: [_on_page(child, page_id) for child in node[join]]}
+    return {**node, "value": str(page_id)} if node.get("value") == THIS_PAGE else dict(node)
 
 
 def _leaf_key(leaf: Mapping[str, Any]) -> str:
@@ -1070,6 +1093,9 @@ class QuerySpec:
     limit: int = 50
     chart_only: bool = False
     chart_bucket: charts.ChartBucketKey | None = None
+    # The page the view is shown in, for conditions on THIS_PAGE. Without one, and for a view
+    # that belongs to no page either, a filter with such a condition matches nothing.
+    page_id: uuid.UUID | None = None
 
 
 @dataclass
@@ -1233,6 +1259,13 @@ async def plan_for_reader(
             else:
                 filters.append(clean_filter(spec.filter, schema))
     tree = {"and": filters} if filters else None
+    nowhere = False
+    if tree is not None and names_this_page(tree):
+        page_id = spec.page_id or (owner.id if owner is not None else None)
+        if page_id is None:
+            nowhere = True
+        else:
+            tree = _on_page(tree, page_id)
     sorts = []
     if not (suspended or spec.chart_only or spec.chart_bucket is not None):
         sorts = (
@@ -1311,7 +1344,7 @@ async def plan_for_reader(
             computer.consumed_subpages.update(
                 (child.id, (child.project_id, child.level_rank)) for child in children
             )
-    matching = base.where(false() if suspended else compile_filter(tree, ctx))
+    matching = base.where(false() if suspended or nowhere else compile_filter(tree, ctx))
     keys = _expanded(_sort_keys(sorts, ctx, orders))
     return Plan(schema, config, computer, matching, keys, group_prop, layout, filter_revision)
 

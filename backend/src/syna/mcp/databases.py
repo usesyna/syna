@@ -123,8 +123,8 @@ FILTER_HELP = (
     "does_not_equal, contains, does_not_contain, starts_with, ends_with; number: equals, "
     "greater_than, less_than, greater_than_or_equal_to, less_than_or_equal_to; select and "
     "status: equals, does_not_equal, is_any_of, is_none_of (option names or ids); "
-    "multi_select, person (user id or 'me'), relation (row id), page (page id): contains, "
-    "does_not_contain; "
+    "multi_select, person (user id or 'me'), relation (row id, or 'this_page' for the page the "
+    "view is shown in), page (page id): contains, does_not_contain; "
     "date: equals, before, after, on_or_before, on_or_after, between and overlaps (two "
     "dates), with YYYY-MM-DD or today, tomorrow, yesterday, one_week_ago, one_week_from_now, "
     "one_month_ago, one_month_from_now; checkbox: equals true or false; every type: "
@@ -854,6 +854,11 @@ class QueryDatabase(Arguments):
         default=None,
         description="Run this saved view: its filter, sorts, grouping and chart, if any.",
     )
+    page_id: Id | None = Field(
+        default=None,
+        description="The page the view is shown in: what this_page stands for in its filter, such "
+        "as the client whose tasks to list. Without it, such a filter matches nothing.",
+    )
     filter: dict[str, Any] | None = Field(
         default=None, description=FILTER_HELP + " Added to the view's filter (see filter_mode)."
     )
@@ -902,6 +907,7 @@ async def query_database(call: Call, args: QueryDatabase) -> Outcome:
         found,
         QuerySpec(
             view_id=args.view_id,
+            page_id=args.page_id,
             filter=_filter(args.filter, schema),
             filter_mode=args.filter_mode,
             sorts=_sorts(args.sorts, schema),
@@ -1001,6 +1007,11 @@ class CalculateDatabase(Arguments):
     view_id: Id | None = Field(
         default=None, description="Calculate over this view's rows, with its calculations."
     )
+    page_id: Id | None = Field(
+        default=None,
+        description="The page the view is shown in: what this_page stands for in its filter, such "
+        "as the client whose tasks to list. Without it, such a filter matches nothing.",
+    )
     filter: dict[str, Any] | None = Field(
         default=None, description="Filter, with the same syntax as in query_database."
     )
@@ -1047,6 +1058,7 @@ async def calculate_database(call: Call, args: CalculateDatabase) -> Outcome:
         found,
         QuerySpec(
             view_id=args.view_id,
+            page_id=args.page_id,
             filter=_filter(args.filter, schema),
             filter_mode=args.filter_mode,
             search=args.search,
@@ -2103,7 +2115,8 @@ async def restore_property(call: Call, args: PropertyTarget) -> Outcome:
 
 VIEW_CONFIG_HELP = (
     "Only the keys given change. visible_properties: properties in display order, or null for "
-    'all; filter: as in query_database; sorts: [{"property", "direction"}]; group_by: a '
+    "all; filter: as in query_database (with this_page, one view embedded in the page of each "
+    'client shows the rows of that client); sorts: [{"property", "direction"}]; group_by: a '
     "select, multi-select, status, person or relation property (boards are grouped by it); "
     "group_order and hidden_groups: group keys; hide_empty_groups: true or false; "
     "show_empty_no_value: true or false (default false); "
