@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, Request, UploadFile, status
+from fastapi import APIRouter, Depends, Form, Header, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
@@ -114,10 +114,13 @@ async def get_attachment(
     responses={200: {"content": {"application/octet-stream": {}}}, **responses(404)},
 )
 async def download_attachment(
-    attachment_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    attachment_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+    wanted: Annotated[str | None, Header(alias="Range", include_in_schema=False)] = None,
 ) -> StreamingResponse:
     attachment, _ = await service.get_visible(session, principal, attachment_id)
-    return await content_response(attachment)
+    return await content_response(attachment, wanted)
 
 
 @router.delete(

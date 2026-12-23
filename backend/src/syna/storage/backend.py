@@ -31,8 +31,11 @@ class BlobStorage(Protocol):
     async def write(self, key: str, chunks: AsyncIterable[bytes]) -> None:
         """Store the chunks under ``key``. Nothing is kept when the iteration fails."""
 
-    async def open(self, key: str) -> AsyncGenerator[bytes]:
-        """The content as chunks. Raises :class:`BlobNotFound` before the first chunk."""
+    async def open(self, key: str, start: int = 0) -> AsyncGenerator[bytes]:
+        """The content as chunks, from the byte ``start``.
+
+        Raises :class:`BlobNotFound` before the first chunk.
+        """
 
     async def delete(self, key: str) -> None:
         """Remove the blob; no error when it does not exist."""
@@ -71,7 +74,7 @@ class LocalStorage:
             partial.unlink(missing_ok=True)
             raise
 
-    async def open(self, key: str) -> AsyncGenerator[bytes]:
+    async def open(self, key: str, start: int = 0) -> AsyncGenerator[bytes]:
         path = self._path(key)
 
         async def chunks() -> AsyncGenerator[bytes]:
@@ -82,6 +85,8 @@ class LocalStorage:
             try:
                 # Enter the cleanup scope before returning the iterator to its caller.
                 yield b""
+                if start:
+                    await asyncio.to_thread(handle.seek, start)
                 while chunk := await asyncio.to_thread(handle.read, CHUNK_SIZE):
                     yield chunk
             finally:

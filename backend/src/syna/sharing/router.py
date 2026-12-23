@@ -41,6 +41,7 @@ from syna.sharing.schemas import (
 )
 from syna.sites.schemas import SiteNode, SiteRowDetail, SiteView, SiteViewDefinition
 from syna.storage.backend import BlobNotFound, get_storage
+from syna.storage.download import MEDIA_TYPES, byte_range, first_bytes
 from syna.storage.models import Attachment
 from syna.storage.router import INLINE_TYPES
 from syna.storage.service import DEFAULT_CONTENT_TYPE
@@ -459,7 +460,7 @@ def _disposition(file_name: str, inline: bool) -> str:
     responses={200: {"content": {"application/octet-stream": {}}}, **responses(404, 429)},
 )
 async def download_public_attachment(
-    token: str, attachment_id: str, session: SessionDep
+    token: str, attachment_id: str, session: SessionDep, request: Request
 ) -> StreamingResponse:
     """A file shown in a page of the link; no other file is reachable this way."""
 
@@ -475,23 +476,31 @@ async def download_public_attachment(
     attachment = await public_snapshot(session, read)
     if attachment is None:
         raise _gone()
-    return await stream_public_attachment(attachment, _gone)
+    return await stream_public_attachment(attachment, _gone, request.headers.get("range"))
 
 
 async def stream_public_attachment(
-    attachment: Attachment, missing: Callable[[], ApiError]
+    attachment: Attachment, missing: Callable[[], ApiError], wanted: str | None = None
 ) -> StreamingResponse:
+    """``wanted`` is the ``Range`` header of the request (see syna.storage.download)."""
+    size = attachment.size_bytes
+    part = byte_range(wanted, size)
     try:
-        chunks = await get_storage().open(attachment.storage_key)
+        chunks = await get_storage().open(attachment.storage_key, part[0] if part else 0)
     except BlobNotFound:
         raise missing() from None
     inline = attachment.content_type in INLINE_TYPES
+    typed = inline or attachment.content_type in MEDIA_TYPES
+    length = part[1] - part[0] + 1 if part else size
     return StreamingResponse(
-        chunks,
-        media_type=attachment.content_type if inline else DEFAULT_CONTENT_TYPE,
+        first_bytes(chunks, length) if part else chunks,
+        status_code=status.HTTP_206_PARTIAL_CONTENT if part else status.HTTP_200_OK,
+        media_type=attachment.content_type if typed else DEFAULT_CONTENT_TYPE,
         headers={
             **PUBLIC_HEADERS,
-            "Content-Length": str(attachment.size_bytes),
+            **({"Content-Range": f"bytes {part[0]}-{part[1]}/{size}"} if part else {}),
+            "Accept-Ranges": "bytes",
+            "Content-Length": str(length),
             "Content-Disposition": _disposition(attachment.file_name, inline),
             "Content-Security-Policy": "default-src 'none'; sandbox",
         },

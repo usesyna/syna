@@ -314,6 +314,7 @@ async def get_public_site_attachment(
     slug: str,
     attachment_id: uuid.UUID,
     session: SessionDep,
+    request: Request,
 ) -> StreamingResponse:
     async def read() -> Attachment:
         opened = await scope.open_site(session, slug)
@@ -324,7 +325,8 @@ async def get_public_site_attachment(
             raise scope.not_found()
         return attachment
 
-    return await stream_public_attachment(await public_snapshot(session, read), scope.not_found)
+    attachment = await public_snapshot(session, read)
+    return await stream_public_attachment(attachment, scope.not_found, request.headers.get("range"))
 
 
 @router.post(
