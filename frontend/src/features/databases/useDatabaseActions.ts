@@ -203,7 +203,7 @@ export function useDatabaseActions(database: Database) {
           }),
         )
         setProperty(prop)
-        if (view) {
+        if (view && !view.config.locked) {
           void updateView(view.id, {
             set_property_visibility: { property_id: prop.id, visible: true },
           })

@@ -261,7 +261,7 @@ function DatabaseView({
       })
     }
     const saveConfig = (patch: Partial<ViewConfig>) => {
-      if (!canEdit) return
+      if (!canEdit || saved.locked) return
       return actions.updateView(view.id, {
         config: patch,
         ...(patch.filter !== undefined
@@ -462,6 +462,8 @@ function DatabaseView({
       project,
       database,
       canEdit,
+      canEditView: canEdit && !saved.locked,
+      canManageView: canEdit,
       actions,
       me: { id: me.id, name: me.name },
       members: memberList,
@@ -475,6 +477,7 @@ function DatabaseView({
       project,
       database,
       canEdit,
+      saved.locked,
       actions,
       me.id,
       me.name,

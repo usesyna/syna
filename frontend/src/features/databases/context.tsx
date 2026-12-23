@@ -11,8 +11,10 @@ export interface DatabaseContextValue {
   database: Database
   /** Editors change values, the schema and the views; viewers only read. */
   canEdit: boolean
-  /** Whether the view shown can be changed, when not as the database: a view of a page. */
+  /** Whether the settings of the view shown can be changed: not while it is locked. */
   canEditView?: boolean
+  /** Whether the view shown can be renamed, locked and unlocked, when not as the database. */
+  canManageView?: boolean
   actions: DatabaseActions
   me: { id: string; name: string }
   members: Member[]
@@ -36,6 +38,12 @@ export function useDatabaseContext(): DatabaseContextValue {
 export function useCanEditView(): boolean {
   const { canEdit, canEditView } = useDatabaseContext()
   return canEditView ?? canEdit
+}
+
+/** Whether the view shown can be renamed, locked and unlocked, also while it is locked. */
+export function useCanManageView(): boolean {
+  const { canEdit, canManageView } = useDatabaseContext()
+  return canManageView ?? canEdit
 }
 
 export type { CellContext }

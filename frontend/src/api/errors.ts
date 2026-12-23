@@ -103,6 +103,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'database_property.mapping_too_many_values': 'mappingTooManyValues',
   'database_property.conversion_undo_conflict': 'conversionUndoConflict',
   'database_view.filter_revision_conflict': 'filterRevisionConflict',
+  'database_view.locked': 'viewLocked',
   'automation_rule.database_scope': 'databaseRuleScope',
   'automation_rule.destination_audience': 'databaseRuleAudience',
   'automation_rule.event_required': 'databaseRuleEvent',
@@ -217,6 +218,7 @@ type ErrorKey =
   | 'mappingTooManyValues'
   | 'conversionUndoConflict'
   | 'filterRevisionConflict'
+  | 'viewLocked'
   | 'databaseRuleScope'
   | 'databaseRuleAudience'
   | 'databaseRuleEvent'

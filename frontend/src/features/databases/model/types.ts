@@ -221,6 +221,8 @@ export interface ViewConfig {
   /** `{property id: function}`: the calculations under the columns, in the table and the board. */
   calculations: Record<string, string>
   chart?: ChartConfig | null
+  /** Until it is unlocked, filters, sorts and groups change only for whoever sets them. */
+  locked: boolean
 }
 
 /** The `cover` of a gallery that shows the cover of each row's page on its card. */
@@ -244,6 +246,7 @@ export const DEFAULT_CONFIG: ViewConfig = {
   row_limit: 25,
   row_open: 'center',
   calculations: {},
+  locked: false,
 }
 
 /** The configuration of a view with every key present. */

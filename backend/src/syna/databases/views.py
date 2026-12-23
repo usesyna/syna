@@ -20,6 +20,8 @@ an update replaces only the keys it names:
 * ``card_size``: ``small``, ``medium`` or ``large``; ``wrap_cells``: a boolean.
 * ``row_limit``: rows shown at a time in tables and lists (10, 25, 50 or 100), or null for all.
 * ``chart``: the chart type, axis, split, aggregation and appearance.
+* ``locked``: a boolean. The layout and configuration of a locked view stay as they are
+  until it is unlocked; its rows, name and place among the views can still change.
 * ``property_wrap_limits``: ``{property id: 1, 2, 3 or "all"}``. An omitted
   property inherits ``wrap_cells``.
 * ``calculations``: ``{property id: function}``, shown under the columns (see
@@ -93,11 +95,19 @@ _DEFAULTS: dict[str, Any] = {
     "row_open": "center",
     "calculations": {},
     "chart": None,
+    "locked": False,
 }
 _DATE_TYPES = frozenset({T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME})
 # What a gallery card can show besides the images of a files property.
 COVER_SOURCES = frozenset({"body", "page_cover"})
 _GROUP_KEY_OPTIONS = ("group_order", "hidden_groups")
+# What update_view changes in the configuration besides ``config`` itself.
+_SETTING_CHANGES = (
+    "move_visible_property",
+    "set_property_wrap_limit",
+    "set_property_width",
+    "set_property_visibility",
+)
 # A new view of a page waits this long for its block to be stored with the page.
 _UNSHOWN_GRACE = timedelta(minutes=10)
 # Saved conditions awaiting repair after a conversion still count toward the limits.
@@ -952,6 +962,11 @@ async def _hold_page(
     return database, source
 
 
+def _unlocked_copy(source: DatabaseView) -> dict[str, Any]:
+    """The settings a new view starts from: someone copies a locked view to change it."""
+    return {**deepcopy(source.config), "locked": False}
+
+
 async def create_view(
     session: AsyncSession,
     found: DatabaseAccess,
@@ -1000,7 +1015,7 @@ async def create_view(
         name=_name(name),
         layout=layout,
         position=position or 0,
-        config=deepcopy(source.config) if source else clean_config(config or {}, schema),
+        config=_unlocked_copy(source) if source else clean_config(config or {}, schema),
         filter_revision=source.filter_revision if source else 0,
         created_by_id=found.access.user_id,
         page_id=page_id,
@@ -1029,7 +1044,7 @@ async def duplicate_view(
         database_id=found.id,
         name=_name(name),
         layout=source.layout,
-        config=deepcopy(source.config),
+        config=_unlocked_copy(source),
         created_by_id=found.access.user_id,
     )
     active.insert(active.index(source) + 1, view)
@@ -1039,6 +1054,26 @@ async def duplicate_view(
     await session.flush()
     await _record(session, found, "database_view.create", view, audit=True)
     return view
+
+
+def _ensure_unlocked(view: DatabaseView, changes: Mapping[str, Any]) -> None:
+    """Refuse to change the settings of a locked view, unless the same change unlocks it."""
+    if not view.config.get("locked"):
+        return
+    patch = changes.get("config") or {}
+    if patch.get("locked") is False:
+        return
+    if (
+        patch.keys() - {"locked"}
+        or changes.get("repair_missing_properties")
+        or changes.get("layout") not in (None, view.layout)
+        or any(changes.get(key) is not None for key in _SETTING_CHANGES)
+    ):
+        raise ApiError(
+            409,
+            "database_view.locked",
+            "This view is locked: unlock it to change its settings.",
+        )
 
 
 async def update_view(
@@ -1059,6 +1094,7 @@ async def update_view(
     patch = changes.get("config")
     database = await load_database(session, found.id, for_share=True)
     view = await get_view(session, found, view.id, for_update=True, owned=owned)
+    _ensure_unlocked(view, changes)
     if patch is not None and "filter" in patch:
         if (
             changes.get("filter_revision") != view.filter_revision

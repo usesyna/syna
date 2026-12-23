@@ -66,6 +66,8 @@ function setup(
     own,
     onViewChange = () => {},
     canEditPage = Boolean(own),
+    inPage = false,
+    locked = false,
   }: {
     failPage?: boolean
     role?: Database['role']
@@ -74,6 +76,9 @@ function setup(
     own?: View
     onViewChange?: (viewId: string) => void
     canEditPage?: boolean
+    /** The database lives in the page that shows it. */
+    inPage?: boolean
+    locked?: boolean
   } = {},
 ) {
   const workspace = { id: 'workspace', slug: 'workspace', kind: 'personal' } as Workspace
@@ -81,7 +86,7 @@ function setup(
     id: 'db',
     project_id: project.id,
     workspace_id: workspace.id,
-    parent_id: null,
+    parent_id: inPage ? 'page' : null,
     title: 'Database',
     description: '',
     icon: null,
@@ -118,7 +123,11 @@ function setup(
         layout,
         database_id: 'db',
         position: 0,
-        config: { ...(all && { row_limit: null }), ...(grouped && { group_by: 'stage' }) },
+        config: {
+          ...(all && { row_limit: null }),
+          ...(grouped && { group_by: 'stage' }),
+          ...(locked && { locked }),
+        },
         filter_revision: 0,
         has_missing_properties: false,
         page_id: null,
@@ -289,13 +298,14 @@ it.each(['Andrea Rossi', 'Rossi, Andrea'])(
   },
 )
 
-it('heads a view of the database with its title, and names the view in its tab', async () => {
+it('heads a view of the database with its title, and names the view beside it, without tabs', async () => {
   setup(true, 'list', false, false, { role: 'editor', canEditPage: true })
   expect(screen.getByRole('region', { name: 'Database' })).toBeVisible()
   expect(screen.getByRole('link', { name: 'Database' })).toBeVisible()
   expect(screen.getByRole('link', { name: 'Open Database as a full page' })).toBeVisible()
-  expect(screen.getByRole('tab', { name: 'Items' })).toBeVisible()
-  // A view of the database is renamed from its tab, as on the database's page.
+  expect(screen.getByText('Items')).toBeVisible()
+  expect(screen.queryByRole('tab')).toBeNull()
+  // A view of the database is renamed on the database's page.
   expect(screen.queryByRole('textbox', { name: 'View name' })).toBeNull()
 })
 
@@ -311,10 +321,32 @@ it('keeps the changes of an editor of the database who only reads the page to th
   expect(screen.queryByRole('button', { name: 'Save for everyone' })).toBeNull()
   expect(screen.queryByRole('textbox', { name: 'View name' })).toBeNull()
   expect(screen.queryByRole('separator', { name: 'Resize Stage' })).toBeNull()
-  const user = userEvent.setup()
-  await user.click(screen.getByRole('tab', { name: 'Items' }))
-  expect(screen.queryByRole('menuitem', { name: 'Rename' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Lock view' })).toBeNull()
   expect(patch).not.toHaveBeenCalled()
+  setBlockUi('block', { adhoc: '' })
+})
+
+it('keeps the tabs of a database that lives in the page', () => {
+  setup(true, 'list', false, false, { role: 'editor', canEditPage: true, inPage: true })
+  expect(screen.getByRole('tab', { name: 'Items' })).toBeVisible()
+})
+
+it('lets a locked view be sorted for oneself, but not saved or set up', async () => {
+  setBlockUi('block', {
+    adhoc: encodeAdhoc({ sorts: [{ property: 'stage', direction: 'ascending' }] }) ?? '',
+  })
+  setup(true, 'table', false, false, { role: 'editor', canEditPage: true, locked: true })
+  await screen.findByText('Row 1')
+  expect(screen.getAllByRole('status').some((bar) => bar.textContent?.includes('Stage'))).toBe(true)
+  expect(screen.getByRole('button', { name: /^Filter/ })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Save for everyone' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'View settings' })).toBeNull()
+  patch.mockResolvedValue({ data: { ...ownView, id: 'view' }, response: { ok: true } })
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Unlock view' }))
+  expect(patch).toHaveBeenCalledExactlyOnceWith('/api/v1/database-views/{view_id}', {
+    params: { path: { view_id: 'view' } },
+    body: { config: { locked: false } },
+  })
   setBlockUi('block', { adhoc: '' })
 })
 
@@ -334,7 +366,7 @@ const ownView: View = {
 
 it('shows the own view of the block alone and lets the editors of the page change it', async () => {
   const onViewChange = vi.fn()
-  setup(true, 'list', false, false, { own: ownView, onViewChange })
+  setup(true, 'list', false, false, { own: ownView, onViewChange, inPage: true })
   patch.mockResolvedValue({ data: { ...ownView, name: 'Mine' }, response: { ok: true } })
   // Its name heads the block, and it is the only tab: the database's views stay apart.
   const heading = screen.getByRole('textbox', { name: 'View name' })
@@ -376,7 +408,7 @@ it('lets the editors of the page arrange its own view, and only them', async () 
 
 it('makes a view of the block alone from a view of the database', async () => {
   const onViewChange = vi.fn()
-  setup(true, 'list', false, false, { onViewChange, canEditPage: true })
+  setup(true, 'list', false, false, { onViewChange, canEditPage: true, inPage: true })
   const query = post.getMockImplementation()!
   post.mockImplementation((path: string, init: never) =>
     path === '/api/v1/databases/{database_id}/views'

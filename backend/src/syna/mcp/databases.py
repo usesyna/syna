@@ -2112,7 +2112,9 @@ VIEW_CONFIG_HELP = (
     '("page_cover" for the cover of each row, "body" or a files property); card_size: small, '
     "medium or large; wrap_cells: true or false; property_widths: {property: pixels}; "
     "calculations: {property: function} as in calculate_database (replaces them all); "
-    "chart: settings for the chart layout. "
+    "chart: settings for the chart layout; "
+    "locked: true keeps everyone from changing the layout and settings of the view, its rows "
+    "stay editable. Unlock a view (locked: false) only when the person asks for it. "
     "Chart keys are type (bar, stacked, line, area, donut, number), axis, split (stacked), "
     "date_bucket (day, week, month), aggregation (count, sum, average, min, max), value "
     "(required except for count), show_values and show_legend. Properties by id or name. "
@@ -2263,7 +2265,8 @@ class UpdateView(Arguments):
         "Change a saved view of a database you can edit: its name, layout or configuration "
         "(only the keys you give change), or its place among the views; the first view is "
         "the one the database opens with. hide_property and show_property hide or show one "
-        "property without listing all the visible ones. The view includes a link a person "
+        "property without listing all the visible ones. A locked view refuses changes to its "
+        "layout and settings. The view includes a link a person "
         "can open in the browser."
     ),
 )

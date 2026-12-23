@@ -255,6 +255,7 @@
     "publicLinkAnswerBlocks": "Le pagine in cui sono state inserite risposte non possono essere pubblicate.",
     "databaseConflict": "Syna era impegnata con un'altra modifica nello stesso momento. Riprova.",
     "filterRevisionConflict": "Il filtro salvato o la struttura del database sono cambiati. Controlla il filtro attuale e riprova.",
+    "viewLocked": "Questa vista è bloccata: sbloccala per cambiarne le impostazioni.",
     "factRevisionConflict": "Il fatto è cambiato. Rileggilo prima di approvarlo.",
     "crossSite": "Syna ha rifiutato questa modifica perché la pagina non è stata aperta dall'indirizzo di Syna. Apri Syna dal suo indirizzo abituale e riprova; se continua, avvisa chi la gestisce.",
     "withDetail": "Il server ha rifiutato la richiesta: {{detail}}",

@@ -7,7 +7,7 @@
  */
 import { createReactBlockSpec } from '@blocknote/react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, X } from 'lucide-react'
+import { ArrowUpRight, Lock, LockOpen, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
@@ -362,8 +362,9 @@ export function EmbeddedView({
   // Settings are saved from a block only by the editors of its page: its own view, and a view
   // of the database by those who also edit the database. Other readers keep changes local.
   const own = Boolean(view.page_id)
-  const canEditView = canEditPage && (own ? database.trashed_at === null : canEdit)
+  const canManageView = canEditPage && (own ? database.trashed_at === null : canEdit)
   const saved = useMemo(() => viewConfig(view), [view])
+  const canEditView = canManageView && !saved.locked
   const draftContext = useMemo(
     () => ({
       filterRevision: view.filter_revision,
@@ -553,6 +554,7 @@ export function EmbeddedView({
       database,
       canEdit,
       canEditView,
+      canManageView,
       actions,
       me: { id: me.id, name: me.name },
       members: memberList,
@@ -567,6 +569,7 @@ export function EmbeddedView({
       database,
       canEdit,
       canEditView,
+      canManageView,
       actions,
       me.id,
       me.name,
@@ -639,7 +642,7 @@ export function EmbeddedView({
               <PageIcon kind="database" icon={database.icon} className="text-fg-subtle" />
               {/* The block's own view is named here; one of the database's views is named beside
                   the title of the database, or in its tab when the block has tabs. */}
-              {own && canEditView ? (
+              {own && canManageView ? (
                 <EmbedTitle
                   key={view.id}
                   name={view.name}
@@ -655,6 +658,28 @@ export function EmbeddedView({
               )}
               {pinned && !own ? (
                 <span className="min-w-0 truncate text-sm text-fg-subtle">{view.name}</span>
+              ) : null}
+              {/* A block without tabs has no view menu: its lock is here. */}
+              {pinned && canManageView && view.layout !== 'form' ? (
+                <IconButton
+                  size="xs"
+                  label={saved.locked ? tDb('view.unlock') : tDb('view.lock')}
+                  icon={
+                    saved.locked ? (
+                      <Lock aria-hidden className={iconSm} />
+                    ) : (
+                      <LockOpen aria-hidden className={iconSm} />
+                    )
+                  }
+                  onClick={() =>
+                    void actions.updateView(view.id, { config: { locked: !saved.locked } })
+                  }
+                  className={cn(
+                    'text-fg-subtle',
+                    !saved.locked &&
+                      'opacity-0 transition-opacity duration-(--duration-fast) group-focus-within/embed:opacity-100 group-hover/embed:opacity-100 pointer-coarse:opacity-100',
+                  )}
+                />
               ) : null}
               <span className="flex-1" />
               <Link

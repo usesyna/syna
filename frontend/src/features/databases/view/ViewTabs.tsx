@@ -4,6 +4,8 @@ import {
   Copy,
   FileText,
   Layers,
+  Lock,
+  LockOpen,
   PencilLine,
   Plus,
   Trash2,
@@ -22,7 +24,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { cn } from '@/lib/cn'
 import { useAnnounce } from '../components/Announcer'
-import { useCanEditView, useDatabaseContext } from '../context'
+import { useCanManageView, useDatabaseContext } from '../context'
 import type { Layout, View } from '../model/types'
 import { initialConfig, LAYOUT_ICONS, LAYOUTS } from './layouts'
 
@@ -45,7 +47,7 @@ export function ViewTabs({
 }) {
   const { t } = useTranslation('databases')
   const { database, canEdit, actions } = useDatabaseContext()
-  const canEditView = useCanEditView()
+  const canEditView = useCanManageView()
   const announce = useAnnounce()
   const own = Boolean(view.page_id)
   const views = own ? [view] : database.views
@@ -171,6 +173,12 @@ export function ViewTabs({
             >
               <Icon aria-hidden className="size-3.5" />
               <span className="truncate">{item.name}</span>
+              {item.config.locked ? (
+                <>
+                  <Lock aria-hidden className="size-3 shrink-0 text-fg-subtle" />
+                  <span className="sr-only">{t('view.locked')}</span>
+                </>
+              ) : null}
               {item.has_missing_properties ? (
                 <>
                   <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warning-text" />
@@ -234,6 +242,18 @@ export function ViewTabs({
                     >
                       {t('view.rename')}
                     </DropdownMenuItem>
+                    {item.layout === 'form' ? null : (
+                      <DropdownMenuItem
+                        icon={item.config.locked ? <LockOpen aria-hidden /> : <Lock aria-hidden />}
+                        onSelect={() =>
+                          void actions.updateView(item.id, {
+                            config: { locked: !item.config.locked },
+                          })
+                        }
+                      >
+                        {item.config.locked ? t('view.unlock') : t('view.lock')}
+                      </DropdownMenuItem>
+                    )}
                     {own ? (
                       onLeaveOwnView ? (
                         <>

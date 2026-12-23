@@ -2808,3 +2808,40 @@ async def test_get_database_tracks_the_visible_rollup_target(api: Api, world: Wo
     refused = await invoke(principal, tools.MCP, "get_database", args, after=restrict_target)
     assert refused.outcome is None
     assert refused.code == "server.busy"
+
+
+async def test_a_locked_view_keeps_its_settings_until_it_is_unlocked(
+    api: Api, world: World, tasks: dict
+) -> None:
+    database_id = tasks["database"]["id"]
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(
+            client,
+            "create_view",
+            database_id=database_id,
+            name="Fixed",
+            config={"row_limit": 10, "locked": True},
+        )
+        target = {"database_id": database_id, "view_id": created.data["view"]["id"]}
+        refused = [
+            await call(client, "update_view", **target, config={"row_limit": 50}),
+            await call(client, "update_view", **target, config={"locked": True, "row_limit": 50}),
+            await call(client, "update_view", **target, layout="list"),
+            await call(client, "update_view", **target, hide_property="Points"),
+        ]
+        renamed = await ok(client, "update_view", **target, name="Still fixed")
+        url = f"/database-views/{target['view_id']}"
+        over_http = await world.editor.client.patch(url, json={"config": {"wrap_cells": True}})
+        copy = await world.editor.client.post(f"{url}/duplicate", json={"name": "Copy"})
+        unlocked = await ok(
+            client, "update_view", **target, config={"locked": False, "row_limit": 50}
+        )
+
+    assert {result.error["code"] for result in refused} == {"database_view.locked"}
+    assert over_http.status_code == 409, over_http.text
+    assert over_http.json()["code"] == "database_view.locked"
+    assert renamed.data["view"]["name"] == "Still fixed"
+    assert renamed.data["view"]["config"]["row_limit"] == 10
+    assert copy.json()["config"]["locked"] is False
+    assert unlocked.data["view"]["config"]["row_limit"] == 50
+    assert unlocked.data["view"]["config"]["locked"] is False
