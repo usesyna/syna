@@ -490,7 +490,12 @@ export function patchRow(
 }
 
 function patchPageRows(page: QueryResult, rowId: string, change: (row: Row) => Row) {
-  const rows = page.rows.map((row) => (row.id === rowId ? change(row) : row))
+  const rows = page.rows.map((row) => {
+    if (row.id !== rowId) return row
+    const next = change(row)
+    // Only a query knows the colors of a row: a write answers without, the next query corrects them.
+    return next !== row && row.colors && !next.colors ? { ...next, colors: row.colors } : next
+  })
   return rows.some((row, index) => row !== page.rows[index]) ? { ...page, rows } : page
 }
 

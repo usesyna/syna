@@ -284,6 +284,11 @@ class DatabaseRowOut(BaseModel):
     created_by_agent: DatabaseRowAgent | None = Field(
         default=None, description="Set when an agent created the row on behalf of created_by_id."
     )
+    colors: dict[str, str] | None = Field(
+        default=None,
+        description="In a query, the colors its view gives the row: `row` for all of it, "
+        "a property id for that cell.",
+    )
     updated_at: datetime
     updated_by_id: uuid.UUID | None
     updated_by_agent: DatabaseRowAgent | None = Field(

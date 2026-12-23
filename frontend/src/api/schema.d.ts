@@ -16882,6 +16882,13 @@ export interface components {
       automation_suggestions: {
         [key: string]: unknown
       }
+      /**
+       * Colors
+       * @description In a query, the colors its view gives the row: `row` for all of it, a property id for that cell.
+       */
+      colors: {
+        [key: string]: string
+      } | null
       /** @description The cover of the row's page, null when it has none: an image is read from /attachments/{id}/content like the page's. */
       cover: components['schemas']['PageCover'] | null
       /**
@@ -16988,6 +16995,13 @@ export interface components {
       automation_suggestions: {
         [key: string]: unknown
       }
+      /**
+       * Colors
+       * @description In a query, the colors its view gives the row: `row` for all of it, a property id for that cell.
+       */
+      colors: {
+        [key: string]: string
+      } | null
       /** @description The cover of the row's page, null when it has none: an image is read from /attachments/{id}/content like the page's. */
       cover: components['schemas']['PageCover'] | null
       /**
@@ -17099,6 +17113,13 @@ export interface components {
       automation_suggestions: {
         [key: string]: unknown
       }
+      /**
+       * Colors
+       * @description In a query, the colors its view gives the row: `row` for all of it, a property id for that cell.
+       */
+      colors: {
+        [key: string]: string
+      } | null
       /** @description The cover of the row's page, null when it has none: an image is read from /attachments/{id}/content like the page's. */
       cover: components['schemas']['PageCover'] | null
       /**

@@ -61,6 +61,7 @@ const card: Row = {
   public_form_submission: false,
   cover: null,
   automation_suggestions: {},
+  colors: null,
   values: { project: [alpha, gamma] },
 }
 

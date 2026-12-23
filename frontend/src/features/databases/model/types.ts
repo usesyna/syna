@@ -209,6 +209,12 @@ export type RowLimit = (typeof ROW_LIMITS)[number] | null
 export const GROUP_DATES_BY = ['day', 'week', 'month', 'year'] as const
 export type GroupDatesBy = (typeof GROUP_DATES_BY)[number]
 
+export interface ColorRule extends FilterLeaf {
+  color: OptionColor
+  /** The property whose cell takes the color; null for the whole row. */
+  target: string | null
+}
+
 export interface ViewConfig {
   visible_properties: string[] | null
   property_widths: Record<string, number>
@@ -231,6 +237,8 @@ export interface ViewConfig {
   row_open: RowOpenMode
   /** The table keeps its columns up to this property in sight; null: the title only. */
   frozen: string | null
+  /** The first condition a row meets colors it, or the cell of its target. */
+  colors: ColorRule[]
   /** `{property id: function}`: the calculations under the columns, in the table and the board. */
   calculations: Record<string, string>
   chart?: ChartConfig | null
@@ -260,6 +268,7 @@ export const DEFAULT_CONFIG: ViewConfig = {
   row_limit: 25,
   row_open: 'center',
   frozen: null,
+  colors: [],
   calculations: {},
   locked: false,
 }

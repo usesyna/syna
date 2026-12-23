@@ -46,6 +46,7 @@ function row(id: string, cover: Row['cover'], values: Row['values'] = {}): Row {
     public_form_submission: false,
     cover,
     automation_suggestions: {},
+    colors: null,
     values,
   }
 }

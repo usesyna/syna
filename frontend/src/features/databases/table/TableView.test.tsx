@@ -59,6 +59,7 @@ function row(id: string, points: number): Row {
     public_form_submission: false,
     cover: null,
     automation_suggestions: {},
+    colors: null,
     values: { points },
   }
 }

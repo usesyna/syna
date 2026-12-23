@@ -31,6 +31,7 @@ const row = (id: string, title: string): Row => ({
   public_form_submission: false,
   cover: null,
   automation_suggestions: {},
+  colors: null,
   values: {},
 })
 

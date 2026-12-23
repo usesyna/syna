@@ -29,7 +29,7 @@ import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
-import type { OptionColor, PropertyType, SelectOption, StatusGroup } from '../model/types'
+import type { OptionColor, PropertyType, Row, SelectOption, StatusGroup } from '../model/types'
 
 export const TYPE_ICONS: Record<PropertyType, LucideIcon> = {
   title: Type,
@@ -98,6 +98,25 @@ export const OPTION_CLASSES: Record<OptionColor, string> = {
   purple: 'bg-source-github-soft text-source-github',
   pink: 'bg-source-slack-soft text-source-slack',
   red: 'bg-danger-soft text-danger-text',
+}
+
+/** The background a conditional colour gives a row, a card or a cell. */
+const ROW_TINTS: Partial<Record<string, string>> = {
+  gray: 'bg-level-public-soft',
+  brown: 'bg-source-webhook-soft',
+  orange: 'bg-accent-soft',
+  yellow: 'bg-warning-soft',
+  green: 'bg-success-soft',
+  blue: 'bg-info-soft',
+  purple: 'bg-source-github-soft',
+  pink: 'bg-source-slack-soft',
+  red: 'bg-danger-soft',
+}
+
+/** The colour a view gives a row (`target` "row") or one of its cells, if any. */
+export function tintOf(row: Pick<Row, 'colors'>, target: string): string | undefined {
+  const color = row.colors?.[target]
+  return color ? ROW_TINTS[color] : undefined
 }
 
 /** The swatch of a colour in pickers. */

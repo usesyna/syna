@@ -232,6 +232,18 @@
     "rowsShown": "Rows shown",
     "allRows": "All"
   },
+  "coloring": {
+    "title": "Conditional colors",
+    "help": "Rows that meet a condition take its color. When several match, the first one wins.",
+    "rule": "Color {{number}}",
+    "add": "Add a color",
+    "target": "What to color",
+    "wholeRow": "Whole row",
+    "cellOf": "Only {{name}}",
+    "moveUp": "Move up",
+    "cancel": "Cancel",
+    "save": "Save"
+  },
   "adhoc": {
     "unsaved": "Only you see these changes, until they are saved",
     "reset": "Reset",

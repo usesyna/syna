@@ -8,6 +8,7 @@ import type { Property, Row } from '../model/types'
 import { cellValue, isEmptyValue, rowAgent } from '../model/values'
 import { RowButton } from '../automation/RowButton'
 import { CellDisplay } from './CellDisplay'
+import { tintOf } from './look'
 import { SubpagesCell } from './SubpagesCell'
 
 // A bare number says nothing on a card: these values come with the name of their property.
@@ -43,6 +44,7 @@ export const RowCard = memo(
         className={cn(
           'group/card relative overflow-hidden rounded-md border border-border bg-surface text-sm shadow-control',
           'transition-[border-color,box-shadow,opacity] duration-(--duration-fast) ease-out hover:border-border-strong',
+          tintOf(row, 'row'),
           className,
         )}
         {...props}
@@ -66,7 +68,14 @@ export const RowCard = memo(
             </span>
           </p>
           {shown.map((prop) => (
-            <div key={prop.id} className="flex min-h-5 min-w-0 items-center" title={prop.name}>
+            <div
+              key={prop.id}
+              className={cn(
+                'flex min-h-5 min-w-0 items-center',
+                row.colors?.[prop.id] && cn('-mx-1 rounded-xs px-1', tintOf(row, prop.id)),
+              )}
+              title={prop.name}
+            >
               {NAMED.has(prop.type) ? (
                 <span className="mr-1.5 shrink-0 text-xs text-fg-subtle">{prop.name}</span>
               ) : null}

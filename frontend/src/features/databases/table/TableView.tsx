@@ -70,7 +70,7 @@ import {
   useRowWindow,
 } from '../components/RowPaging'
 import { useVirtualRows } from '../components/useVirtualRows'
-import { TypeIcon } from '../components/look'
+import { TypeIcon, tintOf } from '../components/look'
 import { useAnnounce } from '../components/Announcer'
 import { useCanEditView, useDatabaseContext } from '../context'
 import { valuesForFilter, quickFilter } from '../model/filters'
@@ -1988,6 +1988,7 @@ const TableRow = memo(function TableRow({
   const editor = useGridState(api.store, ({ editing }) =>
     editing?.snapshot.row.id === row.id && editing.groupKey === groupKey ? editing : null,
   )
+  const tint = tintOf(row, 'row')
   const editingInline = Boolean(!phone && editor && isInlineType(editor.snapshot.prop))
   return (
     <div
@@ -2001,7 +2002,7 @@ const TableRow = memo(function TableRow({
       className={cn(
         'group/row grid border-b border-border bg-surface transition-colors duration-(--duration-fast)',
         api.variableHeight || editingInline ? 'min-h-9' : 'h-9',
-        selected || open || simulated ? 'bg-secondary-soft' : 'hover:bg-subtle',
+        selected || open || simulated ? 'bg-secondary-soft' : (tint ?? 'hover:bg-subtle'),
       )}
       style={{ gridTemplateColumns: gridTemplate }}
     >
@@ -2009,7 +2010,7 @@ const TableRow = memo(function TableRow({
         role="gridcell"
         className={cn(
           'sticky left-0 z-10 flex items-center justify-center',
-          selected || open ? 'bg-secondary-soft' : 'bg-surface group-hover/row:bg-subtle',
+          selected || open ? 'bg-secondary-soft' : (tint ?? 'bg-surface group-hover/row:bg-subtle'),
         )}
       >
         {canEdit ? (
@@ -2071,7 +2072,8 @@ const TableRow = memo(function TableRow({
               column.frozen &&
                 (selected || open
                   ? 'bg-secondary-soft'
-                  : 'bg-surface group-hover/row:bg-subtle'),
+                  : (tint ?? 'bg-surface group-hover/row:bg-subtle')),
+              !selected && !open && tintOf(row, prop.id),
               selectedCell && 'bg-secondary-soft/70',
               future &&
                 'bg-secondary-soft/50 text-fg-subtle outline -outline-offset-1 outline-secondary/50',

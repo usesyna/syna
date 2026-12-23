@@ -2,11 +2,13 @@ import { FileText } from 'lucide-react'
 import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/cn'
 import { RowButton } from '../automation/RowButton'
 import { CellDisplay } from '../components/CellDisplay'
 import { ListSkeleton, Sections } from '../components/Sections'
 import { SubpagesCell } from '../components/SubpagesCell'
 import { useVirtualRows } from '../components/useVirtualRows'
+import { tintOf } from '../components/look'
 import { useDatabaseContext } from '../context'
 import type { Property, Row } from '../model/types'
 import { cellValue, isEmptyValue, rowAgent } from '../model/values'
@@ -186,7 +188,10 @@ const ListItem = memo(function ListItem({
             openRow(row)
           }
         }}
-        className="group/list flex min-h-10 cursor-pointer items-center gap-3 px-4 py-1.5 text-sm outline-offset-[-2px] transition-colors duration-(--duration-fast) hover:bg-subtle sm:px-2"
+        className={cn(
+          'group/list flex min-h-10 cursor-pointer items-center gap-3 px-4 py-1.5 text-sm outline-offset-[-2px] transition-colors duration-(--duration-fast) sm:px-2',
+          tintOf(row, 'row') ?? 'hover:bg-subtle',
+        )}
       >
         {row.icon ? (
           <span aria-hidden className="w-4 shrink-0 text-center">

@@ -533,6 +533,8 @@ export function useDatabaseActions(database: Database) {
         if (
           savesFilter ||
           body.repair_missing_properties ||
+          // The server says which rows a color is for.
+          body.config?.colors !== undefined ||
           body.config?.show_empty_no_value !== undefined ||
           body.config?.hide_empty_groups !== undefined
         ) {

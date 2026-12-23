@@ -2276,6 +2276,10 @@ VIEW_CONFIG_HELP = (
     "medium or large; wrap_cells: true or false; property_widths: {property: pixels}; "
     "calculations: {property: function} as in calculate_database (replaces them all); "
     "frozen: a table keeps its columns up to this property in sight (null: the title only); "
+    'colors: [{"property", "operator", "value", "color", "target"}], conditional colors that '
+    "replace them all: rows that meet the condition take the color, whole (target null) or in "
+    "the cell of the target property, and the first that matches wins; colors are gray, brown, "
+    "orange, yellow, green, blue, purple, pink, red; "
     "chart: settings for the chart layout; "
     "locked: true keeps everyone from changing the layout and settings of the view, its rows "
     "stay editable. Unlock a view (locked: false) only when the person asks for it. "
@@ -2314,6 +2318,19 @@ def _view_config(config: Mapping[str, Any], schema: Schema) -> dict[str, Any]:
         out["chart"] = chart
     if out.get("filter"):
         out["filter"] = _filter(out["filter"], schema)
+    if isinstance(out.get("colors"), list):
+        colors = []
+        for rule in out["colors"]:
+            if isinstance(rule, Mapping):
+                leaf = {key: rule.get(key) for key in ("property", "operator", "value")}
+                target = rule.get("target")
+                rule = {
+                    **rule,
+                    **(_filter(leaf, schema) or {}),
+                    "target": _property_id(schema, target) if isinstance(target, str) else None,
+                }
+            colors.append(rule)
+        out["colors"] = colors
     return out
 
 

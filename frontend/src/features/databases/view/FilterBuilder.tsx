@@ -186,14 +186,17 @@ function Joiner({
   )
 }
 
-function Condition({
+export function Condition({
   leaf,
   properties,
+  operatorsOf = (prop) => OPERATORS[prop.type],
   onChange,
   onRemove,
 }: {
   leaf: FilterLeaf
   properties: Property[]
+  /** The conditions offered for a property: all that fit its type unless told otherwise. */
+  operatorsOf?: (prop: Property) => readonly string[]
   onChange: (leaf: FilterLeaf) => void
   onRemove: () => void
 }) {
@@ -249,7 +252,7 @@ function Condition({
               {t('filter.chooseOperator')}
             </option>
           ) : null}
-          {OPERATORS[prop.type].map((operator) => (
+          {operatorsOf(prop).map((operator) => (
             <option key={operator} value={operator}>
               {prop.type === 'sub_pages' && operator === 'is_not_empty'
                 ? t('subpages.hasPages')

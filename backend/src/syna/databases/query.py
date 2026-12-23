@@ -27,7 +27,7 @@ import json
 import re
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -68,6 +68,7 @@ from syna.databases.compute import Computer, RowData, Used, _uuids, row_from, ro
 from syna.databases.formula import FormulaError
 from syna.databases.models import Database, DatabaseRow, DatabaseView, DatabaseViewLayout
 from syna.databases.properties import (
+    COLORS,
     COMPUTED,
     Property,
     PropertyType,
@@ -461,6 +462,66 @@ def clean_sorts(
             raise invalid("Sort directions are ascending and descending")
         cleaned.append({"property": prop.id, "direction": direction})
     return cleaned
+
+
+# A color never says what its reader could not see: conditions on related rows and pages only
+# ask whether there are any.
+_COLOR_REFERENCES = frozenset({T.RELATION, T.PAGE, T.ROLLUP})
+MAX_COLORS = 20
+
+
+def clean_colors(rules: Any, schema: Schema) -> list[dict[str, Any]]:
+    """The colors of a view: a condition each, the color it gives and where (``target``: the
+    cell of a property, or null for the whole row)."""
+    if not isinstance(rules, list) or len(rules) > MAX_COLORS:
+        raise invalid(f"colors is a list of at most {MAX_COLORS} conditions")
+    cleaned = []
+    for rule in rules:
+        if not isinstance(rule, Mapping) or "and" in rule or "or" in rule:
+            raise invalid("A color is {property, operator, value, color, target}")
+        leaf = clean_filter(
+            {key: rule.get(key) for key in ("property", "operator", "value")}, schema
+        )
+        prop = schema.require(leaf["property"])
+        if prop.type in _COLOR_REFERENCES and leaf["operator"] not in ("is_empty", "is_not_empty"):
+            raise invalid(f"{prop.name}: colors can only ask whether it is empty")
+        if rule.get("color") not in COLORS or rule["color"] == "default":
+            raise invalid(f"Colors are {', '.join(COLORS[1:])}")
+        target = rule.get("target")
+        if target is not None and schema.get(str(target)) is None:
+            raise invalid("The target of a color is a property, or null for the whole row")
+        cleaned.append({**leaf, "color": rule["color"], "target": target})
+    return cleaned
+
+
+async def _colors_of(
+    session: AsyncSession, compiled: "Plan", ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, dict[str, str]]:
+    """The colors of some rows: ``{"row": color}`` for all of a row, by property for cells."""
+    rules = []
+    for rule in compiled.config.get("colors") or []:
+        try:
+            # One whose property changed meanwhile colors nothing until it is written again.
+            rules.extend(clean_colors([rule], compiled.schema))
+        except ApiError:
+            continue
+    if not rules or not ids:
+        return {}
+    rows = compiled.matching.where(Page.id.in_(ids))
+    ctx = replace(compiled.ctx)
+    ctx.computed, _ = await _computed_inputs(
+        session, compiled.computer, rows, compiled.schema, rules, [], ctx.today
+    )
+    conditions = [_leaf(rule, ctx).label(f"c{i}") for i, rule in enumerate(rules)]
+    found: dict[uuid.UUID, dict[str, str]] = {}
+    for record in await session.execute(rows.with_only_columns(Page.id, *conditions)):
+        colors: dict[str, str] = {}
+        for rule, met in zip(rules, record[1:], strict=True):
+            if met:
+                colors.setdefault(rule["target"] or "row", rule["color"])
+        if colors:
+            found[record[0]] = colors
+    return found
 
 
 def _leaves(node: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
@@ -1382,6 +1443,7 @@ class Plan:
     filter_revision: int | None
     # The time zone of the workspace, in which days begin and end.
     zone: tzinfo
+    ctx: "_Context"
 
     def ordered(self) -> Select:
         columns = (key.expression.label(f"k{i}") for i, key in enumerate(self.keys))
@@ -1577,7 +1639,9 @@ async def plan_for_reader(
             )
     matching = base.where(false() if suspended or nowhere else compile_filter(tree, ctx))
     keys = _expanded(_sort_keys(sorts, ctx, orders))
-    return Plan(schema, config, computer, matching, keys, group_prop, layout, filter_revision, zone)
+    return Plan(
+        schema, config, computer, matching, keys, group_prop, layout, filter_revision, zone, ctx
+    )
 
 
 async def _reference_targets(
@@ -1696,6 +1760,10 @@ async def query(
     computer.remember(rows)
     await computer.prepare(rows, schema)
     output = [row_json(row, await computer.cells(row, schema)) for row in rows]
+    colors = await _colors_of(session, compiled, [row.id for row in rows])
+    for row, shown in zip(rows, output, strict=True):
+        if row.id in colors:
+            shown["colors"] = colors[row.id]
     if used is not None:
         used.take(computer)
     return QueryResult(

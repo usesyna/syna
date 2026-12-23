@@ -51,6 +51,7 @@ const rows: Row[] = Array.from({ length: 76 }, (_, index) => ({
   public_form_submission: false,
   cover: null,
   automation_suggestions: {},
+  colors: null,
   values: { stage: index < 35 ? 'planned' : 'done' },
 }))
 

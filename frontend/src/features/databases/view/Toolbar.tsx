@@ -6,6 +6,7 @@ import {
   EyeOff,
   Group,
   ListFilter,
+  PaintBucket,
   Plus,
   Search,
   Settings2,
@@ -47,6 +48,7 @@ import { useNewRow } from '../useNewRow'
 import { useViewControls } from '../viewContext'
 import { FilterBuilder } from './FilterBuilder'
 import { LAYOUT_ICONS, LAYOUTS } from './layouts'
+import { ColorRulesDialog } from './ColorRulesDialog'
 import { TaskSettings } from './TaskSettings'
 import { TemplatesMenu } from './TemplatesMenu'
 
@@ -542,189 +544,217 @@ function SettingsMenu() {
   const { view, saved } = controls
   const [open, setOpen] = useState(false)
   const [savingRowMode, setSavingRowMode] = useState(false)
+  const [coloring, setColoring] = useState(false)
   if (!canEdit) return null
   const dates = database.properties.filter((prop) => DATE_TYPES.has(prop.type))
   const files = database.properties.filter((prop) => prop.type === 'files')
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <IconButton
-          size="sm"
-          label={t('toolbar.settings')}
-          icon={<Settings2 aria-hidden className="size-3.5" />}
-          className="text-fg-subtle"
-        />
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="grid max-h-(--radix-popover-content-available-height) w-72 gap-3 overflow-y-auto"
-      >
-        <div role="group" aria-label={t('settings.layout')}>
-          <p className="mb-1.5 text-xs font-semibold text-fg-subtle">{t('settings.layout')}</p>
-          <div className="grid grid-cols-3 gap-1">
-            {LAYOUTS.filter((layout) => layout !== 'form').map((layout) => {
-              const Icon = LAYOUT_ICONS[layout]
-              return (
-                <button
-                  key={layout}
-                  type="button"
-                  aria-pressed={view.layout === layout}
-                  onClick={() => void actions.updateView(view.id, { layout })}
-                  className={cn(
-                    'grid h-14 cursor-pointer place-items-center gap-0.5 rounded-sm border text-xs font-medium transition-colors duration-(--duration-fast)',
-                    view.layout === layout
-                      ? 'border-secondary bg-secondary-soft text-secondary-text'
-                      : 'border-glass-divider text-fg-muted hover:bg-glass-hover',
-                  )}
-                >
-                  <Icon aria-hidden className="size-4" />
-                  {t(`layouts.${layout}`)}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-        <fieldset disabled={savingRowMode} className="border-t border-glass-divider pt-2">
-          <legend className="pr-2 text-xs font-semibold text-fg-subtle">
-            {t('settings.rowOpen')}
-          </legend>
-          <div className="grid grid-cols-3 gap-1.5">
-            {ROW_OPEN_MODES.map((mode) => (
-              <label
-                key={mode}
-                className="group grid cursor-pointer justify-items-center gap-1 rounded-md border border-glass-divider bg-raised px-0.5 py-2 text-center text-xs font-semibold text-fg-muted hover:border-border-control has-checked:border-secondary has-checked:bg-secondary-soft has-checked:text-secondary-text has-focus-visible:outline-2 has-focus-visible:outline-focus"
-              >
-                <input
-                  type="radio"
-                  name={`row-open-${view.id}`}
-                  className="sr-only"
-                  checked={saved.row_open === mode}
-                  onChange={() => {
-                    setSavingRowMode(true)
-                    setOpen(false)
-                    void actions.updateView(view.id, { config: { row_open: mode } }).finally(() => {
-                      setSavingRowMode(false)
-                    })
-                  }}
-                />
-                <RowOpenIcon mode={mode} />
-                {t(`settings.rowMode.${mode}`)}
-              </label>
-            ))}
-          </div>
-          <p className="mt-1.5 text-xs text-fg-subtle">{t('settings.rowOpenNote')}</p>
-        </fieldset>
-        {/* Task settings belong to the database, not to the view shown. */}
-        {canEditDatabase ? <TaskSettings /> : null}
-        {view.layout === 'calendar' || view.layout === 'timeline' ? (
-          <label className="grid gap-1 text-sm">
-            <span className="text-xs font-semibold text-fg-subtle">
-              {t('settings.dateProperty')}
-            </span>
-            <Select
-              value={saved.date_property ?? ''}
-              onChange={(event) =>
-                controls.saveConfig({ date_property: event.target.value || null })
-              }
-              className="[&_select]:h-(--control-sm) [&_select]:text-sm"
-            >
-              <option value="">{t('settings.chooseDate')}</option>
-              {dates.map((prop) => (
-                <option key={prop.id} value={prop.id}>
-                  {prop.name}
-                </option>
-              ))}
-            </Select>
-          </label>
-        ) : null}
-        {view.layout === 'gallery' ? (
-          <label className="grid gap-1 text-sm">
-            <span className="text-xs font-semibold text-fg-subtle">{t('settings.cover')}</span>
-            <Select
-              value={saved.cover ?? ''}
-              onChange={(event) => controls.saveConfig({ cover: event.target.value || null })}
-              className="[&_select]:h-(--control-sm) [&_select]:text-sm"
-            >
-              <option value="">{t('settings.noCover')}</option>
-              <option value={PAGE_COVER}>{t('settings.pageCover')}</option>
-              {files.map((prop) => (
-                <option key={prop.id} value={prop.id}>
-                  {prop.name}
-                </option>
-              ))}
-            </Select>
-          </label>
-        ) : null}
-        {view.layout === 'gallery' || view.layout === 'board' ? (
-          <label className="grid gap-1 text-sm">
-            <span className="text-xs font-semibold text-fg-subtle">{t('settings.cardSize')}</span>
-            <Select
-              value={saved.card_size}
-              onChange={(event) =>
-                controls.saveConfig({
-                  card_size: event.target.value as 'small' | 'medium' | 'large',
-                })
-              }
-              className="[&_select]:h-(--control-sm) [&_select]:text-sm"
-            >
-              {(['small', 'medium', 'large'] as const).map((size) => (
-                <option key={size} value={size}>
-                  {t(`settings.size.${size}`)}
-                </option>
-              ))}
-            </Select>
-          </label>
-        ) : null}
-        {view.layout === 'table' || view.layout === 'list' ? (
-          <label className="grid gap-1 text-sm">
-            <span className="text-xs font-semibold text-fg-subtle">{t('settings.rowsShown')}</span>
-            <Select
-              value={saved.row_limit ?? ''}
-              onChange={(event) =>
-                controls.saveConfig({
-                  row_limit:
-                    ROW_LIMITS.find((limit) => String(limit) === event.target.value) ?? null,
-                })
-              }
-              className="[&_select]:h-(--control-sm) [&_select]:text-sm"
-            >
-              {ROW_LIMITS.map((limit) => (
-                <option key={limit} value={limit}>
-                  {limit}
-                </option>
-              ))}
-              <option value="">{t('settings.allRows')}</option>
-            </Select>
-          </label>
-        ) : null}
-        {view.layout === 'table' ? (
-          <Switch
-            checked={saved.wrap_cells}
-            onCheckedChange={(wrap_cells) => controls.saveConfig({ wrap_cells })}
-            label={t('settings.wrap')}
-            className="text-sm"
+    <>
+      {coloring ? <ColorRulesDialog onClose={() => setColoring(false)} /> : null}
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <IconButton
+            size="sm"
+            label={t('toolbar.settings')}
+            icon={<Settings2 aria-hidden className="size-3.5" />}
+            className="text-fg-subtle"
           />
-        ) : null}
-        {view.layout === 'board' || controls.spec.group_by ? (
-          <>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          className="grid max-h-(--radix-popover-content-available-height) w-72 gap-3 overflow-y-auto"
+        >
+          <div role="group" aria-label={t('settings.layout')}>
+            <p className="mb-1.5 text-xs font-semibold text-fg-subtle">{t('settings.layout')}</p>
+            <div className="grid grid-cols-3 gap-1">
+              {LAYOUTS.filter((layout) => layout !== 'form').map((layout) => {
+                const Icon = LAYOUT_ICONS[layout]
+                return (
+                  <button
+                    key={layout}
+                    type="button"
+                    aria-pressed={view.layout === layout}
+                    onClick={() => void actions.updateView(view.id, { layout })}
+                    className={cn(
+                      'grid h-14 cursor-pointer place-items-center gap-0.5 rounded-sm border text-xs font-medium transition-colors duration-(--duration-fast)',
+                      view.layout === layout
+                        ? 'border-secondary bg-secondary-soft text-secondary-text'
+                        : 'border-glass-divider text-fg-muted hover:bg-glass-hover',
+                    )}
+                  >
+                    <Icon aria-hidden className="size-4" />
+                    {t(`layouts.${layout}`)}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+          <fieldset disabled={savingRowMode} className="border-t border-glass-divider pt-2">
+            <legend className="pr-2 text-xs font-semibold text-fg-subtle">
+              {t('settings.rowOpen')}
+            </legend>
+            <div className="grid grid-cols-3 gap-1.5">
+              {ROW_OPEN_MODES.map((mode) => (
+                <label
+                  key={mode}
+                  className="group grid cursor-pointer justify-items-center gap-1 rounded-md border border-glass-divider bg-raised px-0.5 py-2 text-center text-xs font-semibold text-fg-muted hover:border-border-control has-checked:border-secondary has-checked:bg-secondary-soft has-checked:text-secondary-text has-focus-visible:outline-2 has-focus-visible:outline-focus"
+                >
+                  <input
+                    type="radio"
+                    name={`row-open-${view.id}`}
+                    className="sr-only"
+                    checked={saved.row_open === mode}
+                    onChange={() => {
+                      setSavingRowMode(true)
+                      setOpen(false)
+                      void actions
+                        .updateView(view.id, { config: { row_open: mode } })
+                        .finally(() => {
+                          setSavingRowMode(false)
+                        })
+                    }}
+                  />
+                  <RowOpenIcon mode={mode} />
+                  {t(`settings.rowMode.${mode}`)}
+                </label>
+              ))}
+            </div>
+            <p className="mt-1.5 text-xs text-fg-subtle">{t('settings.rowOpenNote')}</p>
+          </fieldset>
+          {/* Task settings belong to the database, not to the view shown. */}
+          {canEditDatabase ? <TaskSettings /> : null}
+          {view.layout === 'calendar' || view.layout === 'timeline' ? (
+            <label className="grid gap-1 text-sm">
+              <span className="text-xs font-semibold text-fg-subtle">
+                {t('settings.dateProperty')}
+              </span>
+              <Select
+                value={saved.date_property ?? ''}
+                onChange={(event) =>
+                  controls.saveConfig({ date_property: event.target.value || null })
+                }
+                className="[&_select]:h-(--control-sm) [&_select]:text-sm"
+              >
+                <option value="">{t('settings.chooseDate')}</option>
+                {dates.map((prop) => (
+                  <option key={prop.id} value={prop.id}>
+                    {prop.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          ) : null}
+          {view.layout === 'gallery' ? (
+            <label className="grid gap-1 text-sm">
+              <span className="text-xs font-semibold text-fg-subtle">{t('settings.cover')}</span>
+              <Select
+                value={saved.cover ?? ''}
+                onChange={(event) => controls.saveConfig({ cover: event.target.value || null })}
+                className="[&_select]:h-(--control-sm) [&_select]:text-sm"
+              >
+                <option value="">{t('settings.noCover')}</option>
+                <option value={PAGE_COVER}>{t('settings.pageCover')}</option>
+                {files.map((prop) => (
+                  <option key={prop.id} value={prop.id}>
+                    {prop.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          ) : null}
+          {view.layout === 'gallery' || view.layout === 'board' ? (
+            <label className="grid gap-1 text-sm">
+              <span className="text-xs font-semibold text-fg-subtle">{t('settings.cardSize')}</span>
+              <Select
+                value={saved.card_size}
+                onChange={(event) =>
+                  controls.saveConfig({
+                    card_size: event.target.value as 'small' | 'medium' | 'large',
+                  })
+                }
+                className="[&_select]:h-(--control-sm) [&_select]:text-sm"
+              >
+                {(['small', 'medium', 'large'] as const).map((size) => (
+                  <option key={size} value={size}>
+                    {t(`settings.size.${size}`)}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          ) : null}
+          {view.layout === 'table' || view.layout === 'list' ? (
+            <label className="grid gap-1 text-sm">
+              <span className="text-xs font-semibold text-fg-subtle">
+                {t('settings.rowsShown')}
+              </span>
+              <Select
+                value={saved.row_limit ?? ''}
+                onChange={(event) =>
+                  controls.saveConfig({
+                    row_limit:
+                      ROW_LIMITS.find((limit) => String(limit) === event.target.value) ?? null,
+                  })
+                }
+                className="[&_select]:h-(--control-sm) [&_select]:text-sm"
+              >
+                {ROW_LIMITS.map((limit) => (
+                  <option key={limit} value={limit}>
+                    {limit}
+                  </option>
+                ))}
+                <option value="">{t('settings.allRows')}</option>
+              </Select>
+            </label>
+          ) : null}
+          {view.layout === 'table' ? (
             <Switch
-              checked={saved.hide_empty_groups}
-              onCheckedChange={(hide_empty_groups) => controls.saveConfig({ hide_empty_groups })}
-              label={t('settings.hideEmpty')}
+              checked={saved.wrap_cells}
+              onCheckedChange={(wrap_cells) => controls.saveConfig({ wrap_cells })}
+              label={t('settings.wrap')}
               className="text-sm"
             />
-            <Switch
-              checked={saved.show_empty_no_value}
-              onCheckedChange={(show_empty_no_value) =>
-                controls.saveConfig({ show_empty_no_value })
-              }
-              label={t('settings.showEmptyNoValue')}
-              className="text-sm"
-            />
-          </>
-        ) : null}
-      </PopoverContent>
-    </Popover>
+          ) : null}
+          {view.layout === 'board' || controls.spec.group_by ? (
+            <>
+              <Switch
+                checked={saved.hide_empty_groups}
+                onCheckedChange={(hide_empty_groups) => controls.saveConfig({ hide_empty_groups })}
+                label={t('settings.hideEmpty')}
+                className="text-sm"
+              />
+              <Switch
+                checked={saved.show_empty_no_value}
+                onCheckedChange={(show_empty_no_value) =>
+                  controls.saveConfig({ show_empty_no_value })
+                }
+                label={t('settings.showEmptyNoValue')}
+                className="text-sm"
+              />
+            </>
+          ) : null}
+          {view.layout === 'table' ||
+          view.layout === 'list' ||
+          view.layout === 'board' ||
+          view.layout === 'gallery' ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="justify-start"
+              onClick={() => {
+                setOpen(false)
+                setColoring(true)
+              }}
+            >
+              <PaintBucket aria-hidden className="size-3.5" />
+              {t('coloring.title')}
+              {saved.colors.length ? (
+                <span className="text-xs text-fg-subtle">{saved.colors.length}</span>
+              ) : null}
+            </Button>
+          ) : null}
+        </PopoverContent>
+      </Popover>
+    </>
   )
 }
 

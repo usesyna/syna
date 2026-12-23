@@ -12780,6 +12780,21 @@
             "title": "Automation Suggestions",
             "type": "object"
           },
+          "colors": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In a query, the colors its view gives the row: `row` for all of it, a property id for that cell.",
+            "title": "Colors"
+          },
           "cover": {
             "anyOf": [
               {
@@ -12959,6 +12974,7 @@
           "created_at",
           "created_by_id",
           "created_by_agent",
+          "colors",
           "updated_at",
           "updated_by_id",
           "updated_by_agent",
@@ -13045,6 +13061,21 @@
             "additionalProperties": true,
             "title": "Automation Suggestions",
             "type": "object"
+          },
+          "colors": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In a query, the colors its view gives the row: `row` for all of it, a property id for that cell.",
+            "title": "Colors"
           },
           "cover": {
             "anyOf": [
@@ -13210,6 +13241,7 @@
           "created_at",
           "created_by_id",
           "created_by_agent",
+          "colors",
           "updated_at",
           "updated_by_id",
           "updated_by_agent",
@@ -13334,6 +13366,21 @@
             "additionalProperties": true,
             "title": "Automation Suggestions",
             "type": "object"
+          },
+          "colors": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In a query, the colors its view gives the row: `row` for all of it, a property id for that cell.",
+            "title": "Colors"
           },
           "cover": {
             "anyOf": [
@@ -13517,6 +13564,7 @@
           "created_at",
           "created_by_id",
           "created_by_agent",
+          "colors",
           "updated_at",
           "updated_by_id",
           "updated_by_agent",

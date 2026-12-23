@@ -73,6 +73,7 @@ const initialRow: RowDetail = {
   public_form_submission: false,
   cover: null,
   automation_suggestions: {},
+  colors: null,
   values: { done: false },
   role: 'editor',
   users: [],

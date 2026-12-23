@@ -27,6 +27,9 @@ an update replaces only the keys it names:
   property inherits ``wrap_cells``.
 * ``frozen``: a table keeps its columns up to this property in sight while it scrolls
   sideways; null freezes the title only.
+* ``colors``: ``[{"property", "operator", "value", "color", "target"}]``: rows that meet the
+  condition take the color, whole (``target`` null) or in the cell of one property. The first
+  that matches wins (see ``syna.databases.query.clean_colors``).
 * ``calculations``: ``{property id: function}``, shown under the columns (see
   ``syna.databases.calculations``); an update replaces the whole map, and
   ``"none"`` leaves a property out.
@@ -96,6 +99,7 @@ _DEFAULTS: dict[str, Any] = {
     "card_size": "medium",
     "wrap_cells": False,
     "frozen": None,
+    "colors": [],
     "row_limit": 25,
     "row_open": "center",
     "calculations": {},
@@ -241,6 +245,12 @@ def _prune_config(config: dict[str, Any], missing: Callable[[str], bool]) -> dic
         clean["filter"] = _prune_filter(config["filter"], missing)
     if config.get("frozen") and missing(config["frozen"]):
         clean["frozen"] = None
+    if config.get("colors"):
+        clean["colors"] = [
+            rule
+            for rule in config["colors"]
+            if not missing(rule["property"]) and not (rule["target"] and missing(rule["target"]))
+        ]
     return clean
 
 
@@ -687,6 +697,8 @@ def clean_config(
         elif key == "frozen":
             if value is not None and schema.get(str(value)) is None:
                 raise invalid("frozen is a property of this database, or null")
+        elif key == "colors":
+            value = query.clean_colors(value, schema)
         elif key == "group_by":
             value = _property(schema, value, query.GROUPABLE, "group_by")
         elif key == "group_dates_by":

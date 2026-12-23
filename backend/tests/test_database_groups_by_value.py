@@ -25,9 +25,10 @@ async def database_with(world: World, *properties: tuple[str, str]) -> tuple[str
     return url, {prop["name"]: prop["id"] for prop in found["properties"]}
 
 
-async def add(world: World, url: str, title: str, values: dict) -> None:
+async def add(world: World, url: str, title: str, values: dict) -> str:
     row = await world.owner.client.post(f"{url}/rows", json={"title": title, "values": values})
     assert row.is_success, row.text
+    return row.json()["id"]
 
 
 async def groups(world: World, url: str, prop: str, **config) -> dict:

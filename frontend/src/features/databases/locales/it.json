@@ -232,6 +232,18 @@
     "rowsShown": "Righe da mostrare",
     "allRows": "Tutte"
   },
+  "coloring": {
+    "title": "Colori condizionali",
+    "help": "Le righe che rispettano una condizione prendono il suo colore. Se ne valgono più di una, vince la prima.",
+    "rule": "Colore {{number}}",
+    "add": "Aggiungi un colore",
+    "target": "Cosa colorare",
+    "wholeRow": "Tutta la riga",
+    "cellOf": "Solo {{name}}",
+    "moveUp": "Sposta su",
+    "cancel": "Annulla",
+    "save": "Salva"
+  },
   "adhoc": {
     "unsaved": "Queste modifiche le vedi solo tu, finché non le salvi",
     "reset": "Ripristina",
