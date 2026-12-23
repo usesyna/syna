@@ -781,6 +781,8 @@ async def test_no_tool_reaches_a_privilege_path(
         }
         assert listed == set(calls) | {"create_page"}
         for name, arguments in calls.items():
+            # One call of each tool is more than a token may send in a minute.
+            rate_limit.clear()
             invoke_tool = ok if name == "upload_file" else call
             await invoke_tool(client, name, **arguments)
     assert reached == []

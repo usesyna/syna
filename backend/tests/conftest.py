@@ -123,6 +123,8 @@ def _check_new_connection(dbapi_connection: object, _record: object) -> None:
 os.environ["SYNA_DATABASE_URL"] = TEST_DATABASE_URL.render_as_string(hide_password=False)
 os.environ["SYNA_PUBLIC_BASE_URL"] = "http://localhost:5180"
 os.environ["SYNA_CORS_ORIGINS"] = ""
+# No test reaches the address service.
+os.environ["SYNA_GEOCODER_URL"] = ""
 os.environ["SYNA_SETUP_TOKEN"] = SETUP_TOKEN = "test-setup-token"
 
 from syna import security  # noqa: E402

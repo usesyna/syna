@@ -61,6 +61,7 @@ def geocoder(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
             ],
         )
 
+    monkeypatch.setattr(get_settings(), "geocoder_url", "https://geocoder.test/search")
     monkeypatch.setattr(places, "transport", httpx.MockTransport(answer))
     places._cache.clear()
     places.throttle.clear()
