@@ -21,7 +21,7 @@ function editorWithColumns(): PageEditor {
 }
 
 describe('withColumnItems', () => {
-  it('puts the two column items at the end of the basic blocks, in the strings of the app', () => {
+  it('puts the column items at the end of the basic blocks, in the strings of the app', () => {
     const editor = editorWithColumns()
     const items = withColumnItems(getDefaultReactSlashMenuItems(editor), editor)
     const titles = items.map((item) => item.title)
@@ -30,8 +30,9 @@ describe('withColumnItems', () => {
     const basic = en.slash_menu.paragraph.group
     expect(items[two]!.group).toBe(basic)
     expect(items[two - 1]!.group).toBe(basic)
-    expect(items[two + 2]!.group).not.toBe(basic)
-    expect(items.filter((item) => item.group === basic).at(-1)!.title).toBe('3 columns')
+    expect(titles.slice(two + 2, two + 4)).toEqual(['4 columns', '5 columns'])
+    expect(items[two + 4]!.group).not.toBe(basic)
+    expect(items.filter((item) => item.group === basic).at(-1)!.title).toBe('5 columns')
   })
 })
 

@@ -8,6 +8,9 @@ import { whiteboardBlockSpec } from '@/features/embeds/WhiteboardBlock'
 import { syncedBlockSpec } from '@/features/syncedBlocks/SyncedBlock'
 import { calloutBlock } from './CalloutBlock'
 import { childPagesBlockSpec } from './ChildPagesBlock'
+import { mathBlockSpec } from './MathBlock'
+import { breadcrumbBlockSpec, tableOfContentsBlockSpec } from './OutlineBlocks'
+import { bookmarkBlockSpec, embedBlockSpec } from './WebBlocks'
 import { filePreviewKeys, pageFileBlockSpec } from './PageFileBlock'
 import { memoryCitation, pageMention, userMention } from './referenceSpecs'
 
@@ -23,6 +26,8 @@ const {
   table,
   divider,
   image,
+  video,
+  audio,
 } = defaultBlockSpecs
 const textBlocks = {
   paragraph,
@@ -36,6 +41,8 @@ const textBlocks = {
   table,
   divider,
   image,
+  video,
+  audio,
   file: pageFileBlockSpec,
 }
 
@@ -59,6 +66,13 @@ export const pageSchema = withMultiColumn(
       callout: calloutBlock(),
       // The sub-pages of the page, read for each reader: the block stores nothing.
       childPages: childPagesBlockSpec(),
+      // Drawn from the page around them: its headings, and the pages above it.
+      tableOfContents: tableOfContentsBlockSpec(),
+      breadcrumb: breadcrumbBlockSpec(),
+      // A page of the web, in a frame or as a card, and a formula in LaTeX.
+      embed: embedBlockSpec(),
+      bookmark: bookmarkBlockSpec(),
+      math: mathBlockSpec(),
       livingBlock: livingBlockSpec(),
       // A whiteboard or a database shown in the page, by id (see features/embeds).
       whiteboard: whiteboardBlockSpec(),

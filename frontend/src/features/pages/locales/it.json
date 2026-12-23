@@ -386,7 +386,11 @@
       "two": "2 colonne",
       "twoHelp": "Due blocchi affiancati",
       "three": "3 colonne",
-      "threeHelp": "Tre blocchi affiancati"
+      "threeHelp": "Tre blocchi affiancati",
+      "4": "4 colonne",
+      "4Help": "Quattro colonne affiancate",
+      "5": "5 colonne",
+      "5Help": "Cinque colonne affiancate"
     },
     "childPages": "Pagine figlie",
     "childPagesHelp": "Elenca le sottopagine di questa pagina",
@@ -637,5 +641,35 @@
     "mine": "Le mie private",
     "new": "Nuova pagina privata"
   },
-  "rowChat": "Chat"
+  "rowChat": "Chat",
+  "web": {
+    "link": "Link",
+    "embed": "Incorpora",
+    "preview": "Aggiungi",
+    "wrong": "Incolla un link completo, che inizi con https://",
+    "embedNote": "YouTube, Vimeo, Loom, Figma, Google Drive, Documenti e Maps si vedono qui; gli altri siti come scheda.",
+    "previewNote": "La scheda mostra il titolo e la descrizione della pagina.",
+    "frame": "Contenuto da {{site}}",
+    "embedTitle": "Incorpora un link",
+    "embedHelp": "YouTube, Figma, Google Drive, Maps",
+    "previewTitle": "Anteprima di un link",
+    "previewHelp": "Una scheda con il titolo di una pagina web"
+  },
+  "math": {
+    "title": "Formula",
+    "subtitle": "Una formula scritta in LaTeX",
+    "source": "Formula in LaTeX",
+    "help": "Invio per finire, Maiusc+Invio per andare a capo.",
+    "edit": "Modifica la formula",
+    "empty": "Scrivi una formula"
+  },
+  "outline": {
+    "label": "Sommario",
+    "help": "I titoli di questa pagina",
+    "empty": "Qui compariranno i titoli della pagina"
+  },
+  "breadcrumb": {
+    "label": "Percorso della pagina",
+    "help": "Le pagine sopra questa"
+  }
 }

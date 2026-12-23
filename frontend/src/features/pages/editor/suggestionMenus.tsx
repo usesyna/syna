@@ -2,10 +2,23 @@ import { insertOrUpdateBlockForSlashMenu } from '@blocknote/core'
 import { getDefaultReactSlashMenuItems } from '@blocknote/react'
 import type { DefaultReactSuggestionItem } from '@blocknote/react'
 import type { TFunction } from 'i18next'
-import { FilePlus, Files, FileSymlink, Flag, ListTree, Quote } from 'lucide-react'
+import {
+  AppWindow,
+  Bookmark,
+  ChevronsRight,
+  FilePlus,
+  Files,
+  FileSymlink,
+  Flag,
+  ListTree,
+  Quote,
+  Sigma,
+  TableOfContents,
+} from 'lucide-react'
 import { livingBlockSlashItem } from '@/features/automations/living/slash'
 import { embedSlashItems } from '@/features/embeds/slash'
 import { withColumnItems } from './columns'
+import { markFresh } from './freshBlocks'
 import { openReferencePicker } from './ReferenceMenu'
 import type { PageEditor } from './schema'
 
@@ -91,7 +104,59 @@ export function slashMenuItems(
       insertOrUpdateBlockForSlashMenu(editor, { type: 'childPages' })
     },
   }
-  items.splice(quote === -1 ? items.length : quote + 1, 0, callout, childPages)
+  const group = items[quote]?.group
+  const insert = (type: 'tableOfContents' | 'breadcrumb' | 'math' | 'embed' | 'bookmark') => () => {
+    markFresh(insertOrUpdateBlockForSlashMenu(editor, { type }).id)
+  }
+  const outline: DefaultReactSuggestionItem[] = [
+    {
+      title: t('outline.label'),
+      subtext: t('outline.help'),
+      aliases: ['toc', 'table of contents', 'outline', 'index', 'sommario', 'indice'],
+      group,
+      icon: <TableOfContents size={18} aria-hidden />,
+      onItemClick: insert('tableOfContents'),
+    },
+    {
+      title: t('breadcrumb.label'),
+      subtext: t('breadcrumb.help'),
+      aliases: ['breadcrumb', 'path', 'percorso', 'briciole'],
+      group,
+      icon: <ChevronsRight size={18} aria-hidden />,
+      onItemClick: insert('breadcrumb'),
+    },
+    {
+      title: t('math.title'),
+      subtext: t('math.subtitle'),
+      aliases: ['math', 'latex', 'equation', 'formula', 'equazione', 'matematica'],
+      group,
+      icon: <Sigma size={18} aria-hidden />,
+      onItemClick: insert('math'),
+    },
+  ]
+  items.splice(quote === -1 ? items.length : quote + 1, 0, callout, childPages, ...outline)
+  // After the last file block, in its group.
+  const file = items.findLastIndex((item) => FILE_ITEMS.has((item as { key?: string }).key ?? ''))
+  items.splice(
+    file === -1 ? items.length : file + 1,
+    0,
+    {
+      title: t('web.embedTitle'),
+      subtext: t('web.embedHelp'),
+      aliases: ['embed', 'youtube', 'figma', 'drive', 'maps', 'vimeo', 'loom', 'incorpora'],
+      group: items[file]?.group,
+      icon: <AppWindow size={18} aria-hidden />,
+      onItemClick: insert('embed'),
+    },
+    {
+      title: t('web.previewTitle'),
+      subtext: t('web.previewHelp'),
+      aliases: ['bookmark', 'link', 'preview', 'web', 'anteprima', 'segnalibro'],
+      group: items[file]?.group,
+      icon: <Bookmark size={18} aria-hidden />,
+      onItemClick: insert('bookmark'),
+    },
+  )
   const references: DefaultReactSuggestionItem[] = [
     {
       title: t('editor.subPage'),

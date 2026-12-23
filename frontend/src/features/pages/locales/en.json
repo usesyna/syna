@@ -386,7 +386,11 @@
       "two": "2 columns",
       "twoHelp": "Two blocks side by side",
       "three": "3 columns",
-      "threeHelp": "Three blocks side by side"
+      "threeHelp": "Three blocks side by side",
+      "4": "4 columns",
+      "4Help": "Four columns side by side",
+      "5": "5 columns",
+      "5Help": "Five columns side by side"
     },
     "childPages": "Child pages",
     "childPagesHelp": "List the sub-pages of this page",
@@ -637,5 +641,35 @@
     "mine": "My private pages",
     "new": "New private page"
   },
-  "rowChat": "Chat"
+  "rowChat": "Chat",
+  "web": {
+    "link": "Link",
+    "embed": "Embed",
+    "preview": "Add",
+    "wrong": "Paste a whole link, starting with https://",
+    "embedNote": "YouTube, Vimeo, Loom, Figma, Google Drive, Docs and Maps show here; other sites as a card.",
+    "previewNote": "The card shows the title and description of the page.",
+    "frame": "Content from {{site}}",
+    "embedTitle": "Embed a link",
+    "embedHelp": "YouTube, Figma, Google Drive, Maps",
+    "previewTitle": "Link preview",
+    "previewHelp": "A card with the title of a page of the web"
+  },
+  "math": {
+    "title": "Formula",
+    "subtitle": "A formula written in LaTeX",
+    "source": "Formula in LaTeX",
+    "help": "Enter to finish, Shift+Enter for a new line.",
+    "edit": "Edit the formula",
+    "empty": "Write a formula"
+  },
+  "outline": {
+    "label": "Table of contents",
+    "help": "The headings of this page",
+    "empty": "The headings of the page will be listed here"
+  },
+  "breadcrumb": {
+    "label": "Path of the page",
+    "help": "The pages above this one"
+  }
 }

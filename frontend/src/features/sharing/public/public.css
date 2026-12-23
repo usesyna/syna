@@ -204,7 +204,7 @@
   font-size: var(--text-sm);
 }
 
-.syna-public-doc a:not(:where(.syna-site-database-embed *)) {
+.syna-public-doc a:not(:where(.syna-site-database-embed *, .syna-card)) {
   color: var(--color-secondary-text);
   text-decoration: underline;
   text-decoration-color: color-mix(in oklab, var(--color-secondary-text) 40%, transparent);

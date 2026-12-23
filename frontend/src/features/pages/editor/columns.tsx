@@ -1,3 +1,4 @@
+import { insertOrUpdateBlockForSlashMenu } from '@blocknote/core'
 import { SideMenuExtension } from '@blocknote/core/extensions'
 import type { DropCursorOptions } from '@blocknote/core/extensions'
 import { useBlockNoteEditor, useExtensionState } from '@blocknote/react'
@@ -5,8 +6,9 @@ import type { DefaultReactSuggestionItem } from '@blocknote/react'
 import { getMultiColumnSlashMenuItems, multiColumnDropCursor } from '@blocknote/xl-multi-column'
 import type { MultiColumnDictionary } from '@blocknote/xl-multi-column'
 import type { TFunction } from 'i18next'
-import { Columns2, Columns3 } from 'lucide-react'
+import { Columns2, Columns3, Columns4 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import i18n from '@/i18n'
 import { columnListOf } from './blocks'
 import type { BlockLike } from './blocks'
 import type { PageEditor } from './schema'
@@ -58,6 +60,25 @@ export function withColumnItems(
     return { ...item, icon: <Icon size={18} aria-hidden /> }
   })
   const group = columns[0]?.group
+  const t = i18n.getFixedT(null, 'pages')
+  for (const count of [4, 5] as const) {
+    columns.push({
+      title: t(`editor.columns.${count}`),
+      subtext: t(`editor.columns.${count}Help`),
+      aliases: columns[0]?.aliases,
+      group,
+      icon: <Columns4 size={18} aria-hidden />,
+      onItemClick: () => {
+        insertOrUpdateBlockForSlashMenu(editor, {
+          type: 'columnList',
+          children: Array.from({ length: count }, () => ({
+            type: 'column',
+            children: [{ type: 'paragraph' }],
+          })),
+        } as never)
+      },
+    })
+  }
   const last = items.findLastIndex((item) => item.group === group)
   const at = last === -1 ? items.length : last + 1
   return [...items.slice(0, at), ...columns, ...items.slice(at)]

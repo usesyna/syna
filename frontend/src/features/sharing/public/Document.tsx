@@ -7,6 +7,9 @@ import { iconSm, iconXs } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
 import { calloutLook } from '@/features/pages/calloutLook'
 import type { Schemas } from '@/api/client'
+import { Formula } from '@/features/pages/editor/MathBlock'
+import { Outline } from '@/features/pages/editor/OutlineBlocks'
+import { BookmarkCard, EmbedFrame } from '@/features/pages/editor/WebBlocks'
 import { PublicChartBlock } from './PublicChartBlock'
 
 /** A node of the ProseMirror JSON of a page, as the public reader receives it. */
@@ -19,6 +22,8 @@ export interface DocNode {
 }
 
 interface RenderContext {
+  /** The headings of the page, by their place among those with a text. */
+  headings: { id: string; text: string; level: number }[]
   /** The address of a page of the link, or null when it is not part of it. */
   pageHref: (pageId: string) => string | null
   pageTitle: (pageId: string) => string | null
@@ -73,15 +78,34 @@ export function PublicDocument({
   pageTitle,
   subpages = [],
   embed,
-}: { doc: DocNode | null } & Omit<RenderContext, 'subpages'> &
+}: { doc: DocNode | null } & Omit<RenderContext, 'subpages' | 'headings'> &
   Partial<Pick<RenderContext, 'subpages'>>) {
   const group = doc?.content?.find((node) => node.type === 'blockGroup')
   if (!group) return null
   return (
     <div className="syna-public-doc">
-      {renderGroup(group, { pageHref, pageTitle, subpages, embed })}
+      {renderGroup(group, {
+        pageHref,
+        pageTitle,
+        subpages,
+        embed,
+        headings: headingsIn(group).map((heading, index) => ({ ...heading, id: String(index) })),
+      })}
     </div>
   )
+}
+
+/** The text of a block, without what is not text. */
+function words(node: DocNode): string {
+  return (node.text ?? '') + (node.content ?? []).map(words).join('')
+}
+
+function headingsIn(node: DocNode): { text: string; level: number }[] {
+  if (node.type === 'heading') {
+    const text = words(node).trim()
+    return text ? [{ text, level: Number(node.attrs?.level) || 1 }] : []
+  }
+  return (node.content ?? []).flatMap(headingsIn)
 }
 
 /** Whether the page lists its sub-pages in its body: the list under it is then not repeated. */
@@ -210,7 +234,7 @@ function Block({ container, context }: { container: DocNode; context: RenderCont
       const level = Math.min(Math.max(Number(attrs?.level) || 1, 1), 5)
       const Tag = `h${level + 1}` as 'h2'
       element = (
-        <Tag style={style} className={colors}>
+        <Tag style={style} className={colors} data-heading={words(block) ? '' : undefined}>
           {inline(block.content, context)}
         </Tag>
       )
@@ -337,6 +361,36 @@ function Block({ container, context }: { container: DocNode; context: RenderCont
       )
       break
     }
+    case 'tableOfContents':
+      element = (
+        <Outline
+          headings={context.headings}
+          onChoose={(id) =>
+            document
+              .querySelectorAll('.syna-public-doc :is(h2, h3, h4, h5, h6)[data-heading]')
+              [Number(id)]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          }
+        />
+      )
+      break
+    case 'math':
+      element = <Formula expression={str(attrs?.expression)} />
+      break
+    case 'embed':
+      element = str(attrs?.url) ? (
+        <EmbedFrame url={str(attrs?.url)} height={Number(attrs?.height) || 400} />
+      ) : null
+      break
+    case 'bookmark':
+      element = (
+        <BookmarkCard
+          url={str(attrs?.url)}
+          title={str(attrs?.title)}
+          description={str(attrs?.description)}
+          site={str(attrs?.site)}
+        />
+      )
+      break
     case 'callout': {
       const look = calloutLook(attrs ?? {})
       element = (
