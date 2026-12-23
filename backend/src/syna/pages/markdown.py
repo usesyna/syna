@@ -403,6 +403,19 @@ class _Converter:
                 flat.append(node)
         return _merge(flat)
 
+    @staticmethod
+    def _apart(nodes: list[Json]) -> tuple[list[Json], list[Json]]:
+        """Inline content without its images, and those as blocks to go under or after it."""
+        images = [node for node in nodes if node["type"] == "image"]
+        if not images:
+            return _merge(nodes), []
+        inline = _strip_breaks(_merge([node for node in nodes if node["type"] != "image"]))
+        if inline and inline[-1]["type"] == "text":
+            # The space that parted the text from an image has nothing left to part.
+            inline[-1] = {**inline[-1], "text": inline[-1]["text"].rstrip()}
+            inline = inline if inline[-1]["text"] else inline[:-1]
+        return inline, [_container(_image_block(node["url"], node["name"])) for node in images]
+
     # Blocks.
 
     def blocks(self, nodes: list[SyntaxTreeNode]) -> list[Json]:
@@ -417,13 +430,14 @@ class _Converter:
             return self._paragraph(node)
         if kind == "heading":
             level = min(int(node.tag[1]), MAX_HEADING_LEVEL)
-            inline = self._flatten(self.inline(node.children[0]))
-            return [_container(_block("heading", inline, level=level))]
+            inline, images = self._apart(self.inline(node.children[0]))
+            return [_container(_block("heading", inline, level=level)), *images]
         if kind in ("bullet_list", "ordered_list"):
             item_kind = "bulletListItem" if kind == "bullet_list" else "numberedListItem"
             return [self._list_item(item, item_kind) for item in node.children]
         if kind == "blockquote":
-            return [_container(_block("quote", self._quote(node)))]
+            inline, images = self._apart(self._quote(node))
+            return [_container(_block("quote", inline)), *images]
         if kind in ("fence", "code_block"):
             language = (node.info or "").strip().split(" ")[0] if kind == "fence" else ""
             code = node.content.removesuffix("\n")
@@ -452,16 +466,18 @@ class _Converter:
             return [_container(media)] if media is not None else self.blocks(children)
         if name in ("paragraph", "toggle", "callout"):
             inline: list[Json] = []
+            images: list[Json] = []
             if "empty" not in attributes and children and children[0].type == "paragraph":
                 first = children.pop(0)
-                inline = self._flatten(self.inline(first.children[0])) if first.children else []
+                if first.children:
+                    inline, images = self._apart(self.inline(first.children[0]))
             if name != "callout":
                 own = _block(TOGGLE if name == "toggle" else "paragraph", inline)
             else:
                 own = {"type": CALLOUT, "attrs": callout_attrs(attributes)}
                 if inline:
                     own["content"] = inline
-            return [_container(own, self.blocks(children))]
+            return [_container(own, [*images, *self.blocks(children)])]
         if (
             name == "columns"
             and not self.in_column
@@ -556,9 +572,11 @@ class _Converter:
     def _list_item(self, item: SyntaxTreeNode, kind: str) -> Json:
         children = list(item.children)
         inline: list[Json] = []
+        images: list[Json] = []
         if children and children[0].type == "paragraph":
             first = children.pop(0)
-            inline = self._flatten(self.inline(first.children[0])) if first.children else []
+            if first.children:
+                inline, images = self._apart(self.inline(first.children[0]))
         attrs: dict[str, Any] = {}
         if kind == "bulletListItem" and inline and inline[0]["type"] == "text":
             match = _TASK.match(inline[0]["text"])
@@ -567,13 +585,13 @@ class _Converter:
                 attrs["checked"] = match.group(1) != " "
                 inline[0] = {**inline[0], "text": inline[0]["text"][match.end() :]}
                 inline = _merge(inline)
-        return _container(_block(kind, inline, **attrs), self.blocks(children))
+        return _container(_block(kind, inline, **attrs), [*images, *self.blocks(children)])
 
     def _quote(self, node: SyntaxTreeNode) -> list[Json]:
         lines: list[list[Json]] = []
         for child in node.walk(include_self=False):
             if child.type == "inline":
-                lines.append(self._flatten(self.inline(child)))
+                lines.append(self.inline(child))
             elif child.type in ("fence", "code_block"):
                 lines.append([_text(child.content.removesuffix("\n"), [{"type": "code"}])])
         inline: list[Json] = []
@@ -1062,7 +1080,11 @@ def _group_markdown(
                         for child in nested.get("content", [])
                     )
                     separator = "\n" if all_items else "\n\n"
-                    text = text + separator + _indent(inner, indent or 4)
+                    if kind in _LIST_ITEMS and not block.get("content") and inner.startswith("!["):
+                        # What follows a blank line under an item without text is not in it.
+                        text = text.rstrip() + " " + _indent(inner, indent or 4).lstrip()
+                    else:
+                        text = text + separator + _indent(inner, indent or 4)
         if not text.strip() and kind in ("paragraph", CHILD_PAGES, SYNCED_BLOCK, *_EMBEDS):
             previous = kind
             if line is None:

@@ -5,6 +5,8 @@ import json
 import uuid
 from typing import Any
 
+import pytest
+
 from syna.mcp import content as mcp_content
 from syna.pages import document
 from syna.pages.markdown import markdown_to_page_content, page_content_to_markdown
@@ -508,3 +510,25 @@ def test_the_export_keeps_files_and_images_as_lines() -> None:
         container({"type": "file", "attrs": {"url": "/b.pdf", "name": "b.pdf"}}),
     )
     assert page_content_to_markdown(content) == "![Cap](/a.png)\n\n[b.pdf](/b.pdf)\n"
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "- item ![a.png]({url})",
+        "1. ![a.png]({url})",
+        "> words ![a.png]({url})",
+        "## Title ![a.png]({url})",
+        ":::toggle\nMore ![a.png]({url})\n:::",
+        ":::callout\nMind ![a.png]({url})\n:::",
+    ],
+)
+def test_an_image_beside_text_stays_an_image_however_often_it_is_written_back(written: str) -> None:
+    readable = uuid.uuid4()
+    text = written.format(url=f"/api/v1/attachments/{readable}/content")
+    first = mcp_content.from_markdown(text, [readable])
+    once = mcp_content.to_markdown(copy.deepcopy(first), {}, {})
+    assert json.dumps(first).count('"type": "image"') == 1
+    again = mcp_content.from_markdown(once, [readable])
+    assert json.dumps(again).count('"type": "image"') == 1
+    assert mcp_content.to_markdown(copy.deepcopy(again), {}, {}) == once
