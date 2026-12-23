@@ -556,7 +556,15 @@
     "target": "Pieno a",
     "single": "Una sola riga collegata",
     "freeze": "Blocca fino a questa colonna",
-    "unfreeze": "Sblocca le colonne"
+    "unfreeze": "Sblocca le colonne",
+    "dependency": "Le righe aspettano quelle collegate qui",
+    "dependencyMoves": "Quando cambia una data",
+    "dependencyMode": {
+      "overlap": "Sposta le righe che si accavallano",
+      "gap": "Sposta le righe e mantieni la distanza",
+      "arrows": "Mostra solo le frecce"
+    },
+    "dependencyDate": "Data che si sposta"
   },
   "convert": {
     "title": "Cambia il tipo di «{{name}}»",
@@ -934,7 +942,9 @@
     "empty": "Nessuna riga in questo periodo. Spostati avanti o indietro, oppure dai una data alle righe.",
     "setup": "Aggiungi una proprietà data: ogni riga diventa una barra dall'inizio alla fine.",
     "help": "Invio apre la riga. Alt con sinistra e destra la sposta di un giorno; con anche Maiusc ne cambi la fine.",
-    "scrollTo": "Mostra «{{title}}»"
+    "scrollTo": "Mostra «{{title}}»",
+    "link": "Trascina sulla riga che aspetta questa",
+    "linked": "«{{title}}» ora aspetta «{{other}}»"
   },
   "calc": {
     "calculate": "Calcola",

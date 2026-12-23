@@ -544,7 +544,7 @@ function RelationSettings({
   onRelatedName: (name: string) => void
 }) {
   const { t } = useTranslation('databases')
-  const { workspace } = useDatabaseContext()
+  const { workspace, database } = useDatabaseContext()
   const databases = useWorkspaceDatabases(workspace.id)
   return (
     <>
@@ -565,19 +565,22 @@ function RelationSettings({
           ))}
         </Select>
       </FormField>
-      <Switch
-        disabled={locked}
-        checked={Boolean(config.two_way)}
-        onCheckedChange={(two_way) => set({ two_way })}
-        label={t('property.twoWay')}
-        className="text-sm"
-      />
-      <Switch
-        checked={Boolean(config.single)}
-        onCheckedChange={(single) => set({ single })}
-        label={t('property.single')}
-        className="text-sm"
-      />
+      <div className="grid justify-items-start gap-2.5">
+        <Switch
+          disabled={locked}
+          checked={Boolean(config.two_way)}
+          onCheckedChange={(two_way) => set({ two_way })}
+          label={t('property.twoWay')}
+          className="text-sm"
+        />
+        <Switch
+          checked={Boolean(config.single)}
+          onCheckedChange={(single) => set({ single })}
+          label={t('property.single')}
+          className="text-sm"
+        />
+      </div>
+      {config.database_id === database.id ? <DependencySettings config={config} set={set} /> : null}
       {config.two_way && !locked ? (
         <FormField label={t('property.relatedName')} help={t('property.relatedNameHelp')}>
           <Input
@@ -586,6 +589,62 @@ function RelationSettings({
             onChange={(event) => onRelatedName(event.target.value)}
           />
         </FormField>
+      ) : null}
+    </>
+  )
+}
+
+/** Rows that wait for other rows: arrows on the timeline, and dates that move together. */
+function DependencySettings({ config, set }: SettingsProps) {
+  const { t } = useTranslation('databases')
+  const { database } = useDatabaseContext()
+  const dates = database.properties.filter((prop) => prop.type === 'date')
+  const on = Boolean(config.dependency) && config.dependency !== 'none'
+  return (
+    <>
+      <Switch
+        checked={on}
+        disabled={!on && dates.length === 0}
+        onCheckedChange={(checked) =>
+          set(
+            checked
+              ? {
+                  dependency: 'overlap',
+                  dependency_date: config.dependency_date ?? dates[0]?.id ?? null,
+                }
+              : { dependency: 'none' },
+          )
+        }
+        label={t('property.dependency')}
+        className="text-sm"
+      />
+      {on ? (
+        <>
+          <FormField label={t('property.dependencyMoves')}>
+            <Select
+              value={String(config.dependency)}
+              onChange={(event) => set({ dependency: event.target.value })}
+            >
+              {(['overlap', 'gap', 'arrows'] as const).map((mode) => (
+                <option key={mode} value={mode}>
+                  {t(`property.dependencyMode.${mode}`)}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField label={t('property.dependencyDate')}>
+            <Select
+              value={String(config.dependency_date ?? '')}
+              onChange={(event) => set({ dependency_date: event.target.value })}
+            >
+              {dates.map((prop) => (
+                <option key={prop.id} value={prop.id}>
+                  {prop.name}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        </>
       ) : null}
     </>
   )

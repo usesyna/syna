@@ -556,7 +556,15 @@
     "target": "Full at",
     "single": "Only one linked row",
     "freeze": "Freeze up to this column",
-    "unfreeze": "Unfreeze columns"
+    "unfreeze": "Unfreeze columns",
+    "dependency": "Rows wait for the ones linked here",
+    "dependencyMoves": "When a date changes",
+    "dependencyMode": {
+      "overlap": "Move the rows that would overlap",
+      "gap": "Move the rows and keep the gap",
+      "arrows": "Only show arrows"
+    },
+    "dependencyDate": "Date that moves"
   },
   "convert": {
     "title": "Change the type of “{{name}}”",
@@ -934,7 +942,9 @@
     "empty": "No rows in this stretch of time. Move along, or give rows a date.",
     "setup": "Add a date property: each row becomes a bar from its start to its end.",
     "help": "Enter opens the row. Alt with left and right moves it by a day; add Shift to change its end.",
-    "scrollTo": "Show “{{title}}”"
+    "scrollTo": "Show “{{title}}”",
+    "link": "Drag to the row that waits for this one",
+    "linked": "“{{title}}” now waits for “{{other}}”"
   },
   "calc": {
     "calculate": "Calculate",

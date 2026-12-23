@@ -24,18 +24,21 @@ import {
 } from '../model/dates'
 import type { TimelineScale } from '../model/dates'
 import type { DateValue, Row } from '../model/types'
+import { arrowsBetween, dependencyOf, linkedIds } from './dependencies'
 
 const ROW = 36
 const TITLES = 220
 const SCALE = 48
 
 type Gesture = { id: string; mode: 'move' | 'start' | 'end'; days: number }
+/** An arrow being drawn by hand from a row to the one that will wait for it. */
+type Drawing = { from: string; x: number; y: number; to: string | null }
 
 /** The timeline layout: each row a bar from its start to its end, moved and stretched by hand. */
 export function TimelineView() {
   const { t, i18n } = useTranslation('databases')
   const locale = i18n.language
-  const { openRow, actions } = useDatabaseContext()
+  const { database, openRow, actions, canEdit } = useDatabaseContext()
   const announce = useAnnounce()
   const { prop, movable } = useDateProperty()
   const [scale, setScale] = useState<TimelineScale>('month')
@@ -46,6 +49,9 @@ export function TimelineView() {
   const { rows, loading, truncated } = useRangeRows(prop, range.start, end)
   const scroller = useRef<HTMLDivElement>(null)
   const [gesture, setGesture] = useState<Gesture | null>(null)
+  const [drawing, setDrawing] = useState<Drawing | null>(null)
+  const track = useRef<HTMLDivElement>(null)
+  const dependency = dependencyOf(database.properties)
   // The stretch of the track in view, for the arrows that lead to bars out of sight.
   const [view, setView] = useState({ left: 0, width: 800 })
   useEffect(() => {
@@ -157,6 +163,55 @@ export function TimelineView() {
     window.addEventListener('pointerup', onUp)
   }
 
+  /** Draws an arrow from the end of a bar: the row it is dropped on waits for this one. */
+  function startArrow(event: ReactPointerEvent<HTMLElement>, row: Row) {
+    if (event.button !== 0 || !dependency) return
+    event.stopPropagation()
+    event.preventDefault()
+    const at = (move: PointerEvent): Drawing | null => {
+      const box = track.current?.getBoundingClientRect()
+      if (!box) return null
+      const y = move.clientY - box.top
+      const target = rows[Math.floor(y / ROW)]
+      return {
+        from: row.id,
+        x: move.clientX - box.left - TITLES,
+        y,
+        to: target && target.id !== row.id ? target.id : null,
+      }
+    }
+    const onMove = (move: PointerEvent) => setDrawing(at(move))
+    const stop = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', stop)
+      document.body.style.userSelect = ''
+      setDrawing(null)
+    }
+    const onUp = (up: PointerEvent) => {
+      stop()
+      const target = rows.find((item) => item.id === at(up)?.to)
+      if (!target) return
+      const waits = linkedIds(target, dependency)
+      if (waits.includes(row.id)) return
+      void actions.editCell(
+        target,
+        dependency,
+        dependency.config.single ? [row.id] : [...waits, row.id],
+      )
+      announce(
+        t('timeline.linked', {
+          title: target.title || t('untitled'),
+          other: row.title || t('untitled'),
+        }),
+      )
+    }
+    document.body.style.userSelect = 'none'
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', stop)
+  }
+
   function onBarKey(event: KeyboardEvent<HTMLElement>, row: Row) {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
@@ -186,6 +241,34 @@ export function TimelineView() {
   const months = days.filter((day, index) => index === 0 || day.getDate() === 1)
   const ticks = scale === 'week' ? days : days.filter((day) => day.getDay() === weekStart)
   const todayLeft = daysBetween(range.start, today) * dayWidth
+  const items = virtualizer.getVirtualItems()
+
+  /** The days a row covers from the start of the range, as the hand moving it leaves them. */
+  function placeOf(row: Row) {
+    const value = prop && (row.values[prop.id] as DateValue | string | null)
+    const span = value && daySpan(typeof value === 'string' ? { start: value, end: null } : value)
+    if (!span) return null
+    const active = gesture?.id === row.id ? gesture : null
+    const shiftStart = active && active.mode !== 'end' ? active.days : 0
+    const shiftEnd = active && active.mode !== 'start' ? active.days : 0
+    const from = Math.min(
+      daysBetween(range.start, span.start) + shiftStart,
+      daysBetween(range.start, span.end) + shiftEnd,
+    )
+    const length = Math.max(1, daysBetween(span.start, span.end) + 1 + shiftEnd - shiftStart)
+    return { span, active, left: from * dayWidth, right: (from + length) * dayWidth }
+  }
+
+  const arrows =
+    dependency && items.length
+      ? arrowsBetween(
+          rows,
+          dependency,
+          (row) => placeOf(row),
+          { first: items[0]!.index, last: items[items.length - 1]!.index },
+          ROW,
+        )
+      : []
 
   return (
     <div className="px-4 pt-1 pb-6 sm:px-0">
@@ -289,30 +372,14 @@ export function TimelineView() {
           ) : rows.length === 0 ? (
             <p className="sticky left-0 px-3 py-6 text-sm text-fg-subtle">{t('timeline.empty')}</p>
           ) : (
-            <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
-              {virtualizer.getVirtualItems().map((item) => {
+            <div ref={track} className="relative" style={{ height: virtualizer.getTotalSize() }}>
+              {items.map((item) => {
                 const row = rows[item.index]!
                 const value = row.values[prop.id] as DateValue | string | null
-                const span = daySpan(
-                  typeof value === 'string' ? { start: value, end: null } : value,
-                )
-                if (!span) return null
-                const active = gesture?.id === row.id ? gesture : null
-                const shiftStart =
-                  active && (active.mode === 'move' || active.mode === 'start') ? active.days : 0
-                const shiftEnd =
-                  active && (active.mode === 'move' || active.mode === 'end') ? active.days : 0
-                const startDay = Math.min(
-                  daysBetween(range.start, span.start) + shiftStart,
-                  daysBetween(range.start, span.end) + shiftEnd,
-                )
-                const length = Math.max(
-                  1,
-                  daysBetween(span.start, span.end) + 1 + shiftEnd - shiftStart,
-                )
+                const place = placeOf(row)
+                if (!place) return null
+                const { span, active, left: barLeft, right: barRight } = place
                 const timed = typeof value === 'object' && value && !isDayString(value.start)
-                const barLeft = startDay * dayWidth
-                const barRight = barLeft + length * dayWidth
                 const before = barRight < view.left
                 const after = barLeft > view.left + view.width
                 return (
@@ -320,7 +387,10 @@ export function TimelineView() {
                     key={row.id}
                     role="row"
                     aria-rowindex={item.index + 2}
-                    className="group/line absolute left-0 flex border-b border-border/70 hover:bg-subtle/60"
+                    className={cn(
+                      'group/line absolute left-0 flex border-b border-border/70 hover:bg-subtle/60',
+                      drawing?.to === row.id && 'bg-secondary-soft/60',
+                    )}
                     style={{ height: ROW, top: item.start - SCALE, width: TITLES + width }}
                   >
                     <div
@@ -359,7 +429,7 @@ export function TimelineView() {
                           active && 'z-10 shadow-pop',
                           timed && 'border-dashed',
                         )}
-                        style={{ left: startDay * dayWidth + 1, width: length * dayWidth - 2 }}
+                        style={{ left: barLeft + 1, width: barRight - barLeft - 2 }}
                       >
                         <span className="truncate">{row.title || t('untitled')}</span>
                         {movable ? (
@@ -377,6 +447,20 @@ export function TimelineView() {
                           </>
                         ) : null}
                       </div>
+                      {dependency && canEdit ? (
+                        <span
+                          aria-hidden
+                          title={t('timeline.link')}
+                          data-link-from={row.id}
+                          onPointerDown={(event) => startArrow(event, row)}
+                          className={cn(
+                            'absolute top-3 z-10 size-3 cursor-crosshair rounded-full border-2 border-secondary bg-surface opacity-0',
+                            'group-hover/line:opacity-100 pointer-coarse:opacity-100',
+                            drawing?.from === row.id && 'opacity-100',
+                          )}
+                          style={{ left: barRight + 1 }}
+                        />
+                      ) : null}
                       {before || after ? (
                         <button
                           type="button"
@@ -403,6 +487,31 @@ export function TimelineView() {
                   </div>
                 )
               })}
+              {dependency ? (
+                <svg
+                  aria-hidden
+                  data-testid="timeline-arrows"
+                  className="pointer-events-none absolute top-0 z-[5] overflow-visible"
+                  style={{ left: TITLES }}
+                  width={width}
+                  height={virtualizer.getTotalSize()}
+                  fill="none"
+                >
+                  {arrows.map((arrow) => (
+                    <g
+                      key={arrow.key}
+                      className={arrow.late ? 'text-danger' : 'text-fg-subtle'}
+                      stroke="currentColor"
+                      strokeWidth={1.5}
+                      strokeLinejoin="round"
+                    >
+                      <path d={arrow.path} />
+                      <path d={arrow.head} strokeLinecap="round" />
+                    </g>
+                  ))}
+                  {drawing ? <DrawnArrow drawing={drawing} rows={rows} placeOf={placeOf} /> : null}
+                </svg>
+              ) : null}
             </div>
           )}
         </div>
@@ -411,5 +520,30 @@ export function TimelineView() {
         {t('timeline.help')}
       </p>
     </div>
+  )
+}
+
+function DrawnArrow({
+  drawing,
+  rows,
+  placeOf,
+}: {
+  drawing: Drawing
+  rows: Row[]
+  placeOf: (row: Row) => { right: number } | null
+}) {
+  const index = rows.findIndex((row) => row.id === drawing.from)
+  const place = index < 0 ? null : placeOf(rows[index]!)
+  if (!place) return null
+  return (
+    <line
+      x1={place.right + 7}
+      y1={index * ROW + ROW / 2}
+      x2={drawing.x}
+      y2={drawing.y}
+      className="stroke-secondary"
+      strokeWidth={1.5}
+      strokeDasharray="4 3"
+    />
   )
 }
