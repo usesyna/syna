@@ -30,7 +30,7 @@ STALE_AFTER = timedelta(hours=25)
 
 async def request(session: AsyncSession, message_id: uuid.UUID) -> None:
     """Ask for the recordings of a new message to be written out."""
-    if not llm_config.get_environment().transcription_model:
+    if llm_config.transcription_config() is None:
         return
     waiting = await session.scalars(
         update(MessageAttachment)

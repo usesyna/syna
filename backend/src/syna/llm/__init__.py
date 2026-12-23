@@ -27,8 +27,7 @@ records the usage):
   ``SYNA_EMBEDDING_DIMENSIONS`` per text, in order, and the ``model`` that
   produced them; store it with the vectors and compare only same-model vectors.
 
-* :func:`transcribe`: the text of a recording, from ``SYNA_TRANSCRIPTION_MODEL`` at the endpoint
-  of the embeddings.
+* :func:`transcribe`: the text of a recording, from ``SYNA_TRANSCRIPTION_MODEL``.
 
 ``feature`` names what the call is for (``chat.answer``, ``memory.embed``,
 ``automation.summary``); usage is reported per feature. ``max_level_rank`` is

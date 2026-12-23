@@ -2,6 +2,7 @@
 
 import httpx2
 import pytest
+from pydantic import SecretStr
 
 from syna.llm import config as llm_config
 from syna.llm import providers
@@ -18,11 +19,13 @@ class Listener:
 
     def __init__(self) -> None:
         self.heard: list[bytes] = []
+        self.asked: list[tuple[str, str]] = []
         self.status = 200
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
         assert request.url.path.endswith("/audio/transcriptions")
         self.heard.append(request.read())
+        self.asked.append((request.url.host, request.headers["authorization"]))
         if self.status != 200:
             return httpx2.Response(self.status, json={"error": {"message": "no"}})
         return httpx2.Response(200, json={"text": " Call me back "})
@@ -111,3 +114,20 @@ async def test_nothing_is_written_out_without_a_model(
     install_models(monkeypatch)
     channel = await create_channel(world.owner, world.general, "calls", level_rank=0)
     assert await heard(world.editor, await say(world.editor, channel)) == (None, None)
+
+
+async def test_the_openai_key_never_goes_to_another_provider(
+    world: World, listener: Listener, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    elsewhere = llm_config.get_environment().model_copy(
+        update={"transcription_base_url": "https://speech.example.com/v1"}
+    )
+    monkeypatch.setattr(llm_config, "get_environment", lambda: elsewhere)
+    channel = await create_channel(world.owner, world.general, "calls", level_rank=0)
+    assert await heard(world.editor, await say(world.editor, channel)) == (None, None)
+    keyed = elsewhere.model_copy(update={"transcription_api_key": SecretStr("own-key")})
+    monkeypatch.setattr(llm_config, "get_environment", lambda: keyed)
+    sent = await say(world.editor, channel)
+    await run_jobs()
+    assert await heard(world.editor, sent) == ("done", "Call me back")
+    assert listener.asked == [("speech.example.com", "Bearer own-key")]

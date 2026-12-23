@@ -37,12 +37,15 @@ async def _call(
     max_level_rank: int,
     workspace_id: uuid.UUID | None,
     user_id: uuid.UUID | None,
+    model_config: ModelConfig | None = None,
 ) -> tuple[LlmCall, ModelConfig]:
+    """``model_config``: use this instead of what the slot resolves to."""
     async with SessionLocal() as session:
         workspace = await session.get(Workspace, workspace_id) if workspace_id else None
         if workspace_id is not None and workspace is None:
             raise ValueError(f"Unknown workspace {workspace_id}")
-        model_config = await resolve(session, workspace, slot)
+        if model_config is None:
+            model_config = await resolve(session, workspace, slot)
     call = LlmCall(
         operation=operation,
         slot=slot,
@@ -93,10 +96,9 @@ async def transcribe(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID | None = None,
 ) -> str:
-    """The words of a recording, from the model of ``SYNA_TRANSCRIPTION_MODEL`` at the endpoint
-    the workspace uses for embeddings."""
-    model = config.get_environment().transcription_model
-    if not model:
+    """The words of a recording, from the model of ``SYNA_TRANSCRIPTION_MODEL``."""
+    model_config = config.transcription_config()
+    if model_config is None:
         raise NotConfigured("embedding", "No model is configured to write out recordings")
     call, model_config = await _call(
         "transcription",
@@ -105,15 +107,12 @@ async def transcribe(
         max_level_rank=max_level_rank,
         workspace_id=workspace_id,
         user_id=user_id,
-    )
-    call, model_config = (
-        dataclasses.replace(call, model=model),
-        dataclasses.replace(model_config, model=model),
+        model_config=model_config,
     )
     for item in middleware.chain():
         await item.before(call)
     text, tokens = await providers.transcribe(model_config, data, file_name)
-    await _finish(call, Usage(model, *tokens))
+    await _finish(call, Usage(model_config.model, *tokens))
     return text
 
 

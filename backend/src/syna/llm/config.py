@@ -45,8 +45,14 @@ class ModelEnvironment(BaseSettings):
     embedding_model: str = Field(
         default=DEFAULT_MODELS["openai_compatible"]["embedding"], alias="SYNA_EMBEDDING_MODEL"
     )
-    # Writes out voice messages, at the endpoint of the embeddings. Empty: they stay audio only.
+    # Writes out voice messages. Without a model or a key they stay audio only.
     transcription_model: str | None = Field(default=None, alias="SYNA_TRANSCRIPTION_MODEL")
+    transcription_base_url: str = Field(
+        default=OPENAI_BASE_URL, alias="SYNA_TRANSCRIPTION_BASE_URL"
+    )
+    transcription_api_key: SecretStr | None = Field(
+        default=None, alias="SYNA_TRANSCRIPTION_API_KEY"
+    )
 
 
 @lru_cache
@@ -88,6 +94,19 @@ def instance_config(slot: Slot) -> ModelConfig | None:
         key,
         "instance",
         env.llm_tools,
+    )
+
+
+def transcription_config() -> ModelConfig | None:
+    """What writes out recordings, or None. ``OPENAI_API_KEY`` is only ever sent to OpenAI."""
+    env = get_environment()
+    key = _secret(env.transcription_api_key)
+    if key is None and env.transcription_base_url.rstrip("/") == OPENAI_BASE_URL:
+        key = _secret(env.openai_api_key)
+    if not env.transcription_model or key is None:
+        return None
+    return ModelConfig(
+        "openai_compatible", env.transcription_model, env.transcription_base_url, key, "instance"
     )
 
 
