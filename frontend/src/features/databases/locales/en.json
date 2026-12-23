@@ -1150,6 +1150,22 @@
     "less": "Show less",
     "retry": "Load the text again"
   },
+  "rowAccess": {
+    "title": "Who sees the rows",
+    "everyone": "Everyone",
+    "everyoneHelp": "Whoever can open the database sees all of its rows.",
+    "limited": "Only the people named in the row",
+    "limitedHelp": "Each person sees the rows that name them and the ones they created.",
+    "properties": "Properties that decide",
+    "noPeople": "Limiting the rows needs a property of type Person.",
+    "note": "The admins of the project always see everything. The rule also covers search, comments, chat, files uploaded to the row and connected agents.",
+    "cancel": "Cancel",
+    "save": "Save",
+    "everyoneShort": "Everyone",
+    "someShort": "Only the people named",
+    "hint": "You see only the rows that name you and the ones you created.",
+    "hintAdmin": "Each row is visible only to the people it names, who created it and the admins."
+  },
   "pageLayout": {
     "title": "Properties on the page of a row",
     "stacked": "Above the text",

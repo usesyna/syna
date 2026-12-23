@@ -1150,6 +1150,22 @@
     "less": "Mostra meno",
     "retry": "Ricarica il testo"
   },
+  "rowAccess": {
+    "title": "Chi vede le righe",
+    "everyone": "Tutti",
+    "everyoneHelp": "Chi può aprire il database ne vede tutte le righe.",
+    "limited": "Solo le persone indicate nella riga",
+    "limitedHelp": "Ognuno vede le righe in cui è indicato e quelle che ha creato.",
+    "properties": "Proprietà che decidono",
+    "noPeople": "Per limitare le righe serve una proprietà di tipo Persona.",
+    "note": "Gli amministratori del progetto vedono sempre tutto. La regola vale anche per ricerca, commenti, chat, file caricati nella riga e agenti collegati.",
+    "cancel": "Annulla",
+    "save": "Salva",
+    "everyoneShort": "Tutti",
+    "someShort": "Solo le persone indicate",
+    "hint": "Vedi solo le righe in cui sei indicato e quelle che hai creato.",
+    "hintAdmin": "Ogni riga è visibile solo alle persone indicate, a chi l’ha creata e agli amministratori."
+  },
   "pageLayout": {
     "title": "Proprietà nella pagina della riga",
     "stacked": "Sopra il testo",

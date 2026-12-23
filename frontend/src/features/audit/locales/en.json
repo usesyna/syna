@@ -148,6 +148,7 @@
     "workspace_change_models": "Model changed",
     "token_create": "Access token created",
     "token_revoke": "Access token revoked",
+    "database_change_row_access": "Database row access changed",
     "page_change_level": "Page level changed",
     "page_trash": "Page moved to the trash",
     "page_purge": "Page deleted for good",

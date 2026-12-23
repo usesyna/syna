@@ -96,6 +96,7 @@ function setup(
     level_rank: 10,
     role,
     schema_version: 1,
+    restricted_by: null,
     created_at: date,
     updated_at: date,
     trashed_at: null,

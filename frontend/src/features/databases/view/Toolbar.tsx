@@ -6,6 +6,7 @@ import {
   EyeOff,
   Group,
   ListFilter,
+  Lock,
   PaintBucket,
   Plus,
   Search,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isAdminRole } from '@/api/hooks'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Switch } from '@/components/ui/Checkbox'
 import {
@@ -51,6 +53,7 @@ import { FilterBuilder } from './FilterBuilder'
 import { LAYOUT_ICONS, LAYOUTS } from './layouts'
 import { uniquePropertyName } from '../properties/AddProperty'
 import { ColorRulesDialog } from './ColorRulesDialog'
+import { RowAccessDialog } from './RowAccessDialog'
 import { TaskSettings } from './TaskSettings'
 import { TemplatesMenu } from './TemplatesMenu'
 
@@ -547,6 +550,7 @@ function SettingsMenu() {
   const [open, setOpen] = useState(false)
   const [savingRowMode, setSavingRowMode] = useState(false)
   const [coloring, setColoring] = useState(false)
+  const [limiting, setLimiting] = useState(false)
   const [nesting, setNesting] = useState(false)
   if (!canEdit) return null
   /** Shows sub-items under their parent, through the relation that says so or a new one. */
@@ -581,6 +585,7 @@ function SettingsMenu() {
   return (
     <>
       {coloring ? <ColorRulesDialog onClose={() => setColoring(false)} /> : null}
+      {limiting ? <RowAccessDialog onClose={() => setLimiting(false)} /> : null}
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <IconButton
@@ -697,6 +702,23 @@ function SettingsMenu() {
                 ))}
               </Select>
             </label>
+          ) : null}
+          {isAdminRole(database.role) ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="justify-start"
+              onClick={() => {
+                setOpen(false)
+                setLimiting(true)
+              }}
+            >
+              <Lock aria-hidden className="size-3.5" />
+              {t('rowAccess.title')}
+              <span className="text-xs text-fg-subtle">
+                {t(database.restricted_by ? 'rowAccess.someShort' : 'rowAccess.everyoneShort')}
+              </span>
+            </Button>
           ) : null}
           {canEditDatabase ? <TaskSettings /> : null}
           {view.layout === 'calendar' || view.layout === 'timeline' ? (

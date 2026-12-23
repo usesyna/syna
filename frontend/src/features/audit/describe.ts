@@ -444,6 +444,7 @@ export const WORKSPACE_ACTIONS = [
   'conversation.change_level',
   'conversation.change_visibility',
   'conversation.archive',
+  'database.change_row_access',
   'page.change_level',
   'page.lock',
   'page.unlock',

@@ -42,6 +42,7 @@ const database: Database = {
   level_rank: 10,
   role: 'owner',
   schema_version: 1,
+  restricted_by: null,
   created_at: date,
   updated_at: date,
   trashed_at: null,

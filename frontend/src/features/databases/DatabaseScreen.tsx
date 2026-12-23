@@ -3,6 +3,7 @@ import {
   Ellipsis,
   FolderInput,
   Link2,
+  Lock,
   RotateCw,
   SmilePlus,
   Trash2,
@@ -14,7 +15,7 @@ import { lazyWithRecovery } from '@/components/LazyLoad'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { isApiError } from '@/api/client'
-import { useMe } from '@/api/hooks'
+import { isAdminRole, useMe } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -882,6 +883,12 @@ function Header({
       ) : database.description ? (
         <p className="mt-2 max-w-(--measure) text-md leading-normal wrap-anywhere whitespace-pre-wrap text-fg-muted">
           {database.description}
+        </p>
+      ) : null}
+      {database.restricted_by ? (
+        <p className="mt-2 flex items-center gap-1.5 text-xs text-fg-subtle">
+          <Lock aria-hidden className="size-3.5 shrink-0" />
+          {t(isAdminRole(database.role) ? 'rowAccess.hintAdmin' : 'rowAccess.hint')}
         </p>
       ) : null}
     </header>
