@@ -564,7 +564,7 @@ class LinkPreviewRequest(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
 
 
-class LinkPreviewOut(BaseModel):
+class PageLinkPreviewOut(BaseModel):
     """What a page of the web says of itself; all null when it could not be read."""
 
     title: str | None = None

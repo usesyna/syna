@@ -21249,6 +21249,20 @@ export interface components {
       /** Name */
       name?: string | null
     }
+    /**
+     * LinkPreviewOut
+     * @description What an external page says about itself, as plain text. No image.
+     */
+    LinkPreviewOut: {
+      /** Description */
+      description: string | null
+      /** Site Name */
+      site_name: string | null
+      /** Title */
+      title: string | null
+      /** Url */
+      url: string
+    }
     /** LinkPreviewRequest */
     LinkPreviewRequest: {
       /** Url */
@@ -22024,7 +22038,7 @@ export interface components {
        * Link Previews
        * @description Previews of up to three external links, filled in a few seconds after posting or editing (`message.updated`). Links to Syna itself are in `mentions`.
        */
-      link_previews: components['schemas']['syna__messaging__schemas__LinkPreviewOut'][]
+      link_previews: components['schemas']['LinkPreviewOut'][]
       /** Mentions */
       mentions: components['schemas']['MentionOut'][]
       /** Pinned At */
@@ -23186,6 +23200,18 @@ export interface components {
       dry_run?: boolean
       /** Level Rank */
       level_rank: number
+    }
+    /**
+     * PageLinkPreviewOut
+     * @description What a page of the web says of itself; all null when it could not be read.
+     */
+    PageLinkPreviewOut: {
+      /** Description */
+      description: string | null
+      /** Site Name */
+      site_name: string | null
+      /** Title */
+      title: string | null
     }
     /** PageLock */
     PageLock: {
@@ -32208,32 +32234,6 @@ export interface components {
       selection?: [number, number] | null
       /** Version */
       version: number
-    }
-    /**
-     * LinkPreviewOut
-     * @description What an external page says about itself, as plain text. No image.
-     */
-    syna__messaging__schemas__LinkPreviewOut: {
-      /** Description */
-      description: string | null
-      /** Site Name */
-      site_name: string | null
-      /** Title */
-      title: string | null
-      /** Url */
-      url: string
-    }
-    /**
-     * LinkPreviewOut
-     * @description What a page of the web says of itself; all null when it could not be read.
-     */
-    syna__pages__schemas__LinkPreviewOut: {
-      /** Description */
-      description: string | null
-      /** Site Name */
-      site_name: string | null
-      /** Title */
-      title: string | null
     }
   }
   responses: never
@@ -56139,7 +56139,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['syna__pages__schemas__LinkPreviewOut']
+          'application/json': components['schemas']['PageLinkPreviewOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

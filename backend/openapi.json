@@ -22850,6 +22850,56 @@
         "title": "LevelUpdate",
         "type": "object"
       },
+      "LinkPreviewOut": {
+        "description": "What an external page says about itself, as plain text. No image.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "site_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site Name"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "title",
+          "description",
+          "site_name"
+        ],
+        "title": "LinkPreviewOut",
+        "type": "object"
+      },
       "LinkPreviewRequest": {
         "properties": {
           "url": {
@@ -24687,7 +24737,7 @@
           "link_previews": {
             "description": "Previews of up to three external links, filled in a few seconds after posting or editing (`message.updated`). Links to Syna itself are in `mentions`.",
             "items": {
-              "$ref": "#/components/schemas/syna__messaging__schemas__LinkPreviewOut"
+              "$ref": "#/components/schemas/LinkPreviewOut"
             },
             "title": "Link Previews",
             "type": "array"
@@ -27397,6 +27447,51 @@
           "level_rank"
         ],
         "title": "PageLevelUpdate",
+        "type": "object"
+      },
+      "PageLinkPreviewOut": {
+        "description": "What a page of the web says of itself; all null when it could not be read.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "site_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site Name"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "site_name"
+        ],
+        "title": "PageLinkPreviewOut",
         "type": "object"
       },
       "PageLock": {
@@ -48427,101 +48522,6 @@
           "version"
         ],
         "title": "WritingRequest",
-        "type": "object"
-      },
-      "syna__messaging__schemas__LinkPreviewOut": {
-        "description": "What an external page says about itself, as plain text. No image.",
-        "properties": {
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "site_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Site Name"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "url": {
-            "title": "Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "url",
-          "title",
-          "description",
-          "site_name"
-        ],
-        "title": "LinkPreviewOut",
-        "type": "object"
-      },
-      "syna__pages__schemas__LinkPreviewOut": {
-        "description": "What a page of the web says of itself; all null when it could not be read.",
-        "properties": {
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "site_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Site Name"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          }
-        },
-        "required": [
-          "title",
-          "description",
-          "site_name"
-        ],
-        "title": "LinkPreviewOut",
         "type": "object"
       }
     },
@@ -85229,7 +85229,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/syna__pages__schemas__LinkPreviewOut"
+                  "$ref": "#/components/schemas/PageLinkPreviewOut"
                 }
               }
             },

@@ -45,7 +45,6 @@ from syna.pages.models import DOCUMENT_KINDS, Page, PageKind, PageRevision
 from syna.pages.move_history import MoveHistory
 from syna.pages.realtime import rooms
 from syna.pages.schemas import (
-    LinkPreviewOut,
     LinkPreviewRequest,
     PageBacklink,
     PageContent,
@@ -56,6 +55,7 @@ from syna.pages.schemas import (
     PageDuplicated,
     PageLevelChange,
     PageLevelUpdate,
+    PageLinkPreviewOut,
     PageLock,
     PageMove,
     PageMoved,
@@ -333,7 +333,7 @@ async def preview_link(
     principal: SessionPrincipalDep,
     found: Editable,
     session: SessionDep,
-) -> LinkPreviewOut:
+) -> PageLinkPreviewOut:
     """The title and description of a page of the web, for its card in this page. Nothing is
     read when the workspace turned link previews off."""
     wait = link_previews.hit(str(principal.user_id))
@@ -347,8 +347,8 @@ async def preview_link(
         )
     workspace = await session.get_one(Workspace, found.page.workspace_id)
     if not workspace_settings(workspace).link_previews:
-        return LinkPreviewOut()
-    return LinkPreviewOut(**(await previews.of_link(payload.url.strip()) or {}))
+        return PageLinkPreviewOut()
+    return PageLinkPreviewOut(**(await previews.of_link(payload.url.strip()) or {}))
 
 
 @router.get("/pages/{page_id}/children")
