@@ -243,6 +243,7 @@ def _schema_noise(node, path: str = "") -> list[str]:
 # Where null is a value of its own: a group without a value, a CSV column to skip.
 _MEANINGFUL_NULLS = {
     "query_database.$defs.GroupKey.properties.key.anyOf[1]: null type",
+    "query_database.$defs.Within.properties.key.anyOf[1]: null type",
     "import_csv.properties.mapping.additionalProperties.anyOf[1]: null type",
 }
 

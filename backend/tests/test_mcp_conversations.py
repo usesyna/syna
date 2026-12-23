@@ -19,6 +19,7 @@ from .messaging import add_member, create_channel, open_direct, post
 from .test_messaging_assistant import ASK, FakeResponder, Result, answer_all
 
 CONVERSATION_READ_TOOLS = {
+    "list_calls",
     "list_conversations",
     "read_conversation",
     "read_thread",
@@ -32,6 +33,9 @@ CONVERSATION_READ_TOOLS = {
     "list_scheduled_messages",
 }
 CONVERSATION_WRITE_TOOLS = {
+    "create_row_from_message",
+    "open_row_conversation",
+    "forward_message",
     "post_message",
     "edit_message",
     "delete_message",

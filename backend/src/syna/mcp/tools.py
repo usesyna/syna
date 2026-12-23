@@ -3038,10 +3038,11 @@ class CreatePage(Arguments):
             "with [title](syna://page/<id>). Toggle lists, callouts and columns are :::toggle, "
             f":::callout ({CALLOUT_OPTIONS}) and ::::columns with :::column blocks, as get_page "
             "returns them; "
-            "an empty :::child-pages block lists the sub-pages, :::table-of-contents the headings and "
-            ":::breadcrumb the pages above. :::embed (a video, a map, a file of Figma or Drive) and "
-            ":::bookmark (a card) hold one https link, and a ```math block a LaTeX formula. Uploaded files and images are "
-            ":::file and :::image blocks or ![name](url) lines, as get_page returns them."
+            "an empty :::child-pages block lists the sub-pages, :::table-of-contents the "
+            "headings and :::breadcrumb the pages above. :::embed (a video, a map, a file of "
+            "Figma or Drive) and :::bookmark (a card) hold one https link, and a ```math block "
+            "a LaTeX formula. Uploaded files and images are :::file and :::image blocks or "
+            "![name](url) lines, as get_page returns them."
         ),
     )
     parent_id: Id | None = Field(default=None, description="Create it as a sub-page of this page.")
