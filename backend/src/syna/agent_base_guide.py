@@ -39,6 +39,9 @@ Maps) and `:::bookmark` (a card, for any site) hold one https link; a formula is
 `math` block in LaTeX. Keep them when you write a page back.
 - Cite a memory item with `[title](syna://memory/<id>)` and link a page with \
 `[title](syna://page/<id>)`.
+- A date is `[2026-12-24](syna://date/2026-12-24)`, or a moment with its time zone, \
+`[24 Dec, 09:00](syna://date/2026-12-24T09:00+01:00)`. With `?remind=<user id>` a moment \
+notifies that person when it comes: only for who asked.
 - Every `update_page` mode except `append` needs the `version` that `get_page` returns as \
 its `base_version`: a change fails with `page.version_conflict` when someone changed the \
 page since, and you read it again. `get_page` cuts a long page: read every part \

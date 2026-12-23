@@ -38,7 +38,7 @@ from syna import derived, events, jobs, permissions
 from syna.memory import service as memory
 from syna.memory.content import UNKNOWN_WRITER, Provenance
 from syna.memory.models import WHITEBOARD_SOURCE_TYPE, MemoryItem, MemoryItemInputs, MemoryKind
-from syna.pages import references
+from syna.pages import dates, references
 from syna.pages.models import Page, PageKind
 from syna.pages.service import _subtree, memory_writer
 from syna.workspaces import service as workspaces
@@ -166,6 +166,7 @@ async def sync_page(session: AsyncSession, page_id: uuid.UUID) -> bool:
         return False
     await _mirror(session, page)
     await references.replace(session, page.id, page.content_json)
+    await dates.replace(session, page.id, page.content_json)
     await session.execute(
         update(Page)
         .where(Page.id == page.id)

@@ -338,6 +338,19 @@ class ReferenceTarget(enum.StrEnum):
     SYNCED_BLOCK = "synced_block"
 
 
+class PageDateReminder(Base):
+    """A person's pending reminder of a date written in a page, derived from its content."""
+
+    __tablename__ = "page_date_reminders"
+    __table_args__ = (UniqueConstraint("page_id", "user_id", "due_at"), Index(None, "due_at"))
+
+    page_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class PurgedTarget(Base):
     """Where a memory item, page, whiteboard or skill was, once purged: who could read it.
 

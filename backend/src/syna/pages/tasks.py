@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import jobs, permissions
 from syna.db import SessionLocal
 from syna.instance.models import InstanceSetting
-from syna.pages import document, mirror, privacy, references, service, verification
+from syna.pages import dates, document, mirror, privacy, references, service, verification
 from syna.pages.models import Page, PageReference, ReferenceTarget
 
 # A marked page is given this long to be synced before the sweeper takes over.
@@ -51,6 +51,13 @@ async def purge_trash() -> None:
     async with SessionLocal() as session:
         await privacy.trash_closed(session)
         await service.purge_expired_trash(session)
+        await session.commit()
+
+
+@jobs.periodic("pages.notify_dates", cron="* * * * *")
+async def notify_dates() -> None:
+    async with SessionLocal() as session:
+        await dates.notify_due(session)
         await session.commit()
 
 

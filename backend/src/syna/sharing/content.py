@@ -61,7 +61,7 @@ from syna.config import get_settings
 from syna.databases import charts, query
 from syna.databases.access import Reader
 from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
-from syna.pages import dependencies, document
+from syna.pages import dates, dependencies, document
 from syna.pages.display import inherited_value
 from syna.pages.document import attachment_ids
 from syna.pages.markdown import CALLOUT, callout_attrs
@@ -118,6 +118,7 @@ NODE_TYPES = frozenset(
         "text",
         "hardBreak",
         document.PAGE_MENTION,
+        document.DATE_MENTION,
     }
 )
 MARK_TYPES = frozenset(
@@ -488,6 +489,11 @@ def _node(node: Json, context: _Context) -> Json | None:
         if page_id is not None and page_id in context.pages:
             return {"type": document.PAGE_MENTION, "attrs": {"pageId": str(page_id)}}
         return _site_mention(None) if context.site is not None else None
+    if node_type == document.DATE_MENTION:
+        # Without who is reminded.
+        if dates.address({"date": attrs.get("date")}) is None:
+            return None
+        return {"type": document.DATE_MENTION, "attrs": {"date": attrs["date"]}}
     if node_type == document.USER_MENTION:
         name = context.names.get(_uuid(attrs.get(document.USER_ATTRIBUTE)))
         if name and name.casefold() in context.text:

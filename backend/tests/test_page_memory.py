@@ -54,7 +54,8 @@ async def note(actor: Actor, project_id: str, title: str, level_rank: int = 0) -
 def build(*blocks: list) -> tuple[bytes, str, dict | None]:
     """A BlockNote-like document: one paragraph per block, made of text and inline nodes.
 
-    A part is a string, ``("cite", item_id)`` or ``("mention", page_id)``.
+    A part is a string, ``("cite", item_id)``, ``("mention", page_id)`` or
+    ``("date", date, user_id)``.
     """
     doc = document.load(None)
     fragment = doc.get(document.FRAGMENT, type=XmlFragment)
@@ -68,6 +69,10 @@ def build(*blocks: list) -> tuple[bytes, str, dict | None]:
             for part in parts:
                 if isinstance(part, str):
                     paragraph.children.append(XmlText(part))
+                elif part[0] == "date":
+                    paragraph.children.append(
+                        XmlElement("dateMention", {"date": part[1], "remind": part[2]})
+                    )
                 elif part[0] == "cite":
                     paragraph.children.append(
                         XmlElement(

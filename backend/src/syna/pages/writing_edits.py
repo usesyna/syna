@@ -29,6 +29,7 @@ _LEAVES = {
     "breadcrumb",
     "childPages",
     "databaseView",
+    "dateMention",
     "divider",
     "embed",
     "file",
@@ -57,6 +58,7 @@ _NODE_DEFAULTS = {
     "memoryCitation": {"itemId": ""},
     "pageMention": {"pageId": "", "compact": False},
     "userMention": {"userId": ""},
+    "dateMention": {"date": "", "remind": ""},
     "databaseView": {"databaseId": "", "viewId": ""},
     "math": {"expression": ""},
     "embed": {"url": "", "height": 400},
@@ -244,7 +246,7 @@ def edits(
             reference
             for piece in selected
             for reference in document.nodes(piece)
-            if reference["type"] in {"memoryCitation", "pageMention", "userMention"}
+            if reference["type"] in {"memoryCitation", "pageMention", "userMention", "dateMention"}
         ]
         if inline and body["type"] not in {"table", "codeBlock"}:
             return [

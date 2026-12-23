@@ -94,6 +94,9 @@ def _prune(
     attrs = node.get("attrs", {})
     if kind == "userMention":
         return None
+    if kind == document.DATE_MENTION:
+        # A copy reminds nobody.
+        return {**node, "attrs": {**attrs, "remind": ""}} if keep_text else None
     if kind == "memoryCitation" and attrs.get("itemId") not in items:
         return None
     if kind == "pageMention" and attrs.get("pageId") not in mentioned:

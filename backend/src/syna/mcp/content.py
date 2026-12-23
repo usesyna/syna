@@ -7,7 +7,8 @@ database shown in it ``[title](syna://database/<id>)`` or, with a saved view,
 ``[title](syna://database/<id>/views/<view id>)``. An HTML embed reads
 ``[title](syna://html-page/<id>)``, optionally with ``/height/<pixels>``. A synced block
 reads ``[synced block](syna://synced-block/<id>)``: its address only, never its title or
-content. Markdown written
+content. A date reads ``[2026-12-24 09:00](syna://date/2026-12-24T09:00+01:00)``, with
+``?remind=<user id>`` when it reminds a person (``syna.pages.dates``). Markdown written
 by an agent turns those links back into citations, mentions and embedded blocks (a
 paragraph holding nothing but the link), so reading a page and writing it back
 keeps them. Toggle lists, callouts, columns, files and images with a caption or a preview
@@ -34,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.config import get_settings
-from syna.pages import document
+from syna.pages import dates, document
 from syna.pages.markdown import (
     Image,
     markdown_to_page_content,
@@ -389,6 +390,17 @@ def _linked(
                 if view is not None:
                     text = views.get((target, view), text)
             return line(text, database_uri(target, view))
+        if node.get("type") == document.DATE_MENTION:
+            attrs = node.get("attrs") or {}
+            href = dates.address(attrs)
+            if href is None:
+                return None
+            return {
+                "type": "text",
+                "text": dates.label(attrs["date"]),
+                "atom": True,
+                "marks": [_link_mark(href)],
+            }
         for kind, (node_type, attribute) in _REFERENCE_NODES.items():
             if node.get("type") != node_type:
                 continue
@@ -480,6 +492,8 @@ def _keep_addresses(target: str, wiki: bool = False) -> str | Json | None:
     if not wiki and (address := parse_uri(target)) is not None:
         kind, attribute = _REFERENCE_NODES[address[0]]
         return {"type": kind, "attrs": {attribute: str(address[1])}}
+    if not wiki and (date := dates.attrs_of(target)) is not None:
+        return {"type": document.DATE_MENTION, "attrs": date}
     if not wiki and _block_of_address(target) is not None:
         return target.strip()
     return safe_link(target, wiki)

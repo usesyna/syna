@@ -106,6 +106,7 @@ MAX_HEADING_LEVEL = 3
 # The layout block of columns (``syna.pages.document``): its ``column`` elements hold blocks.
 COLUMN_LIST = "columnList"
 COLUMN = "column"
+DATE_MENTION = "dateMention"
 TOGGLE = "toggleListItem"
 CALLOUT = "callout"
 CHILD_PAGES = "childPages"
@@ -898,6 +899,9 @@ def _plain(node: Json) -> str:
         return node.get("text", "")
     if node.get("type") == "hardBreak":
         return "\n"
+    if node.get("type") == DATE_MENTION:
+        value = (node.get("attrs") or {}).get("date")
+        return value[:16].replace("T", " ") if isinstance(value, str) else ""
     return "".join(_plain(child) for child in node.get("content", []))
 
 

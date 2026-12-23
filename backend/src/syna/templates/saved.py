@@ -303,6 +303,8 @@ def _detach(
         attrs = node.get("attrs") or {}
         if kind in (document.USER_MENTION, document.MEMORY_CITATION):
             return None
+        if kind == document.DATE_MENTION:
+            return {**node, "attrs": {**attrs, "remind": ""}}
         if kind == document.PAGE_MENTION:
             target = str(attrs.get(document.MENTION_ATTRIBUTE, "")).lower()
             if target in parts:

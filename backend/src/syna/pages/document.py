@@ -52,6 +52,10 @@ keeps them in ``page_references``. An id that is not a UUID is ignored.
 (``{"type": "userMention", "attrs": {"userId": ...}}`` in the snapshot): only
 the id, and nothing in the plain text. Comments use the same three shapes.
 
+``dateMention {date: "2026-12-24T09:00+01:00", remind: "<user id>"}`` is a day or a moment
+with its time zone, and who is reminded of it (``syna.pages.dates``). It reads as its day and
+hour in the plain text.
+
 Comment anchors
 ---------------
 A comment thread anchored to a passage (``syna.comments``) marks that passage
@@ -240,6 +244,8 @@ PAGE_MENTION = "pageMention"
 MENTION_ATTRIBUTE = "pageId"
 USER_MENTION = "userMention"
 USER_ATTRIBUTE = "userId"
+# A date in the text, with the person it reminds (see ``syna.pages.dates``).
+DATE_MENTION = "dateMention"
 # The block that shows a whiteboard (see "Embedded whiteboards").
 WHITEBOARD_BLOCK = "whiteboard"
 WHITEBOARD_ATTRIBUTE = "whiteboardId"
@@ -527,6 +533,9 @@ def _inline(node: _Node) -> str:
         return _text(node)
     if isinstance(node, XmlElement) and node.tag == _LINE_BREAK:
         return "\n"
+    if isinstance(node, XmlElement) and node.tag == DATE_MENTION:
+        value = node.attributes.get("date")
+        return _clean(value)[:16].replace("T", " ") if isinstance(value, str) else ""
     return " ".join(_lines(node))
 
 
